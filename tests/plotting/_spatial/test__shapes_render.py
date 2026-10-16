@@ -41,6 +41,7 @@ from sidus.plotting._spatial._shapes_styles import (
     SpotsGeomStyle,
 )
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
+from sidus.tools.query import where
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 from tests._factories import (
@@ -475,6 +476,26 @@ class TestShapesRendererFactory:
             plot_context=plot_context,
         )
 
+    @pytest.fixture
+    def spot_keyed(self, sdata, plot_context):
+        """Build a factory and the annotated frame for a ``spot_id``-keyed shapes element.
+
+        The primary table keys its rows by ``cell_id`` and carries an ``lname`` that repeats
+        those ids, so a join on either name brings an annotation-side key into the frame.
+        """
+        table = sdata["test_rna"]
+        table.obs["lname"] = table.obs["cell_id"].astype(str).to_numpy()
+        shapes = sdata["test_shapes"].copy()
+        shapes["spot_id"] = table.obs["cell_id"].astype(str).to_numpy()
+        sdata["test_shapes"] = shapes.reset_index(drop=True).set_index("spot_id")
+
+        def build(**query):
+            handler = ShapesHandler.from_inputs(sdata, "test", **query)
+            factory = ShapesRendererFactory(handler, plot_context, ShapeStyle())
+            return factory, handler.get_shape("test_shapes")
+
+        return build
+
     @pytest.mark.parametrize(
         ("extra_columns", "expected_style"),
         [
@@ -496,6 +517,34 @@ class TestShapesRendererFactory:
         renderer = self.factory(style=ShapeStyle()).resolve_renderer("test_shapes", shapes)
         #
         assert isinstance(renderer.style, expected_style)
+
+    def test_resolves_the_spots_style_when_a_joined_cell_id_differs_from_the_frame_key(
+        self, spot_keyed
+    ):
+        """A ``cell_id`` the annotation relation brings never makes a spots frame cells."""
+        factory, shapes = spot_keyed(
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "spot_id", "right_on": "cell_id"},
+        )
+        #
+        renderer = factory.resolve_renderer("test_shapes", shapes)
+        #
+        assert isinstance(renderer.style, SpotsGeomStyle)
+
+    def test_leaves_the_column_unset_when_a_where_only_join_brings_an_lname_key(
+        self, spot_keyed
+    ):
+        """A joined ``lname`` key never makes the frame an annotation, so no default column."""
+        factory, shapes = spot_keyed(
+            where=where("total_counts", 0, ">"),
+            join={"left_on": "spot_id", "right_on": "lname"},
+        )
+        #
+        renderer = factory.resolve_renderer("test_shapes", shapes)
+        #
+        assert "lname" in shapes.columns
+        assert isinstance(renderer.style, SpotsGeomStyle)
+        assert renderer.style.resolved_column is None
 
     def test_defaults_the_column_to_lname_when_shapes_are_annotations(self):
         """Annotation shapes colour by their layer name unless a column is given."""

@@ -1,6 +1,6 @@
 # Spatial frame engine: annotation as a join through the query seam
 
-Status: ready-for-agent
+Status: done
 
 Assembled 2026-10-06 from this effort's map (`map.md`): decision tickets 01–11 and
 ADRs 0007–0010. This document is the single authoritative design; the seed spec
@@ -227,6 +227,9 @@ only layer that holds both relations.
   `EXPLICIT` class, after all inferred classes, with the existing column-holding check
   still applied and several qualifying tables still raising the existing ambiguity error.
   Table targeting receives the join, not only the unmatched columns.
+  A one-sided explicit key is kept as it resolves today: the one key the user gives is
+  mirrored to the other side and verified against both relations, so a frame lacking that
+  name raises `LEFT_KEY_MISSING` (and a table lacking it `RIGHT_KEY_MISSING`).
 - No table-side columns resolve to `join=None` even when a `how` was supplied. Table-side
   columns present always yield a synthesized Join, default `inner`. Invariant downstream:
   table-side columns ⇔ a resolved Join; "join-free plan" means no annotation relation.

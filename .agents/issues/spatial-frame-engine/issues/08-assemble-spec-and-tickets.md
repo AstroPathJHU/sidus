@@ -1,7 +1,7 @@
 # Assemble spec and handoff tickets
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 05, 06, 07, 09, 10, 11
 
 ## Question

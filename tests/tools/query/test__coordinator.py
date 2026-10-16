@@ -242,9 +242,9 @@ class TestGrainAssertion:
 class _DaskTableEngine(AnnDataEngine):
     """A table engine returning its relation as a two-partition dask frame."""
 
-    def select_data(self, expr, mask=None):
+    def select_data(self, expr):
         """The relation as a dask frame, which the coordinator must materialize itself."""
-        return dd.from_pandas(super().select_data(expr, mask), npartitions=2)
+        return dd.from_pandas(super().select_data(expr), npartitions=2)
 
 
 class TestGrainRule:

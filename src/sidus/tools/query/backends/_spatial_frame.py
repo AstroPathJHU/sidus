@@ -62,15 +62,19 @@ def _merge_chunk(
 ) -> pd.DataFrame:
     """Merge the annotation relation ``other`` onto one in-memory frame, column-to-column.
 
-    The frame's index is promoted to a column when ``left_on`` names it and no column
-    does; frame columns the relation also carries are dropped so the annotation wins;
+    Every named index level of the frame is promoted to a column (unless a column of
+    that name exists), so ``left_on`` may name one and the index survives the merge as
+    data; frame columns the relation also carries are dropped so the annotation wins;
     each frame key is cast to its annotation key's dtype, which the engine has already
-    promoted; and ``merge`` runs in method form so a GeoDataFrame keeps its class.
-    Frame-side duplicate keys are allowed (many-to-one). The result carries a fresh
-    ``RangeIndex``, so a dask partition carries no divisions.
+    promoted; and ``merge`` runs in method form so a GeoDataFrame keeps its class. The
+    frame's ``attrs`` (a GeoDataFrame's ``transform``) are carried onto the result,
+    which ``merge`` would drop. Frame-side duplicate keys are allowed (many-to-one).
+    The result carries a fresh ``RangeIndex``, so a dask partition carries no divisions.
     """
-    if frame.index.name in left_on and frame.index.name not in frame.columns:
-        frame = frame.reset_index()
+    attrs = dict(frame.attrs)
+    levels = [name for name in frame.index.names if name and name not in frame.columns]
+    if levels:
+        frame = frame.reset_index(levels)
     collisions = [
         name for name in other.columns if name in frame.columns and name not in left_on
     ]
@@ -80,7 +84,9 @@ def _merge_chunk(
         if frame[left].dtype != other[right].dtype
     }
     frame = frame.drop(columns=collisions).astype(casts)
-    return frame.merge(other, left_on=left_on, right_on=right_on, how=how)
+    merged = frame.merge(other, left_on=left_on, right_on=right_on, how=how)
+    merged.attrs.update(attrs)
+    return merged
 
 
 class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
@@ -448,15 +454,12 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
             return None
         return self._compiler.compile_filter(selectable.where)(self.data)
 
-    def select_data(
-        self, expr: Expr, mask: np.ndarray | pd.Series | None = None
-    ) -> pd.Series | pd.DataFrame:
+    def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame:
         """Return the data ``expr`` projects from the rows its filter selects.
 
         Args:
             expr: The selection to evaluate. Nothing projected returns the whole
                 filtered frame.
-            mask: A mask aligned to the frame's rows, applied before the plan runs.
 
         Returns:
             The projected values, lazy for a dask frame. One projection returns the
@@ -467,8 +470,7 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
             NotImplementedError: If the plan carries a ``groupby``, raised while
                 compiling ``expr``.
         """
-        frame = self.data if mask is None else self.data[mask]
-        return self.compile(self._as_select(expr))(frame)
+        return self.compile(self._as_select(expr))(self.data)
 
     def compile(self, expr: Expr) -> _SpatialFrameExpr:
         """Lower ``expr`` against this engine's frame into a reusable artifact."""
@@ -528,7 +530,11 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
         #
         promoted = {}
         for left, right in zip(left_keys, right_keys, strict=True):
-            frame_dtype = frame.dtypes[left] if left in frame.columns else frame.index.dtype
+            frame_dtype = (
+                frame.dtypes[left]
+                if left in frame.columns
+                else make_meta(frame).index.get_level_values(left).dtype
+            )
             target = self._common_key_dtype(frame_dtype, other[right].dtype)
             if target is None:
                 raise MergeKeyTypeError(left, frame_dtype, right, other[right].dtype)

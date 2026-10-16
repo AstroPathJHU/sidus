@@ -911,16 +911,12 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         _SelectEvaluator.validate_mask_query(selectable, column, mask)
         return mask(self.data)
 
-    def select_data(
-        self, expr: Expr, mask: np.ndarray | pd.Series | ak.Array | None = None
-    ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
+    def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the data ``plan`` projects, restricted by the masks.
 
         Args:
             expr: The selection to evaluate. If nothing is projected the query falls
                 back to the primary data matrix.
-            mask: A mask aligned to the join axis restricting the selection. Scheduled
-                for removal once shapes/points joins route through the engine.
 
         Returns:
             The projected values. One projection returns whatever it read; a pandas
@@ -933,25 +929,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
             NotImplementedError: If the plan carries a ``groupby``, raised
                 while compiling ``expr``.
         """
-        compiled = self.compile(self._as_select(expr))
-        values = compiled(self.data)
-        #
-        spans_both_axes = compiled is None or (
-            compiled.axis is None and not compiled.is_ragged
-        )
-        if mask is None:
-            return values
-        # this separate mask logic is a hold over from the old implementation which used a
-        # data mask and a selection mask. Might get rid of this soon since the logic is now
-        # encapsulated in the selection itself. Pending final join with the shapes and points
-        # queries. Do not add additional tests the input physical masks separately unless
-        # explicitly requested or verified with the development team. Use a where clause or
-        # a conditioned column clause instead and let the query engine handle the filtering.
-        selector = np.asarray(mask)
-        #
-        if spans_both_axes and np.ndim(values) > 1:
-            return values[selector] if self.axis == AnnDataCONST.OBS else values[:, selector]
-        return values[selector]
+        return self.compile(self._as_select(expr))(self.data)
 
     def compile(self, expr: Expr) -> _AnnDataExpr:
         """Lower ``expr`` against this engine's table into a reusable artifact.

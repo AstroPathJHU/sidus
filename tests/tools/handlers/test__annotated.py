@@ -1,11 +1,26 @@
 """tests for spatial data shapes accessor utilities."""
 
+import dask
+import dask.dataframe as dd
+import numpy as np
+import pandas as pd
 import pytest
 from spatialdata import get_extent
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 
-from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from tests._factories import CellPolygonConfig, create_polygons
+from sidus.logging.exceptions import MergeKeyTypeError, QueryCoordinationError
+from sidus.tools.handlers import PointsHandler, ShapesHandler
+from sidus.tools.query import where
+from tests._factories import (
+    AnnDataConfig,
+    CellPolygonConfig,
+    PointsConfig,
+    SpatialDataConfig,
+    copy_and_update_anndata,
+    create_polygons,
+    create_sdata,
+)
+from tests._helpers_tests import label_values, refuse_compute
 
 
 class TestShapesHandler:
@@ -171,3 +186,282 @@ class TestPointsHandler:
         #
         assert 0 < len(points.index) < 100
         assert (points["genes"] == "CD8").all()
+
+
+class TestShapesAnnotatedFrame:
+    """The annotated frame ``get_shape`` returns when the query projects table labels."""
+
+    @pytest.fixture
+    def obs(self, sdata) -> pd.DataFrame:
+        """The primary table's obs, edited in place before a handler is built."""
+        return sdata["test_rna"].obs
+
+    def test_a_matched_row_is_kept_when_its_label_is_missing(self, sdata, obs):
+        """A matched row with a missing label stays under the default ``inner`` policy."""
+        obs["lab"] = [1.5, np.nan, 3.5, 4.5]
+        handler = ShapesHandler.from_inputs(sdata, "test", column="lab")
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert label_values(out["lab"]) == [1.5, None, 3.5, 4.5]
+
+    def test_labels_keep_their_dtypes_when_the_join_is_inner(self, sdata, obs):
+        """Integer labels stay integer and categorical labels keep their categories."""
+        obs["kind"] = pd.Categorical(["a", "b", "a", "c"])
+        handler = ShapesHandler.from_inputs(sdata, "test", column=["total_counts", "kind"])
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["total_counts"].dtype == np.int64
+        assert isinstance(out["kind"].dtype, pd.CategoricalDtype)
+        assert out["kind"].cat.categories.tolist() == ["a", "b", "c"]
+
+    def test_the_transform_is_kept_when_the_frame_is_annotated(self, sdata):
+        """The joined frame still carries the element's transformations for the renderer."""
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        out = handler.get_shape("test_shapes")
+        assert list(get_transformation(out, get_all=True)) == ["global"]
+
+    def test_an_integer_label_becomes_float_when_a_row_is_unmatched_under_left(
+        self, sdata, obs
+    ):
+        """``left`` leaves unmatched rows with missing labels, which only a float column holds."""
+        obs["cell_id"] = pd.Categorical(
+            ["test_cell_1", "test_cell_2", "test_cell_99", "test_cell_4"]
+        )
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how="left")
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["total_counts"].dtype == np.float64
+
+    def test_a_null_annotation_key_matches_nothing_when_the_frame_key_is_null(
+        self, sdata, obs
+    ):
+        """A null annotation key is dropped before the merge, so a null frame key finds no label."""
+        sdata["test_shapes"]["link"] = ["test_cell_1", None, "test_cell_3", "test_cell_4"]
+        obs["cell_id"] = pd.Categorical(["test_cell_1", None, "test_cell_3", "test_cell_4"])
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "link", "right_on": "cell_id", "how": "left"},
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert label_values(out["total_counts"]) == [5, None, 15, 20]
+
+    def test_the_keys_are_promoted_when_their_integer_widths_differ(self, sdata, obs):
+        """An int32 frame key and an int64 annotation key meet at int64 and still match."""
+        sdata["test_shapes"]["num"] = np.array([1, 2, 3, 4], dtype=np.int32)
+        obs["num"] = np.array([1, 2, 3, 4], dtype=np.int64)
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "num", "right_on": "num"},
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["num"].dtype == np.int64
+        assert out["total_counts"].tolist() == [5, 10, 15, 20]
+
+    def test_the_keys_are_refused_when_their_kinds_differ(self, sdata, obs):
+        """A string frame key cannot meet an integer annotation key: the merge is refused."""
+        sdata["test_shapes"]["num"] = ["1", "2", "3", "4"]
+        obs["num"] = np.array([1, 2, 3, 4], dtype=np.int64)
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "num", "right_on": "num"},
+        )
+        #
+        with pytest.raises(MergeKeyTypeError, match="num"):
+            handler.get_shape("test_shapes")
+
+    def test_one_key_column_is_returned_when_the_binding_names_match(self, sdata):
+        """The frame keeps its columns, the key once, then the requested labels."""
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        out = handler.get_shape("test_shapes")
+        assert out.columns.tolist() == [
+            "cell_id",
+            "geometry",
+            "sampleid",
+            "phenotype",
+            "immune",
+            "score",
+            "region",
+            "total_counts",
+        ]
+
+    def test_both_key_columns_are_returned_when_the_binding_names_differ(self, sdata, obs):
+        """An explicit join across differing key names keeps the frame key and the table key."""
+        obs["spot_id"] = obs["cell_id"].astype(str).to_numpy()
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "cell_id", "right_on": "spot_id"},
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert out.columns.tolist() == [
+            "cell_id",
+            "geometry",
+            "sampleid",
+            "phenotype",
+            "immune",
+            "score",
+            "region",
+            "spot_id",
+            "total_counts",
+        ]
+        assert out["spot_id"].tolist() == out["cell_id"].tolist()
+
+    def test_frame_row_order_is_kept_when_the_table_is_ordered_differently(self, sdata, obs):
+        """Rows follow the frame, whatever order the table lists the instances in."""
+        obs["cell_id"] = pd.Categorical([f"test_cell_{i}" for i in (4, 3, 2, 1)])
+        obs["total_counts"] = [20, 15, 10, 5]
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert out["total_counts"].tolist() == [5, 10, 15, 20]
+
+    @pytest.mark.parametrize(
+        ("how", "links", "counts"),
+        [
+            pytest.param(
+                "inner",
+                ["test_cell_1", "test_cell_3", "test_cell_4"],
+                [5, 15, 20],
+                id="inner-drops",
+            ),
+            pytest.param(
+                "left",
+                ["test_cell_1", None, "test_cell_3", "test_cell_4"],
+                [5, None, 15, 20],
+                id="left-keeps-null-labels",
+            ),
+        ],
+    )
+    def test_a_null_frame_key_follows_the_policy_when_the_frame_key_has_a_gap(
+        self, sdata, how, links, counts
+    ):
+        """A null frame key has no partner: ``inner`` drops the row, ``left`` nulls its labels."""
+        sdata["test_shapes"]["link"] = ["test_cell_1", None, "test_cell_3", "test_cell_4"]
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "link", "right_on": "cell_id", "how": how},
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert label_values(out["link"]) == links
+        assert label_values(out["total_counts"]) == counts
+
+    @pytest.mark.parametrize(
+        ("how", "counts"),
+        [
+            pytest.param("inner", [5, 10, 20], id="inner-drops"),
+            pytest.param("left", [5, 10, None, 20], id="left-keeps-every-row"),
+        ],
+    )
+    def test_unannotated_rows_follow_the_policy_when_the_table_lacks_an_instance(
+        self, sdata, obs, how, counts
+    ):
+        """``left`` keeps every spatial row, with missing labels; ``inner`` keeps the matched."""
+        obs["cell_id"] = pd.Categorical(
+            ["test_cell_1", "test_cell_2", "test_cell_99", "test_cell_4"]
+        )
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how=how)
+        #
+        out = handler.get_shape("test_shapes")
+        assert label_values(out["total_counts"]) == counts
+
+    def test_labels_come_from_the_shared_key_table_when_only_the_index_key_matches(
+        self, sdata
+    ):
+        """A table sharing only the element's key name annotates through that key."""
+        table = copy_and_update_anndata(
+            sdata["test_rna"],
+            AnnDataConfig(
+                sampleid="test_2",
+                count=4,
+                with_attrs=True,
+                instance_prefix="test_2_spot_",
+                instance_key="spot_id",
+                regions="test_2_shapes",
+            ),
+        )
+        shapes = sdata["test_shapes"].copy()
+        shapes["spot_id"] = table.obs["spot_id"].to_numpy()
+        sdata["test_2_rna"] = table
+        sdata["test_2_shapes"] = shapes.set_index("spot_id")
+        table.obs["cell_id"] = sdata["test_rna"].obs["cell_id"].to_numpy()
+        table.obs["total_counts"] = [50, 60, 70, 80]
+        handler = ShapesHandler.from_inputs(
+            sdata, "test", column={"total_counts": {"table_name": "test_2_rna"}}
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert out["total_counts"].tolist() == [50, 60, 70, 80]
+
+    def test_the_grain_rule_raises_when_the_table_repeats_an_instance(self, sdata, obs):
+        """A table with two rows for one instance refuses to annotate through the handler."""
+        obs["cell_id"] = pd.Categorical(
+            ["test_cell_1", "test_cell_1", "test_cell_3", "test_cell_4"]
+        )
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        with pytest.raises(QueryCoordinationError, match="test_cell_1"):
+            handler.get_shape("test_shapes")
+
+    def test_the_rows_above_the_threshold_are_returned_when_where_is_a_comparison(self, sdata):
+        """A comparison on a frame column filters the frame to the rows satisfying it."""
+        handler = ShapesHandler.from_inputs(sdata, "test", where=where("score", 0.5, ">"))
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["cell_id"].tolist() == ["test_cell_2", "test_cell_3", "test_cell_4"]
+
+
+class TestPointsAnnotatedFrame:
+    """The annotated frame ``get_points_table`` returns on a multi-partition points element."""
+
+    @pytest.fixture
+    def points_sdata(self):
+        """Points in three partitions, annotated by a table over instance ids 0 to 3."""
+        return create_sdata(
+            SpatialDataConfig(
+                points_table=True, points_config=PointsConfig(count=100, npartitions=3)
+            )
+        )
+
+    def test_the_frame_stays_lazy_when_points_resolve_a_table_or_none(self, points_sdata):
+        """A dask frame comes back with no compute, annotated one label per matched point."""
+        annotated = PointsHandler.from_inputs(
+            points_sdata,
+            points="test_points",
+            column="total_counts",
+            bbox=(-100, 100, -100, 100),
+        )
+        plain = PointsHandler.from_inputs(
+            points_sdata, points="test_points", bbox=(-100, 100, -100, 100)
+        )
+        #
+        with dask.config.set(scheduler=refuse_compute):
+            out = annotated.get_points_table("test_points")
+            unannotated = plain.get_points_table("test_points")
+        assert isinstance(out, dd.DataFrame)
+        assert isinstance(unannotated, dd.DataFrame)
+        assert (out.npartitions, unannotated.npartitions) == (3, 3)
+        #
+        raw = points_sdata["test_points"].compute()
+        result = out.compute()
+        assert len(raw.index) == 100
+        assert len(result.index) == 38
+        assert result["instance_id"].nunique() == 4
+        assert (result["total_counts"] == (result["instance_id"] + 1) * 5).all()
