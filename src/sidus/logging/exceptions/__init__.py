@@ -14,6 +14,7 @@ from sidus.logging.exceptions._element_lookup import (
     ElementLookupError,
     ElementTypeError,
     InvalidTableNameConsistencyError,
+    JoinResolutionError,
 )
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
@@ -62,6 +63,7 @@ __all__ = [
     "InvalidDtypeError",
     "InvalidInputPathError",
     "InvalidTableNameConsistencyError",
+    "JoinResolutionError",
     "MalformedDocstringSubstitutionError",
     "MergeKeyTypeError",
     "MissingHighResImageError",
