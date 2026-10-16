@@ -1,11 +1,26 @@
 """tests for spatial data shapes accessor utilities."""
 
+import dask
+import dask.dataframe as dd
+import numpy as np
+import pandas as pd
 import pytest
 from spatialdata import get_extent
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 
-from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from tests._factories import CellPolygonConfig, create_polygons
+from sidus.logging.exceptions import QueryCoordinationError
+from sidus.tools.handlers import PointsHandler, ShapesHandler
+from sidus.tools.query import where
+from tests._factories import (
+    AnnDataConfig,
+    CellPolygonConfig,
+    PointsConfig,
+    SpatialDataConfig,
+    copy_and_update_anndata,
+    create_polygons,
+    create_sdata,
+)
+from tests._helpers_tests import label_values, refuse_compute
 
 
 class TestShapesHandler:
@@ -171,3 +186,224 @@ class TestPointsHandler:
         #
         assert 0 < len(points.index) < 100
         assert (points["genes"] == "CD8").all()
+
+
+class TestShapesAnnotatedFrame:
+    """The annotated frame ``get_shape`` returns when the query projects table labels."""
+
+    @pytest.fixture
+    def obs(self, sdata) -> pd.DataFrame:
+        """The primary table's obs, edited in place before a handler is built."""
+        return sdata["test_rna"].obs
+
+    def test_a_matched_row_is_kept_when_its_label_is_missing(self, sdata, obs):
+        """A matched row with a missing label stays under the default ``inner`` policy."""
+        obs["lab"] = [1.5, np.nan, 3.5, 4.5]
+        handler = ShapesHandler.from_inputs(sdata, "test", column="lab")
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert label_values(out["lab"]) == [1.5, None, 3.5, 4.5]
+
+    def test_labels_keep_their_dtypes_when_the_join_is_inner(self, sdata, obs):
+        """Integer labels stay integer and categorical labels keep their categories."""
+        obs["kind"] = pd.Categorical(["a", "b", "a", "c"])
+        handler = ShapesHandler.from_inputs(sdata, "test", column=["total_counts", "kind"])
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["total_counts"].dtype == np.int64
+        assert isinstance(out["kind"].dtype, pd.CategoricalDtype)
+        assert out["kind"].cat.categories.tolist() == ["a", "b", "c"]
+
+    def test_one_key_column_is_returned_when_the_binding_names_match(self, sdata):
+        """The frame keeps its columns, the key once, then the requested labels."""
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        out = handler.get_shape("test_shapes")
+        assert out.columns.tolist() == [
+            "cell_id",
+            "geometry",
+            "sampleid",
+            "phenotype",
+            "immune",
+            "score",
+            "region",
+            "total_counts",
+        ]
+
+    def test_both_key_columns_are_returned_when_the_binding_names_differ(self, sdata, obs):
+        """An explicit join across differing key names keeps the frame key and the table key."""
+        obs["spot_id"] = obs["cell_id"].astype(str).to_numpy()
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "cell_id", "right_on": "spot_id"},
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert out.columns.tolist() == [
+            "cell_id",
+            "geometry",
+            "sampleid",
+            "phenotype",
+            "immune",
+            "score",
+            "region",
+            "spot_id",
+            "total_counts",
+        ]
+        assert out["spot_id"].tolist() == out["cell_id"].tolist()
+
+    def test_frame_row_order_is_kept_when_the_table_is_ordered_differently(self, sdata, obs):
+        """Rows follow the frame, whatever order the table lists the instances in."""
+        obs["cell_id"] = pd.Categorical([f"test_cell_{i}" for i in (4, 3, 2, 1)])
+        obs["total_counts"] = [20, 15, 10, 5]
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert out["total_counts"].tolist() == [5, 10, 15, 20]
+
+    @pytest.mark.parametrize(
+        ("how", "links", "counts"),
+        [
+            pytest.param(
+                "inner",
+                ["test_cell_1", "test_cell_3", "test_cell_4"],
+                [5, 15, 20],
+                id="inner-drops",
+            ),
+            pytest.param(
+                "left",
+                ["test_cell_1", None, "test_cell_3", "test_cell_4"],
+                [5, None, 15, 20],
+                id="left-keeps-null-labels",
+            ),
+        ],
+    )
+    def test_a_null_frame_key_follows_the_policy_when_the_frame_key_has_a_gap(
+        self, sdata, how, links, counts
+    ):
+        """A null frame key has no partner: ``inner`` drops the row, ``left`` nulls its labels."""
+        sdata["test_shapes"]["link"] = ["test_cell_1", None, "test_cell_3", "test_cell_4"]
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "link", "right_on": "cell_id", "how": how},
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert label_values(out["link"]) == links
+        assert label_values(out["total_counts"]) == counts
+
+    @pytest.mark.parametrize(
+        ("how", "counts"),
+        [
+            pytest.param("inner", [5, 10, 20], id="inner-drops"),
+            pytest.param("left", [5, 10, None, 20], id="left-keeps-every-row"),
+        ],
+    )
+    def test_unannotated_rows_follow_the_policy_when_the_table_lacks_an_instance(
+        self, sdata, obs, how, counts
+    ):
+        """``left`` keeps every spatial row, with missing labels; ``inner`` keeps the matched."""
+        obs["cell_id"] = pd.Categorical(
+            ["test_cell_1", "test_cell_2", "test_cell_99", "test_cell_4"]
+        )
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how=how)
+        #
+        out = handler.get_shape("test_shapes")
+        assert label_values(out["total_counts"]) == counts
+
+    def test_labels_come_from_the_shared_key_table_when_only_the_index_key_matches(
+        self, sdata
+    ):
+        """A table sharing only the element's key name annotates through that key."""
+        table = copy_and_update_anndata(
+            sdata["test_rna"],
+            AnnDataConfig(
+                sampleid="test_2",
+                count=4,
+                with_attrs=True,
+                instance_prefix="test_2_spot_",
+                instance_key="spot_id",
+                regions="test_2_shapes",
+            ),
+        )
+        shapes = sdata["test_shapes"].copy()
+        shapes["spot_id"] = table.obs["spot_id"].to_numpy()
+        sdata["test_2_rna"] = table
+        sdata["test_2_shapes"] = shapes.set_index("spot_id")
+        table.obs["cell_id"] = sdata["test_rna"].obs["cell_id"].to_numpy()
+        table.obs["total_counts"] = [50, 60, 70, 80]
+        handler = ShapesHandler.from_inputs(
+            sdata, "test", column={"total_counts": {"table_name": "test_2_rna"}}
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert out["total_counts"].tolist() == [50, 60, 70, 80]
+
+    def test_the_grain_rule_raises_when_the_table_repeats_an_instance(self, sdata, obs):
+        """A table with two rows for one instance refuses to annotate through the handler."""
+        obs["cell_id"] = pd.Categorical(
+            ["test_cell_1", "test_cell_1", "test_cell_3", "test_cell_4"]
+        )
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        with pytest.raises(QueryCoordinationError, match="test_cell_1"):
+            handler.get_shape("test_shapes")
+
+    def test_frame_columns_filter_with_any_operator_when_where_is_a_comparison(self, sdata):
+        """A comparison on a frame column filters the frame."""
+        handler = ShapesHandler.from_inputs(sdata, "test", where=where("score", 0.5, ">"))
+        #
+        out = handler.get_shape("test_shapes")
+        assert 0 < len(out.index) < 4
+        assert (out["score"] > 0.5).all()
+
+
+class TestPointsAnnotatedFrame:
+    """The annotated frame ``get_points_table`` returns on a multi-partition points element."""
+
+    @pytest.fixture
+    def points_sdata(self):
+        """Points in three partitions, annotated by a table over instance ids 0 to 3."""
+        return create_sdata(
+            SpatialDataConfig(
+                points_table=True, points_config=PointsConfig(count=100, npartitions=3)
+            )
+        )
+
+    def test_the_annotated_frame_is_lazy_when_points_resolve_a_table(self, points_sdata):
+        """A dask frame comes back with no compute, one label per point of a matched instance."""
+        handler = PointsHandler.from_inputs(
+            points_sdata,
+            points="test_points",
+            column="total_counts",
+            bbox=(-100, 100, -100, 100),
+        )
+        #
+        with dask.config.set(scheduler=refuse_compute):
+            out = handler.get_points_table("test_points")
+        assert isinstance(out, dd.DataFrame)
+        assert out.npartitions == 3
+        #
+        raw = points_sdata["test_points"].compute()
+        result = out.compute()
+        assert len(result.index) == raw["instance_id"].isin([0, 1, 2, 3]).sum()
+        assert result["instance_id"].nunique() == 4
+        assert (result["total_counts"] == (result["instance_id"] + 1) * 5).all()
+
+    def test_the_frame_is_lazy_when_the_points_have_no_table(self, points_sdata):
+        """Without a table the filtered dask frame comes back with no compute."""
+        handler = PointsHandler.from_inputs(
+            points_sdata, points="test_points", bbox=(-100, 100, -100, 100)
+        )
+        #
+        with dask.config.set(scheduler=refuse_compute):
+            out = handler.get_points_table("test_points")
+        assert isinstance(out, dd.DataFrame)
+        assert out.npartitions == 3

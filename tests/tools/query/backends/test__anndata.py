@@ -841,18 +841,6 @@ class TestSelectEvaluation:
         with pytest.raises(CompileError, match="not a boolean mask"):
             AnnDataEngine(adata).compile(plan)
 
-    def test_the_whole_layer_read_narrows_along_the_join_axis_when_masked(self, adata):
-        """An unaligned whole-layer read is narrowed along the join axis by the mask."""
-        plan = Select(column=(col(layer_name="normalized"),))
-        out = AnnDataEngine(adata, axis="var").select_data(
-            plan, mask=np.array([True, False, True])
-        )
-        np.testing.assert_array_equal(out, [[100, 102], [103, 105], [106, 108], [109, 111]])
-        #
-        plan = Select(column=(col(),), where=where(field="group", value=["A"], operator="in"))
-        out = AnnDataEngine(adata, axis="obs").select_data(plan, mask=np.array([False, True]))
-        np.testing.assert_array_equal(out, [[6, 7, 8]])
-
     def test_the_select_is_refused_when_it_groups_even_with_nothing_projected(self, adata):
         """A ``groupby`` is refused even when nothing is projected."""
         plan = Select(groupby=(col("group"),))

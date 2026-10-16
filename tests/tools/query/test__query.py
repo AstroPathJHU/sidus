@@ -313,12 +313,6 @@ class TestDataFromQuery:
         out = Query(where={"group": "A"}).data_from_query(adata, column="score")
         np.testing.assert_array_equal(np.asarray(out), [1, 3])
 
-    def test_the_selection_narrows_when_a_mask_is_supplied(self, adata: AnnData):
-        """A mask aligned to the axis passes through to the engine and narrows the read."""
-        mask = np.array([True, False, True, False])
-        out = Query(field="group").data_from_query(adata, mask=mask)
-        assert np.asarray(out).tolist() == ["A", "A"]
-
     def test_execute_runs_the_whole_plan_when_given_the_table(self, adata: AnnData):
         """The facade routes the whole plan to the engine; evaluation is backend-owned."""
         out = Query(column="score", where={"group": "A"}).execute(adata)

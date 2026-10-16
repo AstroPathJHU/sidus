@@ -460,7 +460,6 @@ class Query(RootModel[Select]):
         self,
         table: AnnData,
         column: str | Projection | None = None,
-        mask: np.ndarray | pd.Series | ak.Array | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs,
     ) -> np.ndarray | pd.Series | pd.DataFrame | ak.Array | None:
@@ -471,7 +470,6 @@ class Query(RootModel[Select]):
             column: The column to project, as a field name or a built
                 projection -- a :class:`~.Column`, an :class:`~.Agg`, or an
                 :class:`~.Alias`.
-            mask: A mask aligned to ``axis`` restricting the selection.
             axis: The axis being selected along.
             **kwargs: Additional keys for the added column query.
 
@@ -492,7 +490,7 @@ class Query(RootModel[Select]):
         else:
             out_select = self.root
         _engine = self._engine(table, axis=axis)
-        return _engine.select_data(out_select, mask=mask)
+        return _engine.select_data(out_select)
 
     def execute(
         self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS

@@ -226,12 +226,9 @@ class TestSelectEvaluation:
         assert computed_values(out["score"]) == [0.1, 0.9, 0.2]
 
     def test_the_projection_reads_the_selected_rows_when_the_plan_filters(self, frame):
-        """The filter selects rows before the projection, after any ``mask`` restriction."""
-        engine = SpatialFrameEngine(frame)
+        """The filter selects rows before the projection."""
         plan = select(column="score", where=where("phenotype", "CD8"))
-        assert computed_values(engine.execute(plan)) == [0.1, 0.9, 0.2]
-        restricted = engine.select_data(plan, mask=frame["score"] > 0.15)
-        assert computed_values(restricted) == [0.9, 0.2]
+        assert computed_values(SpatialFrameEngine(frame).execute(plan)) == [0.1, 0.9, 0.2]
 
     def test_the_geometry_passes_through_when_it_is_projected(self, gdf):
         """Geometry is data to a projection; the geometries come back untouched."""

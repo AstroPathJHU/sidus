@@ -448,15 +448,12 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
             return None
         return self._compiler.compile_filter(selectable.where)(self.data)
 
-    def select_data(
-        self, expr: Expr, mask: np.ndarray | pd.Series | None = None
-    ) -> pd.Series | pd.DataFrame:
+    def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame:
         """Return the data ``expr`` projects from the rows its filter selects.
 
         Args:
             expr: The selection to evaluate. Nothing projected returns the whole
                 filtered frame.
-            mask: A mask aligned to the frame's rows, applied before the plan runs.
 
         Returns:
             The projected values, lazy for a dask frame. One projection returns the
@@ -467,8 +464,7 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
             NotImplementedError: If the plan carries a ``groupby``, raised while
                 compiling ``expr``.
         """
-        frame = self.data if mask is None else self.data[mask]
-        return self.compile(self._as_select(expr))(frame)
+        return self.compile(self._as_select(expr))(self.data)
 
     def compile(self, expr: Expr) -> _SpatialFrameExpr:
         """Lower ``expr`` against this engine's frame into a reusable artifact."""

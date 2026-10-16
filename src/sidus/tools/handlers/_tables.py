@@ -247,7 +247,6 @@ class TablesHandler(DataHandlerBase):
         table_name: str | list[str] | AnnData | None = None,
         sampleid: str | None = None,
         column: str | None = None,
-        mask: np.ndarray | pd.Series | ak.Array | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs,
     ) -> np.ndarray | pd.Series | ak.Array | None:
@@ -271,8 +270,6 @@ class TablesHandler(DataHandlerBase):
                 to only include data from that sample. This may also be used to select the
                 element id of the table to query on, along with a passed table name.
             column: The column to query.
-            mask: A boolean mask to apply to the data. This will be applied in addition
-                to any existing where clauses in the queries (passed here or on construction).
             axis: The axis along which to query (obs or var), this will
                 determine the orientation axis of the data.
             **kwargs: Additional keyword arguments to pass to the query.
@@ -285,7 +282,7 @@ class TablesHandler(DataHandlerBase):
             "query", element_id=self._resolve_table_name(table_name, sampleid)
         )
         return Query(preset_column).data_from_query(
-            table=table, column=column, mask=mask, axis=axis, **kwargs
+            table=table, column=column, axis=axis, **kwargs
         )
 
     def get_tables_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:

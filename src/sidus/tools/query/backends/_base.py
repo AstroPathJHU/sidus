@@ -60,10 +60,8 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
         """Build the flat axis mask for ``expr``, and the element-level mask when ragged."""
 
-    def select_data(
-        self, expr: Expr, mask: np.ndarray | pd.Series | ak.Array | None = None
-    ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
-        """Project ``expr``'s columns, restricted along the join axis by ``mask``."""
+    def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
+        """Project ``expr``'s columns, restricted along the join axis by its filter."""
 
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
         """Return ``expr`` as a :class:`~.Select` restricted to ``sampleid``, when given."""
