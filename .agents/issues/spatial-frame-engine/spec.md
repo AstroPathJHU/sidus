@@ -327,7 +327,8 @@ only layer that holds both relations.
   match nothing and are dropped before the cast, so no null key is manufactured); the
   frame side is cast only to widen an integer (nullable `Int64` when either side is) or
   to resolve a dask categorical with unknown categories, which takes a string annotation
-  key's dtype per chunk and refuses any other kind; unsigned 64-bit keys have no signed
+  key's dtype (a string categorical key's categories dtype) per chunk and refuses any
+  other kind; unsigned 64-bit keys have no signed
   promotion. A pair with no promotion (int against str) raises
   `MergeKeyTypeError`, a `SidusTypeError` family in the query exception module beside
   `CompileError`, with incompatible key dtypes as its single V1 case. The implementation
@@ -407,8 +408,10 @@ only layer that holds both relations.
   materialize a dask relation once → validate `right_on` column(s) present → drop null-key
   rows → where-only: deduplicate; labeled: grain check → `merge(other, left_on, right_on,
   how, data=<filtered frame>)` with `other` always pandas.
-- **Validation**: every `right_on` name is a column of the normalized annotation relation;
-  every `left_on` name is a column or index level of the frame (metadata-only on dask).
+- **Validation**: every `left_on` name is a column or index level of the frame
+  (metadata-only on dask). `right_on` is not checked: the coordinator projects every
+  binding name into the annotation sub-plan, and engines name a relation's columns by
+  their projection labels.
 - **Grain assertion verification** (ADR 0007 at execution): with the table's declared
   keys re-read, every table-side `Column.instance_key` that is not `None` (projection,
   filter, and the join's right Column) is checked. A `str` must equal the declared
@@ -420,7 +423,7 @@ only layer that holds both relations.
   module, log-then-raise, with per-case message constants on `QueryCoordinator`:
   `UNRESOLVED_JOIN`, `SIDE_CONTRACT`, `CROSS_RELATION_PREDICATE`, `MERGE_UNSUPPORTED`
   (the spatial frame engine lacks `SupportsMerge`), `TABLE_ENGINE_MISSING`, `KEY_MISSING` (a
-  binding key missing from its relation at runtime), `INSTANCE_KEY_MISMATCH`, and the two
+  frame-side binding key missing from the frame at runtime), `INSTANCE_KEY_MISMATCH`, and the two
   grain messages below.
 
 #### Grain rule (ticket 06; ADR 0010)
@@ -468,6 +471,15 @@ only layer that holds both relations.
 - Output-grain metadata lives nowhere on the plan. Grain is read live from the table's
   declared keys for the message and the assertion check; a future `groupby` declares
   output grain on `Select`.
+  Recorded at implementation (ticket 16): a dask relation is computed before the 1-D
+  normalization, since a dask Series cannot be wrapped as a pandas column; the declared
+  keys are read only when a table-side column asserts an `instance_key` or a labeled
+  relation repeats a binding, so an assertion-free plan over a unique relation never reads
+  `spatialdata_attrs`; the grain and `INSTANCE_KEY_MISMATCH` formats sit on
+  `QueryCoordinationError` beside ticket 15's cases, the two grain formats sharing one
+  argument order and a `GRAIN_REMEDIES` suffix; the sample restriction named is the one
+  the table engine applied (`on_sampleid` returned a changed sub-plan), "with restriction
+  to sample 'S'" or "with no sample restriction".
 
 ### Handler conversion (ticket 07)
 

@@ -104,14 +104,37 @@ class QueryCoordinationError(SidusValueError):
     )
     """Message raised when a joined plan meets a coordinator built for one relation."""
 
-    KEY_MISSING: ClassVar[str] = "The binding key %r is not a %s; it carries %s."
-    """Message raised when a binding key is missing from its relation at execution."""
+    KEY_MISSING: ClassVar[str] = (
+        "The binding key %r is not a column or index level of the spatial frame; it "
+        "carries %s."
+    )
+    """Message raised when a frame-side binding key is missing from the frame at execution."""
 
-    FRAME_KEY: ClassVar[str] = "column or index level of the spatial frame"
-    """Where a frame-side binding key must be found."""
+    INSTANCE_KEY_MISMATCH: ClassVar[str] = (
+        "Column %r asserts instance key %r, but table %r declares instance key %r and "
+        "region key %r. A grain assertion is the declared instance key, or the pair "
+        "(region key, instance key) as a tuple."
+    )
+    """Message raised when a table-side column asserts a grain the table does not declare."""
 
-    TABLE_KEY: ClassVar[str] = "column of the annotation relation"
-    """Where a table-side binding key must be found."""
+    GRAIN_REMEDIES: ClassVar[str] = (
+        "An annotation never multiplies the frame's rows, and no in-query aggregation "
+        "exists. Bind on the table's grain key, restrict with a 'where' that selects one "
+        "row per instance, or aggregate the table to the binding before loading."
+    )
+    """The three V1 remedies closing every grain message."""
+
+    GRAIN_FINER_THAN_BINDING: ClassVar[str] = (
+        "Table %r is grained by %r (region key %r) but bound on %r; with %s, %d binding "
+        "value(s) repeat (e.g. %r). " + GRAIN_REMEDIES
+    )
+    """Message raised when the binding is not the declared grain and its values repeat."""
+
+    GRAIN_VIOLATED: ClassVar[str] = (
+        "Table %r declares grain %r (region key %r) but carries repeated %r with %s; %d "
+        "value(s) repeat (e.g. %r). " + GRAIN_REMEDIES
+    )
+    """Message raised when the binding is the declared grain and its values still repeat."""
 
 
 class InvalidDtypeError(SidusValueError):

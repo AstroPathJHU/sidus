@@ -1,14 +1,16 @@
 """Helper functions for testing sidus.
 
 Contains functions that setup specific use cases (`_translated_cs`, `_scaled_cs`), also
-set up to carry reusable assertions functions as needed, and carries deprecated functions
-which load data from disk (these are being phased out).
+set up to carry reusable assertions functions as needed (`assert_fills_match_outlines`,
+the `refuse_compute` dask scheduler, `label_values`, `computed_values`), and carries
+deprecated functions which load data from disk (these are being phased out).
 """
 
 from warnings import catch_warnings, simplefilter
 
 import awkward as ak
 import numpy as np
+import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection
 from spatialdata.transformations import Scale, set_transformation
@@ -21,6 +23,7 @@ from sidus import externals as ext
 from sidus import io
 from sidus.shared._constants import MODALITYCONST, SpatialDataCONST
 from sidus.utils._tables import rename_table_with_sampleid
+from sidus.utils._utils import _safe_compute
 
 
 def _translated_cs(image: DataArray, *, cs: str = "out", tx: float = 10.0, ty: float = -5.0):
@@ -53,6 +56,26 @@ def assert_fills_match_outlines(ax: Axes, n_outlines: int | None = None) -> None
     np.testing.assert_allclose(outline_colors, fill_colors)
     if n_outlines is not None:
         assert len(outline_colors) == n_outlines
+
+
+def refuse_compute(*_, **__):
+    """A dask scheduler that fails the test: nothing run under it may compute.
+
+    Use as ``dask.config.set(scheduler=refuse_compute)`` around code that must stay lazy.
+    """
+    msg = "a dask collection was computed"
+    raise AssertionError(msg)
+
+
+def label_values(series: pd.Series) -> list:
+    """A label column's values as plain objects, missing labels as ``None``."""
+    return series.astype(object).where(series.notna(), None).tolist()
+
+
+def computed_values(out):
+    """A result's computed values, as a list for a series, whichever frame type produced it."""
+    out = _safe_compute(out)
+    return out.tolist() if isinstance(out, pd.Series) else out
 
 
 def load_rna_sdata(sampleid, datafiles, *, with_attrs=True):

@@ -396,14 +396,15 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
         categorical absorbs a plain key of its categories' kind, and one string variant
         absorbs another -- except that integers widen to ``int64`` (nullable when either
         side is), and a dask categorical with unknown categories takes a string annotation
-        key's dtype, since its own kind cannot be checked without a compute; any other key
-        against unknown categories has no promotion.
+        key's dtype -- its categories' dtype for a categorical key -- since its own kind
+        cannot be checked without a compute; any other key against unknown categories has
+        no promotion.
         """
         if frame_dtype == other_dtype:
             return frame_dtype
         is_categorical = isinstance(frame_dtype, pd.CategoricalDtype)
         if is_categorical and UNKNOWN_CATEGORIES in frame_dtype.categories:
-            if not pd.api.types.is_string_dtype(other_dtype):
+            if cls._key_kind(other_dtype) != "string":
                 return None
             if isinstance(other_dtype, pd.CategoricalDtype):
                 return other_dtype.categories.dtype

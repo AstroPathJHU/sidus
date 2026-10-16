@@ -3,7 +3,6 @@
 import dask
 import dask.dataframe as dd
 import geopandas as gpd
-import numpy as np
 import pandas as pd
 import pytest
 from dask.dataframe.dask_expr._shuffle import Shuffle
@@ -13,74 +12,33 @@ from sidus.tools.query._expr import Column, Join, Select
 from sidus.tools.query._types import JoinType
 from sidus.tools.query.backends._spatial_frame import SpatialFrameEngine
 from sidus.tools.query.dsl import agg, alias, and_, col, not_, or_, select, where
-from tests._factories import CellPolygonConfig, PointsConfig, create_points, create_polygons
-
-SHARED_COLUMNS = {
-    "score": [0.1, 0.5, 0.9, 0.3, 0.7, 0.2],
-    "phenotype": ["CD8", "Tumor", "CD8", "Treg", "Tumor", "CD8"],
-    "immune": [True, False, True, True, False, True],
-    "count": np.array([1, 2, 3, 4, 5, 6], dtype="int32"),
-}
-"""Literal columns both frame fixtures carry, so expected values are shared."""
-
-CELL_IDS = [f"test_cell_{i}" for i in range(1, 7)]
-"""The cell ids: the GeoDataFrame's index and the dask frame's ``cell_id`` column."""
-
-
-@pytest.fixture
-def gdf():
-    """Six cell polygons indexed by ``cell_id`` with the shared literal columns."""
-    return create_polygons(CellPolygonConfig(count=6, cols=SHARED_COLUMNS))
-
-
-@pytest.fixture
-def ddf():
-    """Six points over two partitions with the shared literal columns and a ``cell_id`` column."""
-    return create_points(
-        PointsConfig(count=6, npartitions=2, cols={**SHARED_COLUMNS, "cell_id": CELL_IDS})
-    )
-
-
-@pytest.fixture(params=["gdf", "ddf"], ids=["geodataframe", "dask"])
-def frame(request):
-    """Either frame fixture; the two carry identical shared columns in the same row order."""
-    return request.getfixturevalue(request.param)
-
-
-def _values(out):
-    """The computed values of a result, whichever frame type produced it."""
-    out = out.compute() if isinstance(out, dd.Series | dd.DataFrame | dd.Scalar) else out
-    return out.tolist() if isinstance(out, pd.Series) else out
-
-
-class TestEngineConstruction:
-    """The engine pins the row axis."""
-
-    def test_the_axis_is_obs_when_the_engine_is_built(self, frame):
-        """A frame has rows only, so queries join on ``obs``."""
-        engine = SpatialFrameEngine(frame)
-        assert engine.axis == "obs"
-        assert engine.data is frame
-
-    def test_the_engine_raises_when_the_var_axis_is_asked_for(self, gdf):
-        """A frame has no ``var`` axis to query along."""
-        with pytest.raises(SidusValueError, match="rows only"):
-            SpatialFrameEngine(gdf, axis="var")
+from sidus.utils._utils import _safe_compute
+from tests._data import SpatialFrameTestData
+from tests._helpers_tests import computed_values, label_values, refuse_compute
 
 
 class TestColumnSelection:
     """Columns resolve to the frame's columns or its index, or fail naming why not."""
 
     def test_the_column_is_read_when_the_field_names_it(self, frame):
-        """A plain field reads the column with its values unchanged."""
-        out = SpatialFrameEngine(frame).execute(col("score"))
-        assert _values(out) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
+        """A plain field reads the column unchanged, and ``obs`` is the one table key accepted."""
+        engine = SpatialFrameEngine(frame)
+        expected = [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
+        assert computed_values(engine.execute(col("score"))) == expected
+        assert computed_values(engine.execute(col("score", table_key="obs"))) == expected
 
     def test_the_index_is_read_as_a_named_series_when_the_field_names_it(self, gdf):
         """A field equal to the index name reads the index, named by it."""
         out = SpatialFrameEngine(gdf).execute(col("cell_id"))
         assert out.name == "cell_id"
-        assert out.tolist() == CELL_IDS
+        assert out.tolist() == [
+            "test_cell_1",
+            "test_cell_2",
+            "test_cell_3",
+            "test_cell_4",
+            "test_cell_5",
+            "test_cell_6",
+        ]
 
     def test_the_column_wins_when_the_index_shares_its_name(self, gdf):
         """A column named like the index is read instead of the index."""
@@ -92,15 +50,11 @@ class TestColumnSelection:
         """An alias sets the output name wherever a label applies; values are unaffected."""
         engine = SpatialFrameEngine(frame)
         column = alias(col("score"), "s")
-        # compiled name
         assert engine.compile(column).label == "s"
-        # reads correct values
-        assert _values(engine.execute(column)) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
-        # lone labeled series
+        assert computed_values(engine.execute(column)) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
         out = engine.execute(select(column=column))
         assert out.name == "s"
-        assert _values(out) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
-        # frame column name
+        assert computed_values(out) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
         out = engine.execute(select(column=[column, col("count")]))
         assert list(out.columns) == ["s", "count"]
 
@@ -110,9 +64,7 @@ class TestColumnSelection:
             pytest.param("score", {"layer_name": "raw"}, "layer_name='raw'", id="layer-name"),
             pytest.param("score", {"id_column": "gene"}, "id_column='gene'", id="id-column"),
             pytest.param("score", {"table_key": "obsm"}, "table_key='obsm'", id="table-key"),
-            pytest.param(
-                "score", {"table_name": "t"}, "addressed at the table 't'", id="table"
-            ),
+            pytest.param("score", {"table_name": "t"}, "at the table 't'", id="table"),
             pytest.param("missing", {}, "could not be found", id="unknown-field"),
         ],
     )
@@ -122,11 +74,6 @@ class TestColumnSelection:
         """A table-addressed column, an AnnData-only facet, or an unknown field raises."""
         with pytest.raises(CompileError, match=match):
             SpatialFrameEngine(frame).compile(col(field, **facet))
-
-    def test_the_column_compiles_when_its_table_key_is_the_row_axis(self, frame):
-        """``obs`` names the frame's row axis, so it is the one accepted table key."""
-        out = SpatialFrameEngine(frame).execute(col("score", table_key="obs"))
-        assert _values(out) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
 
 
 class TestWhereEvaluation:
@@ -170,23 +117,17 @@ class TestWhereEvaluation:
     ):
         """Every operator, and the no-op, produces the mask its name promises."""
         out = SpatialFrameEngine(frame).execute(where(field, value, operator))
-        assert _values(out) == expected
+        assert computed_values(out) == expected
 
     def test_the_right_side_is_evaluated_when_it_is_an_expression(self, frame):
         """A column compared against another expression compares the two reads row-wise."""
         out = SpatialFrameEngine(frame).execute(where(col("count"), col("count"), ">="))
-        assert _values(out) == [True, True, True, True, True, True]
+        assert computed_values(out) == [True, True, True, True, True, True]
 
     def test_the_filter_is_refused_when_it_addresses_the_geometry_column(self, gdf):
         """A spatial predicate is not compiled; the message names the handler's bbox path."""
         with pytest.raises(CompileError, match=r"geometry column 'geometry'.*'bbox'"):
             SpatialFrameEngine(gdf).compile(where("geometry", None))
-
-    def test_the_geometry_passes_through_when_it_is_projected(self, gdf):
-        """Geometry is data to a projection; the geometries come back untouched."""
-        out = SpatialFrameEngine(gdf).execute(select(column=["geometry", "score"]))
-        assert list(out.columns) == ["geometry", "score"]
-        assert out["geometry"].tolist() == gdf["geometry"].tolist()
 
 
 class TestLogicalEvaluation:
@@ -202,12 +143,12 @@ class TestLogicalEvaluation:
     def test_the_masks_combine_when_a_connective_is_applied(self, frame, combine, expected):
         """``and`` keeps rows both predicates select; ``or`` rows either selects."""
         predicate = combine(where("phenotype", "CD8"), where("score", 0.5, "<"))
-        assert _values(SpatialFrameEngine(frame).execute(predicate)) == expected
+        assert computed_values(SpatialFrameEngine(frame).execute(predicate)) == expected
 
     def test_the_mask_inverts_when_negated(self, frame):
         """``not`` inverts its one operand."""
         out = SpatialFrameEngine(frame).execute(not_(where("phenotype", "CD8")))
-        assert _values(out) == [False, True, False, True, True, False]
+        assert computed_values(out) == [False, True, False, True, True, False]
 
 
 class TestAggEvaluation:
@@ -215,35 +156,38 @@ class TestAggEvaluation:
 
     @pytest.mark.parametrize(
         ("field", "operator", "expected"),
-        [("score", "mean", 0.45), ("immune", "any", True), ("immune", "all", False)],
+        [
+            pytest.param("score", "mean", 0.45, id="mean"),
+            pytest.param("immune", "any", True, id="any"),
+            pytest.param("immune", "all", False, id="all"),
+        ],
     )
     def test_the_column_collapses_to_a_scalar_when_a_reduction_is_applied(
         self, frame, field, operator, expected
     ):
         """A reduction collapses the one axis there is, so the artifact has no axis."""
         compiled = SpatialFrameEngine(frame).compile(agg(field, operator))
-        assert _values(compiled(frame)) == pytest.approx(expected)
+        assert computed_values(compiled(frame)) == pytest.approx(expected)
         assert (compiled.return_type, compiled.axis) == ("scalar", None)
 
     def test_the_scalar_broadcasts_when_a_column_is_compared_against_it(self, frame):
         """A reduction on the right of a comparison applies to every row."""
         predicate = where(col("score"), agg("score", "mean"), ">")
         out = SpatialFrameEngine(frame).execute(predicate)
-        assert _values(out) == [False, True, True, False, True, False]
+        assert computed_values(out) == [False, True, True, False, True, False]
 
     def test_the_scalar_broadcasts_when_projected_beside_a_column(self, frame):
         """A mixed projection carries the reduction on every row of the column."""
         plan = select(column=[col("count"), alias(agg("score", "mean"), "mean_score")])
         out = SpatialFrameEngine(frame).execute(plan)
         assert list(out.columns) == ["count", "mean_score"]
-        assert _values(out["count"]) == [1, 2, 3, 4, 5, 6]
-        assert _values(out["mean_score"]) == pytest.approx([0.45] * 6)
+        assert computed_values(out["count"]) == [1, 2, 3, 4, 5, 6]
+        assert computed_values(out["mean_score"]) == pytest.approx([0.45] * 6)
 
     def test_the_reductions_project_as_one_row_when_every_column_is_scalar(self, frame):
         """A projection of only reductions is one row, never a broadcast column."""
         plan = select(column=[agg("score", "mean"), alias(agg("immune", "any"), "has_immune")])
-        out = SpatialFrameEngine(frame).execute(plan)
-        out = out.compute() if isinstance(out, dd.DataFrame) else out
+        out = _safe_compute(SpatialFrameEngine(frame).execute(plan))
         assert list(out.columns) == ["score", "has_immune"]
         assert out.shape == (1, 2)
         assert out["score"].iloc[0] == pytest.approx(0.45)
@@ -251,14 +195,12 @@ class TestAggEvaluation:
 
     def test_the_return_type_stays_scalar_when_two_reductions_are_compared(self, frame):
         """Comparing two scalar reductions returns a scalar, not a mask."""
+        engine = SpatialFrameEngine(frame)
         predicate = where(agg("score", "mean"), agg("count", "mean"), "<")
-        compiled = SpatialFrameEngine(frame).compile(predicate)
+        compiled = engine.compile(predicate)
         assert compiled.return_type == "scalar"
-        assert bool(_values(compiled(frame))) is True
-        assert (
-            SpatialFrameEngine(frame).compile(and_(predicate, predicate)).return_type
-            == "scalar"
-        )
+        assert bool(computed_values(compiled(frame))) is True
+        assert engine.compile(and_(predicate, predicate)).return_type == "scalar"
 
     def test_the_predicate_is_refused_as_a_mask_when_it_is_scalar(self, frame):
         """A scalar comparison cannot filter a projection or be returned as a mask."""
@@ -281,18 +223,27 @@ class TestSelectEvaluation:
         out = SpatialFrameEngine(frame).select_data(select(where=where("phenotype", "CD8")))
         assert type(out) is type(frame)
         assert list(out.columns) == list(frame.columns)
-        assert _values(out["score"]) == [0.1, 0.9, 0.2]
+        assert computed_values(out["score"]) == [0.1, 0.9, 0.2]
 
-    def test_the_projection_is_filtered_when_the_plan_carries_both(self, frame):
-        """A projected column is read from the selected rows."""
+    def test_the_projection_reads_the_selected_rows_when_the_plan_filters(self, frame):
+        """The filter selects rows before the projection, after any ``mask`` restriction."""
+        engine = SpatialFrameEngine(frame)
         plan = select(column="score", where=where("phenotype", "CD8"))
-        assert _values(SpatialFrameEngine(frame).execute(plan)) == [0.1, 0.9, 0.2]
+        assert computed_values(engine.execute(plan)) == [0.1, 0.9, 0.2]
+        restricted = engine.select_data(plan, mask=frame["score"] > 0.15)
+        assert computed_values(restricted) == [0.9, 0.2]
+
+    def test_the_geometry_passes_through_when_it_is_projected(self, gdf):
+        """Geometry is data to a projection; the geometries come back untouched."""
+        out = SpatialFrameEngine(gdf).execute(select(column=["geometry", "score"]))
+        assert list(out.columns) == ["geometry", "score"]
+        assert out["geometry"].tolist() == gdf["geometry"].tolist()
 
     def test_the_reduction_summarizes_the_selected_rows_when_filtered(self, frame):
         """The filter applies before a projected reduction, so it reduces the selection."""
         plan = select(column=agg("score", "mean"), where=where("phenotype", "CD8"))
         out = SpatialFrameEngine(frame).execute(plan)
-        assert _values(out) == pytest.approx(0.4)
+        assert computed_values(out) == pytest.approx(0.4)
 
     def test_the_select_is_refused_when_it_groups(self, frame):
         """``groupby`` is accepted by the IR but has no frame lowering."""
@@ -304,18 +255,27 @@ class TestSelectEvaluation:
         engine = SpatialFrameEngine(frame)
         assert engine.select_masks(select(column="score")) is None
         mask = engine.select_masks(select(column="score", where=where("phenotype", "CD8")))
-        assert _values(mask) == [True, False, True, False, False, True]
-
-    def test_the_mask_restricts_the_full_frame_when_given_beside_a_filter(self, frame):
-        """``mask`` is aligned to the frame's rows and applies before the plan's filter."""
-        plan = select(column="score", where=where("phenotype", "CD8"))
-        out = SpatialFrameEngine(frame).select_data(plan, mask=frame["score"] > 0.15)
-        assert _values(out) == [0.9, 0.2]
+        assert computed_values(mask) == [True, False, True, False, False, True]
 
     def test_the_plan_is_returned_unchanged_when_a_sampleid_is_given(self, frame):
         """Sample restriction is the annotation side's; the frame plan passes through."""
         plan = select(column="score", where=where("phenotype", "CD8"))
         assert SpatialFrameEngine(frame).on_sampleid(plan, "test") is plan
+
+
+class TestEngineConstruction:
+    """The engine pins the row axis."""
+
+    def test_the_axis_is_obs_when_the_engine_is_built(self, frame):
+        """A frame has rows only, so queries join on ``obs``."""
+        engine = SpatialFrameEngine(frame)
+        assert engine.axis == "obs"
+        assert engine.data is frame
+
+    def test_the_engine_is_refused_when_it_is_built_over_the_var_axis(self, gdf):
+        """A frame has no ``var`` axis to query along."""
+        with pytest.raises(SidusValueError, match="rows only"):
+            SpatialFrameEngine(gdf, axis="var")
 
 
 class TestEngineRefusesJoinedPlans:
@@ -335,36 +295,26 @@ class TestEngineRefusesJoinedPlans:
             getattr(SpatialFrameEngine(gdf), name)(plan)
 
 
-def _refuse_compute(*_, **__):
-    """A dask scheduler that fails the test: nothing on the frame side may compute."""
-    msg = "the frame was computed"
-    raise AssertionError(msg)
-
-
-def _annotation(key="cell_id", keys=None, **labels):
-    """An annotation relation keyed by three cells, carrying ``labels`` beside the key."""
-    keys = CELL_IDS[:3] if keys is None else keys
-    return pd.DataFrame({key: keys, **labels})
-
-
 class TestMergeSemantics:
     """Annotation labels merge onto the frame column-to-column."""
 
     def test_the_keys_merge_into_one_column_when_their_names_match(self, frame):
         """An inner merge keeps matched rows in frame order, one key column, and the labels last."""
-        other = _annotation(label=["a", "b", "c"])
+        cells = SpatialFrameTestData.CELL_IDS[:3]
+        other = pd.DataFrame({"cell_id": cells, "label": ["a", "b", "c"]})
         out = SpatialFrameEngine(frame).merge(other, "cell_id", "cell_id", "inner")
         assert type(out) is type(frame)
         assert list(out.columns).count("cell_id") == 1
         assert list(out.columns)[-1] == "label"
-        assert _values(out["label"]) == ["a", "b", "c"]
-        assert _values(out["score"]) == [0.1, 0.5, 0.9]
+        assert computed_values(out["label"]) == ["a", "b", "c"]
+        assert computed_values(out["score"]) == [0.1, 0.5, 0.9]
 
     def test_the_index_is_promoted_to_a_column_when_left_on_names_it(self, gdf):
         """The frame's named index becomes its first column and the result is re-indexed."""
-        out = SpatialFrameEngine(gdf).merge(
-            _annotation(label=[1, 2, 3]), "cell_id", "cell_id", "inner"
+        other = pd.DataFrame(
+            {"cell_id": SpatialFrameTestData.CELL_IDS[:3], "label": [1, 2, 3]}
         )
+        out = SpatialFrameEngine(gdf).merge(other, "cell_id", "cell_id", "inner")
         assert isinstance(out, gpd.GeoDataFrame)
         assert list(out.columns) == [
             "cell_id",
@@ -378,27 +328,30 @@ class TestMergeSemantics:
             "label",
         ]
         assert out.index.tolist() == [0, 1, 2]
-        assert out["cell_id"].tolist() == CELL_IDS[:3]
+        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
 
     def test_both_keys_are_kept_when_their_names_differ(self, frame):
         """A differing annotation key name comes back as its own column before the labels."""
-        other = _annotation(key="cid", label=["a", "b", "c"])
+        cells = SpatialFrameTestData.CELL_IDS[:3]
+        other = pd.DataFrame({"cid": cells, "label": ["a", "b", "c"]})
         out = SpatialFrameEngine(frame).merge(other, "cell_id", "cid", "inner")
         assert list(out.columns)[-2:] == ["cid", "label"]
-        assert _values(out["cid"]) == _values(out["cell_id"]) == CELL_IDS[:3]
+        assert computed_values(out["cid"]) == ["test_cell_1", "test_cell_2", "test_cell_3"]
+        assert computed_values(out["cell_id"]) == ["test_cell_1", "test_cell_2", "test_cell_3"]
 
     def test_the_annotation_wins_when_a_label_collides_with_a_frame_column(self, frame):
         """A frame column the relation also carries is replaced, never suffixed."""
-        other = _annotation(score=[10.0, 20.0, 30.0])
+        cells = SpatialFrameTestData.CELL_IDS[:3]
+        other = pd.DataFrame({"cell_id": cells, "score": [10.0, 20.0, 30.0]})
         out = SpatialFrameEngine(frame).merge(other, "cell_id", "cell_id", "inner")
         assert list(out.columns).count("score") == 1
-        assert _values(out["score"]) == [10.0, 20.0, 30.0]
+        assert computed_values(out["score"]) == [10.0, 20.0, 30.0]
 
     def test_every_frame_row_is_kept_when_the_frame_key_repeats(self, frame):
         """A many-to-one merge labels each repeated frame key from its one annotation row."""
         other = pd.DataFrame({"phenotype": ["CD8", "Tumor", "Treg"], "label": ["t", "n", "r"]})
         out = SpatialFrameEngine(frame).merge(other, "phenotype", "phenotype", "inner")
-        assert _values(out["label"]) == ["t", "n", "t", "r", "n", "t"]
+        assert computed_values(out["label"]) == ["t", "n", "t", "r", "n", "t"]
 
     def test_a_compound_key_merges_when_the_keys_are_given_as_pairs(self, frame):
         """A pair of keys on each side binds row-wise on both."""
@@ -412,69 +365,73 @@ class TestMergeSemantics:
         out = SpatialFrameEngine(frame).merge(
             other, ("sampleid", "phenotype"), ("sampleid", "phenotype"), "inner"
         )
-        assert _values(out["label"]) == [1, 2, 1, 2, 1]
-        assert _values(out["score"]) == [0.1, 0.5, 0.9, 0.7, 0.2]
+        assert computed_values(out["label"]) == [1, 2, 1, 2, 1]
+        assert computed_values(out["score"]) == [0.1, 0.5, 0.9, 0.7, 0.2]
 
     def test_unmatched_rows_keep_missing_labels_when_the_policy_is_left(self, frame):
         """A left merge keeps every frame row; unmatched rows carry a missing label."""
-        other = _annotation(label=[1.0, 2.0, 3.0])
+        cells = SpatialFrameTestData.CELL_IDS[:3]
+        other = pd.DataFrame({"cell_id": cells, "label": [1.0, 2.0, 3.0]})
         out = SpatialFrameEngine(frame).merge(other, "cell_id", "cell_id", JoinType.LEFT)
-        labels = _values(out["label"])
-        assert labels[:3] == [1.0, 2.0, 3.0]
-        assert all(np.isnan(label) for label in labels[3:])
-        assert _values(out["score"]) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
+        labels = label_values(_safe_compute(out["label"]))
+        assert labels == [1.0, 2.0, 3.0, None, None, None]
+        assert computed_values(out["score"]) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
 
     def test_the_given_frame_is_merged_when_data_is_passed(self, frame):
         """``data`` replaces the engine's frame, so a filtered sub-plan result is what merges."""
         engine = SpatialFrameEngine(frame)
         filtered = engine.select_data(select(where=where("phenotype", "CD8")))
-        other = _annotation(keys=CELL_IDS, label=[1, 2, 3, 4, 5, 6])
+        other = pd.DataFrame(
+            {"cell_id": SpatialFrameTestData.CELL_IDS, "label": [1, 2, 3, 4, 5, 6]}
+        )
         out = engine.merge(other, "cell_id", "cell_id", "inner", data=filtered)
-        assert _values(out["label"]) == [1, 3, 6]
+        assert computed_values(out["label"]) == [1, 3, 6]
 
 
 class TestMergeKeyPromotion:
     """Key dtypes are promoted to a common dtype, or the pair is refused."""
 
     @pytest.mark.parametrize(
-        ("key", "frame_dtype", "other_dtype", "values", "expected", "expected_labels"),
+        ("frame_dtype", "other_dtype", "expected"),
         [
-            ("count", "int32", "int64", [2, 4], "int64", ["a", "b"]),
-            ("count", "int64", "int32", [2, 4], "int64", ["a", "b"]),
-            ("count", "Int64", "int64", [2, 4], "Int64", ["a", "b"]),
-            ("count", "int64", "Int64", [2, 4], "Int64", ["a", "b"]),
-            ("phenotype", "object", "str", ["CD8", "Treg"], "object", ["a", "a", "b", "a"]),
-            ("phenotype", "str", "object", ["CD8", "Treg"], "str", ["a", "a", "b", "a"]),
-            (
-                "phenotype",
-                "category",
-                "str",
-                ["CD8", "Treg"],
-                "category",
-                ["a", "a", "b", "a"],
-            ),
-            ("phenotype", "str", "category", ["CD8", "Treg"], "str", ["a", "a", "b", "a"]),
-        ],
-        ids=[
-            "int32-widens-to-int64",
-            "int64-absorbs-int32",
-            "nullable-int64-stays-nullable",
-            "int64-widens-to-nullable",
-            "object-absorbs-str",
-            "str-absorbs-object",
-            "known-categorical-absorbs-str",
-            "str-absorbs-categorical",
+            pytest.param("int32", "int64", "int64", id="int32-widens-to-int64"),
+            pytest.param("int64", "int32", "int64", id="int64-absorbs-int32"),
+            pytest.param("Int64", "int64", "Int64", id="nullable-int64-stays-nullable"),
+            pytest.param("int64", "Int64", "Int64", id="int64-widens-to-nullable"),
         ],
     )
-    def test_both_keys_take_the_common_dtype_when_one_exists(
-        self, gdf, key, frame_dtype, other_dtype, values, expected, expected_labels
+    def test_both_keys_widen_to_int64_when_the_keys_are_integers(
+        self, gdf, frame_dtype, other_dtype, expected
     ):
-        """Integers widen to ``int64``; otherwise the frame's dtype absorbs the annotation's."""
-        gdf = gdf.astype({key: frame_dtype})
-        other = pd.DataFrame({key: values, "label": ["a", "b"]}).astype({key: other_dtype})
-        out = SpatialFrameEngine(gdf).merge(other, key, key, "inner")
-        assert out[key].dtype == expected
-        assert out["label"].tolist() == expected_labels
+        """Integer keys meet at ``int64``, nullable when either side is."""
+        gdf = gdf.astype({"count": frame_dtype})
+        other = pd.DataFrame({"count": [2, 4], "label": ["a", "b"]})
+        out = SpatialFrameEngine(gdf).merge(
+            other.astype({"count": other_dtype}), "count", "count", "inner"
+        )
+        assert out["count"].dtype == expected
+        assert out["label"].tolist() == ["a", "b"]
+
+    @pytest.mark.parametrize(
+        ("frame_dtype", "other_dtype", "expected"),
+        [
+            pytest.param("object", "str", "object", id="object-absorbs-str"),
+            pytest.param("str", "object", "str", id="str-absorbs-object"),
+            pytest.param("category", "str", "category", id="known-categorical-absorbs-str"),
+            pytest.param("str", "category", "str", id="str-absorbs-categorical"),
+        ],
+    )
+    def test_the_frames_dtype_absorbs_the_annotations_when_the_keys_are_strings(
+        self, gdf, frame_dtype, other_dtype, expected
+    ):
+        """A string-kind frame key keeps its dtype and casts the annotation key to it."""
+        gdf = gdf.astype({"phenotype": frame_dtype})
+        other = pd.DataFrame({"phenotype": ["CD8", "Treg"], "label": ["a", "b"]})
+        out = SpatialFrameEngine(gdf).merge(
+            other.astype({"phenotype": other_dtype}), "phenotype", "phenotype", "inner"
+        )
+        assert out["phenotype"].dtype == expected
+        assert out["label"].tolist() == ["a", "a", "b", "a"]
 
     @pytest.mark.parametrize(
         ("how", "expected_scores"),
@@ -505,20 +462,25 @@ class TestMergeKeyPromotion:
         out = SpatialFrameEngine(ddf).merge(other, "phenotype", "phenotype", "inner")
         assert out.dtypes["phenotype"] == dtype
         assert out.compute()["phenotype"].dtype == dtype
-        assert _values(out["label"]) == ["a", "a", "b", "a"]
+        assert computed_values(out["label"]) == ["a", "a", "b", "a"]
 
+    @pytest.mark.parametrize(
+        "other_dtype",
+        [pytest.param("str", id="str"), pytest.param("category", id="string-categorical")],
+    )
     def test_the_frame_key_takes_the_annotations_dtype_when_its_categories_are_unknown(
-        self, ddf
+        self, ddf, other_dtype
     ):
         """An unknown dask categorical cannot be matched without a compute; it is cast per chunk."""
         ddf = ddf.assign(phenotype=ddf["phenotype"].astype("category"))
         assert not ddf["phenotype"].cat.known
         other = pd.DataFrame({"phenotype": ["CD8", "Treg"], "label": ["a", "b"]})
-        with dask.config.set(scheduler=_refuse_compute):
+        other = other.astype({"phenotype": other_dtype})
+        with dask.config.set(scheduler=refuse_compute):
             out = SpatialFrameEngine(ddf).merge(other, "phenotype", "phenotype", "inner")
         assert out.dtypes["phenotype"] == "str"
         assert out.compute()["phenotype"].dtype == "str"
-        assert _values(out["label"]) == ["a", "a", "b", "a"]
+        assert computed_values(out["label"]) == ["a", "a", "b", "a"]
 
     @pytest.mark.parametrize(
         ("key", "frame_dtype", "values"),
@@ -554,8 +516,9 @@ class TestDaskExecution:
 
     def test_the_merge_is_lazy_and_shuffle_free_when_the_frame_is_dask(self, ddf):
         """The merged graph has no shuffle, keeps the partition count, and clears divisions."""
-        other = _annotation(label=["a", "b", "c"])
-        with dask.config.set(scheduler=_refuse_compute):
+        cells = SpatialFrameTestData.CELL_IDS[:3]
+        other = pd.DataFrame({"cell_id": cells, "label": ["a", "b", "c"]})
+        with dask.config.set(scheduler=refuse_compute):
             out = SpatialFrameEngine(ddf).merge(other, "cell_id", "cell_id", "inner")
         assert isinstance(out, dd.DataFrame)
         assert out.npartitions == ddf.npartitions == 2
@@ -570,7 +533,9 @@ class TestDaskExecution:
         self, ddf, how, expected
     ):
         """Unmatched ``left`` rows make an integer label float; the meta says so up front."""
-        other = _annotation(label=[1, 2, 3])
+        other = pd.DataFrame(
+            {"cell_id": SpatialFrameTestData.CELL_IDS[:3], "label": [1, 2, 3]}
+        )
         out = SpatialFrameEngine(ddf).merge(other, "cell_id", "cell_id", how)
         assert out.dtypes["label"] == expected
         assert out.compute()["label"].dtype == expected
@@ -579,7 +544,7 @@ class TestDaskExecution:
         """Every read comes back as a dask collection without triggering a compute."""
         engine = SpatialFrameEngine(ddf)
         plan = select(column=["score", "phenotype"], where=where("phenotype", "CD8"))
-        with dask.config.set(scheduler=_refuse_compute):
+        with dask.config.set(scheduler=refuse_compute):
             mask = engine.select_masks(plan)
             projected = engine.select_data(plan)
             filtered = engine.select_data(select(where=where("phenotype", "CD8")))

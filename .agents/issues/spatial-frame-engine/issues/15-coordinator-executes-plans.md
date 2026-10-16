@@ -87,3 +87,11 @@ a projection aliased to `right_on` is the key by declaration (literal skip rule,
 in the spec). Not taken: moving the message formats onto `QueryCoordinationError` (the
 spec puts them on the coordinator); bundling the split sub-plan into a type (private,
 three call sites).
+
+2026-10-16, decided with Ben: the annotation-side `KEY_MISSING` check is removed as dead
+code. Every `right_on` name is either projected into the annotation sub-plan by the
+coordinator or already an output label, and engines name relation columns by label, so the
+check could only fire for an engine breaking that contract; its renaming-engine test went
+with it. `KEY_MISSING` now names the frame alone (`FRAME_KEY` and `TABLE_KEY` removed) and
+is pinned by
+`TestCoordinationErrors::test_the_plan_is_refused_before_any_compute_when_the_frame_lacks_the_binding_key`.

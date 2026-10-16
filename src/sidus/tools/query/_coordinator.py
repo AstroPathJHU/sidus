@@ -4,13 +4,15 @@ Engines only ever see join-free sub-plans; the coordinator is the one layer that
 both relations. It splits a joined plan by side, runs each sub-plan on its own engine,
 and has the spatial frame engine merge the annotation relation onto the filtered frame
 (ADR 0009). A join reaching it is accepted on its structure alone, whoever built it, and
-is checked against the live relations at execution (ADR 0007).
+is checked against the live relations at execution (ADR 0007), where the grain rule holds:
+the annotation relation it merges carries one row per binding (ADR 0010).
 """
 
 from typing import Any
 
 import dask.dataframe as dd
 import pandas as pd
+from spatialdata.models import get_table_keys
 
 from sidus.logging.exceptions import QueryCoordinationError
 from sidus.tools.query._expr import Alias, Column, Expr, Join, Logical, Predicate, Select
@@ -43,8 +45,23 @@ class QueryCoordinator:
     filter restricts the annotation before the merge, so under ``left`` a row whose
     annotation it excludes keeps missing labels, like a row with no annotation.
 
+    The grain rule (ADR 0010): annotating never multiplies the frame's rows, so a labeled
+    annotation relation must carry one row per binding -- the ``right_on`` column(s), as a
+    tuple for a compound binding -- after the sample restriction and the table-side
+    filter, under ``inner`` and ``left`` alike. A repeat raises before the merge, naming
+    the table's declared grain against the binding, the sample restriction, the
+    repeated-key count, an example key, and the remedies. Rows with a null in any binding
+    component are dropped first, since a null names no instance; frame-side null keys are
+    left to the merge, where they drop under ``inner`` and keep missing labels under
+    ``left``. A where-only annotation side is deduplicated: a semi-join attaches no labels,
+    so a frame row matches when any of its sub-instances does. A table-side column
+    asserting an ``instance_key`` is verified against the table's declared keys at entry:
+    a ``str`` must be the declared instance key and a pair the declared
+    ``(region_key, instance_key)``.
+
     A dask frame stays lazy: nothing on the frame side is computed, and binding keys are
-    checked against the frame's metadata only.
+    checked against the frame's metadata only. A dask annotation relation is computed
+    once, so the merge receives a pandas relation.
 
     Args:
         frame_engine: The engine owning the spatial frame. A joined plan needs one that
@@ -121,16 +138,15 @@ class QueryCoordinator:
         return expr.label if isinstance(expr, Alias) else expr.field or expr.column_key
 
     @classmethod
-    def _require_keys(cls, keys: list[str], present: list[Any], relation: str) -> None:
-        """Check every binding key is among a relation's ``present`` names.
+    def _require_keys(cls, keys: list[str], present: list[Any]) -> None:
+        """Check every frame-side binding key is among the frame's ``present`` names.
 
         Raises:
             QueryCoordinationError: If a key is missing.
         """
         if key := [k for k in keys if k not in present]:
             raise QueryCoordinationError(
-                QueryCoordinationError.KEY_MISSING,
-                (key if len(key) > 1 else key[0], relation, present),
+                QueryCoordinationError.KEY_MISSING, (key if len(key) > 1 else key[0], present)
             )
 
     def _validate_join(self, join: Join) -> str:
@@ -180,6 +196,31 @@ class QueryCoordinator:
             )
             raise QueryCoordinationError(QueryCoordinationError.SIDE_CONTRACT, (reason,))
 
+    def _declared_keys(self) -> tuple[str, str]:
+        """The annotation table's declared region key and instance key, read live."""
+        _, region_key, instance_key = get_table_keys(self.table_engine.data)
+        return region_key, instance_key
+
+    def _verify_grain_assertions(self, table_name: str, exprs: tuple[Expr, ...]) -> None:
+        """Verify the table-side ``instance_key`` assertions against the declared keys.
+
+        Raises:
+            QueryCoordinationError: If a ``str`` assertion is not the declared instance key,
+                or a pair is not the declared ``(region_key, instance_key)``.
+        """
+        asserting = [
+            column for expr in exprs for column in walk_filtered(expr, Column, "instance_key")
+        ]
+        if not asserting:
+            return
+        region_key, instance_key = self._declared_keys()
+        for column in asserting:
+            if column.instance_key not in (instance_key, (region_key, instance_key)):
+                raise QueryCoordinationError(
+                    QueryCoordinationError.INSTANCE_KEY_MISMATCH,
+                    (column.field, column.instance_key, table_name, instance_key, region_key),
+                )
+
     def _filtered_frame(
         self, columns: tuple[Expr, ...], where: Predicate | None, sampleid: str | None
     ) -> pd.DataFrame | dd.DataFrame:
@@ -190,6 +231,52 @@ class QueryCoordinator:
             self.frame_engine.on_sampleid(Select(where=where), sampleid)
         )
 
+    def _check_grain(
+        self,
+        relation: pd.DataFrame,
+        right_on: str | tuple[str, str],
+        table_name: str,
+        sample: str | None,
+    ) -> None:
+        """Check the labeled relation carries one row per binding (the grain rule).
+
+        ``sample`` is the sample the table engine restricted the relation to, or ``None``.
+
+        Raises:
+            QueryCoordinationError: If a binding value repeats -- ``GRAIN_VIOLATED`` when
+                the binding is the table's declared grain, ``GRAIN_FINER_THAN_BINDING``
+                otherwise -- naming the table, its declared keys, the binding, the sample
+                restriction, the repeated-key count, and one example key.
+        """
+        binding = _as_list(right_on)
+        repeated = relation.loc[relation.duplicated(subset=binding), binding].drop_duplicates()
+        if repeated.empty:
+            return
+        region_key, instance_key = self._declared_keys()
+        grain = instance_key if isinstance(right_on, str) else (region_key, instance_key)
+        case = (
+            QueryCoordinationError.GRAIN_VIOLATED
+            if right_on == grain
+            else QueryCoordinationError.GRAIN_FINER_THAN_BINDING
+        )
+        first = next(repeated.itertuples(index=False, name=None))
+        example = first[0] if len(first) == 1 else first
+        restriction = (
+            "no sample restriction" if sample is None else f"restriction to sample {sample!r}"
+        )
+        raise QueryCoordinationError(
+            case,
+            (
+                table_name,
+                instance_key,
+                region_key,
+                right_on,
+                restriction,
+                len(repeated),
+                example,
+            ),
+        )
+
     def _annotation_relation(
         self,
         join: Join,
@@ -198,22 +285,34 @@ class QueryCoordinator:
         where: Predicate | None,
         sampleid: str | None,
     ) -> pd.DataFrame:
-        """Run the annotation sub-plan, binding key first, and return it as a relation."""
+        """Run the annotation sub-plan, binding key first, and return a relation unique on it.
+
+        A dask relation is computed once here, so the null drop, the check, and the frame
+        engine's ``merge`` all read pandas. Rows with a null in any binding component are
+        dropped: a null names no instance. A where-only relation is then deduplicated, since
+        a semi-join attaches no labels, and a labeled relation is checked for one row per
+        binding; its message names the sample only when ``on_sampleid`` restricted the
+        relation to it.
+        """
         labels = [self._output_label(column) for column in columns]
         keys = [key for key in _as_list(join.right_on) if key not in labels]
         subplan = Select(
             column=(*(Column(field=key, table_name=table_name) for key in keys), *columns),
             where=where,
         )
-        values = self.table_engine.select_data(
-            self.table_engine.on_sampleid(subplan, sampleid)
-        )
+        restricted = self.table_engine.on_sampleid(subplan, sampleid)
+        values = self.table_engine.select_data(restricted)
+        if isinstance(values, dd.DataFrame | dd.Series):
+            values = values.compute()
         if not isinstance(values, pd.DataFrame):
             values = pd.DataFrame({join.right_on: values})
-        self._require_keys(
-            _as_list(join.right_on), list(values.columns), QueryCoordinationError.TABLE_KEY
-        )
-        return values
+        binding = _as_list(join.right_on)
+        relation = values.dropna(subset=binding)
+        if not columns:
+            return relation.drop_duplicates(subset=binding)
+        sample = sampleid if restricted != subplan else None
+        self._check_grain(relation, join.right_on, table_name, sample)
+        return relation
 
     def execute(
         self, plan: Select, sampleid: str | None = None
@@ -234,7 +333,9 @@ class QueryCoordinator:
                 including a column addressed at a table in a plan without a join.
             QueryCoordinationError: If the join is partial or breaks the side contract, a
                 predicate or projection reads both relations, the engines cannot execute
-                a join, or a binding key is missing from its relation.
+                a join, a frame-side binding key is missing from the frame, an asserted
+                ``instance_key`` is not the table's declared grain, or a labeled
+                annotation relation repeats a binding value (the grain rule).
         """
         if plan.join is None:
             return self._filtered_frame(plan.column, plan.where, sampleid)
@@ -244,13 +345,14 @@ class QueryCoordinator:
         frame_columns, table_columns = self._split(plan.column)
         frame_conjuncts, table_conjuncts = self._split(self._conjuncts(plan.where))
         self._require_table(table_name, (*table_columns, *table_conjuncts))
+        self._verify_grain_assertions(
+            table_name, (*table_columns, *table_conjuncts, plan.join.right)
+        )
         #
         frame_where, table_where = map(Logical.safe_join, (frame_conjuncts, table_conjuncts))
         frame = self._filtered_frame((*frame_columns, plan.join.left), frame_where, sampleid)
         present = [*frame.columns, frame.index.name]
-        self._require_keys(
-            _as_list(plan.join.left_on), present, QueryCoordinationError.FRAME_KEY
-        )
+        self._require_keys(_as_list(plan.join.left_on), present)
         #
         relation = self._annotation_relation(
             plan.join, table_name, table_columns, table_where, sampleid

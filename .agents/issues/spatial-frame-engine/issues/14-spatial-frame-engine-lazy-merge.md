@@ -100,3 +100,12 @@ and `select_data`'s `mask=` applies to the whole frame before the plan runs
 `merge`'s signature is checked against `SupportsMerge` in `test__base.py`. Not taken, by
 the spec's grain-rule decision: `validate="many_to_one"` inside the chunk, since the
 coordinator enforces annotation-key uniqueness eagerly and the chunk never validates.
+
+2026-10-16, decided with Ben: a string categorical annotation key against an unknown dask
+categorical was refused, though the promotion branch meant to accept it. On pandas 3
+`is_string_dtype` is false for every categorical, so the guard returned before the
+categorical branch ran. The guard now reads the key's kind through `_key_kind`, which looks
+through a categorical to its categories, and the key binds with its categories' dtype
+(`TestMergeKeyPromotion::test_the_frame_key_takes_the_annotations_dtype_when_its_categories_are_unknown[string-categorical]`).
+The module was consolidated in the same pass; the `mask=` pin above now lives in
+`TestSelectEvaluation::test_the_projection_reads_the_selected_rows_when_the_plan_filters`.
