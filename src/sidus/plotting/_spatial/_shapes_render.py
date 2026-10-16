@@ -58,6 +58,7 @@ from sidus.utils._spatial import (
     bbox_from_shapes_model,
 )
 from sidus.utils._utils import (
+    _as_list,
     _get_index_name,
     _is_discrete,
     _safe_compute,
@@ -415,15 +416,11 @@ class AnnotatedRendererFactory(ABC):
         defualt settings. This is a case sensitive check.
 
         A key that only the annotation relation of a resolved ``join`` contributes (a
-        ``right_on`` name that is not also in ``left_on``) never classifies the frame.
+        ``right_on`` name that is not also in ``left_on``) is excluded from classification.
         """
         data_keys = [*_get_index_name(anno), *anno.columns]
         if join is not None and join.is_resolved:
-            left_on = {join.left_on} if isinstance(join.left_on, str) else set(join.left_on)
-            right_on = (
-                {join.right_on} if isinstance(join.right_on, str) else set(join.right_on)
-            )
-            annotation_only = right_on - left_on
+            annotation_only = set(_as_list(join.right_on)) - set(_as_list(join.left_on))
             data_keys = [key for key in data_keys if key not in annotation_only]
         for default_type in (Annotation, Cell, Spot):
             for key in default_type.instance_ids:
@@ -536,7 +533,9 @@ class AnnotatedRendererFactory(ABC):
     ) -> GeometryRenderer | DatashaderRenderer | None:
         """Resolve the renderer for the given element type and ID."""
         data_element = self._get_element(element_type, element_id)
-        anno_key, anno_type = self._get_anno_key(anno, data_element.query.join)
+        # only an element fetched through a handler carries a join the resolver completed
+        join = None if isinstance(self.handler, ElementRequest) else data_element.query.join
+        anno_key, anno_type = self._get_anno_key(anno, join)
         #
         self._update_style(data_element, element_type, anno_type)
         self._resolve_column(anno_key, anno_type)

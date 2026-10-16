@@ -476,8 +476,9 @@ class TestShapesRendererFactory:
             plot_context=plot_context,
         )
 
-    def _spot_keyed(self, sdata, plot_context, **query):
-        """Return a factory and the annotated frame for a ``spot_id``-keyed shapes element.
+    @pytest.fixture
+    def spot_keyed(self, sdata, plot_context):
+        """Build a factory and the annotated frame for a ``spot_id``-keyed shapes element.
 
         The primary table keys its rows by ``cell_id`` and carries an ``lname`` that repeats
         those ids, so a join on either name brings an annotation-side key into the frame.
@@ -487,54 +488,54 @@ class TestShapesRendererFactory:
         shapes = sdata["test_shapes"].copy()
         shapes["spot_id"] = table.obs["cell_id"].astype(str).to_numpy()
         sdata["test_shapes"] = shapes.reset_index(drop=True).set_index("spot_id")
-        handler = ShapesHandler.from_inputs(sdata, "test", **query)
-        factory = ShapesRendererFactory(handler, plot_context, ShapeStyle())
-        return factory, handler.get_shape("test_shapes")
+
+        def build(**query):
+            handler = ShapesHandler.from_inputs(sdata, "test", **query)
+            factory = ShapesRendererFactory(handler, plot_context, ShapeStyle())
+            return factory, handler.get_shape("test_shapes")
+
+        return build
 
     @pytest.mark.parametrize(
-        ("extra_columns", "query", "expected_style"),
+        ("extra_columns", "expected_style"),
         [
-            pytest.param({"lname": ["x"]}, None, AnnoGeomsStyle, id="annotation-by-lname"),
-            pytest.param({"cellid": ["x"]}, None, CellsPointsGeomStyle, id="cells-by-cellid"),
-            pytest.param(
-                {"cell_id": ["x"]}, None, CellsPointsGeomStyle, id="cells-by-cell-id"
-            ),
-            pytest.param({"spot_id": ["x"]}, None, SpotsGeomStyle, id="spots-by-spot-id"),
-            pytest.param({}, None, PointsGeomStyle, id="no-id-column-plain-points"),
-            pytest.param(
-                {},
-                {
-                    "column": {"total_counts": {"table_name": "test_rna"}},
-                    "join": {"left_on": "spot_id", "right_on": "cell_id"},
-                },
-                SpotsGeomStyle,
-                id="spots-when-a-joined-cell-id-differs-from-the-frame-key",
-            ),
+            pytest.param({"lname": ["x"]}, AnnoGeomsStyle, id="annotation-by-lname"),
+            pytest.param({"cellid": ["x"]}, CellsPointsGeomStyle, id="cells-by-cellid"),
+            pytest.param({"cell_id": ["x"]}, CellsPointsGeomStyle, id="cells-by-cell-id"),
+            pytest.param({"spot_id": ["x"]}, SpotsGeomStyle, id="spots-by-spot-id"),
+            pytest.param({}, PointsGeomStyle, id="no-id-column-plain-points"),
         ],
     )
     def test_resolves_the_style_class_when_shape_id_columns_vary(
-        self, sdata, plot_context, extra_columns, query, expected_style
+        self, extra_columns, expected_style
     ):
         """The factory classifies shapes by their standard id columns into typed styles."""
-        if query is None:
-            factory = self.factory(style=ShapeStyle())
-            shapes = gpd.GeoDataFrame(
-                {"geometry": [Point(0.0, 0.0)], **extra_columns}, geometry="geometry"
-            )
-        else:
-            factory, shapes = self._spot_keyed(sdata, plot_context, **query)
+        shapes = gpd.GeoDataFrame(
+            {"geometry": [Point(0.0, 0.0)], **extra_columns}, geometry="geometry"
+        )
         #
-        renderer = factory.resolve_renderer("test_shapes", shapes)
+        renderer = self.factory(style=ShapeStyle()).resolve_renderer("test_shapes", shapes)
         #
         assert isinstance(renderer.style, expected_style)
 
+    def test_resolves_the_spots_style_when_a_joined_cell_id_differs_from_the_frame_key(
+        self, spot_keyed
+    ):
+        """A ``cell_id`` the annotation relation brings never makes a spots frame cells."""
+        factory, shapes = spot_keyed(
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "spot_id", "right_on": "cell_id"},
+        )
+        #
+        renderer = factory.resolve_renderer("test_shapes", shapes)
+        #
+        assert isinstance(renderer.style, SpotsGeomStyle)
+
     def test_leaves_the_column_unset_when_a_where_only_join_brings_an_lname_key(
-        self, sdata, plot_context
+        self, spot_keyed
     ):
         """A joined ``lname`` key never makes the frame an annotation, so no default column."""
-        factory, shapes = self._spot_keyed(
-            sdata,
-            plot_context,
+        factory, shapes = spot_keyed(
             where=where("total_counts", 0, ">"),
             join={"left_on": "spot_id", "right_on": "lname"},
         )

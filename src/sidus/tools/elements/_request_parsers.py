@@ -16,7 +16,7 @@ from sidus.logging.exceptions import (
     JoinResolutionError,
     SidusValueError,
 )
-from sidus.shared._constants.dataconst import DCONST
+from sidus.shared._constants.dataconst import DCONST, QueryCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
 from sidus.shared._types import ElementType
 from sidus.tools.elements._elements import (
@@ -29,11 +29,11 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._expr import Column, Join
+from sidus.tools.query._expr import Column, Expr, Join
 from sidus.tools.query._query import Query
 from sidus.tools.query._utils import walk_filtered
 from sidus.utils._tables import get_sidus_keys, is_table_dtype, update_sidus_attrs
-from sidus.utils._utils import _get_index_name
+from sidus.utils._utils import _as_list, _get_index_name
 from sidus.utils.sdata_utils import lookup_element
 
 
@@ -293,7 +293,7 @@ class AnnotationMatch:
 
     Ranking reads ``order``; join synthesis reads ``keys`` of the winning table only.
 
-    Args:
+    Attributes:
         order: The precedence class the table matched at.
         keys: The key names the match found, which both sides share. The table's
             instance key for the instance-key classes, the element's index names the
@@ -303,15 +303,6 @@ class AnnotationMatch:
 
     order: RegionTableMatchOrder
     keys: tuple[str, ...] = ()
-
-
-_COMPOUND_KEY_SIZE = 2
-"""The size of a compound binding: a join binds on one name or a pair of names."""
-
-
-def _as_names(key: str | tuple[str, ...]) -> tuple[str, ...]:
-    """Return a binding key, a name or a tuple of names, as a tuple of names."""
-    return (key,) if isinstance(key, str) else tuple(key)
 
 
 class _AnnotationParser:
@@ -385,7 +376,7 @@ class _AnnotationParser:
         if shared:
             return AnnotationMatch(RegionTableMatchOrder.INSTANCE_TABLE_KEYS, shared)
         #
-        explicit = set(_as_names(join.right_on)) if join and join.right_on else set()
+        explicit = set(_as_list(join.right_on)) if join and join.right_on else set()
         if explicit and explicit <= set(table_keys):
             return AnnotationMatch(RegionTableMatchOrder.EXPLICIT)
         return None
@@ -445,9 +436,103 @@ class _AnnotationParser:
         """
         if len(keys) == 1:
             return keys[0]
-        if len(index_names) == _COMPOUND_KEY_SIZE and set(keys) == set(index_names):
+        if len(index_names) == QueryCONST.COMPOUND_KEY_SIZE and set(keys) == set(index_names):
             return tuple(keys)
         return None
+
+    def _join_error(
+        self,
+        element: ShapesElement | PointsElement,
+        table_name: str,
+        message: str,
+        detail: Any,
+    ) -> JoinResolutionError:
+        """Build a ``JoinResolutionError`` naming the element, table, frame, and grain."""
+        frame = self.sdata[element.element_id]
+        _, _, instance_key = get_table_keys(self.sdata[table_name])
+        names = (_get_index_name(frame), list(frame.columns))
+        return JoinResolutionError(
+            message, element.element_id, table_name, instance_key, names, detail
+        )
+
+    def _check_grain_assertions(
+        self,
+        element: ShapesElement | PointsElement,
+        table_name: str,
+        exprs: tuple[Expr, ...],
+    ) -> None:
+        """Verify every ``instance_key`` assertion in ``exprs`` against the table's grain.
+
+        Raises:
+            JoinResolutionError: If an assertion is neither the table's declared
+                ``instance_key`` nor its ``(region_key, instance_key)`` pair.
+        """
+        _, region_key, instance_key = get_table_keys(self.sdata[table_name])
+        for expr in exprs:
+            for column in walk_filtered(expr, Column, "instance_key"):
+                if column.instance_key not in (instance_key, (region_key, instance_key)):
+                    raise self._join_error(
+                        element,
+                        table_name,
+                        JoinResolutionError.INSTANCE_KEY_MISMATCH,
+                        column.instance_key,
+                    )
+
+    def _derive_join_keys(
+        self,
+        element: ShapesElement | PointsElement,
+        table_name: str,
+        match: AnnotationMatch,
+        join: Join,
+    ) -> tuple[str | tuple[str, ...], str | tuple[str, ...]]:
+        """Return the binding keys, each the user's when given and the match's otherwise.
+
+        A key given on one side only is filled on the other from the match; an
+        ``EXPLICIT`` match found no keys, so its one given side is mirrored.
+
+        Raises:
+            JoinResolutionError: If the match's shared keys are ambiguous.
+        """
+        left_on, right_on = join.left_on, join.right_on
+        if left_on is not None and right_on is not None:
+            return left_on, right_on
+        if not match.keys:
+            derived = left_on or right_on
+        else:
+            index_names = _get_index_name(self.sdata[element.element_id])
+            derived = self._shared_binding(match.keys, index_names)
+        if derived is None:
+            raise self._join_error(
+                element, table_name, JoinResolutionError.AMBIGUOUS_KEYS, ", ".join(match.keys)
+            )
+        return left_on or derived, right_on or derived
+
+    def _check_key_names(
+        self,
+        element: ShapesElement | PointsElement,
+        table_name: str,
+        left_on: str | tuple[str, ...],
+        right_on: str | tuple[str, ...],
+    ) -> None:
+        """Check ``left_on`` names fields of the frame and ``right_on`` the table's obs.
+
+        Raises:
+            JoinResolutionError: If a left name is not a field or index level of the
+                frame, or a right name is not an obs column or index level of the table.
+        """
+        frame, obs = self.sdata[element.element_id], self.sdata[table_name].obs
+        frame_keys = {*_get_index_name(frame), *frame.columns}
+        table_keys = {*_get_index_name(obs), *obs.columns}
+        for name in _as_list(left_on):
+            if name not in frame_keys:
+                raise self._join_error(
+                    element, table_name, JoinResolutionError.LEFT_KEY_MISSING, name
+                )
+        for name in _as_list(right_on):
+            if name not in table_keys:
+                raise self._join_error(
+                    element, table_name, JoinResolutionError.RIGHT_KEY_MISSING, name
+                )
 
     def _synthesize_join(
         self,
@@ -482,46 +567,15 @@ class _AnnotationParser:
                 assertion disagrees with the table.
         """
         join = join or Join()
-        adata, frame = self.sdata[table_name], self.sdata[element.element_id]
-        _, region_key, instance_key = get_table_keys(adata)
-        index_names = _get_index_name(frame)
-        frame_keys = {*index_names, *frame.columns}
-        table_keys = {*_get_index_name(adata.obs), *adata.obs.columns}
-
-        def fail(message: str, detail: Any) -> JoinResolutionError:
-            names = (index_names, list(frame.columns))
-            return JoinResolutionError(
-                message, element.element_id, table_name, instance_key, names, detail
-            )
-
-        #
-        for expr in filter(None, (*columns, join.right)):
-            for column in walk_filtered(expr, Column, "instance_key"):
-                if column.instance_key not in (instance_key, (region_key, instance_key)):
-                    raise fail(JoinResolutionError.INSTANCE_KEY_MISMATCH, column.instance_key)
-        #
-        left_on, right_on = join.left_on, join.right_on
-        if left_on is None or right_on is None:
-            # An explicit match found no keys; its one given side is the binding.
-            derived = (
-                self._shared_binding(match.keys, index_names)
-                if match.keys
-                else (left_on or right_on)
-            )
-            if derived is None:
-                raise fail(JoinResolutionError.AMBIGUOUS_KEYS, ", ".join(match.keys))
-            left_on, right_on = left_on or derived, right_on or derived
-        #
-        for name in _as_names(left_on):
-            if name not in frame_keys:
-                raise fail(JoinResolutionError.LEFT_KEY_MISSING, name)
-        for name in _as_names(right_on):
-            if name not in table_keys:
-                raise fail(JoinResolutionError.RIGHT_KEY_MISSING, name)
+        self._check_grain_assertions(
+            element, table_name, tuple(filter(None, (*columns, join.right)))
+        )
+        left_on, right_on = self._derive_join_keys(element, table_name, match, join)
+        self._check_key_names(element, table_name, left_on, right_on)
         #
         # A compound key is named on a side by its first component.
-        left = join.left or Column(field=_as_names(left_on)[0])
-        right = join.right or Column(field=_as_names(right_on)[0])
+        left = join.left or Column(field=_as_list(left_on)[0])
+        right = join.right or Column(field=_as_list(right_on)[0])
         right = Query(column=right).with_columns(table_name=table_name).map.column[0]
         return Join(left=left, left_on=left_on, right=right, right_on=right_on, how=join.how)
 

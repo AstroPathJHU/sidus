@@ -545,7 +545,7 @@ class TestAnnotatedParserMisaligned:
             right_on="cell_id",
         )
 
-    def test_explicit_join_qualifies_a_table_with_no_other_relationship(self, resolve):
+    def test_explicit_join_qualifies_a_table_when_it_has_no_other_relationship(self, resolve):
         """A join naming an obs column qualifies a table that neither annotates nor shares keys."""
         request = ElementRequest(
             element_type="shapes",

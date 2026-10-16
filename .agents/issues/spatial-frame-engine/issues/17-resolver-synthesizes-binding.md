@@ -52,8 +52,11 @@ Implementation Decisions → Resolver join synthesis; Testing Decisions seam 5; 
 
 ## Comments
 
+### Landing note (ticket 17)
+
 Implemented in `src/sidus/tools/elements/_request_parsers.py` (`AnnotationMatch`,
-`_check_region_table_keys`, `_get_annotation_target_from_tables`, `_synthesize_join`,
+`_check_region_table_keys`, `_get_annotation_target_from_tables`, `_synthesize_join`
+(with `_check_grain_assertions`, `_derive_join_keys`, `_check_key_names`, `_join_error`),
 `_shared_binding`, the binding branch of `_parse_queries`) and
 `JoinResolutionError` in `src/sidus/logging/exceptions/_element_lookup.py` (exported).
 Tests in `tests/tools/elements/test__request_parsers.py`. Behaviours and owning nodes:
@@ -83,7 +86,9 @@ Readings where the ticket and spec were silent:
   classes, empty for `EXPLICIT`). Whether several shared names are ambiguous is decided at
   synthesis, so a non-winning table never raises.
 - A binding key given on one side only is filled on the other from the match (fill, never
-  override); an `EXPLICIT` match has no keys, so its one given side is mirrored. An arity
+  override); an `EXPLICIT` match has no keys, so its one given side is mirrored and verified
+  against both relations, so a frame lacking the name raises `LEFT_KEY_MISSING` (kept as the
+  decided behaviour, 2026-10-16). An arity
   mismatch between a user key and a derived one surfaces as the `Join` validator's error.
 - A compound `_on` names its side's projection by its first component
   (`Column(field=left_on[0])`), since a `Column` names one column and the node validator
@@ -99,3 +104,12 @@ Readings where the ticket and spec were silent:
   refuses it as a side-contract violation.
 - With no table-side columns an existing Join (policy-only or full) is dropped, so the plan
   is join-free; an element with no fields at all returns before reaching this step, as before.
+
+Code review changes (2026-10-16): `_synthesize_join` is split into `_check_grain_assertions`,
+`_derive_join_keys`, `_check_key_names` and a `_join_error` builder, with error precedence
+unchanged (assertions, then derivation, then key existence); `AnnotationMatch` documents
+`Attributes:`; the compound-key size is `QueryCONST.COMPOUND_KEY_SIZE`; the str-or-tuple
+conversion is `_as_list`, the private `_as_names` is deleted. The one-sided explicit key is
+recorded in the spec as kept. Test node renamed:
+`TestAnnotatedParserMisaligned::test_explicit_join_qualifies_a_table_when_it_has_no_other_relationship`
+(covered by the `test_explicit_join_*` entry above).

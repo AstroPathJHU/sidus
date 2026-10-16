@@ -533,6 +533,12 @@ class TestSpatialPlotShowWithPointsShapes:
         assert len(ax.images) == 1
         assert (ax.images[0].get_array()[..., 3] > 0).any()
 
+    def test_draws_the_shapes_when_they_are_colored_by_a_table_label(self, sdata):
+        """A joined frame keeps the transform the renderer needs, so a table label colors."""
+        viz = SpatialPlot(data=sdata, shapes="test_shapes", column="total_counts")
+        _, ax = viz.show()
+        assert len(ax.collections[0].get_paths()) == 4
+
     @pytest.mark.parametrize(
         "plot_kwargs",
         [

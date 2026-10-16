@@ -8,7 +8,7 @@ import pytest
 from spatialdata import get_extent
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 
-from sidus.logging.exceptions import QueryCoordinationError
+from sidus.logging.exceptions import MergeKeyTypeError, QueryCoordinationError
 from sidus.tools.handlers import PointsHandler, ShapesHandler
 from sidus.tools.query import where
 from tests._factories import (
@@ -215,6 +215,70 @@ class TestShapesAnnotatedFrame:
         assert isinstance(out["kind"].dtype, pd.CategoricalDtype)
         assert out["kind"].cat.categories.tolist() == ["a", "b", "c"]
 
+    def test_the_transform_is_kept_when_the_frame_is_annotated(self, sdata):
+        """The joined frame still carries the element's transformations for the renderer."""
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        out = handler.get_shape("test_shapes")
+        assert list(get_transformation(out, get_all=True)) == ["global"]
+
+    def test_an_integer_label_becomes_float_when_a_row_is_unmatched_under_left(
+        self, sdata, obs
+    ):
+        """``left`` leaves unmatched rows with missing labels, which only a float column holds."""
+        obs["cell_id"] = pd.Categorical(
+            ["test_cell_1", "test_cell_2", "test_cell_99", "test_cell_4"]
+        )
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how="left")
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["total_counts"].dtype == np.float64
+
+    def test_a_null_annotation_key_matches_nothing_when_the_frame_key_is_null(
+        self, sdata, obs
+    ):
+        """A null annotation key is dropped before the merge, so a null frame key finds no label."""
+        sdata["test_shapes"]["link"] = ["test_cell_1", None, "test_cell_3", "test_cell_4"]
+        obs["cell_id"] = pd.Categorical(["test_cell_1", None, "test_cell_3", "test_cell_4"])
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "link", "right_on": "cell_id", "how": "left"},
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert label_values(out["total_counts"]) == [5, None, 15, 20]
+
+    def test_the_keys_are_promoted_when_their_integer_widths_differ(self, sdata, obs):
+        """An int32 frame key and an int64 annotation key meet at int64 and still match."""
+        sdata["test_shapes"]["num"] = np.array([1, 2, 3, 4], dtype=np.int32)
+        obs["num"] = np.array([1, 2, 3, 4], dtype=np.int64)
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "num", "right_on": "num"},
+        )
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["num"].dtype == np.int64
+        assert out["total_counts"].tolist() == [5, 10, 15, 20]
+
+    def test_the_keys_are_refused_when_their_kinds_differ(self, sdata, obs):
+        """A string frame key cannot meet an integer annotation key: the merge is refused."""
+        sdata["test_shapes"]["num"] = ["1", "2", "3", "4"]
+        obs["num"] = np.array([1, 2, 3, 4], dtype=np.int64)
+        handler = ShapesHandler.from_inputs(
+            sdata,
+            "test",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"left_on": "num", "right_on": "num"},
+        )
+        #
+        with pytest.raises(MergeKeyTypeError, match="num"):
+            handler.get_shape("test_shapes")
+
     def test_one_key_column_is_returned_when_the_binding_names_match(self, sdata):
         """The frame keeps its columns, the key once, then the requested labels."""
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
@@ -356,13 +420,12 @@ class TestShapesAnnotatedFrame:
         with pytest.raises(QueryCoordinationError, match="test_cell_1"):
             handler.get_shape("test_shapes")
 
-    def test_frame_columns_filter_with_any_operator_when_where_is_a_comparison(self, sdata):
-        """A comparison on a frame column filters the frame."""
+    def test_the_rows_above_the_threshold_are_returned_when_where_is_a_comparison(self, sdata):
+        """A comparison on a frame column filters the frame to the rows satisfying it."""
         handler = ShapesHandler.from_inputs(sdata, "test", where=where("score", 0.5, ">"))
         #
         out = handler.get_shape("test_shapes")
-        assert 0 < len(out.index) < 4
-        assert (out["score"] > 0.5).all()
+        assert out["cell_id"].tolist() == ["test_cell_2", "test_cell_3", "test_cell_4"]
 
 
 class TestPointsAnnotatedFrame:
@@ -377,33 +440,28 @@ class TestPointsAnnotatedFrame:
             )
         )
 
-    def test_the_annotated_frame_is_lazy_when_points_resolve_a_table(self, points_sdata):
-        """A dask frame comes back with no compute, one label per point of a matched instance."""
-        handler = PointsHandler.from_inputs(
+    def test_the_frame_stays_lazy_when_points_resolve_a_table_or_none(self, points_sdata):
+        """A dask frame comes back with no compute, annotated one label per matched point."""
+        annotated = PointsHandler.from_inputs(
             points_sdata,
             points="test_points",
             column="total_counts",
             bbox=(-100, 100, -100, 100),
         )
-        #
-        with dask.config.set(scheduler=refuse_compute):
-            out = handler.get_points_table("test_points")
-        assert isinstance(out, dd.DataFrame)
-        assert out.npartitions == 3
-        #
-        raw = points_sdata["test_points"].compute()
-        result = out.compute()
-        assert len(result.index) == raw["instance_id"].isin([0, 1, 2, 3]).sum()
-        assert result["instance_id"].nunique() == 4
-        assert (result["total_counts"] == (result["instance_id"] + 1) * 5).all()
-
-    def test_the_frame_is_lazy_when_the_points_have_no_table(self, points_sdata):
-        """Without a table the filtered dask frame comes back with no compute."""
-        handler = PointsHandler.from_inputs(
+        plain = PointsHandler.from_inputs(
             points_sdata, points="test_points", bbox=(-100, 100, -100, 100)
         )
         #
         with dask.config.set(scheduler=refuse_compute):
-            out = handler.get_points_table("test_points")
+            out = annotated.get_points_table("test_points")
+            unannotated = plain.get_points_table("test_points")
         assert isinstance(out, dd.DataFrame)
-        assert out.npartitions == 3
+        assert isinstance(unannotated, dd.DataFrame)
+        assert (out.npartitions, unannotated.npartitions) == (3, 3)
+        #
+        raw = points_sdata["test_points"].compute()
+        result = out.compute()
+        assert len(raw.index) == 100
+        assert len(result.index) == 38
+        assert result["instance_id"].nunique() == 4
+        assert (result["total_counts"] == (result["instance_id"] + 1) * 5).all()

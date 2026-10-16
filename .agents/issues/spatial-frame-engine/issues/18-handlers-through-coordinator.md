@@ -68,18 +68,27 @@ unless noted):
   `test_both_key_columns_are_returned_when_the_binding_names_differ`.
 - Pandas row order: `test_frame_row_order_is_kept_when_the_table_is_ordered_differently`.
 - Frame-side duplicate keys annotate many-to-one:
-  `TestPointsAnnotatedFrame.test_the_annotated_frame_is_lazy_when_points_resolve_a_table`
-  (several points per instance id).
+  `TestPointsAnnotatedFrame.test_the_frame_stays_lazy_when_points_resolve_a_table_or_none`
+  (several points per instance id), now folded into one lazy test with the table-less path.
+- Integer label becomes float under `left` with an unmatched row:
+  `test_an_integer_label_becomes_float_when_a_row_is_unmatched_under_left`.
+- Null annotation key dropped before the merge:
+  `test_a_null_annotation_key_matches_nothing_when_the_frame_key_is_null`.
+- Key dtypes promoted or refused: `test_the_keys_are_promoted_when_their_integer_widths_differ`,
+  `test_the_keys_are_refused_when_their_kinds_differ` (`MergeKeyTypeError` through the handler).
+- The joined frame keeps its transformations:
+  `test_the_transform_is_kept_when_the_frame_is_annotated`.
 - Null frame key drops under `inner`, keeps null labels under `left`:
   `test_a_null_frame_key_follows_the_policy_when_the_frame_key_has_a_gap`.
 - `left` keeps every spatial row:
   `test_unannotated_rows_follow_the_policy_when_the_table_lacks_an_instance`.
 - Shared-key scenario end to end:
   `test_labels_come_from_the_shared_key_table_when_only_the_index_key_matches`.
-- Lazy dask, with and without a table: the two `TestPointsAnnotatedFrame` nodes.
+- Lazy dask, with and without a table:
+  `TestPointsAnnotatedFrame::test_the_frame_stays_lazy_when_points_resolve_a_table_or_none`.
 - Grain rule and full operator set reach the handler:
   `test_the_grain_rule_raises_when_the_table_repeats_an_instance`,
-  `test_frame_columns_filter_with_any_operator_when_where_is_a_comparison`.
+  `test_the_rows_above_the_threshold_are_returned_when_where_is_a_comparison`.
 - `mask=` removed from the protocol, `AnnDataEngine`, `SpatialFrameEngine`,
   `Query.data_from_query`, `TablesHandler.get_data`; the tests that exercised it are
   deleted (`test__query.py`, `backends/test__anndata.py`) or edited to drop the `mask=`
@@ -100,3 +109,18 @@ Readings where the ticket and spec were silent:
 - `test__coordinator.py`'s `_DaskTableEngine` double dropped its `mask` parameter, now
   absent from the engine it subclasses.
 - No plotting test pinned a dropped quirk; none changed.
+
+Code review changes (2026-10-16): the engine's per-chunk merge carries the frame's `attrs`
+(the `transform`) onto the merged GeoDataFrame, so `ShapesHandler.get_shape` hands the
+renderer a transformable frame (`TestMergeSemantics::test_the_frame_attrs_survive_when_a_geodataframe_is_merged`,
+`TestShapesAnnotatedFrame::test_the_transform_is_kept_when_the_frame_is_annotated`,
+`tests/plotting/test_spatial_plots.py::TestSpatialPlotShowWithPointsShapes::test_draws_the_shapes_when_they_are_colored_by_a_table_label`),
+and promotes every named index level to a column, MultiIndex levels included
+(`test_a_named_index_comes_back_as_a_column_when_it_is_not_the_binding_key`,
+`test_both_levels_come_back_as_columns_when_a_compound_key_names_a_multi_index`). Handler-seam
+pins added for the three untested baseline rows (float under `left`, null annotation key,
+key dtype promoted or refused). The `where`-comparison test names its rows exactly, the
+points count is a literal, and the two laziness tests are one. Open: a compound binding on two
+index levels is still unreachable through the coordinator, because the frame engine's
+`compile_column` reads only a single `index.name`; the coordinator's frame-key check reading
+`index.names` waits on that change.

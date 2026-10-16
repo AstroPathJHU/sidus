@@ -327,6 +327,42 @@ class TestMergeSemantics:
         assert out.index.tolist() == [0, 1, 2]
         assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
 
+    def test_a_named_index_comes_back_as_a_column_when_it_is_not_the_binding_key(self, gdf):
+        """Every named index level survives the merge as data, whatever ``left_on`` names."""
+        cells = SpatialFrameTestData.CELL_IDS
+        gdf = gdf.rename_axis("cell_name").assign(instance_id=cells)
+        other = pd.DataFrame({"instance_id": cells[:3], "label": ["a", "b", "c"]})
+        out = SpatialFrameEngine(gdf).merge(other, "instance_id", "instance_id", "inner")
+        assert out["cell_name"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
+        assert out["instance_id"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
+
+    def test_both_levels_come_back_as_columns_when_a_compound_key_names_a_multi_index(
+        self, gdf
+    ):
+        """A MultiIndex's levels are promoted together, so a pair of levels can bind."""
+        gdf = gdf.reset_index().set_index(["cell_id", "phenotype"])
+        other = pd.DataFrame(
+            {
+                "cell_id": ["test_cell_1", "test_cell_2"],
+                "phenotype": ["CD8", "Tumor"],
+                "label": [1, 2],
+            }
+        )
+        keys = ("cell_id", "phenotype")
+        out = SpatialFrameEngine(gdf).merge(other, keys, keys, "inner")
+        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
+        assert out["phenotype"].tolist() == ["CD8", "Tumor"]
+        assert out["label"].tolist() == [1, 2]
+
+    def test_the_frame_attrs_survive_when_a_geodataframe_is_merged(self, gdf):
+        """The transform carried in ``attrs`` stays on the joined frame, as ``merge`` drops it."""
+        gdf.attrs = {"transform": {"global": "marker"}}
+        other = pd.DataFrame(
+            {"cell_id": SpatialFrameTestData.CELL_IDS[:3], "label": [1, 2, 3]}
+        )
+        out = SpatialFrameEngine(gdf).merge(other, "cell_id", "cell_id", "inner")
+        assert out.attrs == {"transform": {"global": "marker"}}
+
     def test_both_keys_are_kept_when_their_names_differ(self, frame):
         """A differing annotation key name comes back as its own column before the labels."""
         cells = SpatialFrameTestData.CELL_IDS[:3]

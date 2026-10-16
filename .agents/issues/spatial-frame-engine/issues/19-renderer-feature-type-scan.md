@@ -40,13 +40,13 @@ Code: `AnnotatedRendererFactory` in `src/sidus/plotting/_spatial/_shapes_render.
 to `_update_style`. Tests in `tests/plotting/_spatial/test__shapes_render.py`
 (`TestShapesRendererFactory`):
 
-- Annotation-only `right_on` names are dropped before the unchanged scan: the new
-  `spots-when-a-joined-cell-id-differs-from-the-frame-key` case of
-  `test_resolves_the_style_class_when_shape_id_columns_vary` (fails without the change).
+- Annotation-only `right_on` names are dropped before the unchanged scan:
+  `test_resolves_the_spots_style_when_a_joined_cell_id_differs_from_the_frame_key` (fails
+  without the change).
 - Where-only joined key does not trigger the annotation default column:
   `test_leaves_the_column_unset_when_a_where_only_join_brings_an_lname_key` (fails without
   the change).
-- Join-free plans scan as today: the five pre-existing cases of the same parametrization.
+- Join-free plans scan as today: the five cases of `test_resolves_the_style_class_when_shape_id_columns_vary`.
 - Dtype-parametrized tests on both backends and the rest of `tests/plotting` pass unchanged;
   no normalization, `compute`, `persist` or NaN handling was added.
 
@@ -60,3 +60,12 @@ Readings where the ticket and spec were silent:
   (`left_on` the frame's `spot_id`), the one way `lname` reaches a where-only frame.
 - `_update_style` now takes the fetched element instead of fetching it (private; no other
   callers).
+
+Code review changes (2026-10-16): the joined case left the style-class parametrization for its
+own test and the `_spot_keyed` helper is the `spot_keyed` class fixture; the scan converts
+`left_on` / `right_on` with `_as_list`; the `_get_anno_key` docstring says "is excluded from
+classification"; `_resolve_renderer` hands the Join to the scan only for an element fetched
+through a handler, so the request-only branch scans exactly as before. That branch is not
+reachable from the factory tests: `_get_element` unpacks `**request.kwargs`, a
+`QueryNormalizer`, which is not a mapping (existing behaviour, left unchanged), so the guard
+is unpinned.
