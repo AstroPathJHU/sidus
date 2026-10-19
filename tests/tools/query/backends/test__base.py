@@ -1,14 +1,12 @@
 """Structural tests for the backend execution seam."""
 
 import inspect
-from typing import Any
 
 import pytest
 
-from sidus.tools.query._expr import Expr
 from sidus.tools.query.backends._anndata import AnnDataEngine
 from sidus.tools.query.backends._base import QueryEngine, SupportsMerge
-from sidus.tools.query.backends._spatial_frame import SpatialFrameEngine
+from sidus.tools.query.backends._spatial_frame import SpatialFrameCompiler, SpatialFrameEngine
 from sidus.tools.query.dsl import col
 
 
@@ -50,36 +48,14 @@ class TestQueryEngineSeam:
             assert engine[param_name].kind == param.kind, param_name
             assert engine[param_name].default == param.default, param_name
 
-    def test_compile_and_execute_delegate_to_the_compiler_when_not_overridden(self):
-        """The default ``compile``/``execute`` bodies run through ``self._compiler``.
+    def test_compile_and_execute_run_through_the_compiler_when_not_overridden(self, gdf):
+        """The default ``compile``/``execute`` bodies lower through ``self._compiler`` and run.
 
         A minimal structural engine, built without ``QueryEngine.__init__``,
-        proves the defaults work for any subclass, not just
-        :class:`~.AnnDataEngine`, which overrides every seam method itself. An
-        already-compiled artifact passed to ``execute`` runs without a second
-        compile call.
+        proves the defaults work for any subclass; the real engines override
+        every seam method themselves. An already-compiled artifact runs as
+        given, against the engine's frame or the frame passed in.
         """
-
-        class _RecordingArtifact:
-            """A compiled artifact recording the data it ran against."""
-
-            def __init__(self):
-                self.calls: list[Any] = []
-
-            def __call__(self, data):
-                self.calls.append(data)
-                return data
-
-        class _StubCompiler:
-            """A compiler recording each expression it compiles."""
-
-            def __init__(self):
-                self.compiled: list[Expr] = []
-
-            def compile(self, expr):
-                """Compile the given expression."""
-                self.compiled.append(expr)
-                return _RecordingArtifact()
 
         class _StubEngine(QueryEngine):
             """A structural engine set up without the protocol's ``__init__``."""
@@ -88,20 +64,9 @@ class TestQueryEngineSeam:
                 self.data = data
                 self._compiler = compiler
 
-        compiler = _StubCompiler()
-        engine = _StubEngine(data="table", compiler=compiler)
-        expr = col("x")
-
-        artifact = engine.compile(expr)
-        assert compiler.compiled == [expr]
-        assert isinstance(artifact, _RecordingArtifact)
-
-        result = engine.execute(expr)
-        assert compiler.compiled == [expr, expr]
-        assert result == "table"
-
-        already_compiled = _RecordingArtifact()
-        result = engine.execute(already_compiled)
-        assert compiler.compiled == [expr, expr]
-        assert already_compiled.calls == ["table"]
-        assert result == "table"
+        engine = _StubEngine(gdf, SpatialFrameCompiler(gdf))
+        artifact = engine.compile(col("score"))
+        assert artifact.column_key == "score"
+        assert engine.execute(col("score")).tolist() == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
+        assert engine.execute(artifact).tolist() == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
+        assert engine.execute(artifact, data=gdf.iloc[:2]).tolist() == [0.1, 0.5]

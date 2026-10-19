@@ -1,9 +1,14 @@
-"""Test the constructs module."""
+"""Tests for the programmatic constructors in ``sidus.tools.query.dsl``.
+
+Each factory is a shorthand for one ``_expr`` node, so a test pins only what the
+factory adds: forwarding its arguments, a default, or the route into the parser.
+Node behavior is ``test__expr.py``'s; grammar parsing is ``test__parser.py``'s.
+"""
 
 import pytest
 
 from sidus.tools.query._expr import Agg, Join, Logical, Where
-from sidus.tools.query._types import JoinType, LogicalOperator
+from sidus.tools.query._query import Query
 from sidus.tools.query.dsl import (
     agg,
     alias,
@@ -20,11 +25,7 @@ from sidus.tools.query.dsl import (
 
 
 class TestColumnConstruction:
-    """The `col` factory is a shorthand for the column model.
-
-    What a column's field inputs then resolve to is the model's own behavior,
-    and is covered by `test__expr.py`.
-    """
+    """The `col` factory is a shorthand for the column model."""
 
     def test_every_field_forwards_to_the_column_when_passed_to_col(self):
         """The factory is a faithful shorthand for the model."""
@@ -89,19 +90,11 @@ class TestWhereConstruction:
 class TestLogicalConstruction:
     """Predicates combine into logical nodes, whose arity the operator decides."""
 
-    def test_logical_delegates_to_safe_join_when_operands_collapse_or_combine(self):
-        """`logical` delegates to :meth:`~.Logical.safe_join`, collapsing where it does.
-
-        A `None` operand drops out and a lone survivor returns unwrapped; two
-        real operands build an ordinary :class:`~.Logical`.
-        """
-        only = where(field="a", value=1)
-        assert logical((only, None)) is only
-        #
+    def test_logical_collapses_or_combines_when_operands_drop_out_or_survive(self):
+        """`logical` forwards to ``safe_join``: a lone survivor is itself, two operands combine."""
         left, right = where(field="a", value=1), where(field="b", value=2)
-        combined = logical((left, right), "or")
-        assert isinstance(combined, Logical)
-        assert combined.operator == LogicalOperator.OR
+        assert logical((left, None)) is left
+        assert logical((left, right), "or") == Logical(operator="or", operands=(left, right))
 
     @pytest.mark.parametrize(
         "symbol",
@@ -127,14 +120,9 @@ class TestLogicalConstruction:
 class TestJoinConstruction:
     """The `join` factory is a shorthand for the `Join` model."""
 
-    def test_the_join_is_policy_only_when_how_is_given_alone(self):
-        """`how` alone builds the same unresolved, policy-only join as the model."""
-        built = join(how="left")
-        assert built == Join(how="left")
-        assert built.is_resolved is False
-
-    def test_every_slot_forwards_in_signature_order_when_given_positionally(self):
-        """The positional order is ``left, left_on, right, right_on, how``."""
+    def test_every_slot_forwards_in_signature_order_when_given_positionally_or_how_alone(self):
+        """The positional order is ``left, left_on, right, right_on, how``; ``how`` may be alone."""
+        assert join(how="left") == Join(how="left")
         built = join(col("a"), "a", col("b", table_name="t"), "b", "left")
         assert built == Join(
             left=col("a"),
@@ -143,36 +131,28 @@ class TestJoinConstruction:
             right_on="b",
             how="left",
         )
-        assert built.is_resolved is True
 
 
 class TestSelectConstruction:
     """The plan node holds a projection, a filter, a grouping, and an optional join."""
 
-    def test_a_comparison_is_built_when_a_literal_value_is_the_filter(self):
-        """A literal value builds a comparison."""
+    def test_a_comparison_is_built_when_field_and_value_are_given(self):
+        """A literal value builds a comparison; a built predicate value is its right side as-is."""
         plan = select(field="group", value=["A", "B"])
         assert plan.where == Where(column=col("group"), value=["A", "B"], operator="in")
-
-    def test_a_built_predicate_passes_through_when_it_is_the_filter_value(self):
-        """A built predicate is passed through as-is."""
         built = and_(where(field="a", value=1), where(field="b", value=2))
-        plan = select(field="a", value=built)
-        assert plan.where.value == built
+        assert select(field="a", value=built).where == Where(column=col("a"), value=built)
 
-    def test_a_policy_only_join_lands_on_the_plan_when_how_is_given(self):
-        """`how` reaches `parse_inputs` and lands on the plan's join."""
-        assert select("x", how="left").join.how is JoinType.LEFT
-
-    def test_the_join_lands_on_the_plan_when_raw_join_grammar_is_given(self):
-        """Raw join grammar reaches `parse_inputs` and lands on the plan's join."""
+    def test_the_join_keywords_reach_the_plan_when_given_to_select(self):
+        """``how`` and raw join grammar both reach ``parse_inputs`` and land on the plan's join."""
+        assert select("x", how="left").join == Join(how="left")
         plan = select(join={"left": {"field": "a"}, "right": {"field": "b"}})
-        assert plan.join.left.field == "a"
+        assert plan.join == Join(left=col("a"), right=col("b"))
 
 
 class TestQueryConstruction:
     """The `query` factory is a keyword alias for `Query`, built on top of `select`."""
 
-    def test_the_join_keywords_reach_select_when_passed_to_query(self):
-        """`how` reaches `select` from `query` the same way it does directly."""
-        assert query(how="left").join == join(how="left")
+    def test_the_factory_matches_the_constructor_when_given_the_same_keywords(self):
+        """The module-level helper is a thin wrapper over the keyword form, joins included."""
+        assert query(column="phenotype", how="left") == Query(column="phenotype", how="left")

@@ -1,7 +1,7 @@
 """Tests for the operator vocabularies in ``sidus.tools.query._types``.
 
-Covers value/alias resolution (shared with ``sidus.shared._enums``) and
-``islogical``, the only behavior this module adds on top of that base.
+Covers value/alias resolution, inherited from ``sidus.shared._enums`` and pinned
+here at its only tested seam, and ``islogical``, the one behavior this module adds.
 """
 
 import pytest
@@ -12,22 +12,21 @@ from sidus.tools.query._types import AggregateOperator, JoinType, LogicalOperato
 class TestOperatorConstruction:
     """Every operator enum resolves strings, aliases, and members alike."""
 
-    def test_the_member_resolves_to_itself_when_passed_back_through_its_enum(self):
-        """Passing a member back through its enum returns that member."""
-        assert Operator(Operator.GT) is Operator.GT
-
     @pytest.mark.parametrize(
         "enum_cls",
         [Operator, LogicalOperator, AggregateOperator, JoinType],
         ids=["comparison", "logical", "aggregate", "join"],
     )
-    def test_every_member_resolves_when_spelled_as_value_alias_or_uppercase(self, enum_cls):
-        """Each member answers to its value, its alias when it carries one, and uppercase.
+    def test_every_member_resolves_when_spelled_as_value_alias_uppercase_or_member(
+        self, enum_cls
+    ):
+        """Each member answers to its value, its alias when it carries one, uppercase, and itself.
 
         Asserted over the whole vocabulary rather than a sample, so adding a
         member without an alias, or with one that collides, fails here.
         """
         for member in enum_cls:
+            assert enum_cls(member) is member
             assert enum_cls(member.value) is member
             assert enum_cls(member.value.upper()) is member
             assert enum_cls(getattr(member, "alias", member.value)) is member

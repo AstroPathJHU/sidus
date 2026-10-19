@@ -20,18 +20,15 @@ class TestJoinFreeEntry:
     """A plan without a join runs on the spatial frame engine alone."""
 
     def test_the_whole_filtered_frame_is_returned_when_the_plan_has_no_join(self, frame):
-        """The frame side is filter-only: a frame projection never narrows the output."""
+        """The frame side is filter-only: no projection narrows it, no region restricts it."""
         plan = select(column=col("score"), where=where(col("phenotype"), "CD8"))
-        out = QueryCoordinator(SpatialFrameEngine(frame)).execute(plan)
+        coordinator = QueryCoordinator(SpatialFrameEngine(frame))
+        out = coordinator.execute(plan)
         assert isinstance(out, type(frame))
         assert list(out.columns) == list(frame.columns)
         assert _safe_compute(out)["score"].tolist() == [0.1, 0.9, 0.2]
-
-    def test_the_region_is_ignored_when_the_plan_has_no_join(self, frame):
-        """A join-free plan has no annotation relation for a region to restrict."""
-        plan = select(where=where(col("phenotype"), "CD8"))
-        out = QueryCoordinator(SpatialFrameEngine(frame)).execute(plan, region="test_shapes")
-        assert _safe_compute(out)["score"].tolist() == [0.1, 0.9, 0.2]
+        regioned = coordinator.execute(plan, region="test_shapes")
+        assert _safe_compute(regioned)["score"].tolist() == [0.1, 0.9, 0.2]
 
     @pytest.mark.parametrize(
         ("column_table", "where_table"),

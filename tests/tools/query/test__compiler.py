@@ -196,13 +196,10 @@ class TestCompilerContract:
 class TestCompiledExpr:
     """The in-memory artifact carries the metadata callers need."""
 
-    def test_the_artifact_describes_a_flat_mask_when_only_fn_and_axis_are_given(self):
-        """A plain compiled predicate is a flat, unsourced, callable mask."""
+    def test_the_artifact_runs_its_executable_when_given_one_and_refuses_otherwise(self):
+        """A plain compiled predicate is a flat, unsourced, callable mask; no ``fn`` raises."""
         compiled = CompiledExpr(fn=lambda data: data, axis="obs")
         assert (compiled.column_key, compiled.return_type) == (None, "values")
         assert compiled(1) == 1
-
-    def test_the_artifact_refuses_to_run_when_it_has_no_executable(self):
-        """Calling an artifact that was never given an ``fn`` raises cleanly."""
         with pytest.raises(CompileError, match="has no executable"):
             CompiledExpr(field="score")(1)

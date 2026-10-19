@@ -213,33 +213,31 @@ class TestAggEvaluation:
 class TestSelectEvaluation:
     """A plan filters the frame first, then projects."""
 
-    def test_the_frame_itself_is_returned_when_nothing_is_projected_or_filtered(self, frame):
-        """An empty plan is the whole frame."""
-        assert SpatialFrameEngine(frame).execute(select()) is frame
-
-    def test_the_whole_filtered_frame_is_returned_when_nothing_is_projected(self, frame):
-        """A filter-only plan keeps every column and the frame's class, on the selected rows."""
-        out = SpatialFrameEngine(frame).select_data(select(where=where("phenotype", "CD8")))
+    def test_the_whole_frame_is_returned_when_nothing_is_projected(self, frame):
+        """An empty plan is the frame itself; a filter-only plan keeps every column and class."""
+        engine = SpatialFrameEngine(frame)
+        assert engine.execute(select()) is frame
+        out = engine.select_data(select(where=where("phenotype", "CD8")))
         assert type(out) is type(frame)
         assert list(out.columns) == list(frame.columns)
         assert computed_values(out["score"]) == [0.1, 0.9, 0.2]
 
-    def test_the_projection_reads_the_selected_rows_when_the_plan_filters(self, frame):
-        """The filter selects rows before the projection."""
-        plan = select(column="score", where=where("phenotype", "CD8"))
-        assert computed_values(SpatialFrameEngine(frame).execute(plan)) == [0.1, 0.9, 0.2]
+    def test_the_filter_selects_rows_before_a_projection_or_a_reduction_when_the_plan_filters(
+        self, frame
+    ):
+        """A projected column reads, and a projected reduction summarizes, the selected rows."""
+        engine = SpatialFrameEngine(frame)
+        selected = where("phenotype", "CD8")
+        column = engine.execute(select(column="score", where=selected))
+        assert computed_values(column) == [0.1, 0.9, 0.2]
+        reduced = engine.execute(select(column=agg("score", "mean"), where=selected))
+        assert computed_values(reduced) == pytest.approx(0.4)
 
     def test_the_geometry_passes_through_when_it_is_projected(self, gdf):
         """Geometry is data to a projection; the geometries come back untouched."""
         out = SpatialFrameEngine(gdf).execute(select(column=["geometry", "score"]))
         assert list(out.columns) == ["geometry", "score"]
         assert out["geometry"].tolist() == gdf["geometry"].tolist()
-
-    def test_the_reduction_summarizes_the_selected_rows_when_filtered(self, frame):
-        """The filter applies before a projected reduction, so it reduces the selection."""
-        plan = select(column=agg("score", "mean"), where=where("phenotype", "CD8"))
-        out = SpatialFrameEngine(frame).execute(plan)
-        assert computed_values(out) == pytest.approx(0.4)
 
     def test_the_select_is_refused_when_it_groups(self, frame):
         """``groupby`` is accepted by the IR but has no frame lowering."""
@@ -263,16 +261,13 @@ class TestSelectEvaluation:
 class TestEngineConstruction:
     """The engine pins the row axis."""
 
-    def test_the_axis_is_obs_when_the_engine_is_built(self, frame):
-        """A frame has rows only, so queries join on ``obs``."""
+    def test_the_axis_is_pinned_to_obs_when_the_engine_is_built(self, frame):
+        """A frame has rows only, so queries join on ``obs`` and ``var`` is refused."""
         engine = SpatialFrameEngine(frame)
         assert engine.axis == "obs"
         assert engine.data is frame
-
-    def test_the_engine_is_refused_when_it_is_built_over_the_var_axis(self, gdf):
-        """A frame has no ``var`` axis to query along."""
         with pytest.raises(SidusValueError, match="rows only"):
-            SpatialFrameEngine(gdf, axis="var")
+            SpatialFrameEngine(frame, axis="var")
 
 
 class TestEngineRefusesJoinedPlans:
@@ -307,8 +302,9 @@ class TestMergeSemantics:
         assert computed_values(out["label"]) == ["a", "b", "c"]
         assert computed_values(out["score"]) == [0.1, 0.5, 0.9]
 
-    def test_the_index_is_promoted_to_a_column_when_left_on_names_it(self, gdf):
-        """The frame's named index becomes its first column and the result is re-indexed."""
+    def test_the_index_is_promoted_and_attrs_survive_when_a_geodataframe_is_merged(self, gdf):
+        """The named index becomes the first column, the result is re-indexed, ``attrs`` stay."""
+        gdf.attrs = {"transform": {"global": "marker"}}
         other = pd.DataFrame(
             {"cell_id": SpatialFrameTestData.CELL_IDS[:3], "label": [1, 2, 3]}
         )
@@ -327,6 +323,7 @@ class TestMergeSemantics:
         ]
         assert out.index.tolist() == [0, 1, 2]
         assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
+        assert out.attrs == {"transform": {"global": "marker"}}
 
     def test_a_named_index_comes_back_as_a_column_when_it_is_not_the_binding_key(self, gdf):
         """Every named index level survives the merge as data, whatever ``left_on`` names."""
@@ -354,15 +351,6 @@ class TestMergeSemantics:
         assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
         assert out["phenotype"].tolist() == ["CD8", "Tumor"]
         assert out["label"].tolist() == [1, 2]
-
-    def test_the_frame_attrs_survive_when_a_geodataframe_is_merged(self, gdf):
-        """The transform carried in ``attrs`` stays on the joined frame, as ``merge`` drops it."""
-        gdf.attrs = {"transform": {"global": "marker"}}
-        other = pd.DataFrame(
-            {"cell_id": SpatialFrameTestData.CELL_IDS[:3], "label": [1, 2, 3]}
-        )
-        out = SpatialFrameEngine(gdf).merge(other, "cell_id", "cell_id", "inner")
-        assert out.attrs == {"transform": {"global": "marker"}}
 
     def test_both_keys_are_kept_when_their_names_differ(self, frame):
         """A differing annotation key name comes back as its own column before the labels."""

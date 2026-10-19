@@ -25,20 +25,14 @@ from sidus.tools.query.dsl import agg, and_, col, select, where
 class TestParseSelectWhere:
     """Single-entry inputs."""
 
-    def test_the_where_passes_through_untouched_when_it_is_already_built(self):
-        """Already-built where is returned as-is."""
-        where_out = where(field="a", value=1)
-        assert select(where=where_out).where is where_out
-
-    def test_the_agg_passes_through_untouched_when_it_is_already_built(self):
-        """Already-built agg is returned as-is."""
-        agg_out = agg("score", "any")
-        assert select(where=agg_out).where is agg_out
-
-    def test_the_where_passes_through_untouched_when_its_right_side_is_an_agg(self):
-        """Already-built where with agg right is returned as-is."""
-        where_agg_right = where("score", agg("a", "any"))
-        assert select(where=where_agg_right).where is where_agg_right
+    def test_a_built_predicate_passes_through_untouched_when_it_is_the_filter(self):
+        """An already-built comparison or reduction is the filter itself, never rebuilt."""
+        comparison = where(field="a", value=1)
+        reduction = agg("score", "any")
+        compared = where("score", agg("a", "any"))
+        assert select(where=comparison).where is comparison
+        assert select(where=reduction).where is reduction
+        assert select(where=compared).where is compared
 
     def test_the_predicate_lands_as_the_where_value_when_it_is_a_mapping_value(self):
         """A joined predicate lands as the ``value`` of a ``Where``."""
@@ -166,8 +160,6 @@ class TestParseColumn:
 
     def test_the_projection_passes_through_when_it_is_a_built_agg_or_alias(self):
         """Columns, aggregations and aliases are all valid projections."""
-        built = agg("a")
-        assert select(column=built).column == (built,)
         built = agg("a", AggregateOperator.MEAN)
         assert select(column=built).column == (built,)
         built = agg("a", AggregateOperator.MEAN).alias("s")
@@ -262,55 +254,39 @@ class TestFlatConfigDisambiguation:
 class TestParseInputs:
     """:meth:`~._ParseQueryInput.parse_inputs` assembles a whole plan from raw input."""
 
-    def test_each_clause_is_built_separately_when_column_and_where_are_given(self):
-        """``column`` and ``where`` are each walked into their own clause."""
-        plan = _ParseQueryInput.parse_inputs(column="phenotype", where={"a": 1})
-        assert plan.column[0].field == "phenotype"
-        assert plan.where == where(field="a", value=1)
-
-    def test_the_groupby_clause_is_built_when_a_raw_entry_is_given(self):
-        """A raw ``groupby`` entry is walked into a column like any other clause."""
-        plan = _ParseQueryInput.parse_inputs(groupby="phenotype")
-        assert plan.groupby == (col("phenotype"),)
-
-    def test_the_extra_column_appends_in_order_when_column_fields_are_given(self):
-        """A flattened extra column joins the explicit ``column`` tuple, in order."""
-        plan = _ParseQueryInput.parse_inputs(column="a", column_fields={"field": "b"})
+    def test_each_clause_is_walked_into_its_own_slot_when_a_whole_plan_is_given(self):
+        """Each clause fills its own slot, and a flattened extra column appends in order."""
+        plan = _ParseQueryInput.parse_inputs(
+            column="a", where={"w": 1}, groupby="g", column_fields={"field": "b"}
+        )
         assert plan.column == (col("a"), col("b"))
+        assert plan.where == where(field="w", value=1)
+        assert plan.groupby == (col("g"),)
 
 
 class TestParseJoin:
     """:meth:`~._ParseQueryInput._parse_join` normalizes the relational-join inputs."""
 
-    def test_a_policy_only_join_is_built_when_how_is_given_alone(self):
-        """``how`` alone builds a join with no keys yet, ready for the resolver."""
-        plan = _ParseQueryInput.parse_inputs(how="left")
-        assert plan.join == Join(how=JoinType.LEFT)
-        assert (plan.join.left, plan.join.right) == (None, None)
-
-    def test_a_column_is_built_on_each_side_when_raw_join_grammar_is_given(self):
-        """Raw join grammar validates into a join with a Column on each side."""
+    def test_the_join_is_filled_from_how_raw_grammar_or_a_built_join_and_empty_otherwise(
+        self,
+    ):
+        """``how`` alone is policy-only, raw grammar builds a column per side, a node passes."""
         raw_join = {
             "left": {"field": "alternative"},
             "right": {"field": "cell_id", "region_key": "regions"},
             "how": "left",
         }
-        plan = _ParseQueryInput.parse_inputs(join=raw_join)
-        assert plan.join.left == Column(field="alternative")
-        assert plan.join.right == Column(field="cell_id", region_key="regions")
-
-    def test_the_join_passes_through_untouched_when_it_is_already_built(self):
-        """An already-built join is not revalidated or rebuilt."""
         built = Join(how="left")
-        plan = _ParseQueryInput.parse_inputs(join=built)
-        assert plan.join is built
+        assert _ParseQueryInput.parse_inputs(how="left").join == Join(how=JoinType.LEFT)
+        assert _ParseQueryInput.parse_inputs(join=raw_join).join == Join(
+            left=Column(field="alternative"),
+            right=Column(field="cell_id", region_key="regions"),
+            how="left",
+        )
+        assert _ParseQueryInput.parse_inputs(join=built).join is built
+        assert _ParseQueryInput.parse_inputs(column="a").join is None
 
     def test_the_policy_is_rejected_when_how_and_join_are_both_given(self):
         """Supplying both spellings of the join policy is rejected."""
         with pytest.raises(SidusValueError, match="once"):
             _ParseQueryInput.parse_inputs(join=Join(how="left"), how="left")
-
-    def test_the_plan_carries_no_join_when_neither_join_nor_how_is_given(self):
-        """A plan built without join input carries no relational join."""
-        plan = _ParseQueryInput.parse_inputs(column="a")
-        assert plan.join is None
