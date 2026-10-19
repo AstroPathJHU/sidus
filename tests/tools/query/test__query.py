@@ -247,7 +247,7 @@ class TestQuerySerialization:
             Query.model_validate_json(original.model_dump_json()),
         ):
             assert rebuilt == original
-            assert type(rebuilt.map.where.value) is Column
+            assert isinstance(rebuilt.map.where.value, Column)
             assert rebuilt.join.is_resolved is True
 
 
