@@ -61,7 +61,9 @@ class AnnotatedHandler(DataHandlerBase):
         table on the resolved binding: ``inner`` keeps the rows with an annotation and
         ``left`` keeps every row, with unmatched labels missing. A table annotating
         several samples or regions contributes only the rows of the element's own sample
-        and region, unless the query already filters that column. The result carries every
+        and region, unless the query already filters that column. A filter through a
+        ragged table field needs an explicit ``any`` or ``all`` reduction; the table
+        engine refuses to reduce one implicitly. The result carries every
         frame column followed by the labels, one key column when the binding's names match
         and both when they differ. Labels keep their table dtypes, and a matched row whose
         label is missing is kept. A named index that is not already a column becomes one.

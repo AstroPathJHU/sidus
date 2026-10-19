@@ -12,7 +12,7 @@ from sidus.testing import AnnDataConfig, create_anndata, label_values, refuse_co
 from sidus.tools.query import QueryCoordinator
 from sidus.tools.query.backends._anndata import AnnDataEngine
 from sidus.tools.query.backends._spatial_frame import SpatialFrameEngine
-from sidus.tools.query.dsl import alias, and_, col, join, or_, select, where
+from sidus.tools.query.dsl import agg, alias, and_, col, join, or_, select, where
 from sidus.utils._utils import _safe_compute
 
 
@@ -175,6 +175,37 @@ class TestWhereSplitting:
         )
         assert out["score"].tolist() == scores
         assert not {*out.columns} - {*frame.columns, "cell_id"}
+
+    @pytest.mark.parametrize(
+        ("cell_join", "scores"),
+        [
+            pytest.param("inner", [0.9], id="inner"),
+            pytest.param("left", [0.1, 0.5, 0.9, 0.3, 0.7, 0.2], id="left"),
+        ],
+        indirect=["cell_join"],
+    )
+    def test_a_ragged_filter_selects_by_membership_when_it_is_reduced_with_any(
+        self, frame, adata_awkward, cell_join, scores
+    ):
+        """An ``any`` over a ragged table predicate filters the frame to the cells it matches."""
+        reduced = agg(where(col("awk:a", table_name="t"), 5), "any")
+        plan = select(where=reduced, join=cell_join)
+        out = _safe_compute(
+            QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(adata_awkward)).execute(
+                plan
+            )
+        )
+        assert out["score"].tolist() == scores
+        assert not {*out.columns} - {*frame.columns, "cell_id"}
+
+    def test_the_plan_is_refused_when_a_ragged_filter_is_not_reduced(
+        self, gdf, adata_awkward, cell_join
+    ):
+        """The binding key the coordinator projects is flat, so a bare ragged filter is refused."""
+        plan = select(where=where(col("awk:a", table_name="t"), 5), join=cell_join)
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(adata_awkward))
+        with pytest.raises(CompileError, match="Wrap the array input in an 'any' or 'all'"):
+            coordinator.execute(plan)
 
     def test_the_plan_is_refused_when_a_predicate_reads_both_relations(
         self, gdf, table, cell_join
