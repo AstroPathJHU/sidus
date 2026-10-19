@@ -5,8 +5,8 @@ from xarray import DataTree
 
 from sidus import io
 from sidus.io.loaders.visium import VisiumSample
-from tests._data import Data, VisiumData
-from tests.io._test_io_factories._visium import _write_annotations_csv, make_visium_sample
+from sidus.testing import Data, VisiumData
+from sidus.testing.io import make_visium_sample, write_annotations_csv
 
 
 class TestLoadVisium:
@@ -39,7 +39,7 @@ class TestLoadVisium:
         """Optional cell annotations are propagated into the RNA table obs."""
         sample_path = tmp_path / Data.SAMPLEID
         cell_annotations_path = tmp_path / Data.SAMPLEID / "spatial_rna" / "PathAnns.csv"
-        _write_annotations_csv(cell_annotations_path, VisiumData.OBS_NAMES)
+        write_annotations_csv(cell_annotations_path, VisiumData.OBS_NAMES)
         spatialobj = io.load_visium(
             Data.SAMPLEID, sample_path, cell_annotations=cell_annotations_path
         )

@@ -7,7 +7,7 @@ from xarray import DataArray, DataTree
 
 from sidus.io.loaders._images import ImageReader, read_image
 from sidus.logging.exceptions import _image_io_errors
-from tests.io._test_io_factories._images import (
+from sidus.testing.io import (
     create_displacement_zarr,
     create_ome_zarr,
     create_xarray_zarr,

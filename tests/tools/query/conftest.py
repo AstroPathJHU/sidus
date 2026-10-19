@@ -2,16 +2,16 @@
 
 import pytest
 
-from sidus.tools.query.dsl import col, join
-from tests._data import SpatialFrameTestData
-from tests._factories import (
+from sidus.testing import (
     AnnDataConfig,
     CellPolygonConfig,
     PointsConfig,
+    SpatialFrameTestData,
     create_anndata,
     create_points,
     create_polygons,
 )
+from sidus.tools.query.dsl import col, join
 
 
 @pytest.fixture

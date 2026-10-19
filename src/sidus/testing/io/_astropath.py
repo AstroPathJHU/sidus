@@ -8,11 +8,18 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from tests._data import ConfigSettings, InFormData
-from tests._factories import materialize_mergeconfig_file
+from sidus.testing._data import AstroPathTestData, ConfigSettings, InFormData
 
 
-def _create_astropath_sample_tree(tmp_path: Path, sampleid: str) -> Path:
+def materialize_mergeconfig_file(data_path: Path) -> None:
+    """Write the AstroPath ``Batch/MergeConfig_01.csv`` file under ``data_path``."""
+    mergeconfig = AstroPathTestData.MERGECONFIG
+    batch_path = data_path / "Batch" / "MergeConfig_01.csv"
+    batch_path.parent.mkdir(parents=True, exist_ok=True)
+    mergeconfig.to_csv(batch_path, index=False)
+
+
+def create_astropath_sample_tree(tmp_path: Path, sampleid: str) -> Path:
     """Create a fake AstroPath sample tree with default-matching files."""
     sample_path = tmp_path / sampleid
 
@@ -44,11 +51,11 @@ def materialize_astropath_to_disk(
     tmp_path: Path,
     sampleid: str = "test_sample",
     *,
-    cells=False,
-    dbload=False,
-    batchid=True,
-    mergeconfig=True,
-    inform_data=False,
+    cells: bool = False,
+    dbload: bool = False,
+    batchid: bool = True,
+    mergeconfig: bool = True,
+    inform_data: bool = False,
 ) -> Path:
     """Materialize AstroPath data to disk with realistic directory structure.
 
@@ -479,16 +486,16 @@ def create_astropath_data(config: AstroPathConfig) -> dict:
 
 
 def create_astropath_sample(
-    tmp_path,
-    sampleid,
-    slideid=None,
+    tmp_path: Path,
+    sampleid: str | int,
+    slideid: str | int | None = None,
     *,
-    cells=False,
-    dbload=False,
-    batchid=True,
-    mergeconfig=True,
-    inform_data=False,
-):
+    cells: bool = False,
+    dbload: bool = False,
+    batchid: bool = True,
+    mergeconfig: bool = True,
+    inform_data: bool = False,
+) -> Path:
     """Create a complete synthetic AstroPath sample with realistic structure.
 
     Creates:

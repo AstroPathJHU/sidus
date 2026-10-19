@@ -7,7 +7,6 @@ random generation uses a fixed seed for reproducibility.
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -30,16 +29,8 @@ from xarray import DataArray, DataTree
 
 from sidus.shared._constants.pkgconst import MODALITYCONST
 from sidus.shared._spatialdata_patch import Bijection, Displacements
+from sidus.testing._data import ConfigSettings, TransformsTestData
 from sidus.utils._tables import update_sidus_attrs
-from tests._data import AstroPathTestData, ConfigSettings, TransformsTestData
-
-
-def materialize_mergeconfig_file(data_path: Path) -> None:
-    """A mergeconfig file for testing."""
-    mergeconfig = AstroPathTestData.MERGECONFIG
-    batch_path = data_path / "Batch" / "MergeConfig_01.csv"
-    batch_path.parent.mkdir(parents=True, exist_ok=True)
-    mergeconfig.to_csv(batch_path, index=False)
 
 
 def create_axes(ndim: int = 3, dim_names: list[str] | None = None) -> list[dict]:
@@ -53,7 +44,7 @@ def create_axes(ndim: int = 3, dim_names: list[str] | None = None) -> list[dict]
         List of axis metadata dictionaries following OME-ZARR format.
     """
     if dim_names is None:
-        dim_names = ["c", "y", "x"] if ndim == 3 else ["c", "z", "y", "x"]
+        dim_names = ["c", "y", "x"] if ndim == ConfigSettings.NDIM_2D else ["c", "z", "y", "x"]
     return [
         (
             {"name": name, "type": "channel"}
@@ -204,7 +195,7 @@ class ImageConfig:
         """Determine dimension names based on ndim and transpose settings."""
         if self.dims is not None:
             return self.dims
-        if self.ndim == 3:
+        if self.ndim == ConfigSettings.NDIM_2D:
             if self.transpose:
                 return ["y", "x", "c"]
             return ["c", "y", "x"]
@@ -232,7 +223,7 @@ def create_image(config: ImageConfig) -> DataArray | DataTree | SpatialData:
     rng = np.random.default_rng(seed=config.seed)
     shape = (
         (config.n_channels, *config.shape)
-        if config.ndim == 3
+        if config.ndim == ConfigSettings.NDIM_2D
         else (config.n_channels, 64, *config.shape)
     )
     #
@@ -467,7 +458,8 @@ class AwkArrayConfig:
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
 
 
-def _normalize_ak_array(_var, variables):
+def _normalize_ak_array(_var: Mapping[str, Any], variables: list[str]) -> dict[str, Any]:
+    """One record with every variable present, missing ones as ``None``."""
     ak_data = dict.fromkeys(variables)
     ak_data.update(_var)
     return ak_data
@@ -590,7 +582,7 @@ class AnnDataConfig:
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
 
     @property
-    def x_(self):
+    def x_(self) -> np.ndarray | csr_matrix:
         """Return the x, guard for None."""
         if self.x is None:
             values = np.arange(self.count * self.n_vars).reshape(self.count, self.n_vars)
@@ -598,7 +590,7 @@ class AnnDataConfig:
         return self.x
 
     @property
-    def layers_(self):
+    def layers_(self) -> Mapping[str, np.ndarray]:
         """Return the layers, guard for None."""
         layers = {} if self.layers is None else self.layers
         if not layers or isinstance(layers, Mapping):
@@ -610,55 +602,57 @@ class AnnDataConfig:
         }
 
     @property
-    def obs_names_(self):
+    def obs_names_(self) -> list[str]:
         """Return the obs_names, guard for None."""
         if self.obs_names is None:
             return [f"obs{i + 1}" for i in range(self.count)]
         return self.obs_names
 
     @property
-    def var_names_(self):
+    def var_names_(self) -> list[str]:
         """Return the var_names, guard for None."""
         if self.var_names is None:
             return [f"var{i + 1}" for i in range(self.n_vars)]
         return self.var_names
 
     @property
-    def obsm_(self):
+    def obsm_(self) -> Mapping[str, np.ndarray | ak.Array]:
         """Return the obsm, guard for None."""
         if self.obsm is None:
             return {"embedding": np.arange(2 * self.count).reshape(self.count, 2)}
         return self.obsm
 
     @property
-    def varm_(self):
+    def varm_(self) -> Mapping[str, np.ndarray | ak.Array]:
         """Return the varm, guard for None."""
         if self.varm is None:
             return {"loadings": np.arange(2 * self.n_vars).reshape(self.n_vars, 2)}
         return self.varm
 
     @property
-    def obsp_(self):
+    def obsp_(self) -> Mapping[str, np.ndarray | ak.Array]:
         """Return the obsp, guard for None."""
         if self.obsp is None:
             return {"obsp_matrix": np.arange(self.count**2).reshape(self.count, self.count)}
         return self.obsp
 
     @property
-    def varp_(self):
+    def varp_(self) -> Mapping[str, np.ndarray | ak.Array]:
         """Return the varp, guard for None."""
         if self.varp is None:
             return {"varp_matrix": np.arange(self.n_vars**2).reshape(self.n_vars, self.n_vars)}
         return self.varp
 
     @property
-    def uns_(self):
+    def uns_(self) -> Mapping[str, np.ndarray | ak.Array]:
         """Return the uns, guard for None."""
         if self.uns is None:
             return {"uns_data": np.arange(10).reshape(2, 5)}
         return self.uns
 
-    def _get_col_values(self, count, cols) -> dict[str, list]:
+    def _get_col_values(
+        self, count: int, cols: str | tuple | list | dict[str, list]
+    ) -> dict[str, list]:
         """Generate values for obs columns based on configuration."""
         if isinstance(cols, str):
             return {cols: [i * 5 for i in range(1, count + 1)]}

@@ -10,9 +10,7 @@ from spatialdata import get_extent
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 
 from sidus.logging.exceptions import MergeKeyTypeError, QueryCoordinationError
-from sidus.tools.handlers import PointsHandler, ShapesHandler
-from sidus.tools.query import where
-from tests._factories import (
+from sidus.testing import (
     AnnDataConfig,
     CellPolygonConfig,
     PointsConfig,
@@ -20,8 +18,11 @@ from tests._factories import (
     copy_and_update_anndata,
     create_polygons,
     create_sdata,
+    label_values,
+    refuse_compute,
 )
-from tests._helpers_tests import label_values, refuse_compute
+from sidus.tools.handlers import PointsHandler, ShapesHandler
+from sidus.tools.query import where
 
 
 class TestShapesHandler:

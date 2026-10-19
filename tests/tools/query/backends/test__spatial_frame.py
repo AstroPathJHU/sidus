@@ -8,13 +8,12 @@ import pytest
 from dask.dataframe.dask_expr._shuffle import Shuffle
 
 from sidus.logging.exceptions import CompileError, MergeKeyTypeError, SidusValueError
+from sidus.testing import SpatialFrameTestData, computed_values, label_values, refuse_compute
 from sidus.tools.query._expr import Column, Join, Select
 from sidus.tools.query._types import JoinType
 from sidus.tools.query.backends._spatial_frame import SpatialFrameEngine
 from sidus.tools.query.dsl import agg, alias, and_, col, not_, or_, select, where
 from sidus.utils._utils import _safe_compute
-from tests._data import SpatialFrameTestData
-from tests._helpers_tests import computed_values, label_values, refuse_compute
 
 
 class TestColumnSelection:

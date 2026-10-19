@@ -24,10 +24,10 @@ from spatialdata import SpatialData
 from spatialdata.transformations.transformations import DataArray
 from xarray import DataTree
 
-from tests._data import ConfigSettings
-from tests._factories import (
+from sidus.testing import (
     AnnDataConfig,
     CellPolygonConfig,
+    ConfigSettings,
     ImageConfig,
     PointsConfig,
     SpatialDataConfig,
@@ -37,8 +37,8 @@ from tests._factories import (
     create_points,
     create_polygons,
     create_sdata,
-    materialize_mergeconfig_file,
 )
+from sidus.testing.io import materialize_mergeconfig_file
 
 DATA_DIR = Path(__file__).parent / "data"
 
@@ -208,7 +208,7 @@ def cell_shapes_10000() -> gpd.GeoDataFrame:
 
 @pytest.fixture
 def points() -> dd.DataFrame:
-    """A Dask DataFrame with 100 points; see `tests._factories.PointsConfig` for details."""
+    """A Dask DataFrame with 100 points; see `sidus.testing.PointsConfig` for details."""
     config = PointsConfig(count=100, seed=ConfigSettings.DEFAULT_RANDOM_SEED)
     return create_points(config)
 

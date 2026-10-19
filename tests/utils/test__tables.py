@@ -12,6 +12,7 @@ from spatialdata import SpatialData
 
 from sidus.shared._constants import SIDUSCONST
 from sidus.shared._constants.pkgconst import MODALITYCONST
+from sidus.testing import AnnDataConfig, SpatialDataConfig, create_sdata
 from sidus.tools.query.dsl import col
 from sidus.utils._tables import (
     __get_spatial_keys_from_dataframe as _get_spatial_keys_from_dataframe,
@@ -33,7 +34,6 @@ from sidus.utils._tables import (
     rename_table_with_sampleid,
     update_sidus_attrs,
 )
-from tests._factories import AnnDataConfig, SpatialDataConfig, create_sdata
 
 
 class TestTableFromSData:

@@ -54,6 +54,6 @@ Prefer tests that check real `sidus`-facing outputs over implementation details:
 expected keys, attrs, shapes, path resolution, and clear errors for unsupported
 or missing inputs.
 
-- On-disk inputs: loaders and path resolvers are tested against directory trees that the builders in `tests/io/_test_io_factories/` (`_astropath.py`, `_images.py`, `_visium.py`, `_xenium.py`) write into `tmp_path`. A new modality's builder belongs there.
-- Move or add reusable synthetic test inputs to `tests/_data.py` and builders into `tests/_factories.py`.
+- On-disk inputs: loaders and path resolvers are tested against directory trees that the builders in `sidus.testing.io` (`src/sidus/testing/io/`: `_astropath.py`, `_images.py`, `_visium.py`, `_xenium.py`) write into `tmp_path`. A new modality's builder belongs there, exported from the subpackage `__init__`.
+- Move or add reusable synthetic test inputs to `src/sidus/testing/_data.py` and builders into `src/sidus/testing/_factories.py`, exported from `sidus.testing`.
 - Files under `tests/data` are being phased out: new tests build their inputs with the factories and on-disk builders, and an existing test migrates when its module is touched.

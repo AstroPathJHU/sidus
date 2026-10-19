@@ -3,8 +3,8 @@
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.shared._constants import XeniumCONST
 from sidus.shared._constants.pathconst import PathCONST
-from tests._data import Data
-from tests.io._test_io_factories._xenium import _create_xenium_tree
+from sidus.testing import Data
+from sidus.testing.io import create_xenium_tree
 
 
 class TestXeniumSpatialPaths:
@@ -12,7 +12,7 @@ class TestXeniumSpatialPaths:
 
     def test_init_defaults(self, tmp_path):
         """Test defaults for Xenium paths and IO kwargs."""
-        sample_path = _create_xenium_tree(tmp_path, Data.SAMPLEID)
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
 
         s = XeniumSpatialPaths(Data.SAMPLEID, sample_path)
 
@@ -32,7 +32,7 @@ class TestXeniumSpatialPaths:
 
     def test_lookup_boundary_and_transcript_paths(self, tmp_path):
         """Test element path lookup when bool flags are True."""
-        sample_path = _create_xenium_tree(tmp_path, Data.SAMPLEID)
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
 
         s = XeniumSpatialPaths(
             Data.SAMPLEID,
@@ -49,7 +49,7 @@ class TestXeniumSpatialPaths:
 
     def test_explicit_paths_and_spatial_rna_override(self, tmp_path):
         """Test explicit path values are resolved from the sample rna path."""
-        sample_path = _create_xenium_tree(tmp_path, Data.SAMPLEID)
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
         custom_spatial = tmp_path / "custom_spatial"
         custom_spatial.mkdir(parents=True)
         cells_boundaries = sample_path / "c.parquet"
@@ -75,7 +75,7 @@ class TestXeniumSpatialPaths:
 
     def test_spatial_io_kwargs_and_labels_model_kwargs(self, tmp_path):
         """Test kwargs wiring for xenium read configuration."""
-        sample_path = _create_xenium_tree(tmp_path, Data.SAMPLEID)
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
         imread_kwargs = {"foo": 1}
         image_models_kwargs = {"bar": 2}
         labels_models_kwargs = {"baz": 3}

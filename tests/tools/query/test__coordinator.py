@@ -8,13 +8,12 @@ import pandas as pd
 import pytest
 
 from sidus.logging.exceptions import CompileError, CompileLookUpError, QueryCoordinationError
+from sidus.testing import AnnDataConfig, create_anndata, label_values, refuse_compute
 from sidus.tools.query import QueryCoordinator
 from sidus.tools.query.backends._anndata import AnnDataEngine
 from sidus.tools.query.backends._spatial_frame import SpatialFrameEngine
 from sidus.tools.query.dsl import alias, and_, col, join, or_, select, where
 from sidus.utils._utils import _safe_compute
-from tests._factories import AnnDataConfig, create_anndata
-from tests._helpers_tests import label_values, refuse_compute
 
 
 class TestJoinFreeEntry:

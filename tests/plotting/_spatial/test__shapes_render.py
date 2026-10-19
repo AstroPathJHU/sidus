@@ -40,18 +40,19 @@ from sidus.plotting._spatial._shapes_styles import (
     ShapeStyle,
     SpotsGeomStyle,
 )
+from sidus.testing import (
+    CellPolygonConfig,
+    PointsConfig,
+    SpotPolygonConfig,
+    assert_fills_match_outlines,
+    create_points,
+    create_polygons,
+    scaled_cs,
+)
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.query import where
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
-from tests._factories import (
-    CellPolygonConfig,
-    PointsConfig,
-    SpotPolygonConfig,
-    create_points,
-    create_polygons,
-)
-from tests._helpers_tests import _scaled_cs, assert_fills_match_outlines
 
 # the first three tab10 colours at the alpha the scheme tests draw with
 CLASS_COLORS = [
@@ -323,7 +324,7 @@ class TestDatashaderRendererPoints:
         """One image spans the element bounds, transformed into the plotting system."""
         DatashaderRenderer(points, DatashaderStyle(), plot_context).render()
         plot_context.context.coordinate_system = "scaled"
-        DatashaderRenderer(_scaled_cs(points), DatashaderStyle(), plot_context).render()
+        DatashaderRenderer(scaled_cs(points), DatashaderStyle(), plot_context).render()
         #
         plain, scaled = plot_context.ax.images
         assert plain.get_extent() == pytest.approx((-2.132, 2.142, 2.914, -1.727), abs=1e-3)

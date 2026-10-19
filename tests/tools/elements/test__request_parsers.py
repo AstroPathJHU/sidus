@@ -10,6 +10,12 @@ from sidus.logging.exceptions import (
     JoinResolutionError,
 )
 from sidus.shared._constants import SIDUSCONST
+from sidus.testing import (
+    AnnDataConfig,
+    SpatialDataConfig,
+    copy_and_update_anndata,
+    create_sdata,
+)
 from sidus.tools.elements._elements import (
     ElementRequest,
     ImagesElement,
@@ -25,12 +31,6 @@ from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
 from sidus.tools.query._expr import Column, Join
 from sidus.tools.query._query import Query, QueryNormalizer
-from tests._factories import (
-    AnnDataConfig,
-    SpatialDataConfig,
-    copy_and_update_anndata,
-    create_sdata,
-)
 
 
 @pytest.fixture

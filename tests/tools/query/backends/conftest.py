@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests._factories import AnnDataConfig, create_anndata
+from sidus.testing import AnnDataConfig, create_anndata
 
 
 @pytest.fixture(

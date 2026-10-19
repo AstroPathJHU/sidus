@@ -5,8 +5,8 @@ import csv
 import pytest
 
 from sidus import io
-from tests._data import Data
-from tests.io._test_io_factories._visium import make_visium_project
+from sidus.testing import Data
+from sidus.testing.io import make_visium_project
 
 
 class TestLoadVisiumProject:

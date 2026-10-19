@@ -1,4 +1,4 @@
-# pylint: skip-file
+# pylint: disable=line-too-long
 
 """Classes that hold static test data for tests.
 
@@ -22,7 +22,11 @@ from sidus.shared._constants.pkgconst import MODALITYCONST
 
 
 class ConfigSettings:
+    """Default sizes, counts, and seeds the factories draw on."""
+
     DEFAULT_SHAPE: tuple[int, int] = (512, 512)
+    NDIM_2D: int = 3
+    """Rank of a 2D spatial image with a channel axis (``c``, ``y``, ``x``)."""
     CHANNEL_VARIATIONS: tuple[int, ...] = (1, 3, 4)
     DEFAULT_RANDOM_SEED: int = 42
     DEFAULT_CELL_COUNT: int = 5

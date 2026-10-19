@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from xarray import DataArray
 
+from sidus.testing import ImageConfig, create_image
 from sidus.tools import images as iu
-from tests._factories import ImageConfig, create_image
 
 
 class TestGetImageMask:
