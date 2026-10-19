@@ -416,7 +416,7 @@ class TestRaggedSemantics:
         assert isinstance(engine.execute(select(column=col("awk:a").alias("a"))), ak.Array)
 
     @pytest.mark.parametrize(
-        ("where_clause", "expected"),
+        ("clause", "expected"),
         [
             (
                 ("awk:y", ["i", "g"], "in"),
@@ -453,11 +453,10 @@ class TestRaggedSemantics:
         ],
     )
     def test_the_filter_is_elementwise_when_membership_or_a_noop_meets_a_ragged_field(
-        self, adata_awkward, where_clause, expected
+        self, adata_awkward, clause, expected
     ):
         """Membership and no-op filters are element-wise; missing elements read False."""
-        out = AnnDataEngine(adata_awkward).execute(where(*where_clause))
-        assert ak.to_list(out) == expected
+        assert ak.to_list(AnnDataEngine(adata_awkward).execute(where(*clause))) == expected
 
     @pytest.mark.parametrize(
         ("value_a", "value_c", "expected"),
@@ -471,11 +470,9 @@ class TestRaggedSemantics:
         self, adata_awkward, value_a, value_c, expected
     ):
         """Element-wise AND needs the same element to satisfy both sides."""
-        plan = and_(
-            where(field="awk:a", value=value_a, operator="eq"),
-            where(field="awk:c", value=value_c, operator="eq"),
-        )
-        compiled = AnnDataEngine(adata_awkward).compile(plan)
+        left = where(field="awk:a", value=value_a, operator="eq")
+        right = where(field="awk:c", value=value_c, operator="eq")
+        compiled = AnnDataEngine(adata_awkward).compile(and_(left, right))
         assert ak.to_list(compiled(adata_awkward)) == expected
 
     @pytest.mark.parametrize(
