@@ -47,9 +47,13 @@ class QueryCoordinator:
 
     The grain rule (ADR 0010): annotating never multiplies the frame's rows, so a labeled
     annotation relation must carry one row per binding -- the ``right_on`` column(s), as a
-    tuple for a compound binding -- after the sample restriction and the table-side
-    filter, under ``inner`` and ``left`` alike. A repeat raises before the merge, naming
-    the table's declared grain against the binding, the sample restriction, the
+    tuple for a compound binding -- after the sample and region restrictions and the
+    table-side filter, under ``inner`` and ``left`` alike. The table engine restricts the
+    relation to ``sampleid`` when the table carries that sample, and to ``region`` when
+    the table declares it as a region, so a table annotating several regions contributes
+    the element's rows alone; either stands down when the plan already filters that
+    column. A repeat raises before the merge, naming the table's declared grain against
+    the binding, the restrictions the engine applied (sample, region, both, or none), the
     repeated-key count, an example key, and the remedies. Rows with a null in any binding
     component are dropped first, since a null names no instance; frame-side null keys are
     left to the merge, where they drop under ``inner`` and keep missing labels under
@@ -222,14 +226,17 @@ class QueryCoordinator:
                 )
 
     def _filtered_frame(
-        self, columns: tuple[Expr, ...], where: Predicate | None, sampleid: str | None
+        self,
+        columns: tuple[Expr, ...],
+        where: Predicate | None,
+        sampleid: str | None,
+        region: str | None,
     ) -> pd.DataFrame | dd.DataFrame:
         """Check the frame-side projections exist, and return the whole filtered frame."""
         for column in columns:
             self.frame_engine.compile(column)
-        return self.frame_engine.select_data(
-            self.frame_engine.on_sampleid(Select(where=where), sampleid)
-        )
+        sampled = self.frame_engine.on_sampleid(Select(where=where), sampleid)
+        return self.frame_engine.select_data(self.frame_engine.on_region(sampled, region))
 
     def _check_grain(
         self,
@@ -237,16 +244,18 @@ class QueryCoordinator:
         right_on: str | tuple[str, str],
         table_name: str,
         sample: str | None,
+        region: str | None,
     ) -> None:
         """Check the labeled relation carries one row per binding (the grain rule).
 
-        ``sample`` is the sample the table engine restricted the relation to, or ``None``.
+        ``sample`` and ``region`` are the sample and region the table engine restricted
+        the relation to, each ``None`` when it applied no such restriction.
 
         Raises:
             QueryCoordinationError: If a binding value repeats -- ``GRAIN_VIOLATED`` when
                 the binding is the table's declared grain, ``GRAIN_FINER_THAN_BINDING``
-                otherwise -- naming the table, its declared keys, the binding, the sample
-                restriction, the repeated-key count, and one example key.
+                otherwise -- naming the table, its declared keys, the binding, the
+                restrictions applied, the repeated-key count, and one example key.
         """
         binding = _as_list(right_on)
         repeated = relation.loc[relation.duplicated(subset=binding), binding].drop_duplicates()
@@ -261,8 +270,13 @@ class QueryCoordinator:
         )
         first = next(repeated.itertuples(index=False, name=None))
         example = first[0] if len(first) == 1 else first
+        applied = [
+            f"{kind} {value!r}"
+            for kind, value in (("sample", sample), ("region", region))
+            if value is not None
+        ]
         restriction = (
-            "no sample restriction" if sample is None else f"restriction to sample {sample!r}"
+            f"restriction to {' and '.join(applied)}" if applied else "no restriction"
         )
         raise QueryCoordinationError(
             case,
@@ -284,6 +298,7 @@ class QueryCoordinator:
         columns: tuple[Expr, ...],
         where: Predicate | None,
         sampleid: str | None,
+        region: str | None,
     ) -> pd.DataFrame:
         """Run the annotation sub-plan, binding key first, and return a relation unique on it.
 
@@ -291,8 +306,8 @@ class QueryCoordinator:
         engine's ``merge`` all read pandas. Rows with a null in any binding component are
         dropped: a null names no instance. A where-only relation is then deduplicated, since
         a semi-join attaches no labels, and a labeled relation is checked for one row per
-        binding; its message names the sample only when ``on_sampleid`` restricted the
-        relation to it.
+        binding; its message names the sample and the region only when ``on_sampleid``
+        and ``on_region`` restricted the relation to them.
         """
         labels = [self._output_label(column) for column in columns]
         keys = [key for key in _as_list(join.right_on) if key not in labels]
@@ -300,7 +315,8 @@ class QueryCoordinator:
             column=(*(Column(field=key, table_name=table_name) for key in keys), *columns),
             where=where,
         )
-        restricted = self.table_engine.on_sampleid(subplan, sampleid)
+        sampled = self.table_engine.on_sampleid(subplan, sampleid)
+        restricted = self.table_engine.on_region(sampled, region)
         values = self.table_engine.select_data(restricted)
         if isinstance(values, dd.DataFrame | dd.Series):
             values = values.compute()
@@ -310,12 +326,13 @@ class QueryCoordinator:
         relation = values.dropna(subset=binding)
         if not columns:
             return relation.drop_duplicates(subset=binding)
-        sample = sampleid if restricted != subplan else None
-        self._check_grain(relation, join.right_on, table_name, sample)
+        sample = sampleid if sampled != subplan else None
+        element = region if restricted != sampled else None
+        self._check_grain(relation, join.right_on, table_name, sample, element)
         return relation
 
     def execute(
-        self, plan: Select, sampleid: str | None = None
+        self, plan: Select, sampleid: str | None = None, region: str | None = None
     ) -> pd.DataFrame | dd.DataFrame:
         """Return the filtered spatial frame, annotated with the plan's table-side labels.
 
@@ -323,6 +340,8 @@ class QueryCoordinator:
             plan: A resolved plan; its join, when present, carries all four slots.
             sampleid: The sample each engine restricts its relation to, where it carries
                 one.
+            region: The element each engine restricts its relation to, where it declares
+                the element as a region.
 
         Returns:
             The whole filtered frame -- a GeoDataFrame or a lazy dask frame, matching the
@@ -338,7 +357,7 @@ class QueryCoordinator:
                 annotation relation repeats a binding value (the grain rule).
         """
         if plan.join is None:
-            return self._filtered_frame(plan.column, plan.where, sampleid)
+            return self._filtered_frame(plan.column, plan.where, sampleid, region)
         #
         table_name = self._validate_join(plan.join)
         #
@@ -350,12 +369,14 @@ class QueryCoordinator:
         )
         #
         frame_where, table_where = map(Logical.safe_join, (frame_conjuncts, table_conjuncts))
-        frame = self._filtered_frame((*frame_columns, plan.join.left), frame_where, sampleid)
+        frame = self._filtered_frame(
+            (*frame_columns, plan.join.left), frame_where, sampleid, region
+        )
         present = [*frame.columns, frame.index.name]
         self._require_keys(_as_list(plan.join.left_on), present)
         #
         relation = self._annotation_relation(
-            plan.join, table_name, table_columns, table_where, sampleid
+            plan.join, table_name, table_columns, table_where, sampleid, region
         )
         return self.frame_engine.merge(
             relation, plan.join.left_on, plan.join.right_on, plan.join.how, data=frame

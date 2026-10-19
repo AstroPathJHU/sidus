@@ -1,5 +1,6 @@
 """tests for spatial data shapes accessor utilities."""
 
+import anndata as ad
 import dask
 import dask.dataframe as dd
 import numpy as np
@@ -419,6 +420,60 @@ class TestShapesAnnotatedFrame:
         #
         with pytest.raises(QueryCoordinationError, match="test_cell_1"):
             handler.get_shape("test_shapes")
+
+    @pytest.fixture
+    def two_regions(self, sdata):
+        """Rebuild ``test_rna`` over ``test_shapes`` and ``other_shapes``.
+
+        Returns a builder taking ``own``, the count of ``test_shapes`` cells kept (their
+        ``total_counts`` 5, 10, ...), and ``other_ids``, the ``other_shapes`` cells, every
+        one carrying ``total_counts`` 999.
+        """
+
+        def build(own: int, other_ids: list[str]) -> None:
+            base = sdata["test_rna"]
+            other = copy_and_update_anndata(
+                base[: len(other_ids)],
+                AnnDataConfig(
+                    count=len(other_ids), instance_ids=other_ids, regions="other_shapes"
+                ),
+            )
+            other.obs["total_counts"] = 999
+            table = ad.concat(
+                {"own": base[:own], "other": other}, index_unique="_", uns_merge="first"
+            )
+            table.uns["spatialdata_attrs"]["region"] = ["test_shapes", "other_shapes"]
+            sdata["test_rna"] = table
+
+        return build
+
+    @pytest.mark.parametrize(
+        ("how", "cells", "counts"),
+        [
+            pytest.param("inner", (1, 2), [5, 10], id="inner"),
+            pytest.param("left", (1, 2, 3, 4), [5, 10, None, None], id="left"),
+        ],
+    )
+    def test_cells_stay_unmatched_when_only_another_region_annotates_their_ids(
+        self, sdata, two_regions, how, cells, counts
+    ):
+        """Another region's rows never annotate the element, even when their ids overlap."""
+        two_regions(own=2, other_ids=["test_cell_3", "test_cell_4"])
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how=how)
+        #
+        out = handler.get_shape("test_shapes")
+        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in cells]
+        assert label_values(out["total_counts"]) == counts
+
+    def test_labels_come_from_the_element_region_when_ids_are_reused_across_regions(
+        self, sdata, two_regions
+    ):
+        """Ids repeated by another region are no grain violation: only the element's rows bind."""
+        two_regions(own=4, other_ids=[f"test_cell_{i}" for i in (1, 2, 3, 4)])
+        handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
+        #
+        out = handler.get_shape("test_shapes")
+        assert label_values(out["total_counts"]) == [5, 10, 15, 20]
 
     def test_the_rows_above_the_threshold_are_returned_when_where_is_a_comparison(self, sdata):
         """A comparison on a frame column filters the frame to the rows satisfying it."""

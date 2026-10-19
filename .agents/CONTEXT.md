@@ -64,7 +64,8 @@ requested query axis.
 
 **Annotation relation**:
 The relation derived from a SpatialData annotation table that decorates a spatial
-relation's instances.
+relation's instances: the table's rows for the spatial relation's sample and, when the
+table declares the spatial relation as a region, for that region alone.
 
 **Annotated frame**:
 A spatial relation's selection carrying the labels its annotation relation contributes,
@@ -106,7 +107,8 @@ _Avoid_: join key (when the grain is meant), key mapping
 
 **Grain rule**:
 The requirement that an annotation relation carry at most one row per binding after
-sample restriction, so that annotating a spatial relation never multiplies its rows. A
+the sample and region restrictions, so that annotating a spatial relation never
+multiplies its rows. A
 violation is an error, never a silent reduction; a semi-join is exempt because it
 attaches no labels.
 _Avoid_: uniqueness check, many-to-one validation

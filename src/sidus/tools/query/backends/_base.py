@@ -66,6 +66,9 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
         """Return ``expr`` as a :class:`~.Select` restricted to ``sampleid``, when given."""
 
+    def on_region(self, expr: Expr, region: str | None = None) -> Select:
+        """Return ``expr`` as a :class:`~.Select` restricted to the ``region``, when given."""
+
     def compile(self, expr: Expr) -> EngineExprGeneric:
         """Lower ``expr`` against this engine's table into a reusable artifact."""
         return self._compiler.compile(expr)

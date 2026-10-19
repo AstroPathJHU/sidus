@@ -4,6 +4,7 @@ import re
 
 import dask
 import dask.dataframe as dd
+import pandas as pd
 import pytest
 
 from sidus.logging.exceptions import CompileError, CompileLookUpError, QueryCoordinationError
@@ -25,6 +26,12 @@ class TestJoinFreeEntry:
         out = QueryCoordinator(SpatialFrameEngine(frame)).execute(plan)
         assert isinstance(out, type(frame))
         assert list(out.columns) == list(frame.columns)
+        assert _safe_compute(out)["score"].tolist() == [0.1, 0.9, 0.2]
+
+    def test_the_region_is_ignored_when_the_plan_has_no_join(self, frame):
+        """A join-free plan has no annotation relation for a region to restrict."""
+        plan = select(where=where(col("phenotype"), "CD8"))
+        out = QueryCoordinator(SpatialFrameEngine(frame)).execute(plan, region="test_shapes")
         assert _safe_compute(out)["score"].tolist() == [0.1, 0.9, 0.2]
 
     @pytest.mark.parametrize(
@@ -267,7 +274,7 @@ class TestGrainRule:
         coordinator = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(spot_table))
         named = re.escape(
             "Table 't' is grained by 'spot_id' (region key 'regions') but bound on 'cell_id'; "
-            "with no sample restriction, 2 binding value(s) repeat (e.g. 'test_cell_1')."
+            "with no restriction, 2 binding value(s) repeat (e.g. 'test_cell_1')."
         )
         remedies = re.escape(
             "Bind on the table's grain key, restrict with a 'where' that selects one row per "
@@ -293,22 +300,64 @@ class TestGrainRule:
             coordinator.execute(plan)
 
     @pytest.mark.parametrize(
-        ("sampleid", "restriction"),
+        ("sampleid", "region", "constrained", "restriction"),
         [
-            pytest.param(None, "with no sample restriction", id="none"),
-            pytest.param("test", "with restriction to sample 'test'", id="sample-carried"),
-            pytest.param("other", "with no sample restriction", id="sample-not-carried"),
+            pytest.param(None, None, None, "with no restriction", id="none"),
+            pytest.param("test", None, None, "with restriction to sample 'test'", id="sample"),
+            pytest.param(
+                None,
+                "test_shapes",
+                None,
+                "with restriction to region 'test_shapes'",
+                id="region",
+            ),
+            pytest.param(
+                "test",
+                "test_shapes",
+                None,
+                "with restriction to sample 'test' and region 'test_shapes'",
+                id="sample-and-region",
+            ),
+            pytest.param(
+                "other", "other_shapes", None, "with no restriction", id="neither-carried"
+            ),
+            pytest.param(
+                "test",
+                "test_shapes",
+                where(col("sampleid", table_name="t"), "test")
+                & where(col("regions", table_name="t"), "test_shapes"),
+                "with no restriction",
+                id="both-user-constrained",
+            ),
         ],
     )
-    def test_the_message_names_the_sample_restriction_when_the_declared_grain_repeats(
-        self, gdf, repeated_cells, cell_join, sampleid, restriction
+    def test_the_message_names_the_restrictions_applied_when_the_declared_grain_repeats(
+        self, gdf, repeated_cells, cell_join, sampleid, region, constrained, restriction
     ):
-        """The restriction named is the one applied: none when the table lacks the sample."""
-        plan = select(column=col("cluster", table_name="t"), join=cell_join)
+        """The restrictions named are those the engine applied, never a user's own filter."""
+        plan = select(column=col("cluster", table_name="t"), where=constrained, join=cell_join)
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(repeated_cells))
         expected = re.escape(f"carries repeated 'cell_id' {restriction}; 1 value(s) repeat")
         with pytest.raises(QueryCoordinationError, match=expected):
-            coordinator.execute(plan, sampleid=sampleid)
+            coordinator.execute(plan, sampleid=sampleid, region=region)
+
+    def test_ids_reused_across_regions_pass_when_the_relation_is_restricted_to_one(
+        self, frame, cell_join
+    ):
+        """The region restriction precedes the check, so another region's reuse is no repeat."""
+        cells = ["test_cell_1", "test_cell_2"] * 2
+        table = create_anndata(
+            AnnDataConfig(count=4, instance_ids=cells, obs_cols={"cluster": list("abxy")})
+        )
+        table.obs["regions"] = pd.Categorical(["test_shapes"] * 2 + ["other_shapes"] * 2)
+        table.uns["spatialdata_attrs"]["region"] = ["test_shapes", "other_shapes"]
+        plan = select(column=col("cluster", table_name="t"), join=cell_join)
+        coordinator = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table))
+        with pytest.raises(QueryCoordinationError, match="2 value\\(s\\) repeat"):
+            coordinator.execute(plan)
+        out = _safe_compute(coordinator.execute(plan, region="test_shapes"))
+        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
+        assert label_values(out["cluster"]) == ["a", "b"]
 
     def test_the_declared_grain_is_reported_violated_when_the_compound_binding_is_the_pair(
         self, gdf, repeated_cells
@@ -357,7 +406,7 @@ class TestGrainRule:
         plan = select(column=col("cluster", table_name="t"), join=compound)
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
         expected = re.escape(
-            "bound on ('cell_id', 'count'); with no sample restriction, 1 binding value(s) "
+            "bound on ('cell_id', 'count'); with no restriction, 1 binding value(s) "
             "repeat (e.g. ('test_cell_1', 1))"
         )
         with pytest.raises(QueryCoordinationError, match=expected):

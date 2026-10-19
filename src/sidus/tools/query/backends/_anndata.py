@@ -23,6 +23,7 @@ import pandas as pd
 from anndata import AnnData
 from anndata import acc as ad
 from scipy.sparse import csr_matrix, issparse
+from spatialdata.models import TableModel
 
 from sidus.logging.exceptions import CompileError, CompileLookUpError, InvalidDtypeError
 from sidus.shared._constants import AnnDataCONST, QueryCONST
@@ -857,7 +858,8 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     Owns an :class:`~.AnnDataCompiler` for lowering and the table for execution.
     :meth:`compile` and :meth:`execute` are the entry points; :meth:`select_masks`
     and :meth:`select_data` implement the :class:`~.QueryEngine` seam the front end is
-    written against.
+    written against, and :meth:`on_sampleid` and :meth:`on_region` restrict a query to
+    the element's sample and region before it runs.
 
     Args:
         data: The table queries run against, needed to resolve columns at compile time.
@@ -872,8 +874,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def _as_select(self, expr: Expr) -> Select:
         """Extract the select expression from a general expression.
 
-        A plan carrying a relational join is refused here, so ``select_masks`` and
-        ``on_sampleid`` -- which compile clauses piecemeal rather than the whole plan --
+        A plan carrying a relational join is refused here, so ``select_masks``,
+        ``on_sampleid``, and ``on_region`` -- which compile clauses piecemeal rather than
+        the whole plan --
         never run one.
         """
         selectable = expr if isinstance(expr, Select) else Select.model_validate(expr)
@@ -897,6 +900,32 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         sample_filter = Where(column=sample_key, value=sampleid)
         filters = (
             sample_filter if selectable.where is None else selectable.where & sample_filter
+        )
+        return selectable.model_copy(update={"where": filters})
+
+    def on_region(self, expr: Expr, region: str | None = None) -> Select:
+        """Return ``expr`` constrained to the element ``region``, when the table annotates it.
+
+        The restriction is a filter on the table's declared region key equal to
+        ``region``, read live from the table's spatialdata attrs and anded onto the
+        query's existing filter. The query is returned unchanged when the table declares
+        no region key, when ``region`` is not among its declared regions, or when the
+        query already filters the region column, whichever region that filter names.
+        """
+        selectable = self._as_select(expr)
+        attrs = self.data.uns.get(TableModel.ATTRS_KEY) or {}
+        region_key = attrs.get(TableModel.REGION_KEY_KEY)
+        if region is None or region_key is None:
+            return selectable
+        #
+        constrained = selectable.where is not None and any(
+            column.field == region_key for column in walk_filtered(selectable.where, Column)
+        )
+        if constrained or region not in _as_list(attrs.get(TableModel.REGION_KEY)):
+            return selectable
+        region_filter = Where(column=region_key, value=region)
+        filters = (
+            region_filter if selectable.where is None else selectable.where & region_filter
         )
         return selectable.model_copy(update={"where": filters})
 

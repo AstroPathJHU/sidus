@@ -57,6 +57,11 @@ sessions — no execution happens in this map.
   three to four times per draw (column validation, bounds + count, scheme fit, datashader
   aggregate) with no `persist()`, so the dask merge strategy (ticket 09) must be cheap to
   re-execute — no global shuffle.
+- Standing decision (ticket 20, 2026-10-16; ADR 0010 amended): the annotation relation
+  is the table's rows for the element's sample and, when the table declares the element
+  as a region, for that region alone — restricted on the AnnData engine beside the sample
+  restriction, read live, never stamped on the plan; the Join stays free of region
+  metadata (ADR 0007).
 
 ## Decisions so far
 
@@ -158,10 +163,24 @@ sessions — no execution happens in this map.
   pandas `other` (amends 09). Nine coordinator-seam tests plus one handler end-to-end.
   ADR 0010.
 
+- [Assemble spec and handoff tickets](issues/08-assemble-spec-and-tickets.md): the
+  authoritative `spec.md` plus build tickets 12–19; all landed on `spatial-frame`
+  (2026-10-16), the spec at `Status: done`.
+
+- [REGION matches restrict the annotation relation to the element's
+  region](issues/20-region-key-restriction-for-region-matches.md): the element's region
+  narrows the annotation relation, on the AnnData engine as `on_region` beside
+  `on_sampleid` (never on the Join or the plan), standing down when the table has no
+  region key, does not declare the element, or the plan already filters the region
+  column; the coordinator's `execute` takes `region` from the handler; the grain message
+  names the restrictions applied; ADR 0010 amended. Build: [Region restriction on the
+  annotation side](issues/21-region-restriction-on-the-annotation-side.md).
+
 ## Not yet specified
 
-_Empty — every decision ticket is resolved. The only open ticket is [Assemble spec and
-handoff tickets](issues/08-assemble-spec-and-tickets.md), now unblocked (2026-10-06)._
+_Empty (2026-10-16) — every decision ticket is resolved, and the build ticket [Region
+restriction on the annotation side](issues/21-region-restriction-on-the-annotation-side.md)
+is done._
 
 ## Out of scope
 

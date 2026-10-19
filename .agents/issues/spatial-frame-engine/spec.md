@@ -265,6 +265,14 @@ only layer that holds both relations.
   `select_data`, `Query.data_from_query`, and `TablesHandler.get_data`. The annotated
   handler was the only caller of the outermost; no deprecation cycle. Filtering has one
   spelling, a `where`.
+- `on_region(expr, region=None)` (ticket 21; amends ADR 0010) is the sibling of
+  `on_sampleid`: it returns the plan constrained by a `Where` on the table's declared
+  `region_key` equal to `region`, read live from the table's attrs. It stands down,
+  returning the plan unchanged, when the table carries no region key, when `region` is
+  not among the table's declared regions (every INSTANCE and EXPLICIT match, where a
+  restriction would empty the relation), or when the plan already filters the region
+  column, a different region included (fill, never override). Membership decides, never
+  the match class, which the engine does not see.
 - The seam module's docstrings are rewritten: engines return relations; the coordinator
   aligns them by projected keys; there is no "labeled by the plan's `instance_key`" hook.
   `refuse_join` and `refuse_groupby` keep their `NotImplementedError` at the engine layer.
@@ -297,9 +305,9 @@ only layer that holds both relations.
   `CompileLookUpError` family on unknown fields, AnnData-only facets (`layer_name`,
   `id_column`, a non-frame `table_key`), and table-addressed columns (`table_name` set).
   No silent skips; tolerant routing is the coordinator's job.
-- `on_sampleid` is a pass-through returning the plan unchanged. Spatial frames carry no
-  single-sample invariant; a sampleid-like frame column is filterable through an ordinary
-  `Where`.
+- `on_sampleid` and `on_region` are pass-throughs returning the plan unchanged. Spatial
+  frames carry no single-sample invariant and are their own region; a sampleid-like frame
+  column is filterable through an ordinary `Where`.
 - Join execution is a separate narrow capability protocol, `SupportsMerge`, defined in the
   seam module beside the engine protocol, with one method:
 
@@ -372,16 +380,20 @@ only layer that holds both relations.
   construction, so handing engines is handing data plus behavior, and tests hand fakes.
   `table_engine=None` spells "this plan reads one relation"; a plan carrying a Join while
   `table_engine is None` raises.
-- One public method, `execute(plan, sampleid=None)`, takes a resolved `Select` (join
-  inside) and returns the merged spatial frame (`GeoDataFrame | dd.DataFrame`, lazy for
+- One public method, `execute(plan, sampleid=None, region=None)`, takes a resolved
+  `Select` (join inside) and returns the merged spatial frame (`GeoDataFrame | dd.DataFrame`, lazy for
   dask). **Uniform entry**: a join-free plan executes on the spatial frame engine alone; a
   joined plan splits, checks, and merges. The join/no-join branch is implementation.
-- Per-engine flow: `on_sampleid(subplan, sampleid)` then `select_data(subplan)`. Each
-  engine applies its own filter from its sub-plan's `where`; the coordinator never ferries
-  physical masks. `sampleid` is always passed by the handler; under ADR 0001 the AnnData
-  side adds a sample `Where` only when the table carries that sample and the plan does not
-  already constrain it, which restricts a merged project table to the element's sample
-  before the merge.
+- Per-engine flow: `on_sampleid(subplan, sampleid)`, then `on_region(subplan, region)`,
+  then `select_data(subplan)`. Each engine applies its own filter from its sub-plan's
+  `where`; the coordinator never ferries physical masks. `sampleid` and `region` are
+  always passed by the handler (the element's sample and its element id); under ADR 0001
+  the AnnData side adds a sample `Where` only when the table carries that sample and the
+  plan does not already constrain it, which restricts a merged project table to the
+  element's sample before the merge, and (ticket 20) a region `Where` only when the table
+  declares the element as a region and the plan does not already constrain the region
+  column, so a table annotating several regions of one sample contributes the element's
+  rows alone. A region passed with a join-free plan is ignored, as the sample is.
 - **Side contract**, validated at entry: `left` is the spatial side and must not be
   table-addressed; `right` is the annotation side and must be table-pinned
   (`is_resolved`). No metadata-based swapping. A partial Join is refused, never completed
@@ -406,7 +418,8 @@ only layer that holds both relations.
   projection aliased *to* `right_on` (`alias(col("other", table_name=T), right_on)`) is
   the key by declaration and the key Column is not added, mirroring the Join validator's
   reading of an alias label as its side's binding (Ben, 2026-10-15).
-- **Annotation-side sequence**: `on_sampleid` → `select_data` → normalize to a relation (a
+- **Annotation-side sequence**: `on_sampleid` → `on_region` → `select_data` → normalize to
+  a relation (a
   1-D result becomes `pd.DataFrame({right_on: values})`; a frame passes through) →
   materialize a dask relation once → validate `right_on` column(s) present → drop null-key
   rows → where-only: deduplicate; labeled: grain check → `merge(other, left_on, right_on,
@@ -432,7 +445,8 @@ only layer that holds both relations.
 #### Grain rule (ticket 06; ADR 0010)
 
 - **The annotation relation is unique on its binding**: the `right_on` column(s) of the
-  relation the merge receives, after sample restriction and the user's `Where`, carry no
+  relation the merge receives, after the sample and region restrictions and the user's
+  `Where`, carry no
   duplicates. Compound bindings check the tuple. `inner` and `left` alike. The rule is
   frame-independent, so pandas and dask agree; it is stricter than "no row multiplication
   in this merge", which would need the frame's key set the no-compute rule forbids.
@@ -460,10 +474,11 @@ only layer that holds both relations.
     grained by `spot_id` but bound on `cell_id`; N `cell_id` values repeat (e.g.
     `cell_7`)."
   - `GRAIN_VIOLATED`: the binding equals the declared grain and keys still repeat. "Table
-    `T` declares grain `cell_id` but carries repeated `cell_id` after restriction to
-    sample `S`" (or "with no sample restriction").
+    `T` declares grain `cell_id` but carries repeated `cell_id` with restriction to
+    sample `S` and region `R`" (or to one of them, or "with no restriction").
   - Every message names the table, the declared grain and region key, the binding, the
-    sample restriction applied or "none", the repeated-key count, and one example key.
+    restrictions applied (sample, region, both, or "none"), the repeated-key count, and
+    one example key.
     Remedies are honest about V1 (no in-query aggregation exists; `groupby` is refused by
     both engines): bind on the table's grain key; restrict with a `where` that selects one
     row per instance; aggregate the table to the binding before loading.
@@ -482,7 +497,10 @@ only layer that holds both relations.
   `QueryCoordinationError` beside ticket 15's cases, the two grain formats sharing one
   argument order and a `GRAIN_REMEDIES` suffix; the sample restriction named is the one
   the table engine applied (`on_sampleid` returned a changed sub-plan), "with restriction
-  to sample 'S'" or "with no sample restriction".
+  to sample 'S'" or "with no sample restriction". Amended (ticket 20, 2026-10-16): the
+  clause names exactly what the engine applied, sample, region, both, or none, each
+  detected as its hook returning a changed sub-plan; a user-constrained column counts as
+  none.
 
 ### Handler conversion (ticket 07)
 
@@ -497,7 +515,8 @@ only layer that holds both relations.
   4. engines built per call, directly, with no cache and no convenience constructor: the
      spatial frame engine over the clipped frame, and the AnnData engine over the named
      table when one resolved, else `None`;
-  5. `QueryCoordinator(frame_engine, table_engine).execute(plan, sampleid=element.sampleid)`;
+  5. `QueryCoordinator(frame_engine, table_engine).execute(plan, sampleid=element.sampleid,
+     region=element.element_id)` (the region since ticket 20);
   6. the existing `_reset_index` tail.
 - Removed: the handler's frame-column `where` helper (engine work now, with the full
   operator set), the table-annotation method (coordinator work), and the tables-handler
@@ -592,7 +611,10 @@ Seams under test, in dependency order (each pre-agreed in the ticket named):
 2. **AnnData engine** (ticket 10): `execute`/`select_data` through the engine. The
    instance-key index tests become tests of `CompiledExpr.instance_key` tracking, not of
    output shape; obs index addressed by name, column-wins collision; `mask=` tests
-   removed. Prior art: the AnnData backend test module and its `adata` fixtures.
+   removed. Ticket 21: `on_region` applies a region `Where` read from the table's declared
+   keys, and stands down for a table without a region key, a region the table does not
+   declare, and a plan already filtering the region column. Prior art: the AnnData backend
+   test module and its `adata` fixtures, and the `on_sampleid` tests.
 3. **Spatial frame engine** (tickets 02, 09): a new backend test module over a
    GeoDataFrame and a multi-partition dask frame from the points factory. Obligations:
    node support and refusals (groupby, join, geometry `Where`, AnnData-only facets,
@@ -615,6 +637,9 @@ Seams under test, in dependency order (each pre-agreed in the ticket named):
    where-only side on a finer-grained table deduplicates under both policies; a dask frame
    plus a duplicate relation raises before any compute (raising scheduler around
    `execute`); a dask annotation relation is computed exactly once and the frame never.
+   Ticket 21: the region restriction precedes the null drop and the grain check; the
+   message clause for each combination of sample and region applied; a region passed with
+   a join-free plan is ignored.
 5. **Resolver** (ticket 05): through element resolution on the annotated-parser test
    classes, including the misaligned fixture whose table and shapes do not line up.
    Obligations: every match class proposes its binding; the compound carve-out; the
@@ -625,7 +650,9 @@ Seams under test, in dependency order (each pre-agreed in the ticket named):
    contract deltas (NaN rows kept, dtypes preserved, key columns, row order, frame-side
    duplicates); one end-to-end on the shared-key fixture scenario proving the live
    declared-keys read; end-to-end laziness on the multi-partition points factory with a
-   resolved table under a raising scheduler.
+   resolved table under a raising scheduler. Ticket 21: a two-region table from the
+   factories, pinning that disjoint ids overlapping the element's own leave the other
+   region's cells unmatched, and that ids reused across regions annotate cleanly.
 7. **Renderer** (ticket 11): the shapes renderer factory tests. Obligations: a frame keyed
    `spot_id` joined to `cell_id` under a differing-name Join resolves the spots style; a
    where-only joined `lname` does not trigger the annotation default column.

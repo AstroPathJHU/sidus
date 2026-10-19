@@ -59,7 +59,9 @@ class AnnotatedHandler(DataHandlerBase):
         The frame is clipped to ``bbox`` (or the element's bounds) and filtered by the
         element's query. When the query projects table labels, the frame is joined to the
         table on the resolved binding: ``inner`` keeps the rows with an annotation and
-        ``left`` keeps every row, with unmatched labels missing. The result carries every
+        ``left`` keeps every row, with unmatched labels missing. A table annotating
+        several samples or regions contributes only the rows of the element's own sample
+        and region, unless the query already filters that column. The result carries every
         frame column followed by the labels, one key column when the binding's names match
         and both when they differ. Labels keep their table dtypes, and a matched row whose
         label is missing is kept. A named index that is not already a column becomes one.
@@ -86,7 +88,7 @@ class AnnotatedHandler(DataHandlerBase):
         )
         #
         out = QueryCoordinator(SpatialFrameEngine(frame), table_engine).execute(
-            element.query.map, sampleid=element.sampleid
+            element.query.map, sampleid=element.sampleid, region=element.element_id
         )
         return self._reset_index(out)
 

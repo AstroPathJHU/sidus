@@ -946,6 +946,44 @@ class TestCompileOnceExecuteMany:
         assert (compiled.axis, compiled.is_ragged, compiled.return_type) == expected
 
 
+class TestRegionRestriction:
+    """``on_region`` restricts a plan to the element's rows of a table annotating several."""
+
+    @pytest.fixture
+    def regions(self, adata) -> ad.AnnData:
+        """The ``adata`` table over two regions: rows 1-2 ``test_shapes``, 3-4 ``other_shapes``."""
+        adata.obs["regions"] = pd.Categorical(["test_shapes"] * 2 + ["other_shapes"] * 2)
+        adata.uns["spatialdata_attrs"]["region"] = ["test_shapes", "other_shapes"]
+        return adata
+
+    def test_the_plan_is_restricted_to_the_region_when_the_table_declares_it(self, regions):
+        """The region filter is anded onto the plan's own, so both narrow the rows."""
+        engine = AnnDataEngine(regions)
+        plan = engine.on_region(
+            select(column="score", where=where("score", 1, ">")), "test_shapes"
+        )
+        assert engine.select_data(plan).tolist() == [2]
+
+    @pytest.mark.parametrize(
+        ("declared", "region", "plan_where"),
+        [
+            pytest.param(False, "test_shapes", None, id="no-region-key"),
+            pytest.param(True, "absent_shapes", None, id="region-not-declared"),
+            pytest.param(
+                True, "test_shapes", where("regions", "other_shapes"), id="region-filtered"
+            ),
+        ],
+    )
+    def test_the_plan_is_returned_unchanged_when_the_restriction_stands_down(
+        self, regions, declared, region, plan_where
+    ):
+        """No region key, an undeclared region, or a user's region filter leaves the plan be."""
+        if not declared:
+            del regions.uns["spatialdata_attrs"]
+        plan = select(column="score", where=plan_where)
+        assert AnnDataEngine(regions).on_region(plan, region) == plan
+
+
 class TestEngineRefusesJoinedPlans:
     """A plan carrying a relational join is refused at every engine entry point."""
 
@@ -960,6 +998,8 @@ class TestEngineRefusesJoinedPlans:
             pytest.param("select_masks", "bound", id="select_masks-bound"),
             pytest.param("on_sampleid", "unbound", id="on_sampleid-unbound"),
             pytest.param("on_sampleid", "bound", id="on_sampleid-bound"),
+            pytest.param("on_region", "unbound", id="on_region-unbound"),
+            pytest.param("on_region", "bound", id="on_region-bound"),
             pytest.param("compile", "unbound", id="compile-unbound"),
             pytest.param("compile", "bound", id="compile-bound"),
         ],

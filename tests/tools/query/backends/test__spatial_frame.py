@@ -254,10 +254,11 @@ class TestSelectEvaluation:
         mask = engine.select_masks(select(column="score", where=where("phenotype", "CD8")))
         assert computed_values(mask) == [True, False, True, False, False, True]
 
-    def test_the_plan_is_returned_unchanged_when_a_sampleid_is_given(self, frame):
-        """Sample restriction is the annotation side's; the frame plan passes through."""
+    @pytest.mark.parametrize("name", ["on_sampleid", "on_region"])
+    def test_the_plan_is_returned_unchanged_when_a_restriction_is_given(self, frame, name):
+        """Sample and region restriction are the annotation side's; the frame plan passes."""
         plan = select(column="score", where=where("phenotype", "CD8"))
-        assert SpatialFrameEngine(frame).on_sampleid(plan, "test") is plan
+        assert getattr(SpatialFrameEngine(frame), name)(plan, "test") is plan
 
 
 class TestEngineConstruction:
@@ -279,7 +280,8 @@ class TestEngineRefusesJoinedPlans:
     """A plan carrying a relational join is refused at every engine entry point."""
 
     @pytest.mark.parametrize(
-        "name", ["execute", "select_data", "select_masks", "on_sampleid", "compile"]
+        "name",
+        ["execute", "select_data", "select_masks", "on_sampleid", "on_region", "compile"],
     )
     def test_every_entry_point_refuses_the_plan_when_it_carries_a_join(self, gdf, name):
         """Joins are resolved above the engines; the frame engine's join role is ``merge``."""

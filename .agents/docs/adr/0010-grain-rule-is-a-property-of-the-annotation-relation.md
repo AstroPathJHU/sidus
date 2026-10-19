@@ -21,3 +21,13 @@ chunk (a pandas error raised inside a datashader reduction, per partition, three
 times per draw, with no grain to name); keeping the pushdown and accepting a more lenient
 pandas path; raising on null keys; deferring the check into the dask graph (Ben,
 2026-10-06).
+
+Amended (ticket 20, 2026-10-16): the relation the rule checks is also restricted to the
+element's region when the table declares the element as a region, by the AnnData engine's
+`on_region` beside `on_sampleid`, before the user's filter and the check. A table
+annotating several regions of one sample is grained per region, so without the
+restriction reused instance ids across regions raised a false violation and disjoint ids
+overlapping the element's own annotated silently from the wrong region. The Join and the
+plan stay free of region metadata (ADR 0007); the restriction stands down when the table
+has no region key, does not declare the element, or the plan already filters the region
+column (Ben, 2026-10-16).

@@ -350,10 +350,10 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
 
     Owns a :class:`~.SpatialFrameCompiler` for lowering and the frame for execution.
     :meth:`compile` and :meth:`execute` are the entry points; :meth:`select_masks`,
-    :meth:`select_data`, and :meth:`on_sampleid` implement the :class:`~.QueryEngine`
-    seam, and :meth:`merge` the :class:`~.SupportsMerge` capability. Results are lazy
-    for a dask frame: a mask is a dask Series, a projection a dask collection, and a
-    merge a dask frame with its partitions preserved.
+    :meth:`select_data`, :meth:`on_sampleid`, and :meth:`on_region` implement the
+    :class:`~.QueryEngine` seam, and :meth:`merge` the :class:`~.SupportsMerge` capability.
+    Results are lazy for a dask frame: a mask is a dask Series, a projection a dask
+    collection, and a merge a dask frame with its partitions preserved.
 
     Args:
         data: The frame queries run against, a GeoDataFrame or a dask frame; needed to
@@ -436,6 +436,14 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
         Sample restriction lives on the annotation side; a spatial frame carries no
         single-sample invariant, and a sampleid-like column is filterable through an
         ordinary :class:`~.Where`.
+        """
+        return self._as_select(expr)
+
+    def on_region(self, expr: Expr, region: str | None = None) -> Select:  # noqa: ARG002
+        """Return ``expr`` as a :class:`~.Select`, unchanged.
+
+        Region restriction lives on the annotation side; a spatial frame is its own
+        region.
         """
         return self._as_select(expr)
 
