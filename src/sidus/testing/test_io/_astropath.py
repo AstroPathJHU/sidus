@@ -270,7 +270,7 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int, cx: int, cy: in
     return cells, boundaries, nucleus_boundaries
 
 
-def get_geoms(config: AstroPathConfig) -> pa.array:
+def get_geoms(config: AstroPathConfig) -> pa.Array:
     """Create synthetic regions table for AstroPath data."""
     region_geoms = []
     for i in range(config.region_count):
@@ -301,7 +301,7 @@ def get_layers_names(config: AstroPathConfig) -> tuple[np.ndarray, np.ndarray]:
 
 
 def get_regions(
-    config: AstroPathConfig, layers: np.ndarray, region_geoms: pa.array
+    config: AstroPathConfig, layers: np.ndarray, region_geoms: pa.Array
 ) -> pa.Table:
     """Create synthetic regions table for AstroPath data."""
     region_ids = np.arange(1, config.region_count + 1, dtype=np.int64)
@@ -329,7 +329,7 @@ def get_regions(
 
 
 def get_annotations(
-    config: AstroPathConfig, layers: np.ndarray, names: np.ndarray, region_geoms: pa.array
+    config: AstroPathConfig, layers: np.ndarray, names: np.ndarray, region_geoms: pa.Array
 ) -> pa.Table:
     """Create synthetic annotations table for AstroPath data."""
     return pa.table(

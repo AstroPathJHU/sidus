@@ -76,7 +76,7 @@ intersphinx_mapping = {
     "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
     "panel": ("https://panel.holoviz.org/", None),
     "param": ("https://param.holoviz.org/en/docs/latest", None),
-    "pyarrow": ("https://arrow.apache.org/docs/python/", None),
+    "pyarrow": ("https://arrow.apache.org/docs", None),
     "pydantic": ("https://pydantic.dev/docs/validation/latest", None),
     "python": ("https://docs.python.org/3", None),
     "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),

@@ -13,9 +13,9 @@ from sidus.logging.exceptions import (
     AnnotationTableLookupError,
     DirectTableDtypeMismatchError,
     InvalidTableNameConsistencyError,
-    JoinResolutionError,
     SidusValueError,
 )
+from sidus.logging.exceptions._element_lookup import JoinResolutionError
 from sidus.shared._constants.dataconst import DCONST, QueryCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
 from sidus.shared._types import ElementType
