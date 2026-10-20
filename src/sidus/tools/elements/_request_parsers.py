@@ -293,7 +293,7 @@ class AnnotationMatch:
 
     Ranking reads ``order``; join synthesis reads ``keys`` of the winning table only.
 
-    Attributes:
+    Args:
         order: The precedence class the table matched at.
         keys: The key names the match found, which both sides share. The table's
             instance key for the instance-key classes, the element's index names the

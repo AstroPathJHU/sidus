@@ -134,7 +134,7 @@ def materialize_astropath_to_disk(
 class AstroPathConfig:
     """Configuration for generating synthetic AstroPath test data.
 
-    Attributes:
+    Args:
         cell_count: Number of cells to generate. Defaults to 5.
         field_count: Number of fields (HPFs) to generate. Defaults to 2.
         region_count: Number of regions to generate. Defaults to 2.
