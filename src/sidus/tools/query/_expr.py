@@ -711,8 +711,9 @@ class Join(Expr):
         kind: The node discriminator, ``"join"``.
 
     Raises:
-        ValidationError: If the binding keys differ in arity, or a bare column or an
-            alias names a column other than its side's binding key.
+        SidusValueError: If the binding keys differ in arity, or a bare column or an
+            alias names a column other than its side's binding key. raised as a
+            ``ValidationError`` by ``pydantic``.
 
     Examples:
         >>> Join(how="left").is_resolved

@@ -297,7 +297,7 @@ class SpatialFrameTestData:
     """Literal rows the spatial frame fixtures share: six cells, their ids and columns."""
 
     CELL_IDS: ClassVar[list[str]] = [f"test_cell_{i}" for i in range(1, 7)]
-    """The cell ids: the GeoDataFrame's index and the dask frame's ``cell_id`` column."""
+    """The cell ids as the GeoDataFrame's index and the dask frame's ``cell_id`` column."""
 
     COLUMNS: ClassVar[dict[str, list | np.ndarray]] = {
         "score": [0.1, 0.5, 0.9, 0.3, 0.7, 0.2],

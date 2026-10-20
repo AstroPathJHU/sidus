@@ -7,7 +7,7 @@ import pytest
 from sidus.io.paths.visium import VisiumSpatialPaths
 from sidus.shared._constants import VisiumCONST
 from sidus.testing import Data
-from sidus.testing.io import (
+from sidus.testing.test_io import (
     create_visium_base_tree,
     create_visium_sample_tree,
 )

@@ -130,7 +130,7 @@ class ShapesHandler(AnnotatedHandler):
     def get_shape(self, element_id: str) -> GeoDataFrame:
         """Get the shape for the given element ID, annotated by its query.
 
-        See :meth:`get_annotated_table` for the annotated frame.
+        See :meth:`~.get_annotated_table` for the annotated frame.
         """
         return self.get_annotated_table(element_id)
 
@@ -197,7 +197,7 @@ class PointsHandler(AnnotatedHandler):
     def get_points_table(self, element_id: str) -> dd.DataFrame:
         """Get the points for the given element ID, annotated by its query.
 
-        See :meth:`get_annotated_table` for the annotated frame; the result is a lazy
+        See :meth:`~.get_annotated_table` for the annotated frame; the result is a lazy
         dask frame.
         """
         return self.get_annotated_table(element_id)

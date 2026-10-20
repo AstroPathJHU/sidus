@@ -6,7 +6,7 @@ from xarray import DataTree
 from sidus import io
 from sidus.io.loaders.visium import VisiumSample
 from sidus.testing import Data, VisiumData
-from sidus.testing.io import make_visium_sample, write_annotations_csv
+from sidus.testing.test_io import make_visium_sample, write_annotations_csv
 
 
 class TestLoadVisium:

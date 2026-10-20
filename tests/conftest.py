@@ -38,7 +38,7 @@ from sidus.testing import (
     create_polygons,
     create_sdata,
 )
-from sidus.testing.io import materialize_mergeconfig_file
+from sidus.testing.test_io import materialize_mergeconfig_file
 
 DATA_DIR = Path(__file__).parent / "data"
 

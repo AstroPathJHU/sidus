@@ -3,7 +3,7 @@
 One engine spans both frame types through the pandas API they share, so every
 compiled closure is single-path and stays lazy on dask input: a mask, a projection,
 and a merged frame come back as dask collections for a dask frame, and materializing
-them is the caller's choice. The engine touches no geometry: the geometry column
+them is the caller's choice. The engine touches no geometry; the geometry column
 passes through a projection as data, and a filter addressing it is refused because
 bounding-box filtering is handler-side.
 
@@ -38,9 +38,6 @@ from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Select, W
 from sidus.tools.query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 from sidus.tools.query.backends._base import QueryEngine, SupportsMerge
 from sidus.utils._utils import _as_list
-
-type SpatialFrame = pd.DataFrame | dd.DataFrame
-"""A spatial frame: a GeoDataFrame, which is a pandas frame, or a dask frame."""
 
 
 @dataclass(frozen=True)
@@ -139,7 +136,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     )
     """Message raised for a plan that groups, which no frame lowering implements."""
 
-    def __init__(self, frame: SpatialFrame) -> None:
+    def __init__(self, frame: pd.DataFrame | dd.DataFrame) -> None:
         self.frame = frame
         self.axis: Literal["obs"] = AnnDataCONST.OBS
 
@@ -221,7 +218,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         if from_index and (key is None or key != self.frame.index.name):
             raise CompileLookUpError(key, expr.table_key, self.axis, self.axis, exists=False)
 
-        def read(data: SpatialFrame) -> pd.Series:
+        def read(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
             return data.index.to_series() if from_index else data[key]
 
         return _SpatialFrameExpr(
@@ -278,7 +275,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         operands = tuple(self.compile(operand) for operand in expr.operands)
         connective = self.CONNECTIVES.get(expr.operator)
 
-        def combine(data: SpatialFrame) -> pd.Series:
+        def combine(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
             masks = (operand(data) for operand in operands)
             return ~next(masks) if connective is None else reduce(connective, masks)
 
@@ -345,7 +342,9 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         )
 
 
-class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsMerge):
+class SpatialFrameEngine(
+    QueryEngine[pd.DataFrame | dd.DataFrame, _SpatialFrameExpr], SupportsMerge
+):
     """Executes query plans against one spatial frame and merges annotations onto it.
 
     Owns a :class:`~.SpatialFrameCompiler` for lowering and the frame for execution.
@@ -371,7 +370,7 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
     """Message raised when the engine is built over any axis but the row axis."""
 
     def __init__(
-        self, data: SpatialFrame, axis: Literal["obs", "var"] = AnnDataCONST.OBS
+        self, data: pd.DataFrame | dd.DataFrame, axis: Literal["obs", "var"] = AnnDataCONST.OBS
     ) -> None:
         if axis != AnnDataCONST.OBS:
             raise SidusValueError(self.AXIS_PINNED, (AnnDataCONST.OBS, axis))
@@ -485,7 +484,7 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
         return self._compiler.compile(expr)
 
     def execute(
-        self, expr: Expr | _SpatialFrameExpr, data: SpatialFrame | None = None
+        self, expr: Expr | _SpatialFrameExpr, data: pd.DataFrame | dd.DataFrame | None = None
     ) -> pd.Series | pd.DataFrame:
         """Compile ``expr`` and run it against ``data``, defaulting to this frame."""
         compiled = self._compiler.compile(expr) if isinstance(expr, Expr) else expr
@@ -497,8 +496,8 @@ class SpatialFrameEngine(QueryEngine[SpatialFrame, _SpatialFrameExpr], SupportsM
         left_on: str | tuple[str, str],
         right_on: str | tuple[str, str],
         how: JoinType | Literal["inner", "left"],
-        data: SpatialFrame | None = None,
-    ) -> SpatialFrame:
+        data: pd.DataFrame | dd.DataFrame | None = None,
+    ) -> pd.DataFrame | dd.DataFrame:
         """Merge the annotation relation ``other`` onto the frame, column-to-column.
 
         Both keys are columns at merge time: the frame's index is promoted when

@@ -6,7 +6,7 @@ import pytest
 
 from sidus import io
 from sidus.testing import Data
-from sidus.testing.io import make_visium_project
+from sidus.testing.test_io import make_visium_project
 
 
 class TestLoadVisiumProject:

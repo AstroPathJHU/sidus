@@ -5,7 +5,8 @@ from pathlib import Path
 import dask.array as da
 import numpy as np
 import zarr
-from multiscale_spatial_image import MultiscaleSpatialImage, to_multiscale
+from multiscale_spatial_image import to_multiscale
+from xarray import DataTree
 
 from sidus.testing._data import ConfigSettings, TransformsTestData
 from sidus.testing._factories import (
@@ -18,7 +19,7 @@ from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
 
 
 def _save_multiscales(
-    multiscale_data: MultiscaleSpatialImage, root: zarr.Group, dimension_names: list[str]
+    multiscale_data: DataTree, root: zarr.Group, dimension_names: list[str]
 ) -> None:
     """Store each scale of ``multiscale_data`` under ``root``, arrays named by level."""
     #
@@ -43,9 +44,7 @@ def _get_channel_metadata(labels: list[str]) -> list[dict]:
     return [{"label": label} for label in labels]
 
 
-def _get_multiscale_transforms(
-    multiscale_data: MultiscaleSpatialImage, dims: list[str]
-) -> list[dict]:
+def _get_multiscale_transforms(multiscale_data: DataTree, dims: list[str]) -> list[dict]:
     """Per-scale ``datasets`` entries: a scale and a translation for each level."""
     #
     scale_transforms = []
@@ -73,7 +72,7 @@ def _get_multiscale_transforms(
 
 def _get_ome_metadata(
     labels: list[str],
-    multiscale_data: MultiscaleSpatialImage,
+    multiscale_data: DataTree,
     ome_axes: list[dict],
     dims: list[str],
     *,

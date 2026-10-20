@@ -507,7 +507,7 @@ def create_astropath_sample(
         - Batch/ folder with MergeConfig_01.csv
 
     Returns:
-        Path: The root sample directory path.
+        The root sample directory path.
     """
     slideid = slideid if slideid is not None else sampleid
     inform_slideid = f"AP{sampleid}" if inform_data else str(sampleid)

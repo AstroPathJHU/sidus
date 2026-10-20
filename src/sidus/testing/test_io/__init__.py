@@ -5,7 +5,7 @@ OME-Zarr image store) into a path the caller owns, typically pytest's ``tmp_path
 The in-memory factories they draw on live in `sidus.testing`.
 """
 
-from sidus.testing.io._astropath import (
+from sidus.testing.test_io._astropath import (
     AstroPathConfig,
     create_astropath_data,
     create_astropath_sample,
@@ -13,20 +13,20 @@ from sidus.testing.io._astropath import (
     materialize_astropath_to_disk,
     materialize_mergeconfig_file,
 )
-from sidus.testing.io._images import (
+from sidus.testing.test_io._images import (
     create_displacement_zarr,
     create_ome_zarr,
     create_ome_zarr_with_bijection_transform,
     create_xarray_zarr,
 )
-from sidus.testing.io._visium import (
+from sidus.testing.test_io._visium import (
     create_visium_base_tree,
     create_visium_sample_tree,
     make_visium_project,
     make_visium_sample,
     write_annotations_csv,
 )
-from sidus.testing.io._xenium import create_xenium_tree
+from sidus.testing.test_io._xenium import create_xenium_tree
 
 __all__ = (
     "AstroPathConfig",

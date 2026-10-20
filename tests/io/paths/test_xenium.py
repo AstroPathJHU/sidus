@@ -4,7 +4,7 @@ from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.shared._constants import XeniumCONST
 from sidus.shared._constants.pathconst import PathCONST
 from sidus.testing import Data
-from sidus.testing.io import create_xenium_tree
+from sidus.testing.test_io import create_xenium_tree
 
 
 class TestXeniumSpatialPaths:

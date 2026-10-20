@@ -48,7 +48,7 @@ from sidus.tools.elements._elements import (
     ElementRequest,
 )
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers import PointsHandler, ShapesHandler
+from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.query._expr import Join
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._math import estimate_2d_grid_size

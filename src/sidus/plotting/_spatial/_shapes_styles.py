@@ -770,7 +770,7 @@ class DatashaderStyle(ShapeStyle):
     """
     agg: str | Callable | None = None
     """
-    Datashader reduction: ``"mean"``, ``"sum"``, ``"count"``, or a callable.
+    Datashader reduction to use as ``"mean"``, ``"sum"``, ``"count"``, or a callable.
 
     ``None`` resolves to the ``"mean"`` of the color column, or ``"count"`` without one.
     """

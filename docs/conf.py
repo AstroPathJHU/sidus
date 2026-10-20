@@ -12,9 +12,6 @@ from zoneinfo import ZoneInfo
 pkg_name = "sidus"
 github_url = "https://github.com/AstroPathJHU/sidus"
 #
-sys.path.insert(
-    0, str(pathlib.Path(f"../src/{pkg_name}").resolve())
-)  # Source code dir relative to this file
 sys.path.insert(0, str(pathlib.Path().resolve()))  # For extensions
 #
 # -- Project information -----------------------------------------------------
@@ -79,6 +76,7 @@ intersphinx_mapping = {
     "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
     "panel": ("https://panel.holoviz.org/", None),
     "param": ("https://param.holoviz.org/en/docs/latest", None),
+    "pyarrow": ("https://arrow.apache.org/docs/python/", None),
     "pydantic": ("https://pydantic.dev/docs/validation/latest", None),
     "python": ("https://docs.python.org/3", None),
     "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),
@@ -92,6 +90,7 @@ intersphinx_mapping = {
     ),
     "torch": ("https://docs.pytorch.org/docs/stable", None),
     "xarray": ("https://docs.xarray.dev/en/stable", None),
+    "zarr": ("https://zarr.readthedocs.io/en/stable/", None),
 }
 #
 # -- Options for HTML output ---------------------------

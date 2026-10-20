@@ -5,7 +5,7 @@ import pytest
 from sidus.io.paths.astropath import AstroPathMxFSpatialPaths
 from sidus.logging.exceptions import InvalidAstroPathSampleIDError
 from sidus.testing import Data
-from sidus.testing.io import create_astropath_sample_tree
+from sidus.testing.test_io import create_astropath_sample_tree
 
 
 class TestAstroPathMxFSpatialPaths:
