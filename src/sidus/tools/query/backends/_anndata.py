@@ -23,6 +23,7 @@ import pandas as pd
 from anndata import AnnData
 from anndata import acc as ad
 from scipy.sparse import csr_matrix, issparse
+from spatialdata.models import TableModel
 
 from sidus.logging.exceptions import CompileError, CompileLookUpError, InvalidDtypeError
 from sidus.shared._constants import AnnDataCONST, QueryCONST
@@ -180,7 +181,7 @@ class _AnnDataExpr(CompiledExpr):
             CompileError: Multiple conditions raise. If the key is missing from the axis or
                 returns a duplicate index for lookup (two row in the id column have the key);
                 the key is a metadata column on its axis, but the query axis is the other;
-                the key is an index on its axis and the query is on the same axis.
+                the key is an index value on its axis and the query is on the same axis.
         """
         table_key = get_query_keys(expr, table, strict=True)
         #
@@ -193,9 +194,9 @@ class _AnnDataExpr(CompiledExpr):
         is_ragged = _is_ragged(column_key, table_key)
         #
         if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or axis == query_axis:
-            if table_key in (ad.A.obs, ad.A.var) and column_key not in table[table_key]:
-                raise CompileLookUpError(column_key, table_key, query_axis, axis)
-            if not is_ragged:
+            if table_key in (ad.A.obs, ad.A.var):
+                column_key = cls._metadata_key(table, table_key, column_key, query_axis)
+            elif not is_ragged:
                 column_key = table_key[column_key]
             index = None
         else:
@@ -214,6 +215,27 @@ class _AnnDataExpr(CompiledExpr):
             field=expr.field,
             is_ragged=is_ragged,
         )
+
+    @staticmethod
+    def _metadata_key(
+        table: AnnData,
+        table_key: ad.MetaAcc,
+        column_key: str,
+        query_axis: Literal["obs", "var"],
+    ) -> ad.AdRef:
+        """Address a column of the ``obs`` or ``var`` frame, or its index by name.
+
+        A column wins over an index of the same name; an unnamed index cannot be addressed.
+
+        Raises:
+            CompileLookUpError: If the field is neither a column nor the index name.
+        """
+        frame = table[table_key]
+        if column_key in frame:
+            return table_key[column_key]
+        if column_key == frame.index.name:
+            return table_key.index
+        raise CompileLookUpError(column_key, table_key, query_axis, table_key.dim)
 
 
 class _AnnDataSelector:
@@ -250,7 +272,7 @@ class _AnnDataSelector:
     @staticmethod
     def data_from_table(
         table: AnnData,
-        column_key: str,
+        column_key: str | ad.AdRef,
         axis: Literal["obs", "var"],
         index: int | None,
         *,
@@ -260,17 +282,20 @@ class _AnnDataSelector:
 
         Args:
             table: The table to read from.
-            column_key: The key of the column to read.
+            column_key: The resolved location to read, or the ragged field name.
             axis: The axis to read from.
             index: The index of the row or column to read.
             is_ragged: Whether the data is ragged.
 
         Returns:
             The uncopied values selected returned as a pandas extension array for
-            metadata, a array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
+            metadata, a ``pd.Series`` named by the index for an axis index addressed by
+            name, an array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
         """
         if is_ragged:
             return _get_awkward_field_from_iter(column_key, table=table)
+        if column_key in (ad.A.obs.index, ad.A.var.index):
+            return pd.Series(table[column_key.acc].index)
         if index is None:
             return _AnnDataSelector._to_dense(table[column_key])
         out = (
@@ -651,69 +676,33 @@ class _SelectEvaluator:
             raise CompileError(CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis))
 
     @staticmethod
-    def _index(
-        data: AnnData, keys: str | tuple[str, str] | None, query_axis: Literal["obs", "var"]
-    ) -> pd.Index | pd.MultiIndex | None:
-        """Label the projection by the key joining this table to its element."""
-        if keys is None:
-            return None
-        df = data.obs if query_axis == AnnDataCONST.OBS else data.var
-        if isinstance(keys, str):
-            return pd.Index(df[keys], name=keys)
-        return pd.MultiIndex.from_arrays([df[key] for key in keys], names=list(keys))
-
-    @staticmethod
-    def _project_single_column(
-        column: _AnnDataExpr,
-        keys: str | tuple[str, str] | None,
-        query_axis: Literal["obs", "var"],
-    ) -> _AnnDataExpr:
-        """Return a single column as its own projection."""
-        if column.is_ragged or (keys is None and column.label is None):
+    def _project_single_column(column: _AnnDataExpr) -> _AnnDataExpr:
+        """Return a single column as its own projection, named when it carries an alias."""
+        if column.is_ragged or column.label is None:
             return column
-        return replace(
-            column,
-            fn=lambda data: pd.Series(
-                column(data),
-                index=_SelectEvaluator._index(data, keys, query_axis),
-                name=column.name,
-            ),
-        )
+        return replace(column, fn=lambda data: pd.Series(column(data), name=column.name))
 
     @staticmethod
-    def project(
-        columns: tuple[_AnnDataExpr, ...], query_axis: Literal["obs", "var"]
-    ) -> _AnnDataExpr:
+    def project(columns: tuple[_AnnDataExpr, ...]) -> _AnnDataExpr:
         """Return one artifact producing the whole projection.
 
-        A single column is returned as-is, unless it carries an alias or an ``instance_key``,
-        in which case it is wrapped in a labeled ``pd.Series``. Several columns are compiled
-        to one ``(n_entities, n_fields)`` frame built at execution time -- a frame because
+        A single column is returned as the bare read, wrapped in a ``pd.Series`` named by
+        its alias when it carries one. Several columns are compiled to one
+        ``(n_entities, n_fields)`` frame built at execution time -- a frame because
         projections routinely mix dtypes, with an explicit one-row index when every column
         reduces to a scalar. Frame columns are named by precedence: alias column, then
-        ``field``, then ``column_key``.
-
-        An ``instance_key`` adds an index to the result by the join key it names.
+        ``field``, then ``column_key``. Nothing labels the rows; a relation is aligned by
+        the keys it projects.
         """
-        column_keys = (
-            column.instance_key for column in columns if column.instance_key is not None
-        )
-        keys = next(column_keys, None)
         if len(columns) == 1:
-            return _SelectEvaluator._project_single_column(columns[0], keys, query_axis)
+            return _SelectEvaluator._project_single_column(columns[0])
         names = [column.name for column in columns]
 
         def _frame(data: AnnData) -> pd.DataFrame:
             read = {at: column(data) for at, column in enumerate(columns)}
             frame = pd.DataFrame(
-                read,
-                index=(
-                    [0]
-                    if all(np.ndim(v) == 0 for v in read.values())
-                    else _SelectEvaluator._index(data, keys, query_axis)
-                ),
+                read, index=[0] if all(np.ndim(v) == 0 for v in read.values()) else None
             )
-
             frame.columns = names
             return frame
 
@@ -842,17 +831,17 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         if expr.where is None and not columns:
             expr = Select(column=(Column(),))
             columns = tuple(self.compile(column) for column in expr.column)
-            return _SelectEvaluator.project(columns, self.axis)
+            return _SelectEvaluator.project(columns)
         #
         if expr.where is None:
-            return _SelectEvaluator.project(columns, self.axis)
+            return _SelectEvaluator.project(columns)
         #
         mask = self.compile(expr.where)
         _SelectEvaluator.validate_mask_query(expr, columns, mask, applying=True)
         if not columns:
             return mask
         #
-        projected = _SelectEvaluator.project(columns, self.axis)
+        projected = _SelectEvaluator.project(columns)
         if mask.axis is None and not mask.is_ragged:
             return replace(
                 projected,
@@ -869,7 +858,8 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     Owns an :class:`~.AnnDataCompiler` for lowering and the table for execution.
     :meth:`compile` and :meth:`execute` are the entry points; :meth:`select_masks`
     and :meth:`select_data` implement the :class:`~.QueryEngine` seam the front end is
-    written against.
+    written against, and :meth:`on_sampleid` and :meth:`on_region` restrict a query to
+    the element's sample and region before it runs.
 
     Args:
         data: The table queries run against, needed to resolve columns at compile time.
@@ -884,8 +874,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def _as_select(self, expr: Expr) -> Select:
         """Extract the select expression from a general expression.
 
-        A plan carrying a relational join is refused here, so ``select_masks`` and
-        ``on_sampleid`` -- which compile clauses piecemeal rather than the whole plan --
+        A plan carrying a relational join is refused here, so ``select_masks``,
+        ``on_sampleid``, and ``on_region`` -- which compile clauses piecemeal rather than
+        the whole plan --
         never run one.
         """
         selectable = expr if isinstance(expr, Select) else Select.model_validate(expr)
@@ -912,6 +903,32 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         )
         return selectable.model_copy(update={"where": filters})
 
+    def on_region(self, expr: Expr, region: str | None = None) -> Select:
+        """Return ``expr`` constrained to the element ``region``, when the table annotates it.
+
+        The restriction is a filter on the table's declared region key equal to
+        ``region``, read live from the table's spatialdata attrs and anded onto the
+        query's existing filter. The query is returned unchanged when the table declares
+        no region key, when ``region`` is not among its declared regions, or when the
+        query already filters the region column, whichever region that filter names.
+        """
+        selectable = self._as_select(expr)
+        attrs = self.data.uns.get(TableModel.ATTRS_KEY) or {}
+        region_key = attrs.get(TableModel.REGION_KEY_KEY)
+        if region is None or region_key is None:
+            return selectable
+        #
+        constrained = selectable.where is not None and any(
+            column.field == region_key for column in walk_filtered(selectable.where, Column)
+        )
+        if constrained or region not in _as_list(attrs.get(TableModel.REGION_KEY)):
+            return selectable
+        region_filter = Where(column=region_key, value=region)
+        filters = (
+            region_filter if selectable.where is None else selectable.where & region_filter
+        )
+        return selectable.model_copy(update={"where": filters})
+
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
         """Compile and execute the where mask clauses of a select expression."""
         selectable = self._as_select(expr)
@@ -923,46 +940,25 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         _SelectEvaluator.validate_mask_query(selectable, column, mask)
         return mask(self.data)
 
-    def select_data(
-        self, expr: Expr, mask: np.ndarray | pd.Series | ak.Array | None = None
-    ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
+    def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the data ``plan`` projects, restricted by the masks.
 
         Args:
             expr: The selection to evaluate. If nothing is projected the query falls
                 back to the primary data matrix.
-            mask: A mask aligned to the join axis restricting the selection. Scheduled
-                for removal once shapes/points joins route through the engine.
 
         Returns:
             The projected values. One projection returns whatever it read; a pandas
-            extension array for metadata, an array for a matrix column, an ``ak.Array`` for
-            a ragged field. Several return a ``(n_entities, n_fields)`` frame, so they sit
+            extension array for metadata, a ``pd.Series`` named by the index for an axis
+            index addressed by name, an array for a matrix column, an ``ak.Array`` for a
+            ragged field. Several return a ``(n_entities, n_fields)`` frame, so they sit
             side by side rather than stacking.
 
         Raises:
             NotImplementedError: If the plan carries a ``groupby``, raised
                 while compiling ``expr``.
         """
-        compiled = self.compile(self._as_select(expr))
-        values = compiled(self.data)
-        #
-        spans_both_axes = compiled is None or (
-            compiled.axis is None and not compiled.is_ragged
-        )
-        if mask is None:
-            return values
-        # this separate mask logic is a hold over from the old implementation which used a
-        # data mask and a selection mask. Might get rid of this soon since the logic is now
-        # encapsulated in the selection itself. Pending final join with the shapes and points
-        # queries. Do not add additional tests the input physical masks separately unless
-        # explicitly requested or verified with the development team. Use a where clause or
-        # a conditioned column clause instead and let the query engine handle the filtering.
-        selector = np.asarray(mask)
-        #
-        if spans_both_axes and np.ndim(values) > 1:
-            return values[selector] if self.axis == AnnDataCONST.OBS else values[:, selector]
-        return values[selector]
+        return self.compile(self._as_select(expr))(self.data)
 
     def compile(self, expr: Expr) -> _AnnDataExpr:
         """Lower ``expr`` against this engine's table into a reusable artifact.

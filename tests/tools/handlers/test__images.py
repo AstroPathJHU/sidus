@@ -2,8 +2,8 @@
 
 import pytest
 
+from sidus.testing import SpatialDataConfig, create_sdata
 from sidus.tools.handlers._images import ImageHandler
-from tests._factories import SpatialDataConfig, create_sdata
 
 
 class TestImageHandler:

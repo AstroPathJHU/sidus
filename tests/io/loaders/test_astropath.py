@@ -3,7 +3,7 @@
 import pytest
 
 from sidus import io
-from tests.io._test_io_factories._astropath import create_astropath_sample
+from sidus.testing.test_io import create_astropath_sample
 
 
 class TestLoadAstroPath:

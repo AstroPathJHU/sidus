@@ -6,7 +6,7 @@ import pytest
 
 from sidus.io.paths.sample import SampleSpatialPaths
 from sidus.logging.exceptions import InvalidInputPathError
-from tests._data import Data
+from sidus.testing import Data
 
 # pylint: disable=protected-access
 

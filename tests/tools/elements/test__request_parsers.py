@@ -3,8 +3,19 @@
 import pytest
 from spatialdata import SpatialData
 
-from sidus.logging.exceptions import DirectTableDtypeMismatchError
+from sidus.logging.exceptions import (
+    AnnotationTableLookupError,
+    DirectTableDtypeMismatchError,
+    InvalidTableNameConsistencyError,
+    JoinResolutionError,
+)
 from sidus.shared._constants import SIDUSCONST
+from sidus.testing import (
+    AnnDataConfig,
+    SpatialDataConfig,
+    copy_and_update_anndata,
+    create_sdata,
+)
 from sidus.tools.elements._elements import (
     ElementRequest,
     ImagesElement,
@@ -18,13 +29,20 @@ from sidus.tools.elements._request_parsers import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
+from sidus.tools.query._expr import Column, Join
 from sidus.tools.query._query import Query, QueryNormalizer
-from tests._factories import (
-    AnnDataConfig,
-    SpatialDataConfig,
-    copy_and_update_anndata,
-    create_sdata,
-)
+
+
+@pytest.fixture
+def resolve():
+    """Resolve a request to its element carrying the annotation query."""
+
+    def _resolve(data, request, element_type="shapes"):
+        candidate = ElementCandidate(request=request, sample=request)
+        element = _ElementParser(data, element_type=element_type).parse_candidate(candidate)[0]
+        return _AnnotationParser(sdata=data).parse_annotations(element, candidate)
+
+    return _resolve
 
 
 class TestValidateTableNameConsistency:
@@ -509,9 +527,8 @@ class TestAnnotatedParserMisaligned:
         )
         _annotated_parser_assertions(self.sdata, request, expected_column, expected_table)
 
-    def test_should_index_key_only_match_when_available(self):
-        """Columns in the shape should be used without table indirection."""
-        # new table with different instance key and region key, but with index (4)
+    def test_join_binds_on_the_shared_key_when_only_the_index_key_matches(self, resolve):
+        """A table sharing only the element's index name is bound on that shared key."""
         request = ElementRequest(
             element_type="shapes",
             element_id="test_shapes",
@@ -520,3 +537,291 @@ class TestAnnotatedParserMisaligned:
         self.sdata["test_2_rna"].obs["cell_id"] = self.sdata["test_rna"].obs.loc[:, "cell_id"]
         #
         _annotated_parser_assertions(self.sdata, request, ["total_counts"], ["test_2_rna"])
+        out = resolve(self.sdata, request)
+        assert out.query.join == Join(
+            left=Column(field="cell_id"),
+            left_on="cell_id",
+            right=Column(field="cell_id", table_name="test_2_rna"),
+            right_on="cell_id",
+        )
+
+    def test_explicit_join_qualifies_a_table_when_it_has_no_other_relationship(self, resolve):
+        """A join naming an obs column qualifies a table that neither annotates nor shares keys."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_2_rna"}},
+            join={"left_on": "cell_id", "right_on": "spot_id"},
+        )
+        out = resolve(self.sdata, request)
+        assert out.query.join == Join(
+            left=Column(field="cell_id"),
+            left_on="cell_id",
+            right=Column(field="spot_id", table_name="test_2_rna"),
+            right_on="spot_id",
+        )
+
+    def test_explicit_key_is_mirrored_when_only_right_on_is_given(self, resolve):
+        """An explicit match has no derived key, so its one given side binds both."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_2_rna"}},
+            join={"right_on": "sampleid"},
+        )
+        out = resolve(self.sdata, request)
+        assert (out.query.join.left_on, out.query.join.right_on) == ("sampleid", "sampleid")
+
+    def test_explicit_join_does_not_qualify_a_table_when_right_on_is_not_in_obs(self, resolve):
+        """A join naming no obs column of the table leaves the column unbound."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_2_rna"}},
+            join={"left_on": "cell_id", "right_on": "nope"},
+        )
+        assert resolve(self.sdata, request).query.join is None
+
+    def test_several_explicit_tables_raise_the_ambiguity_error_when_none_ranks_higher(
+        self, resolve
+    ):
+        """Two tables qualified only by the explicit join are ambiguous."""
+        del self.sdata["test_rna"]
+        del self.sdata["dummy"]
+        self.sdata["test_3_rna"] = self.sdata["test_2_rna"].copy()
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column="total_counts",
+            join={"left_on": "cell_id", "right_on": "spot_id"},
+        )
+        with pytest.raises(AnnotationTableLookupError, match="annotate the element equally"):
+            resolve(self.sdata, request)
+
+    def test_winning_table_failure_raises_when_a_lower_ranked_table_would_pass(self, resolve):
+        """A synthesis failure on the winning table never falls through to the next table."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column="total_counts",
+            join={"right_on": "another_column"},
+        )
+        with pytest.raises(JoinResolutionError, match="`right_on` key 'another_column'"):
+            resolve(self.sdata, request)
+
+
+class TestAnnotatedParserJoin:
+    """The resolver completes the join for every match class and converges explicit joins."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self):
+        """Build SpatialData with shapes, points, and three annotating tables."""
+        # pylint: disable=attribute-defined-outside-init
+        self.sdata = create_sdata(SpatialDataConfig(count=50, points_table=True))
+
+    def set_instance_key(self, table, instance_key):
+        """Re-declare a table's instance key."""
+        self.sdata[table].uns["spatialdata_attrs"]["instance_key"] = instance_key
+
+    def add_multi_index_shapes(self, levels):
+        """Add shapes indexed by ``levels``, annotated by ``test_rna`` through ``regions``."""
+        self.sdata["multi"] = self.sdata["test_shapes"].reset_index().set_index(list(levels))
+        self.sdata["test_rna"].uns["spatialdata_attrs"]["region"] = ["multi"]
+        self.sdata["test_rna"].obs["regions"] = "multi"
+        self.set_instance_key("test_rna", "regions")
+
+    @pytest.mark.parametrize(
+        ("element_type", "element_id", "table", "instance_key", "expected_key"),
+        [
+            ("shapes", "test_shapes", "test_rna", "cell_id", "cell_id"),
+            ("points", "test_points", "test_points_table", "instance_id", "instance_id"),
+            ("shapes", "test_shapes", "dummy", "cell_id", "cell_id"),
+            ("shapes", "test_shapes", "dummy", "sampleid", "sampleid"),
+            ("shapes", "test_shapes", "test_rna", "regions", "cell_id"),
+            ("shapes", "test_shapes", "dummy", "regions", "cell_id"),
+        ],
+        ids=[
+            "region",
+            "region-data-index",
+            "instance",
+            "instance-data-index",
+            "region-table-keys",
+            "instance-table-keys",
+        ],
+    )
+    def test_join_is_bound_on_the_found_key_when_the_table_matches(
+        self, resolve, element_type, element_id, table, instance_key, expected_key
+    ):
+        """Each match class proposes a complete join on the key it found."""
+        self.set_instance_key(table, instance_key)
+        request = ElementRequest(
+            element_type=element_type,
+            element_id=element_id,
+            column={"total_counts": {"table_name": table}},
+        )
+        out = resolve(self.sdata, request, element_type)
+        assert out.query.join == Join(
+            left=Column(field=expected_key),
+            left_on=expected_key,
+            right=Column(field=expected_key, table_name=table),
+            right_on=expected_key,
+        )
+        assert out.query.map.column[0].table_name == table
+
+    def test_join_is_compound_when_the_shared_names_are_the_two_index_levels(self, resolve):
+        """Shared names equal to the frame's two index levels bind as the pair."""
+        self.add_multi_index_shapes(("cell_id", "sampleid"))
+        request = ElementRequest(
+            element_type="shapes", element_id="multi", column="total_counts"
+        )
+        out = resolve(self.sdata, request)
+        assert out.query.join == Join(
+            left=Column(field="cell_id"),
+            left_on=("cell_id", "sampleid"),
+            right=Column(field="cell_id", table_name="test_rna"),
+            right_on=("cell_id", "sampleid"),
+        )
+
+    def test_error_names_element_table_frame_and_remedy_when_shared_keys_are_ambiguous(
+        self, resolve
+    ):
+        """Two shared names that are not the frame's two index levels cannot be inferred."""
+        self.add_multi_index_shapes(("cell_id", "sampleid", "region"))
+        request = ElementRequest(
+            element_type="shapes", element_id="multi", column="total_counts"
+        )
+        message = (
+            r"Element 'multi' annotated by table 'test_rna' \(instance key 'regions'\); "
+            r"the element's index is \['cell_id', 'sampleid', 'region'\] and its columns are "
+            r"\['geometry', 'phenotype', 'immune', 'score'\]\. The table and element share "
+            r"the keys cell_id, sampleid.*join=\{'left_on': \.\.\., 'right_on': \.\.\.\}"
+        )
+        with pytest.raises(JoinResolutionError, match=message):
+            resolve(self.sdata, request)
+
+    @pytest.mark.parametrize(
+        ("column", "join", "expected_message"),
+        [
+            ({}, {"left_on": "nope"}, "`left_on` key 'nope' is not an index level or column"),
+            (
+                {},
+                {"right_on": "nope"},
+                "`right_on` key 'nope' is not an index level or column",
+            ),
+            ({"instance_key": "sampleid"}, None, "asserts the instance key 'sampleid'"),
+        ],
+        ids=["left-key-missing", "right-key-missing", "instance-key-mismatch"],
+    )
+    def test_join_raises_when_a_key_or_grain_assertion_contradicts_the_data(
+        self, resolve, column, join, expected_message
+    ):
+        """A missing key or a contradicted grain assertion raises with the join-grammar remedy."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_rna", **column}},
+            join=join,
+        )
+        with pytest.raises(JoinResolutionError, match=expected_message):
+            resolve(self.sdata, request)
+
+    @pytest.mark.parametrize(
+        "instance_key",
+        ["cell_id", ("regions", "cell_id")],
+        ids=["instance-key", "region-and-instance-key-pair"],
+    )
+    def test_instance_key_assertion_is_kept_when_it_is_the_declared_grain(
+        self, resolve, instance_key
+    ):
+        """A grain assertion equal to the declared key, or key pair, is read and never written."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_rna", "instance_key": instance_key}},
+        )
+        out = resolve(self.sdata, request)
+        assert out.query.map.column[0].instance_key == instance_key
+        assert out.query.join.right.instance_key is None
+
+    def test_user_values_win_when_the_join_is_explicit(self, resolve):
+        """A user key, projection, and policy are kept; the right side is pinned to the table."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={
+                "left": {"field": "sampleid"},
+                "left_on": "sampleid",
+                "right": {"field": "sampleid"},
+                "right_on": "sampleid",
+                "how": "left",
+            },
+        )
+        out = resolve(self.sdata, request)
+        assert out.query.join == Join(
+            left=Column(field="sampleid"),
+            left_on="sampleid",
+            right=Column(field="sampleid", table_name="test_rna"),
+            right_on="sampleid",
+            how="left",
+        )
+
+    def test_missing_side_is_filled_from_the_match_when_one_key_is_given(self, resolve):
+        """A key given on one side keeps its value; the other side takes the derived key."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"right_on": "sampleid"},
+        )
+        out = resolve(self.sdata, request)
+        assert (out.query.join.left_on, out.query.join.right_on) == ("cell_id", "sampleid")
+
+    def test_policy_only_join_is_completed_when_table_columns_are_requested(self, resolve):
+        """A policy-only join keeps its policy and takes the derived binding."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_rna"}},
+            how="left",
+        )
+        out = resolve(self.sdata, request)
+        assert out.query.join == Join(
+            left=Column(field="cell_id"),
+            left_on="cell_id",
+            right=Column(field="cell_id", table_name="test_rna"),
+            right_on="cell_id",
+            how="left",
+        )
+
+    def test_join_is_dropped_when_no_column_is_table_side(self, resolve):
+        """With no table-side column there is no annotation relation, whatever the policy."""
+        request = ElementRequest(
+            element_type="shapes", element_id="test_shapes", column="phenotype", how="left"
+        )
+        assert resolve(self.sdata, request).query.join is None
+
+    def test_join_column_is_not_a_table_side_column_when_the_element_lacks_its_field(
+        self, resolve
+    ):
+        """Join columns stay out of the projection split."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column="phenotype",
+            join={"right": {"field": "total_counts"}, "right_on": "total_counts"},
+        )
+        out = resolve(self.sdata, request)
+        assert out.query.join is None
+        assert out.query.map.column[0].table_name is None
+
+    def test_table_name_is_inconsistent_when_the_join_pins_another_table(self, resolve):
+        """The join's right column participates in table-name consistency."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"right": {"field": "cell_id", "table_name": "dummy"}},
+        )
+        with pytest.raises(InvalidTableNameConsistencyError, match="multiple table names"):
+            resolve(self.sdata, request)

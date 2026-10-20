@@ -5,7 +5,7 @@ from pathlib import Path
 from sidus.shared._constants import PathCONST, XeniumCONST
 
 
-def _create_xenium_tree(tmp_path: Path, sampleid: str) -> Path:
+def create_xenium_tree(tmp_path: Path, sampleid: str) -> Path:
     """Create a fake Xenium sample tree."""
     sample_path = tmp_path / sampleid
     spatial_rna = sample_path / PathCONST.SPATIAL_RNA

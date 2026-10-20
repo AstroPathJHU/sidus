@@ -9,10 +9,10 @@ import h5py
 import numpy as np
 import pandas as pd
 
-from tests._data import Data, VisiumData
+from sidus.testing._data import Data, VisiumData
 
 
-def _create_visium_sample_tree(tmp_path: Path, sampleid: str) -> Path:
+def create_visium_sample_tree(tmp_path: Path, sampleid: str) -> Path:
     """Create a fake Visium sample directory for path tests."""
     sample_path = tmp_path / sampleid
     spatial_rna = sample_path / "spatial_rna"
@@ -25,7 +25,7 @@ def _create_visium_sample_tree(tmp_path: Path, sampleid: str) -> Path:
     return sample_path
 
 
-def _create_visium_base_tree(tmp_path: Path) -> Path:
+def create_visium_base_tree(tmp_path: Path) -> Path:
     """Create a fake directory where sample_path is already spatial_rna."""
     spatial_rna = tmp_path / "spatial_rna"
     spatial_rna.mkdir(parents=True)
@@ -86,7 +86,7 @@ def _write_png(path: Path, rgb: tuple[int, int, int]) -> None:
     cv2.imwrite(path, array_bgr)
 
 
-def _write_annotations_csv(path: Path, obs_names: Sequence[str]) -> None:
+def write_annotations_csv(path: Path, obs_names: Sequence[str]) -> None:
     """Write a minimal CSV for Visium cell annotations."""
     annotations = ["healthy" if i % 2 == 0 else "diseased" for i in range(len(obs_names))]
     df = pd.DataFrame({"barcode": obs_names, "pathology_annotations": annotations})
@@ -138,7 +138,9 @@ def make_visium_sample(
     _write_png(spatial_path / "tissue_lowres_image.png", (0, 0, 255))
 
 
-def make_visium_project(path: Path, sampleids: tuple[str, ...], isgood=None) -> Path:
+def make_visium_project(
+    path: Path, sampleids: tuple[str, ...], isgood: Sequence[bool] | None = None
+) -> Path:
     """Create a minimal Visium project tree with a samples CSV."""
     for sampleid in sampleids:
         make_visium_sample(path, sampleid=sampleid)

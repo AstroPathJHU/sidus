@@ -1,5 +1,7 @@
 """Element lookup exceptions for logging."""
 
+from typing import Any, ClassVar
+
 from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
 
 
@@ -144,3 +146,64 @@ class ElementLookupError(SidusValueError):
         base = (element_type, requested_ids, sampleid, coordinate_system)
         #
         super().__init__(self.ELEMENT_LOOKUP_MISSING, base)
+
+
+class JoinResolutionError(SidusValueError):
+    """Raised when the resolver cannot complete the join binding an element to a table.
+
+    The message formats are owned here, one per failure case. Every message names the
+    element, the annotating table, the spatial frame's index and column names, and the
+    table's declared instance key, and closes with the remedy spelled as join grammar.
+    """
+
+    REMEDY: ClassVar[str] = (
+        "Name the binding with `join={'left_on': ..., 'right_on': ...}`, or a pair of "
+        "names on each side for a compound key."
+    )
+    """The join-grammar remedy closing every message."""
+
+    CONTEXT: ClassVar[str] = (
+        "Element %r annotated by table %r (instance key %r); the element's index is %s "
+        "and its columns are %s. "
+    )
+    """The element, table and frame description opening every message."""
+
+    AMBIGUOUS_KEYS: ClassVar[str] = (
+        CONTEXT + "The table and element share the keys %s, so no single binding can be "
+        "inferred. " + REMEDY
+    )
+    """Message raised when several names are shared and they are not the frame's index levels."""
+
+    LEFT_KEY_MISSING: ClassVar[str] = (
+        CONTEXT
+        + "The `left_on` key %r is not an index level or column of the element. "
+        + REMEDY
+    )
+    """Message raised when a spatial-frame binding key names nothing on the frame."""
+
+    RIGHT_KEY_MISSING: ClassVar[str] = (
+        CONTEXT + "The `right_on` key %r is not an index level or column of the table's "
+        "obs. " + REMEDY
+    )
+    """Message raised when an annotation binding key names nothing on the table's obs."""
+
+    INSTANCE_KEY_MISMATCH: ClassVar[str] = (
+        CONTEXT + "A column asserts the instance key %r, which is neither the table's "
+        "instance key nor its (region key, instance key) pair. Assert the table's "
+        "declared grain, or drop the assertion and bind with "
+        "`join={'left_on': ..., 'right_on': ...}`."
+    )
+    """Message raised when a table-side column asserts a grain the table does not declare."""
+
+    def __init__(
+        self,
+        message: str,
+        element_id: str,
+        table_name: str,
+        instance_key: str,
+        frame_names: tuple[list[str], list[str]],
+        detail: Any,
+    ) -> None:
+        index_names, column_names = frame_names
+        base = (element_id, table_name, instance_key, index_names, column_names, detail)
+        super().__init__(message, base)

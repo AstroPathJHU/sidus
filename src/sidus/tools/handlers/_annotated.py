@@ -6,23 +6,23 @@ format from SpatialData instances.
 
 from typing import ClassVar
 
-import awkward as ak
 import dask.dataframe as dd
 import pandas as pd
 from geopandas import GeoDataFrame
 from shapely.geometry import box
 from spatialdata import SpatialData
-from spatialdata.models import ShapesModel, get_table_keys
+from spatialdata.models import ShapesModel
 from spatialdata.transformations import Identity
 
 from sidus.shared._constants import SpatialCONST, SpatialDataCONST, SpatialImageCONST
 from sidus.shared._types import BBoxInputType
 from sidus.tools.apply_transforms import transform_bbox
-from sidus.tools.elements._elements import PointsElement, ShapesElement
 from sidus.tools.elements._request_parsers import _validate_table_name_consistency
 from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._handler_base import DataHandlerBase
-from sidus.tools.handlers._tables import TablesHandler
+from sidus.tools.query._coordinator import QueryCoordinator
+from sidus.tools.query.backends._anndata import AnnDataEngine
+from sidus.tools.query.backends._spatial_frame import SpatialFrameEngine
 from sidus.utils._spatial import BBox, bbox_from_points_model, bbox_from_shapes_model
 
 
@@ -48,86 +48,51 @@ class AnnotatedHandler(DataHandlerBase):
         )
         return element_object
 
-    def _query_anno_table_where(
-        self, anno: GeoDataFrame | dd.DataFrame, element: ShapesElement | PointsElement
-    ) -> tuple[GeoDataFrame | dd.DataFrame]:
-        """Query the shapes filters on the ganno and return rest."""
-        group = element.query.map.where
-        if group is None or group.column.table_name is not None or group.value is None:
-            return anno
-        return anno[
-            anno[group.column.field].isin(
-                group.value if isinstance(group.value, list) else [group.value]
-            )
-        ]
-
-    def get_table_annotation(
-        self, anno: GeoDataFrame | dd.DataFrame, element: ShapesElement | PointsElement
-    ) -> GeoDataFrame | dd.DataFrame:
-        """Get the table annotation for the given column and table filters."""
-        #
-        column = element.query.map.column
-        where = element.query.map.where
-        #
-        table_name = _validate_table_name_consistency(element.query)
-        #
-        if table_name is None:
-            return anno
-        #
-        tables_handler = TablesHandler.from_inputs(
-            self.sdata, tables=table_name, column=column, where=where
-        )
-        common_mask = tables_handler.masks_from_query()
-        #
-        table = tables_handler.table()
-        _, _, instance_key = get_table_keys(table)
-        #
-        if anno.index.name != instance_key:
-            anno = anno.reset_index(drop=False)
-            anno = anno.set_index(instance_key)
-        #
-        anno = anno.loc[anno.index.notna()]
-        #
-        if not column:
-            common_mask = slice(None) if common_mask is None else common_mask
-            if isinstance(common_mask, ak.Array):
-                # pylint: disable=no-member
-                common_mask = ak.any(common_mask, axis=1).to_numpy()
-            common_mask = anno.index.isin(table.obs.loc[common_mask, instance_key])
-            return anno.loc[common_mask]
-        #
-        fields_in_anno = [f for f in element.query.labels if f in anno.columns]
-        if fields_in_anno:
-            anno = anno.drop(columns=fields_in_anno)
-        #
-        anno_common = table.obs.loc[:, instance_key].isin(anno.index)
-        #
-        common_mask = anno_common if common_mask is None else anno_common & common_mask
-        #
-        instances = tables_handler.get_data(mask=common_mask)
-        #
-        if isinstance(instances, (pd.Series, pd.DataFrame)):
-            instances = instances.to_numpy()
-        #
-        anno.loc[table.obs.loc[common_mask, instance_key], element.query.labels] = instances
-        #
-        return anno.dropna(subset=element.query.labels)
-
     def get_annotated_table(
         self,
         element_id: str,
         bbox: BBoxInputType | None = None,
         scope: UpdateScope | str | None = None,
     ) -> GeoDataFrame | dd.DataFrame:
-        """Get the table annotation for the given element ID."""
-        anno: GeoDataFrame | dd.DataFrame = self.get_element(element_id)
+        """Get the element's frame, annotated from its table when the element has one.
+
+        The frame is clipped to ``bbox`` (or the element's bounds) and filtered by the
+        element's query. When the query projects table labels, the frame is joined to the
+        table on the resolved binding: ``inner`` keeps the rows with an annotation and
+        ``left`` keeps every row, with unmatched labels missing. A table annotating
+        several samples or regions contributes only the rows of the element's own sample
+        and region, unless the query already filters that column. A filter through a
+        ragged table field needs an explicit ``any`` or ``all`` reduction; the table
+        engine refuses to reduce one implicitly. The result carries every
+        frame column followed by the labels, one key column when the binding's names match
+        and both when they differ. Labels keep their table dtypes, and a matched row whose
+        label is missing is kept. A named index that is not already a column becomes one.
+
+        Args:
+            element_id: The element to read.
+            bbox: The bounding box to clip to, in the element's coordinate system.
+            scope: The scope the bounding box is read from.
+
+        Returns:
+            The annotated frame; a lazy dask frame for points.
+
+        Raises:
+            QueryCoordinationError: If the table holds several rows per binding value, or
+                the plan breaks the join contract.
+        """
+        frame: GeoDataFrame | dd.DataFrame = self.get_element(element_id)
         element = self.get_element(element_id=element_id, as_object=False)
         #
-        anno = self._filter_by_bb(anno, element.element_id, bbox, scope)
-        anno = self._query_anno_table_where(anno, element)
-        anno = self.get_table_annotation(anno, element)
+        frame = self._filter_by_bb(frame, element.element_id, bbox, scope)
+        table_name = _validate_table_name_consistency(element.query)
+        table_engine = (
+            None if table_name is None else AnnDataEngine(self.sdata.tables[table_name])
+        )
         #
-        return self._reset_index(anno)
+        out = QueryCoordinator(SpatialFrameEngine(frame), table_engine).execute(
+            element.query.map, sampleid=element.sampleid, region=element.element_id
+        )
+        return self._reset_index(out)
 
 
 class ShapesHandler(AnnotatedHandler):
@@ -163,7 +128,10 @@ class ShapesHandler(AnnotatedHandler):
         return element_object.loc[element_object.intersects(bbox)]
 
     def get_shape(self, element_id: str) -> GeoDataFrame:
-        """Get the shape for the given element ID."""
+        """Get the shape for the given element ID, annotated by its query.
+
+        See :meth:`~.get_annotated_table` for the annotated frame.
+        """
         return self.get_annotated_table(element_id)
 
     def get_shapes(self) -> dict[str, GeoDataFrame]:
@@ -227,7 +195,11 @@ class PointsHandler(AnnotatedHandler):
         return element_object.loc[mask]
 
     def get_points_table(self, element_id: str) -> dd.DataFrame:
-        """Get the points for the given element ID."""
+        """Get the points for the given element ID, annotated by its query.
+
+        See :meth:`~.get_annotated_table` for the annotated frame; the result is a lazy
+        dask frame.
+        """
         return self.get_annotated_table(element_id)
 
     def get_points_tables(self) -> dict[str, dd.DataFrame]:

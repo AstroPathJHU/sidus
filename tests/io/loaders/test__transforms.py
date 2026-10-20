@@ -11,7 +11,7 @@ from sidus.io.loaders._transforms import (
     _normalize_transform_parameters,
     validate_transform_dict,
 )
-from tests._factories import create_axes
+from sidus.testing import create_axes
 
 
 @pytest.fixture

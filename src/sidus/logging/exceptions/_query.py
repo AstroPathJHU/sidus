@@ -1,8 +1,8 @@
 """Query-related exceptions for sidus."""
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
-from sidus.logging.exceptions._base_exceptions import SidusValueError
+from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
 
 
 class CompileError(SidusValueError):
@@ -32,6 +32,109 @@ class CompileError(SidusValueError):
         "Cannot compare expressions with incompatible outputs: left is %s; right is "
         "%s. Align the outputs, or reduce one side first."
     )
+
+    TABLE_ADDRESSED: ClassVar[str] = (
+        "Column %r is addressed at the table %r, but a spatial frame engine reads only the "
+        "frame's own columns. Route table-side columns through the annotation engine."
+    )
+    FRAME_FACET: ClassVar[str] = (
+        "Column %r carries %s=%r, which addresses an AnnData table; a spatial frame has "
+        "only its columns and its index."
+    )
+    GEOMETRY_PREDICATE: ClassVar[str] = (
+        "Cannot filter on the geometry column %r; spatial predicates are not compiled. "
+        "Filter by bounding box through the handler's 'bbox' argument instead."
+    )
+
+
+class MergeKeyTypeError(SidusTypeError):
+    """Raised when a merge key pair has no common dtype to promote to."""
+
+    NAME: ClassVar[str] = "right_on' key '%s"
+    EXPECTED: ClassVar[str] = (
+        "a dtype promotable with the frame key '%s' of dtype '%s': integer with integer, "
+        "string with string, or a value of the frame key's categories"
+    )
+
+    def __init__(self, left_on: str, left_dtype: Any, right_on: str, right_dtype: Any) -> None:
+        super().__init__(
+            self.NAME % right_on,
+            self.EXPECTED % (left_on, left_dtype),
+            right_on,
+            possible_type=right_dtype,
+        )
+
+
+class QueryCoordinationError(SidusValueError):
+    """Raised when a plan cannot be coordinated across the spatial and annotation engines.
+
+    The message formats are owned by :class:`~.QueryCoordinator`, one per failure case.
+    """
+
+    UNRESOLVED_JOIN: ClassVar[str] = (
+        "The plan's join is not resolved: left=%r, left_on=%r, right=%r, right_on=%r. "
+        "Resolve the plan through the elements resolver or give all four slots; the "
+        "coordinator never completes a join."
+    )
+    """Message raised when a joined plan arrives with a binding slot missing."""
+
+    SIDE_CONTRACT: ClassVar[str] = (
+        "The join breaks the side contract: %s. 'left' is evaluated on the spatial frame "
+        "and must not address a table; 'right' is evaluated on the annotation table and "
+        "must read a column pinned to it by 'table_name'."
+    )
+    """Message raised when a complete join's sides are addressed at the wrong relations."""
+
+    CROSS_RELATION_PREDICATE: ClassVar[str] = (
+        "A %r expression reads both the spatial frame (columns %s) and the annotation "
+        "table (columns %s). Each relation filters itself: combine predicates on "
+        "different relations with a top-level 'and' only."
+    )
+    """Message raised when one conjunct or projection cannot be assigned to one side."""
+
+    MERGE_UNSUPPORTED: ClassVar[str] = (
+        "The frame engine %s cannot merge an annotation relation onto its frame; a joined "
+        "plan needs an engine offering 'merge'."
+    )
+    """Message raised when a joined plan meets a frame engine without the merge capability."""
+
+    TABLE_ENGINE_MISSING: ClassVar[str] = (
+        "The plan joins the table %r, but the coordinator was built without a table "
+        "engine. Pass the engine owning the annotation table as 'table_engine'."
+    )
+    """Message raised when a joined plan meets a coordinator built for one relation."""
+
+    KEY_MISSING: ClassVar[str] = (
+        "The binding key %r is not a column or index level of the spatial frame; it "
+        "carries %s."
+    )
+    """Message raised when a frame-side binding key is missing from the frame at execution."""
+
+    INSTANCE_KEY_MISMATCH: ClassVar[str] = (
+        "Column %r asserts instance key %r, but table %r declares instance key %r and "
+        "region key %r. A grain assertion is the declared instance key, or the pair "
+        "(region key, instance key) as a tuple."
+    )
+    """Message raised when a table-side column asserts a grain the table does not declare."""
+
+    GRAIN_REMEDIES: ClassVar[str] = (
+        "An annotation never multiplies the frame's rows, and no in-query aggregation "
+        "exists. Bind on the table's grain key, restrict with a 'where' that selects one "
+        "row per instance, or aggregate the table to the binding before loading."
+    )
+    """The three V1 remedies closing every grain message."""
+
+    GRAIN_FINER_THAN_BINDING: ClassVar[str] = (
+        "Table %r is grained by %r (region key %r) but bound on %r; with %s, %d binding "
+        "value(s) repeat (e.g. %r). " + GRAIN_REMEDIES
+    )
+    """Message raised when the binding is not the declared grain and its values repeat."""
+
+    GRAIN_VIOLATED: ClassVar[str] = (
+        "Table %r declares grain %r (region key %r) but carries repeated %r with %s; %d "
+        "value(s) repeat (e.g. %r). " + GRAIN_REMEDIES
+    )
+    """Message raised when the binding is the declared grain and its values still repeat."""
 
 
 class InvalidDtypeError(SidusValueError):

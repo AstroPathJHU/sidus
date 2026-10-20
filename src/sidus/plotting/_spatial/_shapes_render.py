@@ -49,6 +49,7 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
+from sidus.tools.query._expr import Join
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._math import estimate_2d_grid_size
 from sidus.utils._spatial import (
@@ -57,6 +58,7 @@ from sidus.utils._spatial import (
     bbox_from_shapes_model,
 )
 from sidus.utils._utils import (
+    _as_list,
     _get_index_name,
     _is_discrete,
     _safe_compute,
@@ -404,7 +406,7 @@ class AnnotatedRendererFactory(ABC):
         self.style = style
 
     def _get_anno_key(
-        self, anno: GeoDataFrame | dd.DataFrame
+        self, anno: GeoDataFrame | dd.DataFrame, join: Join | None = None
     ) -> tuple[str | None, SpatialFeatureType | None]:
         """Checks if annotations fall into a category which has default settings saved.
 
@@ -412,29 +414,39 @@ class AnnotatedRendererFactory(ABC):
         annotations by having a "lname" or "layer_name" column, or spots data by
         having a "spotid" or "spot_id" column. All other annotations fallback to the
         defualt settings. This is a case sensitive check.
+
+        A key that only the annotation relation of a resolved ``join`` contributes (a
+        ``right_on`` name that is not also in ``left_on``) is excluded from classification.
         """
         data_keys = [*_get_index_name(anno), *anno.columns]
+        if join is not None and join.is_resolved:
+            annotation_only = set(_as_list(join.right_on)) - set(_as_list(join.left_on))
+            data_keys = [key for key in data_keys if key not in annotation_only]
         for default_type in (Annotation, Cell, Spot):
             for key in default_type.instance_ids:
                 if key in data_keys:
                     return key, default_type.feature_type
         return None, None
 
-    def _update_style(
-        self, element_type: DataElementType, element_id: str, shape_type: str | None = None
-    ) -> None:
-        """Update style and optionally re-resolve image properties."""
+    def _get_element(self, element_type: DataElementType, element_id: str) -> BaseElement:
+        """Fetch the element config the handler or request describes."""
         if isinstance(self.handler, ElementRequest):
-            data_element = BaseElement.from_inputs(
+            return BaseElement.from_inputs(
                 element_type=element_type,
                 element_id=element_id,
                 sampleid=self.handler.sampleid,
                 name=self.handler.name,
                 **self.handler.kwargs,
             )
-        else:
-            data_element = self.handler.get_element(element_id, as_object=False)
-        #
+        return self.handler.get_element(element_id, as_object=False)
+
+    def _update_style(
+        self,
+        data_element: BaseElement,
+        element_type: DataElementType,
+        shape_type: str | None = None,
+    ) -> None:
+        """Update style and optionally re-resolve image properties."""
         style_cls = ShapeStyle if element_type == DataElementType.SHAPES else PointsStyle
         sub_key = None if shape_type is None else f"{shape_type}_kwargs"
         self.style = style_cls.from_element(data_element, self._init_style, sub_key=sub_key)
@@ -520,9 +532,12 @@ class AnnotatedRendererFactory(ABC):
         self, element_type: DataElementType, element_id: str, anno: GeoDataFrame | dd.DataFrame
     ) -> GeometryRenderer | DatashaderRenderer | None:
         """Resolve the renderer for the given element type and ID."""
-        anno_key, anno_type = self._get_anno_key(anno)
+        data_element = self._get_element(element_type, element_id)
+        # only an element fetched through a handler carries a join the resolver completed
+        join = None if isinstance(self.handler, ElementRequest) else data_element.query.join
+        anno_key, anno_type = self._get_anno_key(anno, join)
         #
-        self._update_style(element_type, element_id, anno_type)
+        self._update_style(data_element, element_type, anno_type)
         self._resolve_column(anno_key, anno_type)
         #
         if not self._validate_column(anno):

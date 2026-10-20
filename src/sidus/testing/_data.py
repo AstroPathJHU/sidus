@@ -1,17 +1,18 @@
-# pylint: skip-file
+# pylint: disable=line-too-long
 
 """Classes that hold static test data for tests.
 
 Contains `ConfigSettings`, the reusable configuration settings for factory
 functions that create real data elements. Also contains classes that hold information
 related to loading types of data these are: `Data`, `VisiumData`, `AxesTestData`,
-`AstroPathTestData`, `InFormData`, and `SyntheticTestData`.
+`AstroPathTestData`, `InFormData`, `SyntheticTestData`, and `SpatialFrameTestData`.
 
 `TransformsTestData` holds synthetic OME-ZARR metadata for testing transforms.
 """
 
 from typing import ClassVar
 
+import numpy as np
 import pandas as pd
 import pyarrow as pa
 from shapely.geometry import Polygon
@@ -21,7 +22,11 @@ from sidus.shared._constants.pkgconst import MODALITYCONST
 
 
 class ConfigSettings:
+    """Default sizes, counts, and seeds the factories draw on."""
+
     DEFAULT_SHAPE: tuple[int, int] = (512, 512)
+    NDIM_2D: int = 3
+    """Rank of a 2D spatial image with a channel axis (``c``, ``y``, ``x``)."""
     CHANNEL_VARIATIONS: tuple[int, ...] = (1, 3, 4)
     DEFAULT_RANDOM_SEED: int = 42
     DEFAULT_CELL_COUNT: int = 5
@@ -286,6 +291,21 @@ class SyntheticTestData:
             "geometry": Polygon([(3, 2), (4, 2), (4, 3), (3, 3)]),
         },
     ]
+
+
+class SpatialFrameTestData:
+    """Literal rows the spatial frame fixtures share: six cells, their ids and columns."""
+
+    CELL_IDS: ClassVar[list[str]] = [f"test_cell_{i}" for i in range(1, 7)]
+    """The cell ids as the GeoDataFrame's index and the dask frame's ``cell_id`` column."""
+
+    COLUMNS: ClassVar[dict[str, list | np.ndarray]] = {
+        "score": [0.1, 0.5, 0.9, 0.3, 0.7, 0.2],
+        "phenotype": ["CD8", "Tumor", "CD8", "Treg", "Tumor", "CD8"],
+        "immune": [True, False, True, True, False, True],
+        "count": np.array([1, 2, 3, 4, 5, 6], dtype="int32"),
+    }
+    """Literal columns both frame fixtures carry, so expected values are shared."""
 
 
 class TransformsTestData:

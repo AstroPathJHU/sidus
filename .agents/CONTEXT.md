@@ -45,6 +45,12 @@ element is not, and emptiness is a property of the whole selection, never of a p
 of it.
 _Avoid_: filtered element, subset
 
+**Feature type**:
+The primitive spatial kind (cells, spots, annotations, ...) a layer styles an element
+as, read from the element's own key columns. A key an annotation relation contributes
+through a join never changes it.
+_Avoid_: shape type, anno type
+
 ### Query and relations
 
 **Relation**:
@@ -58,7 +64,14 @@ requested query axis.
 
 **Annotation relation**:
 The relation derived from a SpatialData annotation table that decorates a spatial
-relation's instances.
+relation's instances: the table's rows for the spatial relation's sample and, when the
+table declares the spatial relation as a region, for that region alone.
+
+**Annotated frame**:
+A spatial relation's selection carrying the labels its annotation relation contributes,
+aligned on the binding; what the shapes and points handlers return and what a layer
+draws from.
+_Avoid_: annotated table, table annotation
 
 **Instance grain**:
 The per-instance granularity intrinsic to an annotation relation, named by its
@@ -73,6 +86,32 @@ Owns no SpatialData metadata (no table identity, region, or instance key).
 **Implicit join**:
 Shorthand synthesized by the resolver when the relationship is uniquely determined
 from resolved information. Converges on the same resolved Join as an explicit one.
+
+**Elements spine**:
+The resolution path that turns loose selectors into resolved elements, spatial and
+table alike, and carries each element's bound query. A query attaches to its spatial
+relation here, so a Join never names an element.
+_Avoid_: element pipeline
+
+**Annotation match**:
+The resolver's ranked estimate that a table annotates a spatial element, from region
+membership and shared key names. It picks the table and proposes a binding; it does
+not guarantee the rows align.
+_Avoid_: key matching, flexible matching, key correspondence
+
+**Binding**:
+The `left_on`/`right_on` pair a Join aligns on. Proposed by an annotation match or
+supplied explicitly, and verified at execution. Each side's key is a field of that
+side's relation. Distinct from instance grain.
+_Avoid_: join key (when the grain is meant), key mapping
+
+**Grain rule**:
+The requirement that an annotation relation carry at most one row per binding after
+the sample and region restrictions, so that annotating a spatial relation never
+multiplies its rows. A
+violation is an error, never a silent reduction; a semi-join is exempt because it
+attaches no labels.
+_Avoid_: uniqueness check, many-to-one validation
 
 **Coordinator**:
 The single entry above the query engines for executing any resolved plan over a

@@ -6,8 +6,8 @@ import pytest
 from xarray import DataArray, Variable
 
 from sidus.logging.exceptions import ImageDimensionalityError
+from sidus.testing import ImageConfig, create_image
 from sidus.utils import _images as iu
-from tests._factories import ImageConfig, create_image
 
 
 class TestImageProperties:

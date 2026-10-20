@@ -745,14 +745,14 @@ class DatashaderStyle(ShapeStyle):
     A value up to ``1.0`` is an opacity fraction and scales onto datashader's
     ``0``-``255`` range, so ``1`` is fully opaque and ``0.5`` is half. A value above
     ``1`` is a datashader opacity and is cast to an integer. Values outside
-    ``[0, 255]``or a non-numeric value raise.
+    ``[0, 255]`` or a non-numeric value raise.
     """
     min_alpha: float = 40
     """
     Minimum opacity for shaded data.
 
-    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha` and must not
-    a larger value than :attr:`~.DatashaderStyle.alpha` raises :class:`~.AlphaOrderError`.
+    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha`. A value larger
+    than :attr:`~.DatashaderStyle.alpha` raises :class:`~.AlphaOrderError`.
     """
     span: tuple[float, float] | None = None
     """
@@ -770,7 +770,7 @@ class DatashaderStyle(ShapeStyle):
     """
     agg: str | Callable | None = None
     """
-    Datashader reduction: ``"mean"``, ``"sum"``, ``"count"``, or a callable.
+    Datashader reduction to use as ``"mean"``, ``"sum"``, ``"count"``, or a callable.
 
     ``None`` resolves to the ``"mean"`` of the color column, or ``"count"`` without one.
     """

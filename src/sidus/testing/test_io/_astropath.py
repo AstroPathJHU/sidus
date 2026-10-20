@@ -8,11 +8,18 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from tests._data import ConfigSettings, InFormData
-from tests._factories import materialize_mergeconfig_file
+from sidus.testing._data import AstroPathTestData, ConfigSettings, InFormData
 
 
-def _create_astropath_sample_tree(tmp_path: Path, sampleid: str) -> Path:
+def materialize_mergeconfig_file(data_path: Path) -> None:
+    """Write the AstroPath ``Batch/MergeConfig_01.csv`` file under ``data_path``."""
+    mergeconfig = AstroPathTestData.MERGECONFIG
+    batch_path = data_path / "Batch" / "MergeConfig_01.csv"
+    batch_path.parent.mkdir(parents=True, exist_ok=True)
+    mergeconfig.to_csv(batch_path, index=False)
+
+
+def create_astropath_sample_tree(tmp_path: Path, sampleid: str) -> Path:
     """Create a fake AstroPath sample tree with default-matching files."""
     sample_path = tmp_path / sampleid
 
@@ -44,11 +51,11 @@ def materialize_astropath_to_disk(
     tmp_path: Path,
     sampleid: str = "test_sample",
     *,
-    cells=False,
-    dbload=False,
-    batchid=True,
-    mergeconfig=True,
-    inform_data=False,
+    cells: bool = False,
+    dbload: bool = False,
+    batchid: bool = True,
+    mergeconfig: bool = True,
+    inform_data: bool = False,
 ) -> Path:
     """Materialize AstroPath data to disk with realistic directory structure.
 
@@ -127,7 +134,7 @@ def materialize_astropath_to_disk(
 class AstroPathConfig:
     """Configuration for generating synthetic AstroPath test data.
 
-    Attributes:
+    Args:
         cell_count: Number of cells to generate. Defaults to 5.
         field_count: Number of fields (HPFs) to generate. Defaults to 2.
         region_count: Number of regions to generate. Defaults to 2.
@@ -263,7 +270,7 @@ def create_astropath_hpf(config: AstroPathConfig, field_id: int, cx: int, cy: in
     return cells, boundaries, nucleus_boundaries
 
 
-def get_geoms(config: AstroPathConfig) -> pa.array:
+def get_geoms(config: AstroPathConfig) -> pa.Array:
     """Create synthetic regions table for AstroPath data."""
     region_geoms = []
     for i in range(config.region_count):
@@ -294,7 +301,7 @@ def get_layers_names(config: AstroPathConfig) -> tuple[np.ndarray, np.ndarray]:
 
 
 def get_regions(
-    config: AstroPathConfig, layers: np.ndarray, region_geoms: pa.array
+    config: AstroPathConfig, layers: np.ndarray, region_geoms: pa.Array
 ) -> pa.Table:
     """Create synthetic regions table for AstroPath data."""
     region_ids = np.arange(1, config.region_count + 1, dtype=np.int64)
@@ -322,7 +329,7 @@ def get_regions(
 
 
 def get_annotations(
-    config: AstroPathConfig, layers: np.ndarray, names: np.ndarray, region_geoms: pa.array
+    config: AstroPathConfig, layers: np.ndarray, names: np.ndarray, region_geoms: pa.Array
 ) -> pa.Table:
     """Create synthetic annotations table for AstroPath data."""
     return pa.table(
@@ -479,16 +486,16 @@ def create_astropath_data(config: AstroPathConfig) -> dict:
 
 
 def create_astropath_sample(
-    tmp_path,
-    sampleid,
-    slideid=None,
+    tmp_path: Path,
+    sampleid: str | int,
+    slideid: str | int | None = None,
     *,
-    cells=False,
-    dbload=False,
-    batchid=True,
-    mergeconfig=True,
-    inform_data=False,
-):
+    cells: bool = False,
+    dbload: bool = False,
+    batchid: bool = True,
+    mergeconfig: bool = True,
+    inform_data: bool = False,
+) -> Path:
     """Create a complete synthetic AstroPath sample with realistic structure.
 
     Creates:
@@ -500,7 +507,7 @@ def create_astropath_sample(
         - Batch/ folder with MergeConfig_01.csv
 
     Returns:
-        Path: The root sample directory path.
+        The root sample directory path.
     """
     slideid = slideid if slideid is not None else sampleid
     inform_slideid = f"AP{sampleid}" if inform_data else str(sampleid)

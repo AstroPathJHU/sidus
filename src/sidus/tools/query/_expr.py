@@ -206,13 +206,13 @@ class Column(ValueExpression):
         dtype: The table's :term:`datatype_key` to require, matched via
             :func:`~.get_sidus_keys`; used to determine whether the column applies to
             a table if given.
-        instance_key: The column, or pair of columns, joining this table to the
-            element it annotates.
+        instance_key: The column, or pair of columns, naming the table's instance
+            grain -- one row per annotated instance. A grain assertion the caller
+            makes, verified against the table's declared keys.
         namespace: A backend-specific namespace for the column to resolve against.
         region_key: The annotating table's region-key field, used with the spatial
-            element id to identify and restrict the relation. Set by the resolver
-            for a table-side column; ``None`` for a column the element holds
-            itself.
+            element id to identify and restrict the relation. ``None`` for a column
+            the element holds itself.
         kind: The node discriminator, ``"column"``.
     """
 
@@ -684,43 +684,135 @@ class Logical(PredicateExpression):
 
 
 class Join(Expr):
-    """One relational equijoin between two relation-key Columns.
+    """One relational equijoin between the spatial relation and an annotation relation.
 
-    ``left`` names the key on the spatial relation (a shapes or points frame) and ``right``
-    the key on the annotating table; ``how`` is the relation-level policy. A join carries no
-    table name, region key, or string key names of its own -- that metadata lives on the
-    Columns. ``Join(how=...)`` alone is valid policy: the resolver supplies the key Columns for
-    the common annotation case, and an explicit ``left``/``right`` pair is the escape hatch for
-    keys it cannot infer or that differ in name.
+    ``left`` and ``right`` are how each side is evaluated: ``left`` on the spatial relation
+    (a shapes or points frame) and ``right`` on the annotation relation, whose
+    :class:`~.Column` carries the ``table_name`` that pins the annotating table.
+    ``left_on`` and ``right_on`` are the binding: the column, or pair of columns, each
+    side aligns on. ``how`` is the relation-level policy. Table identity, region key, and
+    instance key live on the :class:`~.Column` nodes.
+
+    A partial join is valid and the resolver completes it: ``Join(how=...)`` alone states
+    the policy, and any subset of the four slots may be given. Present parts must agree:
+    the binding keys match in arity, and a bare column or an alias names its side's
+    binding key, or one of the pair for a compound key. A reduction is accepted as
+    declared. :attr:`~.Join.is_resolved` reports a join carrying all four slots with the
+    right side pinned to a table.
 
     Args:
-        left: The key Column on the spatial relation, or ``None`` until resolved.
-        right: The key Column on the annotating relation, or ``None`` until resolved.
+        left: The expression evaluated on the spatial relation, or ``None`` until
+            resolved.
+        left_on: The spatial relation's binding key, or ``None`` until resolved.
+        right: The expression evaluated on the annotation relation, or ``None`` until
+            resolved.
+        right_on: The annotation relation's binding key, or ``None`` until resolved.
         how: The join policy, ``inner`` by default.
         kind: The node discriminator, ``"join"``.
 
+    Raises:
+        SidusValueError: If the binding keys differ in arity, or a bare column or an
+            alias names a column other than its side's binding key. raised as a
+            ``ValidationError`` by ``pydantic``.
+
     Examples:
-        >>> Join(how="left").is_bound
+        >>> Join(how="left").is_resolved
         False
         >>> Join(
-        ...     left=Column(field="cell_id"), right=Column(field="cell_id", table_name="t")
-        ... ).is_bound
+        ...     left=Column(field="cell_id"),
+        ...     left_on="cell_id",
+        ...     right=Column(field="cell_id", table_name="t"),
+        ...     right_on="cell_id",
+        ... ).is_resolved
         True
     """
 
-    left: Column | None = None
-    right: Column | None = None
+    ARITY_MISMATCH: ClassVar[str] = (
+        "The binding keys differ in arity: left_on=%r and right_on=%r. Give one name "
+        "on each side, or a pair on each side."
+    )
+    """Message raised when one binding key is a name and the other a pair."""
+
+    BINDING_MISMATCH: ClassVar[str] = (
+        "The '%s' expression is named %r but %s_on=%r. A bare column or an alias must name "
+        "its side's binding key."
+    )
+    """Message raised when a side's name and its binding key disagree."""
+
+    left: Projection | None = None
+    left_on: str | tuple[str, str] | None = None
+    right: Projection | None = None
+    right_on: str | tuple[str, str] | None = None
     how: JoinType = JoinType.INNER
     kind: Literal[_ClauseT.JOIN] = _ClauseT.JOIN
 
+    @model_validator(mode="before")
+    @classmethod
+    def _default_side_kind(cls, data: Any) -> Any:
+        """Read a kind-less mapping side as raw column grammar.
+
+        Mappings only; a built node or a mapping carrying its ``kind`` passes through.
+        """
+        if not isinstance(data, Mapping):
+            return data
+        out = dict(data)
+        for side in (QueryCONST.LEFT, QueryCONST.RIGHT):
+            expr = out.get(side)
+            if isinstance(expr, Mapping) and QueryCONST.KIND not in expr:
+                out[side] = {**expr, QueryCONST.KIND: _ClauseT.COLUMN}
+        return out
+
+    @staticmethod
+    def _underlying_column(expr: Projection | None) -> Column | None:
+        """Return the column an expression reads, reaching through ``Alias`` and ``Agg``."""
+        while isinstance(expr, Alias | Agg):
+            expr = expr.expression if isinstance(expr, Alias) else expr.column
+        return expr if isinstance(expr, Column) else None
+
     @property
-    def is_bound(self) -> bool:
-        """Whether both keys are present and the right key is pinned to a table."""
+    def is_resolved(self) -> bool:
+        """Whether every slot is present and the right expression reads a table-pinned column."""
+        right = self._underlying_column(self.right)
         return (
             self.left is not None
-            and self.right is not None
-            and self.right.table_name is not None
+            and self.left_on is not None
+            and self.right_on is not None
+            and right is not None
+            and right.table_name is not None
         )
+
+    @model_validator(mode="after")
+    def _validate_binding(self) -> Self:
+        """Check the binding is internally consistent, for the parts that are present.
+
+        A side's name is its alias label or its bare column's ``column_key``; a reduction
+        has no name of its own and is accepted as declared. Against a compound key the
+        name must be one of the pair.
+
+        Raises:
+            SidusValueError: If both binding keys are present and one is a name while
+                the other is a pair, or if a side's name disagrees with its binding key.
+                ``pydantic`` wraps this as a ``ValidationError``.
+        """
+        if (
+            self.left_on is not None
+            and self.right_on is not None
+            and isinstance(self.left_on, tuple) != isinstance(self.right_on, tuple)
+        ):
+            raise SidusValueError(self.ARITY_MISMATCH, (self.left_on, self.right_on))
+        #
+        sides = (
+            (QueryCONST.LEFT, self.left, self.left_on),
+            (QueryCONST.RIGHT, self.right, self.right_on),
+        )
+        for side, expr, on in sides:
+            if expr is None or on is None or isinstance(expr, Agg):
+                continue
+            name = expr.label if isinstance(expr, Alias) else expr.column_key
+            keys = on if isinstance(on, tuple) else (on,)
+            if name not in keys:
+                raise SidusValueError(self.BINDING_MISMATCH, (side, name, side, on))
+        return self
 
 
 class Select(Expr):
@@ -843,5 +935,5 @@ Expression = Annotated[
 ]
 """Any expression a clause can own, whether it produces a value or a mask."""
 
-for _model in (Alias, Logical, Where, Agg, Select):
+for _model in (Alias, Logical, Where, Agg, Join, Select):
     _model.model_rebuild()

@@ -240,7 +240,7 @@ class ElementResolver:
         A single request is added to the resolver's request set, and then resolved in the
         context of all other requests. The resolved elements are returned along with an
         updated spatial context. A request passed with a query must resolve to at least one
-        element, or an exception is raised. This differs from :func:`~.resolve` because the
+        element, or an exception is raised. This differs from :meth:`~.resolve` because the
         query is explicitly requested and not attaching it means a specific request went
         unfulfilled.
         """

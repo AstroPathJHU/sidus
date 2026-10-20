@@ -18,13 +18,12 @@ from spatialdata.models import ShapesModel
 from sidus.plotting._spatial._shapes_styles import AnnoGeomsStyle
 from sidus.plotting._spatial._utils import _check_imvisible_deprecation
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
+from sidus.testing import SpatialDataConfig, create_sdata, scaled_cs
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers import _annotated
 from sidus.tools.handlers._images import ImageHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
-from tests._factories import SpatialDataConfig, create_sdata
-from tests._helpers_tests import _scaled_cs
 
 
 class TestSpatialPlotDeprecationHandling:
@@ -488,7 +487,7 @@ class TestSpatialPlotResolvedContext:
 
     def test_recomputes_bbox_when_show_switches_coordinate_system(self, sdata):
         """Switching coordinate system invalidates the extent and resolves it again."""
-        _scaled_cs(sdata["test_shapes"], cs="scaled", sx=10.0, sy=10.0)
+        scaled_cs(sdata["test_shapes"], cs="scaled", sx=10.0, sy=10.0)
         viz = SpatialPlot(data=sdata, shapes="test_shapes")
         viz.show()
         resolved = viz.plot_context.context.bounds
@@ -532,6 +531,12 @@ class TestSpatialPlotShowWithPointsShapes:
         _, ax = viz.show()
         assert len(ax.images) == 1
         assert (ax.images[0].get_array()[..., 3] > 0).any()
+
+    def test_draws_the_shapes_when_they_are_colored_by_a_table_label(self, sdata):
+        """A joined frame keeps the transform the renderer needs, so a table label colors."""
+        viz = SpatialPlot(data=sdata, shapes="test_shapes", column="total_counts")
+        _, ax = viz.show()
+        assert len(ax.collections[0].get_paths()) == 4
 
     @pytest.mark.parametrize(
         "plot_kwargs",

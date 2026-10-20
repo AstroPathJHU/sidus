@@ -110,7 +110,7 @@ testpaths = ["src", "tests"]
 
 [tool.coverage.run]
 # omit anything in the _docs documenter directory
-omit = ["*/_docs/*"]
+omit = ["*/_docs/*", "*/testing/*"]
 
 [tool.pylint.main]
 extension-pkg-allow-list = ["cv2", "torch"]

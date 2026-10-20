@@ -56,11 +56,12 @@ def col(
         dtype: The table's :term:`datatype_key` to require, matched via
             :func:`~.get_sidus_keys`; gates whether the column applies to
             a table rather than naming a value dtype.
-        instance_key: The column, or pair of columns, joining this table to the
-            element it annotates.
+        instance_key: The column, or pair of columns, naming the table's instance
+            grain -- one row per annotated instance. A grain assertion the caller
+            makes, verified against the table's declared keys.
         namespace: A backend specific namespace for the column to resolve against.
-        region_key: The annotating table's region-key field, set by the resolver
-            for a table-side column.
+        region_key: The annotating table's region-key field, or ``None`` for a
+            column the element holds itself.
         **kwargs: Accepts the aliases ``var_column`` and ``obs_column`` for the
             ``id_column``. Only one of these three should be provided. If more
             than one is provided and they don't match a validation error is raised.
@@ -241,27 +242,39 @@ def not_(operand: Predicate) -> Logical:
 
 
 def join(
-    left: Column | Mapping[str, Any] | None = None,
-    right: Column | Mapping[str, Any] | None = None,
+    left: Projection | Mapping[str, Any] | None = None,
+    left_on: str | tuple[str, str] | None = None,
+    right: Projection | Mapping[str, Any] | None = None,
+    right_on: str | tuple[str, str] | None = None,
     how: str | JoinType = JoinType.INNER,
 ) -> Join:
-    """Create a relational join between two key columns.
+    """Create a relational join between the spatial relation and an annotation relation.
+
+    Any subset of the slots builds a partial join the resolver completes; ``how`` alone
+    states the policy.
 
     Args:
-        left: The key column on the spatial relation, or ``None`` for the resolver to supply.
-        right: The key column on the annotating table, or ``None`` for the resolver to supply.
+        left: The expression evaluated on the spatial relation, or ``None`` for the
+            resolver to supply.
+        left_on: The spatial relation's binding key -- a column name, or a pair of
+            names for a compound key -- or ``None`` for the resolver to derive.
+        right: The expression evaluated on the annotation relation, whose column's
+            ``table_name`` names the annotating table, or ``None`` for the resolver to
+            supply.
+        right_on: The annotation relation's binding key, matching ``left_on`` in
+            arity, or ``None`` for the resolver to derive.
         how: The join policy -- ``inner`` or ``left``.
 
     Returns:
         The :class:`~.Join`.
 
     Examples:
-        >>> join(col("alternative"), col("cell_id"), how="left").how
-        <JoinType.LEFT: 'left'>
-        >>> join(how="left").is_bound
+        >>> join(col("a"), "a", col("b", table_name="t"), "b", how="left").is_resolved
+        True
+        >>> join(how="left").is_resolved
         False
     """
-    return Join(left=left, right=right, how=how)
+    return Join(left=left, left_on=left_on, right=right, right_on=right_on, how=how)
 
 
 def select(

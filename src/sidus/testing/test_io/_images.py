@@ -5,14 +5,23 @@ from pathlib import Path
 import dask.array as da
 import numpy as np
 import zarr
-from multiscale_spatial_image import MultiscaleSpatialImage, to_multiscale
+from multiscale_spatial_image import to_multiscale
+from xarray import DataTree
 
+from sidus.testing._data import ConfigSettings, TransformsTestData
+from sidus.testing._factories import (
+    ImageConfig,
+    create_axes,
+    create_displacement_field,
+    create_image,
+)
 from sidus.tools.synthetic_data import SyntheticTissueImageGenerator
-from tests._data import ConfigSettings, TransformsTestData
-from tests._factories import ImageConfig, create_axes, create_displacement_field, create_image
 
 
-def _save_multiscales(multiscale_data: MultiscaleSpatialImage, root, dimension_names):
+def _save_multiscales(
+    multiscale_data: DataTree, root: zarr.Group, dimension_names: list[str]
+) -> None:
+    """Store each scale of ``multiscale_data`` under ``root``, arrays named by level."""
     #
     for i, scale_data in enumerate(multiscale_data):
         #
@@ -29,12 +38,14 @@ def _save_multiscales(multiscale_data: MultiscaleSpatialImage, root, dimension_n
         da.store(scale_image, z, lock=True, compute=True)
 
 
-def _get_channel_metadata(labels):
+def _get_channel_metadata(labels: list[str]) -> list[dict]:
+    """OMERO channel entries, one per label."""
     #
     return [{"label": label} for label in labels]
 
 
-def _get_multiscale_transforms(multiscale_data, dims):
+def _get_multiscale_transforms(multiscale_data: DataTree, dims: list[str]) -> list[dict]:
+    """Per-scale ``datasets`` entries: a scale and a translation for each level."""
     #
     scale_transforms = []
     #
@@ -59,7 +70,15 @@ def _get_multiscale_transforms(multiscale_data, dims):
     return scale_transforms
 
 
-def _get_ome_metadata(labels, multiscale_data, ome_axes, dims, *, use_multiscales=True):
+def _get_ome_metadata(
+    labels: list[str],
+    multiscale_data: DataTree,
+    ome_axes: list[dict],
+    dims: list[str],
+    *,
+    use_multiscales: bool = True,
+) -> dict:
+    """OME-Zarr v0.5 image metadata, with or without a ``multiscales`` block."""
     #
     channels_metadata = _get_channel_metadata(labels)
     scale_transforms = _get_multiscale_transforms(multiscale_data, dims)
@@ -87,7 +106,7 @@ def _get_ome_metadata(labels, multiscale_data, ome_axes, dims, *, use_multiscale
     }
 
 
-def create_ome_zarr(tmp_path, ndim=3, *, use_multiscales=True):
+def create_ome_zarr(tmp_path: Path, ndim: int = 3, *, use_multiscales: bool = True) -> Path:
     """Create a synthetic ome-zarr dataset for testing."""
     labels = ["DAPI", "FITC", "Cy3", "Cy5"]
     scale_factors = [2, 2]
@@ -121,7 +140,7 @@ def create_ome_zarr(tmp_path, ndim=3, *, use_multiscales=True):
     return test_store
 
 
-def create_displacement_zarr(zarr_path):
+def create_displacement_zarr(zarr_path: Path | str) -> Path:
     """Create an OME-ZARR dataset with displacement fields for testing."""
     field = create_displacement_field(ImageConfig())
 
@@ -137,23 +156,18 @@ def create_displacement_zarr(zarr_path):
     return Path(zarr_path) / "displacements"
 
 
-def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
+def create_ome_zarr_with_bijection_transform(tmp_path: Path, ndim: int = 3) -> Path:
     """Create an OME-ZARR dataset with a bijection transform.
 
     The transform is a sequence of displacement followed by affine for forward,
     and affine followed by displacement for inverse, following the structure
     of TransformsTestData metadata.
 
-    Parameters
-    ----------
-    tmp_path : Path
-        Path where the zarr file will be created.
-    ndim : int, optional
-        Number of dimensions (default 3, meaning 2D spatial + channel).
+    Args:
+        tmp_path: Path where the zarr file will be created.
+        ndim: Number of dimensions (default 3, meaning 2D spatial + channel).
 
     Returns:
-    -------
-    Path
         Path to the created OME-ZARR store.
     """
     labels = ["DAPI", "FITC", "Cy3", "Cy5"]
@@ -202,7 +216,13 @@ def create_ome_zarr_with_bijection_transform(tmp_path, ndim=3):
     return test_store
 
 
-def create_xarray_zarr(tmp_path, *, transpose_dims=False, multiscale=False, scale=None):
+def create_xarray_zarr(
+    tmp_path: Path,
+    *,
+    transpose_dims: bool = False,
+    multiscale: bool = False,
+    scale: float | None = None,
+) -> Path:
     """Create a synthetic image and save it as an xarray in Zarr format."""
     img_gen = SyntheticTissueImageGenerator(n_regions=3, channel_regions=[0, [1], [1, 3], 2])
     config = ImageConfig(

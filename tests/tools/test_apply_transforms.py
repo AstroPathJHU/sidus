@@ -16,6 +16,7 @@ from spatialdata.transformations.transformations import (
 )
 
 from sidus.shared._spatialdata_patch import Bijection
+from sidus.testing import ImageConfig, TransformConfig, create_image, create_transforms
 from sidus.tools.apply_transforms import (
     ApplyTransforms,
     ApplyTransformsToImages,
@@ -26,7 +27,6 @@ from sidus.tools.apply_transforms import (
     transform_bbox,
 )
 from sidus.utils._spatial import BBox
-from tests._factories import ImageConfig, TransformConfig, create_image, create_transforms
 
 
 @pytest.fixture

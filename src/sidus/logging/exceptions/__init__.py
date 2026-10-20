@@ -14,6 +14,7 @@ from sidus.logging.exceptions._element_lookup import (
     ElementLookupError,
     ElementTypeError,
     InvalidTableNameConsistencyError,
+    JoinResolutionError,
 )
 from sidus.logging.exceptions._misc import (
     ColumnInputError,
@@ -34,7 +35,13 @@ from sidus.logging.exceptions._plotting import (
     ImageCropTooSmallError,
     SchemeNonNumericColumnError,
 )
-from sidus.logging.exceptions._query import CompileError, CompileLookUpError, InvalidDtypeError
+from sidus.logging.exceptions._query import (
+    CompileError,
+    CompileLookUpError,
+    InvalidDtypeError,
+    MergeKeyTypeError,
+    QueryCoordinationError,
+)
 
 __all__ = [
     "AlphaOrderError",
@@ -56,10 +63,13 @@ __all__ = [
     "InvalidDtypeError",
     "InvalidInputPathError",
     "InvalidTableNameConsistencyError",
+    "JoinResolutionError",
     "MalformedDocstringSubstitutionError",
+    "MergeKeyTypeError",
     "MissingHighResImageError",
     "MissingLowResImageError",
     "OperationInputError",
+    "QueryCoordinationError",
     "RNAAnalysisInputError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",

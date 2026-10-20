@@ -4,8 +4,8 @@ import pytest
 
 from sidus.io.paths.astropath import AstroPathMxFSpatialPaths
 from sidus.logging.exceptions import InvalidAstroPathSampleIDError
-from tests._data import Data
-from tests.io._test_io_factories._astropath import _create_astropath_sample_tree
+from sidus.testing import Data
+from sidus.testing.test_io import create_astropath_sample_tree
 
 
 class TestAstroPathMxFSpatialPaths:
@@ -13,7 +13,7 @@ class TestAstroPathMxFSpatialPaths:
 
     def test_init_with_defaults(self, tmp_path):
         """Test default element lookup on a fake AstroPath tree."""
-        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
+        sample_path = create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
 
         s = AstroPathMxFSpatialPaths(Data.SAMPLEID_NUM, sample_path)
 
@@ -41,7 +41,7 @@ class TestAstroPathMxFSpatialPaths:
 
     def test_slideid_updates_sample_path(self, tmp_path):
         """Test slideid swaps the sample folder name."""
-        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
+        sample_path = create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
         slide_path = sample_path.with_name("pt99") / "image.zarr"
         slide_path.parent.mkdir(parents=True)
         slide_path.touch()
@@ -52,7 +52,7 @@ class TestAstroPathMxFSpatialPaths:
 
     def test_batchid_lookup_from_im3_scan_folder(self, tmp_path):
         """Test batchid lookup from im3/ScanN batch id files."""
-        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
+        sample_path = create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
         scan = sample_path / "im3" / "Scan2"
         scan.mkdir(parents=True)
         (scan / "batchid.txt").write_text("7")
@@ -67,7 +67,7 @@ class TestAstroPathMxFSpatialPaths:
 
     def test_explicit_batchid_and_merge_config(self, tmp_path):
         """Test explicit batchid/merge_config are resolved from the sample."""
-        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
+        sample_path = create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
         merge_config = sample_path / "custom_merge.csv"
         merge_config.touch()
 
@@ -80,7 +80,7 @@ class TestAstroPathMxFSpatialPaths:
 
     def test_cells_table_uses_fallback_when_explicitly_enabled(self, tmp_path):
         """Use the slower AstroPath table format only after an explicit request."""
-        sample_path = _create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
+        sample_path = create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
         (sample_path / "cells.parquet").unlink()
         fallback_path = sample_path / "inform_data" / "Phenotyped" / "Results" / "Tables"
         fallback_path.mkdir(parents=True)

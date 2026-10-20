@@ -144,6 +144,8 @@ class QueryCONST:
     WHERE: ClassVar[str] = "where"
     JOIN: ClassVar[str] = "join"
     HOW: ClassVar[str] = "how"
+    LEFT: ClassVar[str] = "left"
+    RIGHT: ClassVar[str] = "right"
     AGG: ClassVar[str] = "agg"
     DTYPE: ClassVar[str] = "dtype"
     ALIAS: ClassVar[str] = "alias"
@@ -174,6 +176,8 @@ class QueryCONST:
     ID_COLUMN: ClassVar[str] = "id_column"
     VAR_COLUMN: ClassVar[str] = "var_column"
     OBS_COLUMN: ClassVar[str] = "obs_column"
+    COMPOUND_KEY_SIZE: ClassVar[int] = 2
+    """The size of a compound join binding; a join binds on one name or a pair of names."""
 
 
 @dataclass(frozen=True)

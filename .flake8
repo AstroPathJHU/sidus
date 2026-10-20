@@ -5,5 +5,5 @@ exclude=.git,.venv
 
 per-file-ignores =
     src/sidus/__init__.py: F401
-    tests/_data.py: E501
+    src/sidus/testing/_data.py: E501
     tests/conftest.py: E402

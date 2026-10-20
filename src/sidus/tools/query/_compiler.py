@@ -48,8 +48,10 @@ class CompiledExpr:
             output naming.
         label: The output label from an :class:`~.Alias`, ``None`` otherwise -- see
             :attr:`~.CompiledExpr.name` for the naming precedence.
-        instance_key: A column along the observation axis which gives a unique value for
-            each observation and can be used to join it to other SpatialData elements.
+        instance_key: The grain for the source column. It is copied when the column compiles,
+            cleared by a flat or 2-D reduction and kept by a ragged one. It comes from the Column
+            alone, so it is ``None`` unless asserted and is never filled from a table's declared
+            keys. It is used as a record in the compiled expression but is not read.
 
     .. note::
 

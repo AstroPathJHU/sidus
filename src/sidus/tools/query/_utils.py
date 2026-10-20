@@ -6,7 +6,7 @@ than on them so the IR carries only structure and validation.
 
 from collections.abc import Iterator
 
-from sidus.tools.query._expr import Expr
+from sidus.tools.query._expr import Agg, Alias, Column, Expr, Logical, Where
 
 
 def walk(expr: Expr) -> Iterator[Expr]:
@@ -28,7 +28,7 @@ def walk(expr: Expr) -> Iterator[Expr]:
 
 def walk_filtered(
     expr: Expr, expr_type: type | None = None, attr: str | None = None
-) -> Iterator[Expr]:
+) -> Iterator[Column | Alias | Where | Logical | Agg]:
     """Yield the tree's expressions, narrowed by node type and/or set attribute.
 
     ``expr`` itself is yielded first when it matches. ``expr_type`` keeps only
