@@ -6,6 +6,7 @@ from spatialdata import SpatialData
 from spatialdata.transformations import get_transformation
 from xarray import DataArray
 
+from sidus.tools._query._query import QueryNormalizer
 from sidus.tools.elements._elements import (
     BaseElement,
     DirectElementRequest,
@@ -26,7 +27,6 @@ from sidus.tools.elements.dsl import (
 from sidus.tools.elements.dsl import (
     image as image_element,
 )
-from sidus.tools.query._query import QueryNormalizer
 from sidus.utils._spatial import BBox
 
 

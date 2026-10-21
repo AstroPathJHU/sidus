@@ -13,6 +13,7 @@ from sidus.tools.images import (
     get_image_mask,
     raised_cosine_weights,
 )
+from sidus.tools.query_dsl import query
 
 __all__ = (
     "ElementHandler",
@@ -25,6 +26,7 @@ __all__ = (
     "cluster",
     "distance_weights",
     "get_image_mask",
+    "query",
     "raised_cosine_weights",
     "spagcn",
     "spatial",

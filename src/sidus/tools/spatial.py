@@ -39,7 +39,7 @@ def join_geoms_on_category(
     shape_data = ShapesHandler.from_inputs(
         sdata, sampleid=sampleid, shapes=element_id, column=column
     )
-    shapes = shape_data.get_shapes()
+    shapes = shape_data.query()
     shape_w_col = next(iter(shapes.values()))
     radius = shape_w_col.radius.iloc[0]
     # merge regions with the same spot next to it, then clean up each group.

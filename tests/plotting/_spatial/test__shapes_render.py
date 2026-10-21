@@ -50,7 +50,7 @@ from sidus.testing import (
     scaled_cs,
 )
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.query import where
+from sidus.tools.query_dsl import where
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 
@@ -493,7 +493,7 @@ class TestShapesRendererFactory:
         def build(**query):
             handler = ShapesHandler.from_inputs(sdata, "test", **query)
             factory = ShapesRendererFactory(handler, plot_context, ShapeStyle())
-            return factory, handler.get_shape("test_shapes")
+            return factory, handler.query("test_shapes")
 
         return build
 

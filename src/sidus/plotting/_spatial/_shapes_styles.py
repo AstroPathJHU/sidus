@@ -24,10 +24,10 @@ from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.shared._features import Annotation, Cell, SpatialFeature, Spot
 from sidus.shared._types import ColorInputType
 from sidus.tools._colors import validate_dataframe_cmap
+from sidus.tools._query._expr import Predicate, Projection, Where
+from sidus.tools._query._query import Query
+from sidus.tools._query._utils import walk_filtered
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query._expr import Predicate, Projection, Where
-from sidus.tools.query._query import Query
-from sidus.tools.query._utils import walk_filtered
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._utils import _column_to_category, _get_std_title, _safe_compute
 

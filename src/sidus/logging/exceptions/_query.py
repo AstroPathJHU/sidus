@@ -197,3 +197,37 @@ class CompileLookUpError(CompileError):
             msg = self.COULD_NOT_RESOLVE
         #
         super().__init__(self.INVALID_FIELD + msg, (column_key, table_key, query_axis, axis))
+
+
+class QueryReturnFormError(SidusValueError):
+    """Raised when a query is asked for return forms that cannot be combined."""
+
+    AS_SDATA_WITH_MASK: ClassVar[str] = (
+        "'as_sdata' and 'as_mask' cannot both be set; a SpatialData holds subset tables, "
+        "not masks."
+    )
+    """Message raised when an element query is asked for a SpatialData and a mask."""
+
+    AS_TABLE_WITH_MASK: ClassVar[str] = (
+        "'as_table' and 'as_mask' cannot both be set; each reshapes the return of query."
+    )
+    """Message raised when a table query is asked for a subset table and a mask."""
+
+    MASK_NEEDS_ONE_TABLE: ClassVar[str] = (
+        "'as_mask' needs exactly one resolved table, but the query resolved %d elements "
+        "(%s). Select one table, for example with 'tables' or 'element_type'."
+    )
+    """Message raised when a mask is asked for over several resolved elements."""
+
+
+class QueryMaskShapeError(SidusValueError):
+    """Raised when a filter's mask cannot select whole rows along a table axis."""
+
+    NOT_ONE_DIMENSIONAL: ClassVar[str] = (
+        "Selecting rows along %r needs one boolean per row, but the filter produced a %s "
+        "mask. Reduce the predicate onto the %r axis with an 'any' or 'all' aggregation, "
+        "or read the mask itself with 'as_mask'."
+    )
+
+    def __init__(self, axis: str, form: str) -> None:
+        super().__init__(self.NOT_ONE_DIMENSIONAL, (axis, form, axis))

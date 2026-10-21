@@ -1,7 +1,7 @@
 # Move the query internals private and the DSL to `query_dsl`
 
 Type: build
-Status: ready-for-agent
+Status: done
 Blocked by: None
 Skills: sidus-dataflow-management, sidus-documentation, sidus-pytest-conventions, sidus-uv-commands
 
@@ -16,7 +16,7 @@ keep their behavior, and the existing query, DSL, handler, element, and plotting
 pass on the new paths without changes to what they assert.
 
 This is the mechanical prefactor that frees the name `sidus.tools.query` for the
-executing function (ticket 04). No compatibility shim is added, since the old package
+executing function (ticket 05). No compatibility shim is added, since the old package
 name is about to be reused by that function.
 
 ## Acceptance criteria

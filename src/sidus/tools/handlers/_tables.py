@@ -8,15 +8,23 @@ from typing import Any, Literal
 import awkward as ak
 import numpy as np
 import pandas as pd
-from anndata import AnnData
+from anndata import AnnData, acc
 from spatialdata import SpatialData
+from spatialdata.models import TableModel
 
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import (
+    QueryMaskShapeError,
+    QueryReturnFormError,
+    SidusTypeError,
+)
 from sidus.shared._constants.pkgconst import SIDUSCONST, AnnDataCONST
 from sidus.shared._docs import _docstring
+from sidus.tools._query._expr import Column, ValueExpression
+from sidus.tools._query._query import Query
+from sidus.tools._query._types import _SelectClauseT
+from sidus.tools._query.backends._anndata import AnnDataEngine
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler_base import DataHandlerBase
-from sidus.tools.query._query import Query
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.utils.sdata_utils import lookup_element
 
@@ -78,6 +86,77 @@ class TablesHandler(DataHandlerBase):
         :term:`datatype_key` for the group. Used for grouping operations
         across tables.
         """
+
+    @classmethod
+    def _subset_table(
+        cls, table: AnnData, plan: Query, axis: Literal["obs", "var"] = AnnDataCONST.OBS
+    ) -> AnnData:
+        """Copy ``table`` restricted to the rows ``plan`` filters and the fields it projects.
+
+        Rows on ``axis`` are kept by the filter's mask, or all kept without a filter.
+        Each projected column is compiled against ``table`` to learn where it resolves:
+        a feature indexed along ``var`` narrows ``var_names`` and a column of the ``obs``
+        frame narrows ``obs``. An axis no projected field resolves on keeps all of its
+        fields, so a plan with no filter and no projection copies the whole table. The
+        region, instance, and sampleid key columns are always kept, and the copy carries
+        ``uns`` unchanged.
+
+        Raises:
+            QueryMaskShapeError: If the filter's mask is not one boolean per row.
+        """
+        mask = cls._row_mask(table, plan, axis)
+        subset = table
+        if mask is not None:
+            subset = table[mask] if axis == AnnDataCONST.OBS else table[:, mask]
+        #
+        engine = AnnDataEngine(table, axis=axis)
+        compiled = [
+            engine.compile(column)
+            for column in plan.walk_query(_SelectClauseT.COLUMN, expr_type=Column)
+        ]
+        var_names = {
+            table.var_names[expr.index]
+            for expr in compiled
+            if expr.axis == AnnDataCONST.VAR and expr.index is not None
+        }
+        obs_columns = {
+            expr.column_key.idx
+            for expr in compiled
+            if expr.table_key == acc.A.obs and expr.index is None
+        }
+        #
+        if var_names:
+            subset = subset[:, subset.var_names.isin(var_names)]
+        subset = subset.copy()
+        if obs_columns:
+            attrs = subset.uns.get(TableModel.ATTRS_KEY) or {}
+            keys = {
+                attrs.get(TableModel.REGION_KEY_KEY),
+                attrs.get(TableModel.INSTANCE_KEY),
+                get_sidus_keys(subset)[2],
+            }
+            subset.obs = subset.obs.loc[:, subset.obs.columns.isin(obs_columns | keys)]
+        return subset
+
+    @staticmethod
+    def _row_mask(
+        table: AnnData, plan: Query, axis: Literal["obs", "var"]
+    ) -> np.ndarray | None:
+        """Return the boolean mask of the rows ``plan`` filters on ``axis``.
+
+        Returns ``None`` when ``plan`` has no filter.
+
+        Raises:
+            QueryMaskShapeError: If the filter's mask is ragged or spans both axes, so it
+                holds no single boolean per row.
+        """
+        mask = plan.masks_from_query(table=table, axis=axis)
+        if mask is None:
+            return None
+        if mask.ndim != 1:
+            form = "ragged" if isinstance(mask, ak.Array) else f"{mask.ndim}-D"
+            raise QueryMaskShapeError(axis, form)
+        return np.asarray(mask, dtype=bool)
 
     @property
     def project_table(self) -> AnnData:
@@ -225,65 +304,119 @@ class TablesHandler(DataHandlerBase):
         table_name = self._resolve_table_name(table_name, sampleid)
         return self.sdata[table_name]
 
-    def masks_from_query(
+    def query(
         self,
-        table_name: str | list[str] | AnnData | None = None,
-        sampleid: str | None = None,
-        where: str | None = None,
-        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-        **kwargs: Any,
-    ) -> np.ndarray | pd.Series | ak.Array | None:
-        """Get a :class:`~.Query` instance for the specified table and query it."""
-        table = self.table(table_name, sampleid)
-        preset_where = self.get_attr(
-            "query", element_id=self._resolve_table_name(table_name, sampleid)
-        )
-        return Query(preset_where).masks_from_query(
-            table=table, sampleid=sampleid, where=where, axis=axis, **kwargs
-        )
-
-    def get_data(
-        self,
-        table_name: str | list[str] | AnnData | None = None,
+        element_id: str | list[str] | AnnData | None = None,
         sampleid: str | None = None,
         column: str | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-        **kwargs,
-    ) -> np.ndarray | pd.Series | ak.Array | None:
-        """Query data from the specified table using the :class:`~.Query` class.
+        *,
+        as_mask: bool = False,
+        as_table: bool = False,
+        **kwargs: Any,
+    ) -> (
+        np.ndarray
+        | pd.Series
+        | pd.DataFrame
+        | ak.Array
+        | AnnData
+        | dict[str, np.ndarray | pd.Series | pd.DataFrame | ak.Array | AnnData | None]
+        | None
+    ):
+        """Select data from the handler's tables by their queries.
 
         A query can be passed in two ways. First, it can be passed on construction
         of the :class:`~.TablesHandler`. In that case, the query will be attached
         to the table or tables that it applies to, according to the resolver workflow.
 
-        A query can also be passed directly to this method. Queries passed to the method
-        will be added as column clauses to those that are already attached to the table
-        and the data will be combined with the existing queries.
+        A query can also be passed directly to this method. Fields passed to the method
+        are added to the query already attached to the table: a filter predicate with
+        ``as_mask``, a projection otherwise.
 
         Args:
-            table_name: The name of the table to query. This will be used with the sampleid
-                to determine the specific table to query (in the case that the handler is
-                associated with multiple tables). If not provided, and multiple tables
-                exist in the SpatialData instance, the handler must have been constructed to
-                specify only a single table. In that case that table will be queried.
-            sampleid: The ID of the sample to query. If provided, the query will be filtered
-                to only include data from that sample. This may also be used to select the
-                element id of the table to query on, along with a passed table name.
-            column: The column to query.
-            axis: The axis along which to query (obs or var), this will
-                determine the orientation axis of the data.
-            **kwargs: Additional keyword arguments to pass to the query.
+            element_id: The table to query, by name or as an :class:`~anndata.AnnData`.
+                The name is used with ``sampleid`` to determine the specific table to
+                query. When omitted, every table the handler was resolved to is queried.
+            sampleid: The ID of the sample to query. With a table named, this may select
+                the table along with the name; with ``as_mask``, the mask is restricted
+                to this sample's rows when the query does not already constrain it.
+                Without a table named, only this sample's tables are queried.
+            column: The field to project into the values.
+            axis: The axis the result aligns to (obs or var).
+            as_mask: Whether to return the boolean mask of the rows the query's filter
+                keeps.
+            as_table: Whether to return a copy of the table subset by the query.
+            **kwargs: Further fields for the added clause. Without ``as_mask`` these
+                are the projection's column fields. With ``as_mask`` they form one added
+                predicate, AND-joined onto the attached filter: ``where`` names the field
+                to filter on, alongside ``value``, ``operator``, an ``agg`` reduction, or
+                column field inputs such as ``table_key``.
 
         Returns:
-            The queried data aligned to the specified axis.
+            The result for ``element_id``, or a dict of results keyed by table name when
+            no table is named. A result is one of four forms:
+
+            - With a projection, the projected values aligned to ``axis``, restricted
+              by the filter.
+            - With nothing projected, the table's ``X`` matrix, restricted by the filter
+              to the matching rows on ``obs`` or the matching columns on ``var``.
+            - With ``as_mask``, the filter's boolean mask aligned to ``axis`` -- a NumPy
+              array, a pandas ``Series``, or an ``ak.Array`` for a ragged predicate --
+              or ``None`` when the query has no filter.
+            - With ``as_table``, a copy of the table holding the rows the filter keeps
+              on ``axis``. Projected features of ``var`` narrow the variables and
+              projected ``obs`` columns narrow the observation columns; an axis with
+              nothing projected on it is kept whole, so a query with no filter and no
+              projection copies the whole table. The region, instance, and sampleid
+              key columns and ``uns`` are always kept, so the copy still annotates its
+              element.
+
+        Raises:
+            QueryReturnFormError: If ``as_mask`` and ``as_table`` are both set.
+            QueryMaskShapeError: If the filter selects rows of the matrix or the table
+                but its mask is ragged or spans both axes.
+            ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
+                handler's tables.
         """
-        table = self.table(table_name, sampleid)
-        preset_column = self.get_attr(
-            "query", element_id=self._resolve_table_name(table_name, sampleid)
+        if as_mask and as_table:
+            raise QueryReturnFormError(QueryReturnFormError.AS_TABLE_WITH_MASK)
+        if element_id is None:
+            return {
+                table_name: self.query(
+                    table_name,
+                    sampleid,
+                    column,
+                    axis,
+                    as_mask=as_mask,
+                    as_table=as_table,
+                    **kwargs,
+                )
+                for table_name in self.element_ids(sampleid=sampleid)
+            }
+        #
+        table = self.table(element_id, sampleid)
+        attached = Query(
+            self.get_attr("query", element_id=self._resolve_table_name(element_id, sampleid))
         )
-        return Query(preset_column).data_from_query(
-            table=table, column=column, axis=axis, **kwargs
-        )
+        if as_table:
+            if column is not None or kwargs:
+                projection = ValueExpression.as_projection(column, **kwargs)
+                columns = (projection, *attached.root.column)
+                attached = Query(attached.root.model_copy(update={"column": columns}))
+            return self._subset_table(table, attached, axis)
+        if as_mask:
+            return attached.masks_from_query(
+                table=table, sampleid=sampleid, axis=axis, **kwargs
+            )
+        #
+        projects = column is not None or kwargs or attached.root.column
+        if projects or attached.root.where is None:
+            return attached.data_from_query(table=table, column=column, axis=axis, **kwargs)
+        # The engine answers a filter-only query with its mask; index the table by it
+        # before reading, so only the kept rows of the matrix are read.
+        mask = self._row_mask(table, attached, axis)
+        subset = table[mask] if axis == AnnDataCONST.OBS else table[:, mask]
+        return Query().data_from_query(table=subset, axis=axis)
 
     def get_tables_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
         """Builds a list of tables to iter on based on the input."""

@@ -7,6 +7,7 @@ import pytest
 from anndata import AnnData
 from pydantic import ValidationError
 
+from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._request_set import (
     ElementCandidate,
@@ -14,7 +15,6 @@ from sidus.tools.elements._request_set import (
     ResolvedValidator,
 )
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query import Query, QueryNormalizer
 
 
 class TestElementRequestSet:

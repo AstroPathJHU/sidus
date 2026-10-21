@@ -1,8 +1,16 @@
 """Tests for ElementHandler resolved-scope behavior."""
 
+import dask
+import dask.dataframe as dd
 import pytest
+from anndata import AnnData
+from geopandas import GeoDataFrame
 from spatialdata import SpatialData
+from spatialdata.transformations import Scale, get_transformation, set_transformation
+from xarray import DataArray
 
+from sidus.logging.exceptions import QueryReturnFormError
+from sidus.testing import refuse_compute
 from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.elements._resolver import (
     _elements_from_requests,
@@ -213,3 +221,122 @@ class TestElementHandler:
 
         out = handler.get_global_bounds()
         assert out == BBox.from_input((-2, 8, -3, 9))
+
+
+class TestElementHandlerQuery:
+    """Tests for `ElementHandler.query` dispatch and its `SpatialData` form."""
+
+    def test_returns_each_elements_result_keyed_in_element_order(self, sdata_image):
+        """Every resolved element maps to its kind's result, in element order, lazily.
+
+        The bbox spares the points extent its compute, leaving only the query to run.
+        """
+        handler = ElementHandler.from_inputs(
+            sdata_image, "test", column="total_counts", bbox=(0, 64, 0, 128)
+        )
+        #
+        with dask.config.set(scheduler=refuse_compute):
+            out = handler.query()
+        #
+        assert list(out) == [
+            "test_hires_image",
+            "test_lowres_image",
+            "test_shapes",
+            "test_points",
+            "test_rna",
+        ]
+        assert isinstance(out["test_hires_image"], DataArray)
+        assert dict(out["test_hires_image"].sizes) == {"c": 3, "y": 64, "x": 128}
+        assert isinstance(out["test_shapes"], GeoDataFrame)
+        assert out["test_shapes"]["total_counts"].tolist() == [5, 10, 15, 20]
+        assert isinstance(out["test_points"], dd.DataFrame)
+        assert list(out["test_rna"]) == [5, 10, 15, 20]
+
+    def test_returns_one_elements_result_when_element_id_is_given(self, sdata_image):
+        """A named element returns its result alone; an unresolved id raises."""
+        handler = ElementHandler.from_inputs(sdata_image, "test", column="total_counts")
+        #
+        assert list(handler.query("test_rna")) == [5, 10, 15, 20]
+        with pytest.raises(ValueError, match="Could not find any matching elements"):
+            handler.query("dummy_shapes")
+
+    def test_as_mask_returns_the_table_mask_and_leaves_other_kinds(self, sdata_image):
+        """``as_mask`` reshapes table results only."""
+        handler = ElementHandler.from_inputs(
+            sdata_image, "test", where={"total_counts": [5, 10]}
+        )
+        #
+        out = handler.query(as_mask=True)
+        #
+        assert out["test_rna"].tolist() == [True, True, False, False]
+        assert out["test_shapes"]["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
+
+    def test_as_sdata_keeps_transforms_attrs_and_subset_tables(self, sdata_image):
+        """The `SpatialData` form holds every result with its spatial metadata intact."""
+        scale = Scale([2, 2], axes=("x", "y"))
+        set_transformation(sdata_image["test_shapes"], scale, "scaled")
+        points_attrs = dict(sdata_image["test_points"].attrs)
+        handler = ElementHandler.from_inputs(
+            sdata_image, "test", where={"total_counts": [5, 10]}
+        )
+        #
+        out = handler.query(as_sdata=True)
+        #
+        assert isinstance(out, SpatialData)
+        assert sorted(out.images) == ["test_hires_image", "test_lowres_image"]
+        assert get_transformation(out["test_shapes"], "scaled") == scale
+        assert out["test_shapes"].index.name == "cell_id"
+        assert out["test_shapes"].index.tolist() == ["test_cell_1", "test_cell_2"]
+        assert dict(out["test_points"].attrs) == points_attrs
+        assert isinstance(out["test_rna"], AnnData)
+        assert out["test_rna"].obs["total_counts"].tolist() == [5, 10]
+        source_attrs = sdata_image["test_rna"].uns["spatialdata_attrs"]
+        assert out["test_rna"].uns["spatialdata_attrs"] == source_attrs
+
+    def test_as_sdata_limits_a_table_to_the_instances_left_in_its_shapes(self, sdata_image):
+        """A bbox that drops shapes drops their rows from the table annotating them."""
+        handler = ElementHandler.from_inputs(
+            sdata_image,
+            "test",
+            shapes="shapes",
+            tables="rna",
+            where={"total_counts": [5, 10, 15]},
+            bbox=(0, 2, 0, 2),
+        )
+        #
+        out = handler.query(as_sdata=True)
+        #
+        assert out["test_shapes"].index.tolist() == ["test_cell_1", "test_cell_2"]
+        assert out["test_rna"].obs["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
+        assert out["test_rna"].obs["total_counts"].tolist() == [5, 10]
+
+    def test_as_sdata_holds_only_the_named_element(self, sdata_image):
+        """A named element with ``as_sdata`` returns a `SpatialData` of that element."""
+        handler = ElementHandler.from_inputs(sdata_image, "test")
+        #
+        out = handler.query("test_shapes", as_sdata=True)
+        #
+        assert isinstance(out, SpatialData)
+        assert list(out.shapes) == ["test_shapes"]
+        assert not out.tables
+        assert not out.images
+
+    def test_as_sdata_holds_a_lone_table_with_its_annotation_keys(self, sdata_image):
+        """A table selected without its element still forms a `SpatialData` with its keys."""
+        handler = ElementHandler.from_inputs(sdata_image, "test", element_type="tables")
+        #
+        out = handler.query("test_rna", as_sdata=True)
+        #
+        assert list(out.tables) == ["test_rna"]
+        assert not out.shapes
+        table = out["test_rna"]
+        assert {"regions", "cell_id", "sampleid"} <= set(table.obs.columns)
+        source_attrs = sdata_image["test_rna"].uns["spatialdata_attrs"]
+        assert table.uns["spatialdata_attrs"] == source_attrs
+
+    def test_as_sdata_with_as_mask_raises(self, sdata_image):
+        """Both return forms together raise a `QueryReturnFormError` naming the flags."""
+        handler = ElementHandler.from_inputs(sdata_image, "test")
+        #
+        with pytest.raises(QueryReturnFormError, match="'as_sdata' and 'as_mask' cannot both"):
+            handler.query(as_sdata=True, as_mask=True)

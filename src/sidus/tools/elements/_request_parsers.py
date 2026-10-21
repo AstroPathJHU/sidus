@@ -19,6 +19,9 @@ from sidus.logging.exceptions._element_lookup import JoinResolutionError
 from sidus.shared._constants.dataconst import DCONST, QueryCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
 from sidus.shared._types import ElementType
+from sidus.tools._query._expr import Column, Expr, Join
+from sidus.tools._query._query import Query
+from sidus.tools._query._utils import walk_filtered
 from sidus.tools.elements._elements import (
     BaseElement,
     ElementObjectType,
@@ -29,9 +32,6 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._expr import Column, Expr, Join
-from sidus.tools.query._query import Query
-from sidus.tools.query._utils import walk_filtered
 from sidus.utils._tables import get_sidus_keys, is_table_dtype, update_sidus_attrs
 from sidus.utils._utils import _as_list, _get_index_name
 from sidus.utils.sdata_utils import lookup_element

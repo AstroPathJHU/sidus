@@ -11,6 +11,7 @@ from xarray import DataArray, DataTree
 
 from sidus.logging.exceptions import SidusTypeError
 from sidus.shared._types import ElementType
+from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools.elements._elements import (
     DirectElementRequest,
     ElementRequest,
@@ -19,7 +20,6 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementRequestSet
 from sidus.tools.elements._types import ELEMENT_PROPERTY_REGISTRY, DataElementType
-from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.utils._utils import _as_list, _is_seq
 
 type ElementInputTypes = (

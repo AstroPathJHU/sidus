@@ -1,10 +1,22 @@
 """Holds the ElementHandler class for resolved access."""
 
-from collections.abc import Sequence
-from typing import Self
+import warnings
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar, Literal, Self
 
+import awkward as ak
+import dask.dataframe as dd
+import numpy as np
+import pandas as pd
+from anndata import AnnData
+from geopandas import GeoDataFrame
 from spatialdata import SpatialData
+from spatialdata.models import TableModel
+from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import QueryReturnFormError
+from sidus.shared._constants.pkgconst import AnnDataCONST
+from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType
 from sidus.tools.elements._elements import ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
@@ -18,6 +30,12 @@ from sidus.utils.sdata_utils import lookup_element
 
 class ElementHandler:
     """Resolved data access object."""
+
+    # spatialdata warns for a table whose annotated element is absent; a queried table
+    # returned without its element is an intended result of the SpatialData form.
+    ORPHAN_TABLE_WARNING: ClassVar[str] = (
+        r"The table is annotating .*, which is not present in the SpatialData object\."
+    )
 
     def __init__(
         self,
@@ -45,6 +63,40 @@ class ElementHandler:
         """Build a local-scope handler by normalizing and resolving inputs."""
         sdata, elements, context = resolve_elements(*args, **kwargs)
         return cls(sdata, elements, context)
+
+    @staticmethod
+    def _restrict_to_surviving_instances(
+        table: AnnData, frames: Mapping[str, GeoDataFrame | dd.DataFrame]
+    ) -> AnnData:
+        """Drop the rows of ``table`` whose instances did not survive in their frame.
+
+        ``frames`` maps element ids to the queried frames assembled alongside ``table``.
+        For each region ``table`` annotates that is among them, a row of that region is
+        kept only when its instance key is in the frame's index, so the table matches
+        the frame after its bounding box, sample, and region limits. Rows of regions
+        absent from ``frames`` keep the table query's own subset. A points frame's index
+        is computed for the match.
+        """
+        attrs = table.uns.get(TableModel.ATTRS_KEY) or {}
+        region_key = attrs.get(TableModel.REGION_KEY_KEY)
+        instance_key = attrs.get(TableModel.INSTANCE_KEY)
+        regions = attrs.get(TableModel.REGION_KEY)
+        regions = [regions] if isinstance(regions, str) else list(regions or [])
+        present = [region for region in regions if region in frames]
+        if not present or instance_key not in table.obs:
+            return table
+        #
+        keep = np.ones(table.n_obs, dtype=bool)
+        for region in present:
+            frame = frames[region]
+            index = frame.index.compute() if isinstance(frame, dd.DataFrame) else frame.index
+            in_region = (
+                table.obs[region_key].to_numpy() == region
+                if region_key in table.obs
+                else np.ones(table.n_obs, dtype=bool)
+            )
+            keep &= ~in_region | table.obs[instance_key].isin(index).to_numpy()
+        return table if keep.all() else table[keep].copy()
 
     @property
     def samples(self) -> list[str | None]:
@@ -237,6 +289,150 @@ class ElementHandler:
             element_handler = self.handler_for_element_type(element.element_type)
             element_handler.add_element(element)
         self.context.bounds = None
+
+    def _query_element(
+        self,
+        element: ElementObjectType,
+        axis: Literal["obs", "var"],
+        *,
+        as_mask: bool,
+        as_table: bool,
+    ) -> (
+        DataArray
+        | DataTree
+        | GeoDataFrame
+        | dd.DataFrame
+        | np.ndarray
+        | pd.Series
+        | pd.DataFrame
+        | ak.Array
+        | AnnData
+        | None
+    ):
+        """Run one element's query through the typed handler that owns its type.
+
+        Tables pass ``axis``, ``as_mask``, and ``as_table`` through. When ``as_table``
+        marks a :class:`~spatialdata.SpatialData` being assembled, a shapes frame gets
+        its source element's instance index back, since the annotated frame moves a
+        named index into a column and a table annotates shapes by their index; a points
+        frame gets its source element's attrs re-attached, since dask expressions on the
+        annotated frame drop them.
+        """
+        element_id = element.element_id
+        handler = self.handler_for_element_type(element.element_type)
+        if element.element_type == DataElementType.TABLES:
+            return handler.query(element_id, axis=axis, as_mask=as_mask, as_table=as_table)
+        #
+        out = handler.query(element_id)
+        if not as_table:
+            return out
+        source = self.sdata[element_id]
+        if element.element_type == DataElementType.SHAPES:
+            index_name = source.index.name
+            if index_name is not None and out.index.name != index_name:
+                out = out.set_index(index_name)
+        elif element.element_type == DataElementType.POINTS:
+            out.attrs.update(source.attrs)
+        return out
+
+    @_docstring.interpd
+    def query(
+        self,
+        element_id: str | None = None,
+        *,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        as_mask: bool = False,
+        as_sdata: bool = False,
+    ) -> (
+        DataArray
+        | DataTree
+        | GeoDataFrame
+        | dd.DataFrame
+        | np.ndarray
+        | pd.Series
+        | pd.DataFrame
+        | ak.Array
+        | AnnData
+        | dict[
+            str,
+            DataArray
+            | DataTree
+            | GeoDataFrame
+            | dd.DataFrame
+            | np.ndarray
+            | pd.Series
+            | pd.DataFrame
+            | ak.Array
+            | AnnData
+            | None,
+        ]
+        | SpatialData
+        | None
+    ):
+        """Select the resolved elements' data by their queries.
+
+        Each element is queried by its kind:
+        %{query_element_kinds}s
+        Args:
+            element_id: The element to select. When omitted, every resolved element is
+                selected.
+            axis: The axis a table result aligns to (obs or var).
+            as_mask: Whether a table returns the boolean mask of the rows its filter
+                keeps. Other kinds are unaffected.
+            as_sdata: Whether to return the results as one
+                :class:`~spatialdata.SpatialData`.
+
+        Returns:
+            The result for ``element_id``; a dict of results keyed by element id, in
+            element order, when no element is named; or, with ``as_sdata``, a
+            :class:`~spatialdata.SpatialData` holding each selected element's result
+            under its element id. In that form shapes keep their instance index and
+            transformations, points keep their attributes, and each table is the copy
+            subset by its query, see the ``as_table`` form of
+            :meth:`~.TablesHandler.query`. A table whose annotated shapes or points are
+            also selected holds only the rows of the instances that remain in them. A
+            table selected without the element it annotates keeps its region, instance,
+            and sampleid keys even though that element is not in the result.
+
+        Raises:
+            QueryReturnFormError: If ``as_sdata`` and ``as_mask`` are both set.
+            ValueError: If ``element_id`` matches none, or several, of the resolved
+                elements.
+        """
+        if as_sdata and as_mask:
+            raise QueryReturnFormError(QueryReturnFormError.AS_SDATA_WITH_MASK)
+        #
+        elements = self.elements
+        if element_id is not None:
+            [element_id] = self.lookup_element(label=element_id, expected=1)
+            elements = [element for element in elements if element.element_id == element_id]
+        #
+        results = {
+            element.element_id: self._query_element(
+                element, axis, as_mask=as_mask, as_table=as_sdata
+            )
+            for element in elements
+        }
+        if as_sdata:
+            frames = {
+                element_id: result
+                for element_id, result in results.items()
+                if isinstance(result, GeoDataFrame | dd.DataFrame)
+            }
+            grouped: dict[str, dict[str, Any]] = {}
+            for element in elements:
+                result = results[element.element_id]
+                if element.element_type == DataElementType.TABLES:
+                    result = self._restrict_to_surviving_instances(result, frames)
+                grouped.setdefault(element.element_type.value, {})[element.element_id] = result
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "ignore", message=self.ORPHAN_TABLE_WARNING, category=UserWarning
+                )
+                return SpatialData(**grouped)
+        if element_id is not None:
+            return results[element_id]
+        return results
 
 
 def get_element_handler(*args, **kwargs) -> ElementHandler:

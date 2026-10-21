@@ -46,8 +46,9 @@ Core Functionality of ``sidus``
       :text-align: center
 
       Learn how to select elements and query
-      their data with the :mod:`.tools.elements`
-      and :mod:`.tools.query` modules.
+      their data with the :func:`~.query_dsl.query`
+      function and the :mod:`~sidus.tools.query_dsl`
+      module.
 
 
 .. toctree::

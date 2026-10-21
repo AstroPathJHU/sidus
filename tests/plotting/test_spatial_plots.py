@@ -690,20 +690,20 @@ class TestSpatialPlotRepr:
 
     def test_pretty_repr_resolves_without_loading_image_data(self, sdata_image, mocker):
         """Pretty-printing should resolve elements without building renderers or images."""
-        get_image_spy = mocker.spy(ImageHandler, "get_image")
+        query_spy = mocker.spy(ImageHandler, "query")
         viz = SpatialPlot(data=sdata_image, images="test_hires_image")
         #
         pretty(viz)
         #
         assert not viz._images.renderers
-        get_image_spy.assert_not_called()
+        query_spy.assert_not_called()
         #
         viz.show()
         #
         pretty(viz)
         pretty(viz)
         #
-        get_image_spy.assert_called_once()
+        query_spy.assert_called_once()
 
     def test_reshows_and_reprints_points_without_recomputing_canvas_facts(self, sdata, mocker):
         """The interactive loop costs the aggregation and nothing else.

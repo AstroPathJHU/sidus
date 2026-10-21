@@ -28,9 +28,10 @@ from sidus.plotting._spatial._shapes_styles import (
     SpatialObjectStyle,
     SpotsGeomStyle,
 )
+from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query.dsl import alias, col, query
-from sidus.tools.query.dsl import where as dsl_where
+from sidus.tools.query_dsl import alias, col
+from sidus.tools.query_dsl import where as dsl_where
 
 
 class TestSpatialObjectStyle:
@@ -40,7 +41,7 @@ class TestSpatialObjectStyle:
         """The title lists the element label, the colour column, and each filter."""
         element = ShapesElement(
             element_id="sampleid_test_shapes",
-            query=query(column={"phenotype": "T-cell"}, where={"region": ["tumor", "stroma"]}),
+            query=Query(column={"phenotype": "T-cell"}, where={"region": ["tumor", "stroma"]}),
         )
         #
         title = SpatialObjectStyle().plot_title([element])
@@ -61,7 +62,7 @@ class TestSpatialObjectStyle:
         """A where-only element names its aliased filter once and no colour column."""
         element = ShapesElement(
             element_id="sampleid_test_shapes",
-            query=query(where=dsl_where(field=alias(col("region"), "Region"), value="tumor")),
+            query=Query(where=dsl_where(field=alias(col("region"), "Region"), value="tumor")),
         )
         #
         title = SpatialObjectStyle().plot_title([element])

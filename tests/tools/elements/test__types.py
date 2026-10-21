@@ -6,13 +6,13 @@ import dask.array as da
 import pytest
 from xarray import DataArray
 
+from sidus.tools._query._query import Query
 from sidus.tools.elements._types import (
     ELEMENT_PROPERTY_REGISTRY,
     DataElementType,
     ElementProperty,
     UpdateScope,
 )
-from sidus.tools.query._query import Query
 from sidus.utils._spatial import BBox
 
 

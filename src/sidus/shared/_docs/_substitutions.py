@@ -91,6 +91,16 @@ SUB_ELEMENT_CONFIG_NOTE = """
     example, a ``bbox`` for an element would be interpreted to select data in the
     region, and a ``cmap`` would be applied to the element during plotting.
 """
+SUB_QUERY_ELEMENT_KINDS = """
+- Images and labels: the raster with its channels, scale, bounding box, and coordinate
+  system applied, see :meth:`~.ImageHandler.query`.
+- Shapes: the frame annotated with the values projected from its table and filtered by
+  ``where``, see :meth:`~.ShapesHandler.query`.
+- Points: the lazy frame annotated the same way, see :meth:`~.PointsHandler.query`.
+- Tables: the projected values aligned to ``axis``; with nothing projected, the table's
+  ``X`` matrix restricted to the rows ``where`` keeps; with ``as_mask``, the boolean mask
+  of those rows. See :meth:`~.TablesHandler.query`.
+"""
 # fmt: off
 PARAM_SUBSTITUTIONS = {
     "on_project": (
@@ -167,9 +177,11 @@ PARAM_SUBSTITUTIONS = {
     ),
 
     "column": (
-        "column: Column target specification used to resolve table annotation values. "
-        "Accepts a string column name, mapping-based target spec, or list (where supported) "
-        "of those forms."
+        "column: The values the query projects. Accepts a field name, a mapping that "
+        "locates the field (for example by ``table_key`` or ``layer_name``), a list of "
+        "those forms, or a built column expression such as :func:`~.query_dsl.col`, "
+        ":func:`~.query_dsl.agg`, or :func:`~.query_dsl.alias`. Fields resolve against "
+        "the element and the table annotating it."
     ),
     "var_column": (
         "var_column: Optional ``table.var`` column used to resolve values keyed by "
@@ -177,9 +189,31 @@ PARAM_SUBSTITUTIONS = {
         "against the specified ``var`` column."
     ),
     "where": (
-        "where: Group target specification for table filtering. Accepts a mapping of group "
-        "keys to filter specs, or a list of mappings (where supported). Group keys should "
-        "resolve to valid table data keys."
+        "where: The filter selecting the rows the query keeps. Accepts a field name, a "
+        "mapping of fields to the values they must match, a mapping keyed by ``and``, "
+        "``or``, or ``not`` that combines its contents, a list of those forms (a row is "
+        "kept when any item matches), or a built predicate such as "
+        ":func:`~.query_dsl.where` or :func:`~.query_dsl.and_`."
+    ),
+    "groupby": (
+        "groupby: The fields that group rows before an aggregated column is reduced. "
+        "Accepts a field name, a mapping that locates the field, a list of those forms, "
+        "or a built column expression."
+    ),
+    "how": (
+        "how: The join policy between a spatial element and its annotating table: "
+        "``inner`` keeps only annotated rows and ``left`` keeps every row of the element. "
+        "Exclusive with ``join``."
+    ),
+    "join": (
+        "join: An explicit join between a spatial element and its annotating table, as a "
+        "mapping of join fields or a built :func:`~.query_dsl.join`. Fields left unset are "
+        "completed from the element's annotation. Exclusive with ``how``."
+    ),
+    "query": (
+        "query: A built plan from :func:`~.query_dsl.select`, or a :class:`~.Query`, "
+        "applied in place of the ``column``, ``where``, ``groupby``, ``how``, and ``join`` "
+        "clauses, which are then omitted."
     ),
     "coordinate_system": (
         "coordinate_system: Coordinate system selector or validator for resolved elements. "
@@ -318,6 +352,7 @@ SUBSTITUTION_REFS = {
     "path_io_note": SUB_PATH_IO_NOTE,
     "sample_elements_support": SAMPLE_ELEMENTS_SUPPORT,
     "element_config_note": SUB_ELEMENT_CONFIG_NOTE,
+    "query_element_kinds": SUB_QUERY_ELEMENT_KINDS,
     **PARAM_SUBSTITUTIONS,
     **PlotDocs.BASIC,
 }

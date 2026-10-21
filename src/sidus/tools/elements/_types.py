@@ -17,7 +17,7 @@ from spatialdata.models import (
 from sidus.logging.exceptions import ElementTypeError
 from sidus.shared._enums import BaseStrEnum
 from sidus.shared._types import ElementType
-from sidus.tools.query._query import Query
+from sidus.tools._query._query import Query
 from sidus.utils._spatial import BBox
 
 

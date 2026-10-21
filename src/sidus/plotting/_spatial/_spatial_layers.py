@@ -125,7 +125,7 @@ class ShapesLayer(SpatialLayer):
         """Helper method to resolve renderers for all images in the handler."""
         #
         _renderer = self.get_renderer(ehandler, plot_context)
-        shapes_data = ehandler.shapes.get_shapes()
+        shapes_data = ehandler.shapes.query()
         #
         for element_id, ganno in shapes_data.items():
             if ganno.empty:
@@ -156,7 +156,7 @@ class PointsLayer(SpatialLayer):
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for all points elements in the handler."""
         _renderer = self.get_renderer(ehandler, plot_context)
-        points_data = ehandler.points.get_points_tables()
+        points_data = ehandler.points.query()
         #
         for element_id, panno in points_data.items():
             render_cls = _renderer.resolve_renderer(element_id, panno)

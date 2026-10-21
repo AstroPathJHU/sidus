@@ -172,7 +172,8 @@ class ClusterSpatialSpaGCN:
         #
         scale = sample_context.images.get_scale()
         scale = scale if scale is not None else "0"
-        image = sample_context.images.get_image(scale=scale)
+        image_id = sample_context.images.element_ids()[0]
+        image = sample_context.images.query(image_id, scale=scale)
         #
         anno = sample_context.shapes.get_element()
         table = sample_context.tables.get_element()
@@ -248,7 +249,8 @@ class ClusterSpatialSpaGCN:
         #
         sample_context = self._get_sample_context(sample)
         #
-        x = sample_context.tables.get_data(layer_name=use_rep)
+        table_id = sample_context.tables.element_ids()[0]
+        x = sample_context.tables.query(table_id, layer_name=use_rep)
         #
         adj, px = self._get_adjacency(sample_context)
         #

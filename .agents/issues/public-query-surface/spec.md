@@ -1,6 +1,6 @@
 # Public query surface: `query()` executes the query DSL against SpatialData
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
@@ -36,9 +36,11 @@ explicitly and a warning is raised when several resolve without it.
 The DSL factories move to `sidus.tools.query_dsl`, the `query` factory is replaced by the
 executing function, and the query subpackage becomes private. `from sidus.tools import
 query` plus `from sidus.tools.query_dsl import col, where, ...` is the whole user-facing
-surface. The element handler gains one `query` method that owns the per-element
-dispatch, and the tables handler's `get_data` gains an `as_table` option so a queried
-table can be returned as a subset table for the `SpatialData` form.
+surface. The typed handlers' selection getters are renamed to one `query(element_id)`
+method each, with the tables handler's mask method folded in as `as_mask`. The element
+handler gains one `query` method that owns the per-element dispatch, and the tables
+handler's `query` gains an `as_table` option so a queried table can be returned as a
+subset table for the `SpatialData` form.
 
 The selecting-data tutorial is rewritten on this surface so it teaches the query language
 itself, every DSL factory used at least once, with no handler, `Query`, or model-dump
@@ -48,9 +50,9 @@ code.
 
 1. As an analyst, I want to call `query(sdata, "pt15", tables="rna", column="leiden")`
    and get the cluster labels, so that reading a table field does not require a handler.
-2. As an analyst, I want `query(sdata, "pt15", tables="rna", where={"leiden": "0"})` to
-   return the boolean mask of matching rows, so that a filter alone tells me which rows
-   match.
+2. As an analyst, I want `query(sdata, "pt15", tables="rna", where={"leiden": "0"},
+   as_mask=True)` to return the boolean mask of matching rows, so that a filter tells me
+   which rows match without my projecting anything.
 3. As an analyst, I want `query(sdata, "pt15", shapes="spots", column="leiden")` to
    return the spots frame annotated with the label, so that the implicit join between the
    element and its table is done for me.
@@ -85,7 +87,7 @@ code.
 15. As a developer, I want `ElementHandler.query(as_sdata=True)` to assemble the
     `SpatialData`, with shapes transforms and points attrs preserved, so that the
     conversion lives with the handler that resolved the elements.
-16. As a developer, I want `TablesHandler.get_data(as_table=True)` to return the subset
+16. As a developer, I want `TablesHandler.query(as_table=True)` to return the subset
     table, so that table subsetting stays on the method that already owns table queries.
 17. As a developer, I want the DSL factories importable from `sidus.tools.query_dsl` and
     the query internals private under `sidus.tools._query`, so that `sidus.tools.query`
@@ -109,10 +111,13 @@ code.
   `sidus.tools`. Its parameters are `data`, `sampleid`, then keyword-only `images`,
   `labels`, `shapes`, `points`, `tables`, `element_type`, `column`, `where`, `groupby`,
   `how`, `join`, `query`, `coordinate_system`, `bbox`, `scale`, `axis` (default obs),
-  `as_sdata` (default false), and further keyword arguments passed through as element
-  properties. `strict` and `allow_extras` are not exposed. `axis` and `as_sdata` are
-  consumed by the function and never reach element resolution, which rejects unknown
-  keys.
+  `as_mask` (default false), `as_sdata` (default false), and further keyword arguments
+  passed through as element properties. `strict` and `allow_extras` are not exposed.
+  `axis`, `as_mask`, and `as_sdata` are consumed by the function and never reach element
+  resolution, which rejects unknown keys. `as_mask=True` returns the filter's boolean
+  mask for a table instead of the projected values; without it a filter with no
+  projection returns the primary matrix restricted by the filter. Combining `as_mask`
+  with `as_sdata` raises a `QueryReturnFormError` (a `SidusValueError`).
 - `query=` accepts a built plan or query, the same way the mapping grammar's `query` key
   does; the parameter keeps that name for consistency.
 - When `element_type` is not given and at least one element keyword is, resolution is
@@ -123,17 +128,30 @@ code.
   with several it returns a `SpatialData`, warning first when `as_sdata` was not set.
   `as_sdata=True` returns a `SpatialData` for one element too. Each element is executed
   once.
-- `ElementHandler.query(element_id=None, *, axis="obs", as_sdata=False)` is the one new
-  handler method. Per kind: images and labels return the image handler's transformed
-  element (channels, scale, bbox, coordinate system applied; identity transforms return
-  the element or a slice); shapes return the annotated frame; points return the lazy
-  annotated frame; tables return `get_data` on that table for the given axis, with
-  `as_table` set when a `SpatialData` is being assembled. Dispatch goes through the
+- `ElementHandler.query(element_id=None, *, axis="obs", as_mask=False, as_sdata=False)`
+  is the one new element-handler method. Per kind: images and labels return the image
+  handler's transformed element (channels, scale, bbox, coordinate system applied;
+  identity transforms return the element or a slice); shapes return the annotated frame;
+  points return the lazy annotated frame; tables return `query` on that table for the
+  given axis, with `as_mask` passed through and `as_table` set when a `SpatialData` is
+  being assembled. Dispatch calls each typed handler's `query(element_id)` through the
   existing per-type handler lookup; no new per-type classes.
+- The typed handlers' getters `get_shape`, `get_shapes`, `get_points_table`,
+  `get_points_tables`, `get_data`, and `get_image` are renamed to one `query` method per
+  handler whose first parameter is `element_id`: without it a dict keyed by element id
+  over the handler's resolved elements, with it that element's result alone. Shapes and
+  points keep their smallest-first dict order; the tables method keeps `sampleid` and a
+  bare `AnnData` input. `masks_from_query` folds into the tables method as `as_mask`.
+  The old names are removed without aliases, and the annotated-frame method on the
+  shapes and points base becomes private, called only by their `query` methods.
 - In the `SpatialData` form, a points frame has its source element's attrs re-attached
   after annotation, because dask expressions drop them; shapes already keep their
-  transforms through annotation.
-- `TablesHandler.get_data` gains keyword-only `as_table=False`. `True` returns a copy of
+  transforms through annotation, and get their instance index back, since the annotated
+  frame moves a named index into a column and a table annotates shapes by their index.
+  A table whose annotated shapes or points are also in the result is restricted to the
+  rows of the instances that survive in them (bbox, sample, and region limits); a table
+  returned alone keeps its filter-only subset.
+- `TablesHandler.query` gains keyword-only `as_table=False`. `True` returns a copy of
   the table subset to the rows the filter keeps on the queried axis (the whole table when
   there is no filter), with `var` narrowed to projected var-axis fields and the `obs`
   frame narrowed to projected observation columns. The region key, instance key, and
@@ -163,8 +181,9 @@ code.
 Behavior is tested at four seams, exhaustive cases at the owning layer and higher entry
 points pinned only for their delta:
 
-- `sidus.tools.query()`: single-result unwrapping per element kind, the boolean mask for a
-  filter-only table query, `axis="var"`, bare table and frame inputs, `query=` with a
+- `sidus.tools.query()`: single-result unwrapping per element kind, the boolean mask with
+  `as_mask=True` and the filtered matrix without it for a filter-only table query,
+  `axis="var"`, bare table and frame inputs, `query=` with a
   built plan equal to the keyword clauses, restriction to the named element kinds and to
   `element_type`, the warning and `SpatialData` return for several elements, and
   `as_sdata=True` for one and several. The warning is asserted with `pytest.warns`,
@@ -173,9 +192,12 @@ points pinned only for their delta:
   per-kind result, a single element's result when `element_id` is given, and the
   `SpatialData` form keeping shapes transforms and points attrs and holding the subset
   tables. Points laziness is asserted with the `refuse_compute` scheduler helper.
-- `TablesHandler.get_data(as_table=True)`: rows subset by the filter on the queried axis,
+- `TablesHandler.query(as_table=True)`: rows subset by the filter on the queried axis,
   var and obs narrowing by the projection, key columns and attributes retained, the whole
-  table when there is no filter, and `as_table=False` unchanged.
+  table when there is no filter, `as_table=False` unchanged, and the raise when combined
+  with `as_mask`.
+- The typed handlers' `query`: the no-id dict and the single-id result per handler,
+  equal to what the removed getters returned, and `as_mask` on the tables handler.
 - `sidus.tools.query_dsl` factories: the existing DSL tests moved to the new module path
   without changes in what they assert.
 
@@ -189,7 +211,7 @@ for the rename.
 
 - Changing what the engines or the coordinator compute; the annotated frame, the grain
   rule, and the join contract are unchanged.
-- A separate masks function; the mask is what a filter-only table query returns.
+- A separate masks function; the mask is the `as_mask=True` form of a table query.
 - Cross-sample element selection as a documented workflow; a later tutorial on element
   selection covers the selectors as uniform package input.
 - Other gaps in the `sidus.tools` exports (for example the points handler).

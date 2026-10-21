@@ -5,6 +5,7 @@ import pytest
 from spatialdata.transformations import Identity, set_transformation
 from xarray import DataArray
 
+from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import (
     BaseElement,
     ElementRequest,
@@ -19,7 +20,6 @@ from sidus.tools.elements._resolver import (
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.elements.dsl import image, shape, table
-from sidus.tools.query._query import Query
 
 
 class TestElementResolver:

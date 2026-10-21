@@ -9,11 +9,11 @@ from anndata import AnnData
 from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_validator
 
 from sidus.logging.exceptions import SidusValueError
+from sidus.tools._query._expr import Column
+from sidus.tools._query._query import Query, QueryNormalizer
+from sidus.tools._query.backends._anndata import get_query_keys
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._expr import Column
-from sidus.tools.query._query import Query, QueryNormalizer
-from sidus.tools.query.backends._anndata import get_query_keys
 
 
 class ElementCandidate(BaseModel):

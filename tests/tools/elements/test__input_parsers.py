@@ -6,6 +6,7 @@ from spatialdata import SpatialData
 from spatialdata.transformations import get_transformation
 from xarray import DataArray
 
+from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._input_parsers import (
     ElementRequestNormalizer,
@@ -16,7 +17,6 @@ from sidus.tools.elements._input_parsers import (
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.elements.dsl import image
-from sidus.tools.query._query import Query
 
 
 class TestValidateElementProperties:

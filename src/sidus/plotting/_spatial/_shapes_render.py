@@ -39,6 +39,7 @@ from sidus.plotting._spatial._shapes_styles import (
 from sidus.shared._constants import plotconst
 from sidus.shared._enums import PlotBackend
 from sidus.shared._features import Annotation, Cell, SpatialFeatureType, Spot
+from sidus.tools._query._expr import Join
 from sidus.tools.apply_transforms import (
     apply_transforms_to_dask_dataframe,
     apply_transforms_to_geodataframe,
@@ -49,7 +50,6 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.query._expr import Join
 from sidus.tools.spatial import _geom_to_point, _is_point
 from sidus.utils._math import estimate_2d_grid_size
 from sidus.utils._spatial import (
