@@ -35,9 +35,9 @@ from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
 from sidus.logging._log_constants import WARN
-from sidus.logging.exceptions import QueryReturnFormError
+from sidus.logging.exceptions import QueryMaskError
 from sidus.logging.warnings import sidus_warning
-from sidus.shared._constants import AnnDataCONST, QueryCONST
+from sidus.shared._constants import AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools._query._expr import (
@@ -54,7 +54,6 @@ from sidus.tools._query._expr import (
     Where,
 )
 from sidus.tools._query._parser import _ParseQueryInput
-from sidus.tools._query._query import Query
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
@@ -381,7 +380,7 @@ def query(  # noqa: PLR0913
     groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
     how: str | JoinType | None = None,
     join: Join | Mapping[str, Any] | None = None,  # pylint: disable=redefined-outer-name
-    query: Select | Query | None = None,  # pylint: disable=redefined-outer-name
+    select: Select | None = None,  # pylint: disable=redefined-outer-name
     coordinate_system: str | None = None,
     bbox: BBoxInputType | None = None,
     scale: str | int | None = None,
@@ -437,7 +436,7 @@ def query(  # noqa: PLR0913
         instances that remain in them.
 
     Raises:
-        QueryReturnFormError: If ``as_mask`` is set and several elements are selected,
+        QueryMaskError: If ``as_mask`` is set and several elements are selected,
             or ``as_mask`` is combined with ``as_sdata``.
 
     Warns:
@@ -468,15 +467,6 @@ def query(  # noqa: PLR0913
         }
         element_type = [kind for kind, selector in selectors.items() if selector is not None]
     #
-    clauses = {
-        QueryCONST.COLUMN: column,
-        QueryCONST.WHERE: where,
-        QueryCONST.GROUPBY: groupby,
-        QueryCONST.HOW: how,
-        QueryCONST.JOIN: join,
-        QueryCONST.QUERY: query,
-        "scale": scale,
-    }
     handler = ElementHandler.from_inputs(
         data,
         sampleid,
@@ -486,17 +476,22 @@ def query(  # noqa: PLR0913
         points=points,
         tables=tables,
         element_type=element_type or None,
+        column=column,
+        where=where,
+        groupby=groupby,
+        how=how,
+        join=join,
+        select=select,
         coordinate_system=coordinate_system,
         bbox=bbox,
-        **{key: value for key, value in clauses.items() if value is not None},
+        scale=scale,
         **kwargs,
     )
     #
     element_ids = handler.element_ids
     if as_mask and len(element_ids) > 1:
-        raise QueryReturnFormError(
-            QueryReturnFormError.MASK_NEEDS_ONE_TABLE,
-            (len(element_ids), ", ".join(element_ids)),
+        raise QueryMaskError(
+            QueryMaskError.MASK_NEEDS_ONE_TABLE, len(element_ids), element_ids
         )
     if len(element_ids) == 1 and not as_sdata:
         return handler.query(element_ids[0], axis=axis, as_mask=as_mask)
@@ -505,7 +500,7 @@ def query(  # noqa: PLR0913
     if not as_sdata:
         with sidus_warning():
             warnings.warn(
-                WARN.QUERY_MULTIPLE_ELEMENTS % (len(element_ids), ", ".join(element_ids)),
+                WARN.QUERY_MULTIPLE_ELEMENTS % (len(element_ids), element_ids),
                 UserWarning,
                 stacklevel=2,
             )

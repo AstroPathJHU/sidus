@@ -213,11 +213,18 @@ class QueryReturnFormError(SidusValueError):
     )
     """Message raised when a table query is asked for a subset table and a mask."""
 
+
+class QueryMaskError(SidusValueError):
+    """Raised when a query is asked for return forms that cannot be combined."""
+
     MASK_NEEDS_ONE_TABLE: ClassVar[str] = (
         "'as_mask' needs exactly one resolved table, but the query resolved %d elements "
-        "(%s). Select one table, for example with 'tables' or 'element_type'."
+        "%r. Select one table, for example with 'tables' or 'element_type'."
     )
     """Message raised when a mask is asked for over several resolved elements."""
+
+    def __init__(self, msg: str, n_elements: int, element_ids: list) -> None:
+        super().__init__(msg, (n_elements, element_ids))
 
 
 class QueryMaskShapeError(SidusValueError):

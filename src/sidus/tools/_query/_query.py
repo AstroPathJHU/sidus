@@ -124,14 +124,15 @@ class Query(RootModel[Select]):
             if config:
                 raise TypeError(cls.MIXED_INPUT_ERROR)
             return root
-        column, where, groupby, join, how = (
+        select, column, where, groupby, join, how = (
+            config.pop(QueryCONST.SELECT, None),
             config.pop(_SelectClauseT.COLUMN, None),
             config.pop(_SelectClauseT.WHERE, None),
             config.pop(_SelectClauseT.GROUPBY, None),
             config.pop(_SelectClauseT.JOIN, None),
             config.pop(QueryCONST.HOW, None),
         )
-        return _ParseQueryInput.parse_inputs(
+        select_update = _ParseQueryInput.parse_inputs(
             column=column,
             where=where,
             groupby=groupby,
@@ -139,6 +140,7 @@ class Query(RootModel[Select]):
             join=join,
             how=how,
         )
+        return select_update if select is None else select.merge(select_update)
 
     @model_validator(mode="wrap")
     @classmethod

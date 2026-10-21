@@ -132,8 +132,10 @@ class TestElementRequestSet:
     def test_tracks_query_attachment_on_the_fresh_candidate(self):
         """Candidate attachment state is local while shared sources use one token."""
         query = QueryNormalizer(column="phenotype").query
-        request = ElementRequest(element_type="shapes", kwargs={"column": query})
-        other_request = ElementRequest(element_type="points", kwargs={"column": query})
+        request = ElementRequest(element_type="shapes", kwargs={"column": query.root.column})
+        other_request = ElementRequest(
+            element_type="points", kwargs={"column": query.root.column}
+        )
         #
         candidate = ElementCandidate(request=request, sample=request)
         other_candidate = ElementCandidate(request=other_request, sample=other_request)

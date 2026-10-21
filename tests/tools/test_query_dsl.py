@@ -14,7 +14,7 @@ from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from xarray import DataArray
 
-from sidus.logging.exceptions import QueryReturnFormError
+from sidus.logging.exceptions import QueryMaskError, QueryReturnFormError
 from sidus.tools import query
 from sidus.tools._query._expr import Agg, Join, Logical, Where
 from sidus.tools.query_dsl import (
@@ -251,7 +251,7 @@ class TestQuery:
             out = query(sdata_image, "test", shapes="shapes", tables="rna")
         #
         assert MULTIPLE_ELEMENTS_WARNING in caplog.text
-        assert "test_shapes, test_rna" in caplog.text
+        assert "['test_shapes', 'test_rna']" in caplog.text
         assert isinstance(out, SpatialData)
         assert list(out.shapes) == ["test_shapes"]
         assert list(out.tables) == ["test_rna"]
@@ -259,8 +259,8 @@ class TestQuery:
     def test_as_mask_over_several_elements_raises(self, sdata_image):
         """A mask needs one table; the error names the elements that resolved."""
         with pytest.raises(
-            QueryReturnFormError,
-            match=r"'as_mask' needs exactly one resolved table.*\(test_shapes, test_rna\)",
+            QueryMaskError,
+            match=r"'as_mask' needs exactly one resolved table.*\['test_shapes', 'test_rna'\]",
         ):
             query(
                 sdata_image,

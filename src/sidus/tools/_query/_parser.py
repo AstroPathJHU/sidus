@@ -45,6 +45,7 @@ class _ParseQueryInput:
     into the clauses a :class:`~.Select` accepts.
     """
 
+    NESTED_SELECT_ERROR: ClassVar[str] = "any expression except a select or query clause"
     NESTED_SEQUENCE_ERROR: ClassVar[str] = (
         "A nested sequence is not allowed in a '%s' clause. "
         "Only 'where' clauses can contain nested sequences which are OR'd together."
@@ -93,7 +94,7 @@ class _ParseQueryInput:
             otherwise ``obj`` itself.
         """
         if isinstance(obj, Select):
-            return getattr(obj, clause)
+            raise SidusTypeError(clause, cls.NESTED_SELECT_ERROR, obj)
         return obj
 
     @classmethod

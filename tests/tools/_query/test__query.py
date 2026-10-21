@@ -91,9 +91,8 @@ class TestQueryConstruction:
         assert Query(where=dsl_where(field="a", value=1)).map == Select(
             where=dsl_where(field="a", value=1)
         )
-        assert Query(column=plan).map.column == plan.column
-        assert Query(where=plan).map.where == plan.where
-        assert Query(groupby=plan).map.groupby == plan.groupby
+        with pytest.raises(TypeError, match="Invalid input type for 'column'"):
+            _ = Query(column=plan).map.column
 
     def test_the_config_is_rejected_when_root_shares_a_mapping_with_other_keys(self):
         """A ``root`` key sharing one config with other keys cannot be split.

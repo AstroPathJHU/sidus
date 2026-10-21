@@ -30,7 +30,7 @@ class WARN:
         "'scheme' classifies '%s' regardless of 'categorical=False'; classifying anyway."
     )
     QUERY_MULTIPLE_ELEMENTS = (
-        "The query resolved %d elements (%s); returning a SpatialData holding each "
+        "The query resolved %d elements %r; returning a SpatialData holding each "
         "result. Pass 'as_sdata=True' to request this form, or select one element to "
         "return its result directly."
     )

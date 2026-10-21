@@ -1,8 +1,7 @@
 """Holds the ElementHandler class for resolved access."""
 
-import warnings
 from collections.abc import Mapping, Sequence
-from typing import Any, ClassVar, Literal, Self
+from typing import Any, Literal, Self
 
 import awkward as ak
 import dask.dataframe as dd
@@ -15,6 +14,7 @@ from spatialdata.models import TableModel
 from xarray import DataArray, DataTree
 
 from sidus.logging.exceptions import QueryReturnFormError
+from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType
@@ -30,12 +30,6 @@ from sidus.utils.sdata_utils import lookup_element
 
 class ElementHandler:
     """Resolved data access object."""
-
-    # spatialdata warns for a table whose annotated element is absent; a queried table
-    # returned without its element is an intended result of the SpatialData form.
-    ORPHAN_TABLE_WARNING: ClassVar[str] = (
-        r"The table is annotating .*, which is not present in the SpatialData object\."
-    )
 
     def __init__(
         self,
@@ -425,10 +419,7 @@ class ElementHandler:
                 if element.element_type == DataElementType.TABLES:
                     result = self._restrict_to_surviving_instances(result, frames)
                 grouped.setdefault(element.element_type.value, {})[element.element_id] = result
-            with warnings.catch_warnings():
-                warnings.filterwarnings(
-                    "ignore", message=self.ORPHAN_TABLE_WARNING, category=UserWarning
-                )
+            with _suppress_spatialdata_warnings():
                 return SpatialData(**grouped)
         if element_id is not None:
             return results[element_id]
