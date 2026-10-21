@@ -413,7 +413,7 @@ def query(  # noqa: PLR0913
         %{groupby}s
         %{how}s
         %{join}s
-        %{query}s
+        %{select}s
         %{coordinate_system}s
         %{bbox}s
         scale: The scale level read from a multiscale image or label element.

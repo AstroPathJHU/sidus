@@ -140,7 +140,9 @@ class Query(RootModel[Select]):
             join=join,
             how=how,
         )
-        return select_update if select is None else select.merge(select_update)
+        if select is None:
+            return select_update
+        return _ParseQueryInput.merge(select, select_update)
 
     @model_validator(mode="wrap")
     @classmethod
@@ -148,8 +150,7 @@ class Query(RootModel[Select]):
         """Carry provenance through revalidation of an existing query."""
         query_config: Self = handler(data)
         if isinstance(data, cls):
-            # pylint: disable=protected-access
-            query_config._source_token = data.source_token
+            query_config._source_token = data.source_token  # pylint: disable=protected-access
         return query_config
 
     @model_serializer()
@@ -159,8 +160,7 @@ class Query(RootModel[Select]):
         Dumps the root under a ``"root"`` key, so the result round-trips
         through validation.
         """
-        data = self.root.model_dump()
-        return {"root": data}
+        return {"root": self.root.model_dump()}
 
     def __eq__(self, other: object) -> bool:
         """Compare roots, ignoring provenance.

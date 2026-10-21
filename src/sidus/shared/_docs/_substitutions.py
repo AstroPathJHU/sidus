@@ -210,10 +210,10 @@ PARAM_SUBSTITUTIONS = {
         "mapping of join fields or a built :func:`~.query_dsl.join`. Fields left unset are "
         "completed from the element's annotation. Exclusive with ``how``."
     ),
-    "query": (
-        "query: A built plan from :func:`~.query_dsl.select`, or a :class:`~.Query`, "
-        "applied in place of the ``column``, ``where``, ``groupby``, ``how``, and ``join`` "
-        "clauses, which are then omitted."
+    "select": (
+        "select: A built plan from :func:`~.query_dsl.select`. Given alone it is the "
+        "whole query; given with ``column``, ``where``, ``groupby``, ``how``, or ``join`` "
+        "its clauses come first and the keyword clauses merge after them."
     ),
     "coordinate_system": (
         "coordinate_system: Coordinate system selector or validator for resolved elements. "

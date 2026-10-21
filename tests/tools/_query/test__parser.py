@@ -9,14 +9,15 @@ Node construction and validation are covered in ``test__expr.py``; the dsl
 factories' own behavior in ``test_query_dsl.py``.
 
 Test classes follow the source order of ``_parser.py``, ending with
-``TestParseInputs`` for :meth:`~._ParseQueryInput.parse_inputs` itself.
+``TestParseInputs`` for :meth:`~._ParseQueryInput.parse_inputs` itself and
+``TestMerge`` for :meth:`~._ParseQueryInput.merge`.
 """
 
 import pytest
 from pydantic import ValidationError
 
 from sidus.logging.exceptions import SidusValueError
-from sidus.tools._query._expr import Agg, Column, Join, Logical
+from sidus.tools._query._expr import Agg, Column, Join, Logical, Select, Where
 from sidus.tools._query._parser import _ParseQueryInput
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 from sidus.tools.query_dsl import agg, and_, col, select, where
@@ -290,3 +291,37 @@ class TestParseJoin:
         """Supplying both spellings of the join policy is rejected."""
         with pytest.raises(SidusValueError, match="once"):
             _ParseQueryInput.parse_inputs(join=Join(how="left"), how="left")
+
+
+class TestMerge:
+    """Two plans combine additively: projections append, filters AND, grouping appends."""
+
+    def test_the_clauses_append_and_the_filters_join_when_two_plans_merge(self):
+        """The left plan's clauses come first and the filters AND in that order."""
+        left_where = Where(column=Column(field="a"), value=1)
+        right_where = Where(column=Column(field="b"), value=2)
+        left = Select(
+            column=(Column(field="a"),), where=left_where, groupby=(Column(field="g"),)
+        )
+        right = Select(
+            column=(Column(field="b"),), where=right_where, groupby=(Column(field="h"),)
+        )
+        merged = _ParseQueryInput.merge(left, right)
+        assert merged.column == (Column(field="a"), Column(field="b"))
+        assert merged.where == Logical(operator="and", operands=(left_where, right_where))
+        assert merged.groupby == (Column(field="g"), Column(field="h"))
+
+    def test_a_one_sided_clause_is_kept_when_the_other_plan_lacks_it(self):
+        """A filter or join on one side only is carried as is; an empty plan changes nothing."""
+        where_ = Where(column=Column(field="a"), value=1)
+        plan = Select(column=(Column(field="a"),), where=where_, join=Join(how="left"))
+        assert _ParseQueryInput.merge(plan, Select()) == plan
+        assert _ParseQueryInput.merge(Select(), plan) == plan
+        assert _ParseQueryInput.merge(Select(), Select(where=where_)).where == where_
+
+    def test_the_merge_refuses_a_join_on_both_sides(self):
+        """Two joins have no additive reading, so the merge raises."""
+        with pytest.raises(SidusValueError, match="cannot merge two plans that both join"):
+            _ParseQueryInput.merge(
+                Select(join=Join(how="left")), Select(join=Join(how="inner"))
+            )

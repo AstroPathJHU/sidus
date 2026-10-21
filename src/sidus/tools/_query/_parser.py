@@ -11,7 +11,9 @@ already-built node passes through as-is.
 
 :meth:`~._ParseQueryInput.parse_inputs` is the entry point: it walks each of
 a plan's raw clause inputs and assembles the :class:`~.Select` they
-describe. :mod:`~.query_dsl` builds the same nodes programmatically, for callers
+describe, and :meth:`~._ParseQueryInput.merge` combines two assembled plans
+additively, which is how a prebuilt plan joins the clause keywords given beside
+it. :mod:`~.query_dsl` builds the same nodes programmatically, for callers
 that already have a tree to construct rather than grammar to read.
 """
 
@@ -75,6 +77,11 @@ class _ParseQueryInput:
         "Put 'how' inside the join, or pass 'how' alone."
     )
     """Message raised when ``how`` and an explicit ``join`` are both supplied."""
+
+    JOIN_CONFLICT: ClassVar[str] = (
+        "A plan cannot merge two plans that both join; got %s and %s. Give the join once."
+    )
+    """Message raised when both plans in a merge carry a relational join."""
 
     @classmethod
     def _clause_from_expr(
@@ -311,3 +318,30 @@ class _ParseQueryInput:
         if (relation := cls._parse_join(join, how)) is not None:
             data[_SelectClauseT.JOIN.value] = relation
         return Select(**data)
+
+    @classmethod
+    def merge(cls, left: Select, right: Select) -> Select:
+        """Combine two plans, the left plan's clauses first.
+
+        Projections and grouping columns append in order, the filters are AND-joined,
+        and a join carried by one plan is kept. The merge is additive, so merging an
+        empty plan returns an equal plan.
+
+        Args:
+            left: The plan whose clauses come first.
+            right: The plan whose clauses follow.
+
+        Returns:
+            A new plan holding both plans' clauses.
+
+        Raises:
+            SidusValueError: If both plans carry a join.
+        """
+        if left.join is not None and right.join is not None:
+            raise SidusValueError(cls.JOIN_CONFLICT, (left.join, right.join))
+        return Select(
+            column=left.column + right.column,
+            where=Logical.safe_join((left.where, right.where)),
+            groupby=left.groupby + right.groupby,
+            join=left.join or right.join,
+        )

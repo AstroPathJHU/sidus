@@ -224,11 +224,11 @@ class TestQuery:
     def test_a_built_plan_returns_what_the_keyword_clauses_return(
         self, sdata_image, selector, field
     ):
-        """``query=`` takes a plan built with `select` in place of the keyword clauses."""
+        """``select=`` takes a plan built with `select` in place of the keyword clauses."""
         name = {"tables": "rna", "shapes": "shapes"}[selector]
         clauses = {"column": "total_counts", "where": {"total_counts": [10, 15]}}
         #
-        built = query(sdata_image, "test", **{selector: name}, query=select(**clauses))
+        built = query(sdata_image, "test", **{selector: name}, select=select(**clauses))
         keywords = query(sdata_image, "test", **{selector: name}, **clauses)
         #
         if field is None:

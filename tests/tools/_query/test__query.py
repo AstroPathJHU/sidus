@@ -94,6 +94,17 @@ class TestQueryConstruction:
         with pytest.raises(TypeError, match="Invalid input type for 'column'"):
             _ = Query(column=plan).map.column
 
+    def test_a_plan_under_select_merges_with_the_clause_keys_when_both_are_given(self):
+        """``select`` is a whole plan: alone it is the root, with clauses it merges first."""
+        plan = Select(column=(col("a"),), where=dsl_where(field="w", value=1))
+        assert Query(select=plan).map == plan
+        merged = Query(select=plan, column="b", where={"v": 2}).map
+        assert merged.column == (col("a"), Column(field="b"))
+        assert merged.where == Logical(
+            operator="and",
+            operands=(dsl_where(field="w", value=1), Where(column=Column(field="v"), value=2)),
+        )
+
     def test_the_config_is_rejected_when_root_shares_a_mapping_with_other_keys(self):
         """A ``root`` key sharing one config with other keys cannot be split.
 
