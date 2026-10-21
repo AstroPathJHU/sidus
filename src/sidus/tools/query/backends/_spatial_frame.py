@@ -140,11 +140,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         self.frame = frame
         self.axis: Literal["obs"] = AnnDataCONST.OBS
 
-    @property
-    def geometry(self) -> str | None:
-        """The frame's active geometry column, ``None`` for a frame without geometry."""
-        return getattr(self.frame, "active_geometry_name", None)
-
     @staticmethod
     def _all_true(column: pd.Series) -> pd.Series:
         """An all-True mask aligned to ``column``; both halves are lazy on dask."""
@@ -246,22 +241,24 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
                 (:attr:`~.CompileError.GEOMETRY_PREDICATE`).
         """
         column = self.compile(expr.column)
-        if column.column_key == self.geometry:
-            raise CompileError(CompileError.GEOMETRY_PREDICATE, (self.geometry,))
+        if column.column_key == getattr(self.frame, "active_geometry_name", None):
+            raise CompileError(
+                CompileError.GEOMETRY_PREDICATE,
+                (getattr(self.frame, "active_geometry_name", None),),
+            )
         value = expr.value
         right = (
             self.compile(value)
             if isinstance(value, Expr)
             else _SpatialFrameExpr(fn=lambda _: value, return_type=QueryCONST.SCALAR)
         )
-        compare = self.OPERATORS[expr.operator]
         #
         return replace(
             column,
             fn=(
                 (lambda data: self._all_true(column(data)))
                 if expr.is_noop()
-                else (lambda data: compare(column(data), right(data)))
+                else (lambda data: self.OPERATORS[expr.operator](column(data), right(data)))
             ),
             return_type=(
                 QueryCONST.SCALAR
