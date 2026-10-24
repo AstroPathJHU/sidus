@@ -6,7 +6,8 @@ than on them so the IR carries only structure and validation.
 
 from collections.abc import Iterator
 
-from sidus.tools._query._expr import Agg, Alias, Column, Expr, Logical, Where
+from sidus.tools._query._expr import Agg, Alias, Column, Expr, Logical, Predicate, Where
+from sidus.tools._query._types import LogicalOperator
 
 
 def walk(expr: Expr) -> Iterator[Expr]:
@@ -44,3 +45,15 @@ def walk_filtered(
             if (expr_type is None or isinstance(node, expr_type))
             and (attr is None or getattr(node, attr, None) is not None)
         )
+
+
+def conjuncts(predicate: Predicate | None) -> tuple[Predicate, ...]:
+    """The top-level ``and`` conjuncts of ``predicate``, nested ``and`` flattened.
+
+    An ``or`` or ``not`` is one conjunct, kept whole; ``None`` has none.
+    """
+    if predicate is None:
+        return ()
+    if isinstance(predicate, Logical) and predicate.operator == LogicalOperator.AND:
+        return tuple(c for operand in predicate.operands for c in conjuncts(operand))
+    return (predicate,)

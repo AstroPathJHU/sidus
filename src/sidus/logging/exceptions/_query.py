@@ -17,15 +17,20 @@ class CompileError(SidusValueError):
         "aggregation first."
     )
     RAGGED_FILTER: ClassVar[str] = (
-        "Cannot filter the flat column %r with a ragged array from %r. "
+        "Cannot filter %r with a ragged array from %r; only a ragged projection takes it. "
         "Wrap the array input in an 'any' or 'all' aggregation to reduce it to "
         "the %r axis first."
     )
     NOT_A_MASK: ClassVar[str] = "A %r expression produced %r, not a boolean mask."
 
     SPANNING_FILTER: ClassVar[str] = (
-        "Cannot filter the column %r with a mask that spans both table axes. "
-        "Reduce the mask with an 'any' or 'all' aggregation onto the query axis first."
+        "Cannot filter %r with a mask that spans both table axes. "
+        "Reduce the mask with an aggregation onto the query axis first."
+    )
+    WIDE_FILTER: ClassVar[str] = (
+        "Cannot filter %r with a mask read from the multi-column store %r; the mask "
+        "selects only within a projection of that store. Project the store, or reduce the "
+        "mask with an aggregation onto the query axis first."
     )
 
     INCOMPATIBLE_COMPARISON: ClassVar[str] = (
@@ -219,13 +224,14 @@ class QueryMaskError(SidusValueError):
 
 
 class QueryMaskShapeError(SidusValueError):
-    """Raised when a filter's mask cannot select whole rows along a table axis."""
+    """Raised when a subset table's mask comes from an obsm or varm store nothing projects."""
 
-    NOT_ONE_DIMENSIONAL: ClassVar[str] = (
-        "Selecting rows along %r needs one boolean per row, but the filter produced a %s "
-        "mask. Reduce the predicate onto the %r axis with an 'any' or 'all' aggregation, "
-        "or read the mask itself with 'query_mask'."
+    WIDE_UNPROJECTED: ClassVar[str] = (
+        "Selecting rows along %r needs one boolean per row, but the filter was read from "
+        "the multi-column store %s, which holds several booleans per row. Project the "
+        "store to mask it in the subset table, reduce the predicate onto the %r axis with "
+        "an 'any' or 'all' aggregation, or read the mask itself with 'query_mask'."
     )
 
-    def __init__(self, axis: str, form: str) -> None:
-        super().__init__(self.NOT_ONE_DIMENSIONAL, (axis, form, axis))
+    def __init__(self, axis: str, store: str) -> None:
+        super().__init__(self.WIDE_UNPROJECTED, (axis, store, axis))

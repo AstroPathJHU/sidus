@@ -1,6 +1,6 @@
 # Selection restricts the relation before it projects: the AnnData engine owns every selection form
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
@@ -333,3 +333,8 @@ values are derived by hand from the fixture docstrings.
   for one column of a 2M-row, 31-column `obs` frame with a quarter of the rows kept).
   Ticket 02's view is the interim mechanism; ticket 06, blocked by 04 and 05, moves the
   restriction to the read and restores the multi-column frame's source-position index.
+- 2026-10-23: Code review. An axis index projected by name beside other columns under a
+  flat filter came back all NaN and now carries the kept positions as its index; an
+  opposite-axis restriction that keeps every row now skips the anndata view. A partial
+  opposite-axis restriction still materializes the kept rows of each store it reads through
+  a view, a scale cost left for a follow-up decision.

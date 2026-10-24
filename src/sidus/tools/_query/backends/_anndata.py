@@ -33,9 +33,18 @@ from sidus.logging.exceptions import (
 )
 from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools._query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools._query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
+from sidus.tools._query._expr import (
+    Agg,
+    Alias,
+    Column,
+    Expr,
+    Logical,
+    Predicate,
+    Select,
+    Where,
+)
 from sidus.tools._query._types import AggregateOperator, LogicalOperator, Operator
-from sidus.tools._query._utils import walk_filtered
+from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._base import QueryEngine
 from sidus.utils._tables import (
     _check_awkward_compatibility,
@@ -127,11 +136,14 @@ class _AnnDataExpr(CompiledExpr):
         index: The position along the column's axis, or ``None`` when ragged, a layer
             expression, or aligned to the query axis.
         is_ragged: Whether the column is a ragged obsm field.
+        is_wide: Whether the column reads a dense multi-column ``obsm`` or ``varm`` store,
+            whose ``column_key`` names the store.
         **kwargs: Passed to :class:`~.CompiledExpr`.
     """
 
     index: int | None = None
     is_ragged: bool = False
+    is_wide: bool = False
 
     @classmethod
     def _get_valid_axis_index(
@@ -220,6 +232,7 @@ class _AnnDataExpr(CompiledExpr):
             instance_key=expr.instance_key,
             field=expr.field,
             is_ragged=is_ragged,
+            is_wide=table_key in (ad.A.obsm, ad.A.varm) and not is_ragged,
         )
 
     @staticmethod
@@ -242,6 +255,28 @@ class _AnnDataExpr(CompiledExpr):
         if column_key == frame.index.name:
             return table_key.index
         raise CompileLookUpError(column_key, table_key, query_axis, table_key.dim)
+
+
+@dataclass(frozen=True)
+class _KeptRows:
+    """A table paired with the positions a flat filter keeps along the query axis.
+
+    The select lowering hands it to a projection in place of the table. Only the leaf
+    reads in :meth:`~._AnnDataSelector.data_from_table` consume ``positions``, so a
+    filtered projection reads the kept rows of the fields it projects and nothing more.
+
+    Args:
+        table: The table the projection reads.
+        positions: The increasing positions along the query axis the filter keeps.
+    """
+
+    table: AnnData
+    positions: np.ndarray
+
+    @classmethod
+    def from_mask(cls, table: AnnData, mask: _AnnDataExpr) -> Self:
+        """Pair ``table`` with the positions the flat ``mask``, read on all of it, keeps."""
+        return cls(table, np.flatnonzero(np.asarray(mask(table), dtype=bool)))
 
 
 class _AnnDataSelector:
@@ -277,39 +312,52 @@ class _AnnDataSelector:
 
     @staticmethod
     def data_from_table(
-        table: AnnData,
+        table: AnnData | _KeptRows,
         column_key: str | ad.AdRef,
-        axis: Literal["obs", "var"],
+        axis: Literal["obs", "var"] | None,
         index: int | None,
         *,
         is_ragged: bool = False,
+        query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     ) -> pd.api.extensions.ExtensionArray | np.ndarray | ak.Array:
         """Return the data this selector's expression addresses in ``table``.
 
         Args:
-            table: The table to read from.
+            table: The table to read from, optionally paired with kept positions.
             column_key: The resolved location to read, or the ragged field name.
-            axis: The axis to read from.
+            axis: The axis the read is resolved on, ``None`` for a layer.
             index: The index of the row or column to read.
             is_ragged: Whether the data is ragged.
+            query_axis: The axis kept positions index.
 
         Returns:
             The uncopied values selected returned as a pandas extension array for
             metadata, a ``pd.Series`` named by the index for an axis index addressed by
-            name, an array for a matrix read, or an ``ak.Array`` for a ragged obsm field.
+            name and keyed by the kept positions when there are any, an array for a matrix
+            read, flat for a position-pinned feature, or an ``ak.Array`` for a ragged obsm
+            field.
         """
-        if is_ragged:
-            return _get_awkward_field_from_iter(column_key, table=table)
-        if column_key in (ad.A.obs.index, ad.A.var.index):
-            return pd.Series(table[column_key.acc].index)
-        if index is None:
-            return _AnnDataSelector._to_dense(table[column_key])
-        out = (
-            _AnnDataSelector._to_dense(table[column_key][index])
-            if axis == AnnDataCONST.OBS
-            else _AnnDataSelector._to_dense(table[column_key][:, index])
+        table, positions = (
+            (table.table, table.positions) if isinstance(table, _KeptRows) else (table, None)
         )
-        return np.ravel(out) if out.ndim >= 1 and min(out.shape) == 1 else out
+        along = slice(None) if positions is None else positions
+        if is_ragged:
+            values = _get_awkward_field_from_iter(column_key, table=table)
+            return values if positions is None or axis != query_axis else values[positions]
+        if column_key in (ad.A.obs.index, ad.A.var.index):
+            values = table[column_key.acc].index
+            return pd.Series(
+                values if positions is None else values[positions], index=positions
+            )
+        if index is None and positions is None:
+            return _AnnDataSelector._to_dense(table[column_key])
+        #
+        values = table[column_key]
+        dims = AnnDataCONST.AXES if axis is None or index is not None else (axis,)
+        picks = {query_axis: along} if index is None else {query_axis: along, axis: index}
+        indexer = tuple(picks.get(dim, slice(None)) for dim in dims)
+        out = _AnnDataSelector._to_dense(values[indexer if len(indexer) > 1 else indexer[0]])
+        return np.ravel(out) if index is not None and out.ndim > 1 else out
 
 
 class _OperatorEvaluator:
@@ -518,7 +566,6 @@ class _LogicalEvaluator:
         Returns:
             The axis shared by every aligned operand, or ``None`` when every
             operand is unaligned -- a layer or other two-dimensional read.
-            The first non-``None`` key, or None when no operand carries one.
 
         Raises:
             CompileError: If the operands resolve on more than one axis.
@@ -526,7 +573,10 @@ class _LogicalEvaluator:
         axes = {operand.axis for operand in operands if operand.axis is not None}
         if len(axes) > 1:
             raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes)))
-        fields = [operand.column_key for operand in operands if operand.column_key is not None]
+        ordered = sorted(
+            operands, key=lambda operand: (not operand.is_ragged, not operand.is_wide)
+        )
+        fields = [operand.column_key for operand in ordered if operand.column_key is not None]
         return next(iter(axes), None), next(iter(fields), None)
 
     @staticmethod
@@ -656,11 +706,10 @@ class _SelectEvaluator:
                 column that does not share it.
 
         Raises:
-            CompileError: If ``mask`` is not a boolean mask
-                (:attr:`~.CompileError.NOT_A_MASK`); or, when ``applying``, if it is
-                ragged while a projected column is flat
-                (:attr:`~.CompileError.RAGGED_FILTER`), or spans both axes while a
-                projected column does not (:attr:`~.CompileError.SPANNING_FILTER`).
+            CompileError: If ``mask`` is not a boolean mask; or, when ``applying``, if it is
+                ragged while a projected column is flat, spans both axes while a
+                projected column does not, or is read from a wide store while a projected
+                column does not read that store.
         """
         if mask.return_type != QueryCONST.VALUES:
             raise CompileError(CompileError.NOT_A_MASK, (plan.where.kind, mask.return_type))
@@ -669,13 +718,19 @@ class _SelectEvaluator:
         #
         spanning = mask.axis is None and not mask.is_ragged
         for node, column in zip(plan.column, columns, strict=True):
-            name = getattr(node, QueryCONST.FIELD, None) or node.kind
+            name = (
+                AnnDataCONST.X
+                if node == Column()
+                else getattr(node, QueryCONST.FIELD, node.kind)
+            )
             if spanning and (column.axis is not None or column.is_ragged):
                 raise CompileError(CompileError.SPANNING_FILTER, (name,))
             if mask.is_ragged and not column.is_ragged:
                 raise CompileError(
                     CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis)
                 )
+            if mask.is_wide and not (column.is_wide and column.column_key == mask.column_key):
+                raise CompileError(CompileError.WIDE_FILTER, (name, mask.column_key))
 
     @staticmethod
     def _project_single_column(column: _AnnDataExpr) -> _AnnDataExpr:
@@ -693,17 +748,18 @@ class _SelectEvaluator:
         ``(n_entities, n_fields)`` frame built at execution time -- a frame because
         projections routinely mix dtypes, with an explicit one-row index when every column
         reduces to a scalar. Frame columns are named by precedence: alias column, then
-        ``field``, then ``column_key``. Nothing labels the rows; a relation is aligned by
-        the keys it projects.
+        ``field``, then ``column_key``. Rows are keyed by their position in the source
+        table, so a frame read under a flat filter is indexed by the kept positions.
         """
         if len(columns) == 1:
             return _SelectEvaluator._project_single_column(columns[0])
         names = [column.name for column in columns]
 
-        def _frame(data: AnnData) -> pd.DataFrame:
+        def _frame(data: AnnData | _KeptRows) -> pd.DataFrame:
             read = {at: column(data) for at, column in enumerate(columns)}
+            index = data.positions if isinstance(data, _KeptRows) else None
             frame = pd.DataFrame(
-                read, index=[0] if all(np.ndim(v) == 0 for v in read.values()) else None
+                read, index=[0] if all(np.ndim(v) == 0 for v in read.values()) else index
             )
             frame.columns = names
             return frame
@@ -711,15 +767,79 @@ class _SelectEvaluator:
         return _AnnDataExpr(fn=_frame, axis=next((c.axis for c in columns if c.axis), None))
 
     @staticmethod
-    def restrict(data: AnnData, mask: _AnnDataExpr, axis: Literal["obs", "var"]) -> AnnData:
-        """Return ``data`` subset along ``axis`` to the rows ``mask`` keeps.
+    def narrowing(
+        columns: tuple[_AnnDataExpr, ...], table: AnnData
+    ) -> tuple[set[str], set[str]]:
+        """Return the variables and ``obs`` columns the compiled projections read.
 
-        The subset is a view built with anndata's unused-category removal switched off, so
-        a categorical read from it keeps every category of the source.
+        A projection pinning a position on ``var`` reads that variable, and one reading a
+        column of the ``obs`` frame reads that column. A read of an axis index by name, a
+        logical combination, or a whole matrix reads no single field. The store and
+        position an artifact reads survive aliasing and reduction, so both narrow by the
+        field they read.
+
+        Args:
+            columns: The compiled projections.
+            table: The table the projections were compiled against.
+
+        Returns:
+            The ``var_names`` and the ``obs`` column names read, each empty when no
+            projection reads one.
         """
-        kept = np.asarray(mask(data), dtype=bool)
-        with settings.override(remove_unused_categories=False):
-            return data[kept] if axis == AnnDataCONST.OBS else data[:, kept]
+        var_names = {
+            table.var_names[column.index]
+            for column in columns
+            if column.table_key == ad.A.var and column.index is not None
+        }
+        obs_columns = {
+            column.column_key.idx
+            for column in columns
+            if column.table_key == ad.A.obs
+            and column.index is None
+            and column.column_key != ad.A.obs.index
+        }
+        return var_names, obs_columns
+
+    @staticmethod
+    def mask_matrices(table: AnnData, mask: np.ndarray) -> None:
+        """Mask the primary matrix and every layer of ``table`` where ``mask`` is False.
+
+        Each becomes a dense, shape-preserving masked array. ``table`` must be a copy: a
+        view drops the mask.
+        """
+
+        def _masked(matrix: Any) -> np.ma.MaskedArray:
+            return np.ma.masked_array(
+                matrix.toarray() if issparse(matrix) else matrix,
+                mask=~np.asarray(mask, dtype=bool),
+            )
+
+        if table.X is not None:
+            table.X = _masked(table.X)
+        for name in list(table.layers):
+            table.layers[name] = _masked(table.layers[name])
+
+    @staticmethod
+    def keep_ragged(table: AnnData, mask: ak.Array, column_key: str) -> None:
+        """Keep in the ragged store ``column_key`` reads only the elements ``mask`` keeps.
+
+        A missing element of ``mask`` is not kept. Every row and every other store of
+        ``table`` is unchanged.
+        """
+        store = column_key.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP, maxsplit=1)[0]
+        table.obsm[store] = table.obsm[store][ak.fill_none(mask, value=False)]
+
+    @staticmethod
+    def mask_store(table: AnnData, mask: np.ndarray, store: ad.MultiAcc) -> None:
+        """Mask the wide ``store`` of ``table`` where ``mask`` is False.
+
+        The store becomes a shape-preserving masked array; every row and every other store
+        of ``table`` is unchanged. ``table`` must be a copy: a view drops the mask.
+        """
+        stores = table.obsm if store.dim == AnnDataCONST.OBS else table.varm
+        stores[store.k] = np.ma.masked_array(
+            stores[store.k], mask=~np.asarray(mask, dtype=bool)
+        )
 
 
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
@@ -740,10 +860,12 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     def compile_column(self, expr: Column) -> _AnnDataExpr:
         """Read the data a column addresses, resolving it against the table."""
         ad_expr = _AnnDataExpr.from_table(table=self.table, expr=expr, query_axis=self.axis)
-        args, is_ragged = (ad_expr.column_key, ad_expr.axis, ad_expr.index), ad_expr.is_ragged
+        args = (ad_expr.column_key, ad_expr.axis, ad_expr.index)
         return replace(
             ad_expr,
-            fn=lambda data: _AnnDataSelector.data_from_table(data, *args, is_ragged=is_ragged),
+            fn=lambda data: _AnnDataSelector.data_from_table(
+                data, *args, is_ragged=ad_expr.is_ragged, query_axis=ad_expr.query_axis
+            ),
         )
 
     def compile_alias(self, expr: Alias) -> _AnnDataExpr:
@@ -769,6 +891,8 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             ),
             is_ragged=column.is_ragged
             or (right.is_ragged if isinstance(right, _AnnDataExpr) else False),
+            is_wide=column.is_wide
+            or (right.is_wide if isinstance(right, _AnnDataExpr) else False),
         )
 
     def compile_logical(self, expr: Logical) -> _AnnDataExpr:
@@ -793,6 +917,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             ),
             query_axis=self.axis,
             is_ragged=any(_op.is_ragged for _op in operands),
+            is_wide=any(_op.is_wide for _op in operands),
         )
 
     def compile_agg(self, expr: Agg) -> _AnnDataExpr:
@@ -821,6 +946,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             subexpr,
             fn=lambda data: _AggEvaluator.evaluate(subexpr(data), op, *args),
             is_ragged=False,
+            is_wide=False,
             axis=return_axis,
             return_type=return_type,
             instance_key=subexpr.instance_key if subexpr.is_ragged else None,
@@ -855,9 +981,15 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         """Project columns, restricted by the filter when one is present.
 
         A plan projecting nothing projects the primary matrix. A flat filter restricts the
-        relation along the query axis before the projection reads it, a filter spanning
-        both axes masks a two-dimensional projection in place, and a ragged filter
-        selects within a ragged projection. The clauses are compiled through
+        relation along the query axis before the projection reads it: its mask is read
+        once on the whole table, and the projection runs on the table paired with the
+        kept positions, which only the leaf reads consume (see
+        :meth:`~._AnnDataSelector.data_from_table`). A filtered read so costs the kept
+        rows of the fields projected, an indexed categorical keeps its categories, and a
+        multi-column frame is indexed by the kept positions. A filter spanning both axes
+        masks a two-dimensional projection in place, a ragged filter selects within a
+        ragged projection, and a wide filter masks a projection of the store it was read
+        from in place. The clauses are compiled through
         :meth:`~.AnnDataCompiler.compile_clauses`, which raises for a plan this backend
         cannot apply.
         """
@@ -870,29 +1002,39 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             return projected
         if mask.is_ragged:
             return replace(projected, fn=lambda data: projected(data)[mask(data)])
-        if mask.axis is None:
+        if mask.axis is None or mask.is_wide:
             return replace(
                 projected,
                 fn=lambda data: np.ma.masked_array(
                     projected(data), mask=~np.asarray(mask(data), dtype=bool)
                 ),
             )
-        axis = self.axis
-        return replace(
-            projected,
-            fn=lambda data: projected(_SelectEvaluator.restrict(data, mask, axis)),
-        )
+        return replace(projected, fn=lambda data: projected(_KeptRows.from_mask(data, mask)))
 
 
 class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     """Executes query plans against one :class:`~anndata.AnnData` table.
 
     Owns an :class:`~.AnnDataCompiler` for lowering and the table for execution.
-    :meth:`compile` and :meth:`execute` are the entry points; :meth:`select_masks`
-    and :meth:`select_data` implement the :class:`~.QueryEngine` seam the front end is
-    written against, :meth:`select_table` returns the subset table beside them, and
-    :meth:`on_sampleid` and :meth:`on_region` restrict a query to the element's sample
-    and region before it runs.
+    :meth:`compile` and :meth:`execute` are the compile-once entry points;
+    :meth:`select_masks` and :meth:`select_data` implement the :class:`~.QueryEngine` seam
+    the front end is written against, :meth:`select_table` returns the subset table beside
+    them, and :meth:`on_sampleid` and :meth:`on_region` restrict a query to the element's
+    sample and region before it runs.
+
+    The three selection forms prepare a plan the same way. Its filter is split into its
+    top-level ``and`` conjuncts, and a conjunct whose every column is a column of the
+    opposite axis's metadata frame, named directly rather than through an id column, is a
+    relation restriction. The restriction conjuncts are compiled on the opposite axis into
+    a mask that subsets the table along that axis, and the remaining plan is compiled
+    against the restricted table, so a position pinned on the opposite axis addresses the
+    rows the plan runs on. A conjunct that also reads the query axis, or names a value of
+    the opposite axis's index, stays in the plan's filter. The sample and region
+    restrictions are such conjuncts on a ``var``-axis engine and filters on an
+    ``obs``-axis one, so they hold on both axes. A restriction that keeps every row leaves
+    the table as it is; a partial one subsets it through an anndata view, so each store a
+    form then reads is materialized at the kept rows. A restriction depends on the
+    table's data, so :meth:`compile` and :meth:`execute` do not apply it.
 
     Args:
         data: The table queries run against, needed to resolve columns at compile time.
@@ -940,17 +1082,73 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         filters = _filter if selectable.where is None else selectable.where & _filter
         return selectable.model_copy(update={"where": filters})
 
+    def _is_restriction(self, conjunct: Predicate) -> bool:
+        """Whether ``conjunct`` has columns, each a column of the opposite axis's frame.
+
+        A column qualifies when it is named directly, without an id column, and resolves
+        to a column of the opposite axis's ``obs`` or ``var`` frame; a value of that
+        frame's index does not qualify.
+        """
+        other = ad.A.var if self.axis == AnnDataCONST.OBS else ad.A.obs
+        frame = self.data[other]
+        columns = list(walk_filtered(conjunct, Column))
+        return bool(columns) and all(
+            column.id_column is None
+            and column.field in frame.columns
+            and get_query_keys(column, self.data) == other
+            for column in columns
+        )
+
+    def _prepare(
+        self, expr: Expr, *, remove_unused_categories: bool = False
+    ) -> tuple[AnnDataCompiler, Select]:
+        """Restrict the relation by the plan's opposite-axis conjuncts.
+
+        Args:
+            expr: The selection to prepare.
+            remove_unused_categories: Whether the restricted table drops the categories
+                its rows no longer use, as anndata does by default for a subset.
+
+        Returns:
+            The compiler to run the plan with, whose ``table`` is the relation it runs on,
+            and the plan holding the remaining conjuncts. The compiler is over the table
+            subset along the opposite axis, or is this engine's when no conjunct restricts
+            the relation or the restriction keeps every row.
+
+        Raises:
+            CompileError: If the restriction conjuncts do not produce a mask
+                (:attr:`~.CompileError.NOT_A_MASK`).
+        """
+        selectable = self._as_select(expr)
+        restriction, remaining = [], []
+        for conjunct in conjuncts(selectable.where):
+            (restriction if self._is_restriction(conjunct) else remaining).append(conjunct)
+        if not restriction:
+            return self._compiler, selectable
+        #
+        other = AnnDataCONST.VAR if self.axis == AnnDataCONST.OBS else AnnDataCONST.OBS
+        #
+        restricting = Select(where=Logical.safe_join(restriction))
+        _, mask = AnnDataCompiler(self.data, axis=other).compile_clauses(restricting)
+        #
+        kept = np.asarray(mask(self.data), dtype=bool)
+        plan = selectable.model_copy(update={"where": Logical.safe_join(remaining)})
+        #
+        if kept.all():
+            return self._compiler, plan
+        with settings.override(remove_unused_categories=remove_unused_categories):
+            table = self.data[kept] if other == AnnDataCONST.OBS else self.data[:, kept]
+        return AnnDataCompiler(table, axis=self.axis), plan
+
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
         """Return ``expr`` constrained to ``sampleid``, when that is wanted.
 
-        If a sampleid was passed along with the query to execute, then it is
-        added as a where clause filter to the query's existing filter. The query is
-        returned unchanged when no sample is given, the table does not carry it, or the
-        query already constrains the sample column.
+        A filter on the table's sample column equal to ``sampleid`` is anded onto the
+        query's existing filter, on either axis. The query is returned unchanged when no
+        sample is given, the table does not carry it, or the query already constrains the
+        sample column.
         """
         selectable = self._as_select(expr)
-        if self.axis == AnnDataCONST.VAR:
-            return selectable
         sample_key = get_sidus_keys(self.data)[2]
         #
         return self._append_filter(
@@ -962,9 +1160,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
 
         The restriction is a filter on the table's declared region key equal to
         ``region``, read live from the table's spatialdata attrs and anded onto the
-        query's existing filter. The query is returned unchanged when the table declares
-        no region key, when ``region`` is not among its declared regions, or when the
-        query already filters the region column, whichever region that filter names.
+        query's existing filter, on either axis. The query is returned unchanged when the
+        table declares no region key, when ``region`` is not among its declared regions, or
+        when the query already filters the region column, whichever region that filter
+        names.
         """
         selectable = self._as_select(expr)
         attrs = self.data.uns.get(TableModel.ATTRS_KEY) or {}
@@ -993,10 +1192,13 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         """Return the filter's mask in the shape it was read in, or ``None`` without one.
 
         The mask stands alone, so it may be ragged or span both axes whatever the plan
-        projects; only applying it to a projection constrains its shape.
+        projects; only applying it to a projection constrains its shape. It runs on the
+        relation the plan's opposite-axis conjuncts restrict, so it aligns to the kept
+        entries of the query axis.
         """
-        _, mask = self._compiler.compile_clauses(self._as_select(expr))
-        return None if mask is None else mask(self.data)
+        compiler, selectable = self._prepare(expr)
+        _, mask = compiler.compile_clauses(selectable)
+        return None if mask is None else mask(compiler.table)
 
     def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the data ``plan`` projects, restricted by the masks.
@@ -1016,53 +1218,71 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
             NotImplementedError: If the plan carries a ``groupby``, raised
                 while compiling ``expr``.
         """
-        return self.compile(self._as_select(expr))(self.data)
+        compiler, selectable = self._prepare(expr)
+        return compiler.compile(selectable)(compiler.table)
 
     def select_table(self, expr: Expr) -> AnnData:
         """Return a copy of the table restricted to the rows and fields ``expr`` selects.
 
-        Rows on the engine's axis are kept by the filter's mask, or all kept without a
-        filter. Each projected column is compiled to learn where it resolves: a feature
-        indexed along ``var`` narrows ``var_names`` and a column of the ``obs`` frame
-        narrows ``obs``. An axis no projected field resolves on keeps all of its fields,
-        so a plan with no filter and no projection copies the whole table. The region,
-        instance, and sampleid key columns are always kept, and the copy carries ``uns``
-        unchanged.
+        The filter's mask applies in the shape it was read in. A flat mask keeps the rows
+        on the engine's axis it selects, and the copy drops categories no kept row uses. A
+        mask spanning both axes keeps every row and masks the copy's primary matrix and
+        every layer as shape-preserving masked arrays, matching the masked matrix
+        :meth:`select_data` returns for the same plan. A ragged mask keeps every row and
+        keeps in the ragged store it reads only the elements it keeps, a missing element
+        counting as not kept; other stores are unchanged. A wide mask, read from a dense
+        multi-column ``obsm`` or ``varm`` store, keeps every row and masks that store in the
+        copy as a shape-preserving masked array when a projection reads the store; other
+        stores are unchanged. Without a filter every row is kept.
+
+        The copy is held in memory. A mask spanning both axes is an ``n_obs`` by ``n_var``
+        boolean array, and masking densifies the primary matrix and every layer, computing
+        a dask array and densifying a sparse one.
+
+        Fields narrow to those the projections read: a projection pinning a feature on
+        ``var`` keeps that variable, and one reading a column of the ``obs`` frame keeps
+        that column, through an alias or an aggregation alike. A read of an axis index by
+        name, a logical combination, or a whole matrix narrows nothing. An axis no
+        projection narrows keeps all of its fields, so a plan with no filter and no
+        projection copies the whole table. The region, instance, and sampleid key columns
+        are always kept, and the copy carries ``uns`` unchanged.
 
         Raises:
-            QueryMaskShapeError: If the filter's mask is ragged or spans both axes, so it
-                holds no single boolean per row.
+            QueryMaskShapeError: If the mask is wide and no projection reads its store.
         """
-        selectable = self._as_select(expr)
-        _, mask_expr = self._compiler.compile_clauses(selectable)
-        subset = self.data
-        if mask_expr is not None:
-            mask = mask_expr(self.data)
-            if mask.ndim != 1:
-                form = "ragged" if isinstance(mask, ak.Array) else f"{mask.ndim}-D"
-                raise QueryMaskShapeError(self.axis, form)
-            mask = np.asarray(mask, dtype=bool)
-            subset = subset[mask] if self.axis == AnnDataCONST.OBS else subset[:, mask]
+        compiler, selectable = self._prepare(expr, remove_unused_categories=True)
+        table = compiler.table
+        columns, mask_expr = compiler.compile_clauses(selectable)
         #
-        compiled = [
-            self.compile(column)
-            for node in selectable.column
-            for column in walk_filtered(node, Column)
-        ]
-        var_names = {
-            self.data.var_names[artifact.index]
-            for artifact in compiled
-            if artifact.axis == AnnDataCONST.VAR and artifact.index is not None
-        }
-        obs_columns = {
-            artifact.column_key.idx
-            for artifact in compiled
-            if artifact.table_key == ad.A.obs and artifact.index is None
-        }
+        mask = None if mask_expr is None else mask_expr(table)
+        ragged = mask is not None and mask_expr.is_ragged
+        wide = mask is not None and not ragged and mask_expr.is_wide
+        spanning = mask is not None and not (ragged or wide) and mask_expr.axis is None
         #
+        if wide and not any(
+            (column.is_wide and column.column_key == mask_expr.column_key)
+            for column in columns
+        ):
+            raise QueryMaskShapeError(self.axis, str(mask_expr.column_key))
+        var_names, obs_columns = _SelectEvaluator.narrowing(columns, table)
+        var_kept = table.var_names.isin(var_names) if var_names else slice(None)
+        #
+        subset = table
+        if mask is not None and not (ragged or spanning or wide):
+            rows = np.asarray(mask, dtype=bool)
+            subset = subset[rows] if self.axis == AnnDataCONST.OBS else subset[:, rows]
         if var_names:
-            subset = subset[:, subset.var_names.isin(var_names)]
+            subset = subset[:, var_kept]
         subset = subset.copy()
+        #
+        if spanning:
+            _SelectEvaluator.mask_matrices(subset, np.asarray(mask)[:, var_kept])
+        elif ragged:
+            _SelectEvaluator.keep_ragged(subset, mask, mask_expr.column_key)
+        elif wide:
+            store = mask_expr.column_key
+            kept = mask if store.dim == AnnDataCONST.OBS else np.asarray(mask)[var_kept]
+            _SelectEvaluator.mask_store(subset, kept, store)
         if obs_columns:
             attrs = subset.uns.get(TableModel.ATTRS_KEY) or {}
             keys = {

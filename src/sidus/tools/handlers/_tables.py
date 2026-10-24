@@ -519,10 +519,10 @@ class TablesHandler(DataHandlerBase):
               element.
 
         Raises:
-            CompileError: If a ragged filter is applied to the matrix or to another
-                flat projection.
-            QueryMaskShapeError: If ``as_table`` is set and the filter's mask holds more
-                than one boolean per row.
+            CompileError: If a ragged, spanning, or wide filter is applied to a projection
+                it does not match.
+            QueryMaskShapeError: If ``as_table`` is set and the mask was read from a
+                multi-column ``obsm`` or ``varm`` store that no projection reads.
             ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
                 handler's tables.
         """

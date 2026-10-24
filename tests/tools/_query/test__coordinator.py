@@ -10,7 +10,6 @@ import pytest
 from sidus.logging.exceptions import CompileError, CompileLookUpError, QueryCoordinationError
 from sidus.testing import AnnDataConfig, create_anndata, label_values, refuse_compute
 from sidus.tools._query import (
-    QueryCoordinator,
     agg,
     alias,
     and_,
@@ -20,6 +19,7 @@ from sidus.tools._query import (
     select,
     where,
 )
+from sidus.tools._query._coordinator import QueryCoordinator
 from sidus.tools._query.backends._anndata import AnnDataEngine
 from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
 from sidus.utils._utils import _safe_compute

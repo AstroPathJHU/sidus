@@ -16,8 +16,7 @@ from spatialdata.models import get_table_keys
 
 from sidus.logging.exceptions import QueryCoordinationError
 from sidus.tools._query._expr import Alias, Column, Expr, Join, Logical, Predicate, Select
-from sidus.tools._query._types import LogicalOperator
-from sidus.tools._query._utils import walk_filtered
+from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._base import QueryEngine, SupportsMerge
 from sidus.utils._utils import _as_list
 
@@ -100,15 +99,6 @@ class QueryCoordinator:
     ) -> None:
         self.frame_engine = frame_engine
         self.table_engine = table_engine
-
-    @classmethod
-    def _conjuncts(cls, predicate: Predicate | None) -> tuple[Predicate, ...]:
-        """The top-level AND conjuncts of ``predicate``, nested ANDs flattened."""
-        if predicate is None:
-            return ()
-        if isinstance(predicate, Logical) and predicate.operator == LogicalOperator.AND:
-            return tuple(c for operand in predicate.operands for c in cls._conjuncts(operand))
-        return (predicate,)
 
     @classmethod
     def _is_table_side(cls, expr: Expr) -> bool:
@@ -362,7 +352,7 @@ class QueryCoordinator:
         table_name = self._validate_join(plan.join)
         #
         frame_columns, table_columns = self._split(plan.column)
-        frame_conjuncts, table_conjuncts = self._split(self._conjuncts(plan.where))
+        frame_conjuncts, table_conjuncts = self._split(conjuncts(plan.where))
         self._require_table(table_name, (*table_columns, *table_conjuncts))
         self._verify_grain_assertions(
             table_name, (*table_columns, *table_conjuncts, plan.join.right)

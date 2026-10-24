@@ -1,7 +1,7 @@
 """Tests for the expression-tree traversal helpers in ``sidus.tools._query._utils``."""
 
 from sidus.tools._query._expr import Column, Logical, Select, Where
-from sidus.tools._query._utils import walk, walk_filtered
+from sidus.tools._query._utils import conjuncts, walk, walk_filtered
 
 
 class TestExprTraversal:
@@ -35,3 +35,15 @@ class TestExprTraversal:
         column = Column(field="dup")
         found = walk_filtered(Select(column=(column, column)), Column)
         assert [item.field for item in found] == ["dup", "dup"]
+
+    def test_conjuncts_flattens_nested_and_when_or_and_not_stay_whole(self):
+        """Nested ``and`` operands are flattened; an ``or`` or ``not`` is one conjunct."""
+        a, b, c, d = (Where(column=Column(field=name), value=1) for name in "abcd")
+        either = Logical(operator="or", operands=(c, d))
+        negated = Logical(operator="not", operands=(d,))
+        nested = Logical(
+            operator="and", operands=(Logical(operator="and", operands=(a, b)), either)
+        )
+        predicate = Logical(operator="and", operands=(nested, negated))
+        assert conjuncts(predicate) == (a, b, either, negated)
+        assert conjuncts(None) == ()

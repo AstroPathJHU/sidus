@@ -193,13 +193,14 @@ class TestTablesHandlerSampleRestriction:
 
     @pytest.fixture
     def handler(self, sdata) -> TablesHandler:
-        """A handler over a merged table of samples ``test`` and ``other``, four rows each."""
+        """A handler over samples ``test`` and ``other``, four rows each, ``X`` ``arange(24)``."""
         samples = [
             create_anndata(AnnDataConfig(sampleid=sampleid, instance_prefix=f"{sampleid}_"))
             for sampleid in ("test", "other")
         ]
         merged = ad.concat(samples, index_unique="-")
         merged.uns = samples[0].uns
+        merged.X = np.arange(24).reshape(8, 3)
         sdata["merged_rna"] = merged
         return TablesHandler.from_inputs(sdata, tables="merged_rna")
 
@@ -228,3 +229,10 @@ class TestTablesHandlerSampleRestriction:
             assert out_mask is None
         else:
             np.testing.assert_array_equal(out_mask, mask)
+
+    def test_query_restricts_the_matrix_to_a_carried_sample_when_the_axis_is_var(
+        self, handler
+    ):
+        """On ``var`` the sample restricts the rows the matrix reads."""
+        matrix = handler.query("merged_rna", "other", axis="var")
+        np.testing.assert_array_equal(matrix, np.arange(12, 24).reshape(4, 3))
