@@ -821,21 +821,15 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         """Compile a plan's projections and filter together, validated for their use.
 
         The one place a plan's clauses are lowered, so the select lowering and the
-        engine's mask and table selections cannot drift. The compiled filter is ``None``
-        when the plan has no filter.
-
-        Args:
-            expr: The plan whose clauses are compiled.
-            applying: Whether the filter will be applied to the projections. A filter
-                standing alone only has to produce a mask.
+        engine's mask and table selections cannot drift. ``applying`` says the filter
+        will be applied to the projections; standing alone it only has to be a mask. The
+        compiled filter is ``None`` when the plan has no filter.
 
         Raises:
-            NotImplementedError: If the plan carries a ``groupby``. The IR accepts the
-                clause but this backend has no reduction for it.
-            CompileError: If the filter does not produce a mask -- a ``mean`` reduction;
-                or, when ``applying``, if a ragged filter meets a flat column, whose rows
-                it has no per-element shape for, or a mask spanning both table axes meets
-                a column that does not, which has no per-axis shape to index with it.
+            NotImplementedError: If the plan groups; see
+                :meth:`~._SelectEvaluator.refuse_groupby`.
+            CompileError: If the filter cannot serve its use; see
+                :meth:`~._SelectEvaluator.validate_mask_query`.
         """
         _SelectEvaluator.refuse_groupby(expr)
         columns = tuple(self.compile(column) for column in expr.column)
@@ -963,6 +957,21 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
             selectable, region_key, region, _as_list(attrs.get(TableModel.REGION_KEY))
         )
 
+    def compile(self, expr: Expr) -> _AnnDataExpr:
+        """Lower ``expr`` against this engine's table into a reusable artifact.
+
+        The artifact resolves columns against this table's schema and can then
+        be executed against any table sharing it.
+        """
+        return self._compiler.compile(expr)
+
+    def execute(
+        self, expr: Expr | _AnnDataExpr, data: AnnData | None = None
+    ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
+        """Compile ``expr`` and run it against ``data``, defaulting to this table."""
+        compiled = self._compiler.compile(expr) if isinstance(expr, Expr) else expr
+        return compiled(self.data if data is None else data)
+
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
         """Return the filter's mask in the shape it was read in, or ``None`` without one.
 
@@ -1046,18 +1055,3 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
             }
             subset.obs = subset.obs.loc[:, subset.obs.columns.isin(obs_columns | keys)]
         return subset
-
-    def compile(self, expr: Expr) -> _AnnDataExpr:
-        """Lower ``expr`` against this engine's table into a reusable artifact.
-
-        The artifact resolves columns against this table's schema and can then
-        be executed against any table sharing it.
-        """
-        return self._compiler.compile(expr)
-
-    def execute(
-        self, expr: Expr | _AnnDataExpr, data: AnnData | None = None
-    ) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
-        """Compile ``expr`` and run it against ``data``, defaulting to this table."""
-        compiled = self._compiler.compile(expr) if isinstance(expr, Expr) else expr
-        return compiled(self.data if data is None else data)
