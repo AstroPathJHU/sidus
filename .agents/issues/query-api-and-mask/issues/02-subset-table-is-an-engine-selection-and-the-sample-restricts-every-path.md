@@ -45,3 +45,11 @@ reads compiled-expression fields itself.
       unchanged.
 - [x] Targeted pytest on the engine, query wrapper, tables handler, and query-API tests
       passes; ruff check and format pass on every touched file.
+
+## Comments
+
+- 2026-10-23: The filter-only decision here, the handler's values path reading the
+  primary matrix of the table form's result, is superseded by ticket 02 of
+  `engine-selection-forms`: the engine's data selection answers a filter-only plan with
+  the matrix cut along the query axis, and the handler's `query` is a dispatch over the
+  query wrapper's forms.

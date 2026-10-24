@@ -501,12 +501,15 @@ class TablesHandler(DataHandlerBase):
 
         Returns:
             The result for ``element_id``, or a dict of results keyed by table name when
-            no table is named. A result is one of three forms:
+            no table is named. The sample restricts every form. A result is one of
+            three forms:
 
             - With a projection, the projected values aligned to ``axis``, restricted
               by the filter.
-            - With nothing projected, the table's ``X`` matrix, restricted by the filter
-              to the matching rows on ``obs`` or the matching columns on ``var``.
+            - With nothing projected, the table's ``X`` matrix cut to the rows the
+              filter keeps on ``obs`` or the columns it keeps on ``var``; a filter
+              spanning both axes returns the whole matrix as a masked array with the
+              failing entries masked.
             - With ``as_table``, a copy of the table holding the rows the filter keeps
               on ``axis``. Projected features of ``var`` narrow the variables and
               projected ``obs`` columns narrow the observation columns; an axis with
@@ -516,8 +519,10 @@ class TablesHandler(DataHandlerBase):
               element.
 
         Raises:
-            QueryMaskShapeError: If the filter selects rows of the matrix or the table
-                but its mask is ragged or spans both axes.
+            CompileError: If a ragged filter is applied to the matrix or to another
+                flat projection.
+            QueryMaskShapeError: If ``as_table`` is set and the filter's mask holds more
+                than one boolean per row.
             ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
                 handler's tables.
         """
@@ -532,22 +537,10 @@ class TablesHandler(DataHandlerBase):
             if isinstance(table_name, str)
             else Query()
         )
-        table = self.table(table_name)
-        #
-        if as_table:
-            return query.table_from_query(
-                table=table, sampleid=sampleid, column=column, axis=axis, **kwargs
-            )
-        #
-        projects = column is not None or kwargs or query.root.column
-        if projects or (query.root.where is None and sampleid is None):
-            return query.data_from_query(
-                table=table, sampleid=sampleid, column=column, axis=axis, **kwargs
-            )
-        # The engine answers a filter-only query with its mask; subset the table by it
-        # before reading, so only the kept rows of the matrix are read.
-        subset = query.table_from_query(table=table, sampleid=sampleid, axis=axis)
-        return Query().data_from_query(table=subset, axis=axis)
+        form = query.table_from_query if as_table else query.data_from_query
+        return form(
+            table=self.table(table_name), sampleid=sampleid, column=column, axis=axis, **kwargs
+        )
 
 
 def _validate_tables_query_input(

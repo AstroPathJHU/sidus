@@ -4,7 +4,6 @@ import anndata as ad
 import numpy as np
 import pytest
 
-from sidus.logging.exceptions import QueryMaskShapeError
 from sidus.testing import AnnDataConfig, create_anndata
 from sidus.tools.handlers._tables import TablesHandler
 
@@ -162,28 +161,15 @@ class TestTablesHandlerQuery:
         assert list(by_sample) == ["test_rna", "dummy"]
         np.testing.assert_array_equal(by_sample["test_rna"], [False, True, True, False])
 
-    @pytest.mark.parametrize(
-        ("axis", "where", "expected"),
-        [
-            pytest.param("obs", {"total_counts": [10, 15]}, (2, 3), id="obs"),
-            pytest.param("var", {"var_col": 10}, (4, 1), id="var"),
-        ],
-    )
-    def test_query_filter_without_projection_returns_the_filtered_matrix(
-        self, sdata, axis, where, expected
-    ):
-        """A filter-only query restricts the primary matrix on the queried axis."""
-        handler = TablesHandler.from_inputs(sdata, sampleid="test", tables="rna", where=where)
-
-        mask = handler.query_mask("test_rna", axis=axis)
-        out = handler.query("test_rna", axis=axis)
-
-        axis_index = 0 if axis == "obs" else 1
-        assert out.shape == expected
-        assert out.shape[axis_index] == mask.sum()
-        np.testing.assert_array_equal(
-            out, np.compress(mask, sdata["test_rna"].X, axis=axis_index)
+    def test_query_filter_without_projection_returns_the_filtered_matrix(self, sdata):
+        """A filter-only query returns the primary matrix of the rows the filter keeps."""
+        handler = TablesHandler.from_inputs(
+            sdata, sampleid="test", tables="rna", where={"total_counts": [10, 15]}
         )
+
+        out = handler.query("test_rna")
+
+        np.testing.assert_array_equal(out, [[3, 4, 5], [6, 7, 8]])
 
     def test_query_raises_for_an_unresolved_table(self, handler):
         """A table name outside the handler's tables is refused."""
@@ -200,26 +186,6 @@ class TestTablesHandlerQuery:
 
         assert list(out.var_names) == ["var2"]
         assert list(out.obs.columns) == ["total_counts", "cell_id", "regions", "sampleid"]
-
-    @pytest.mark.parametrize(
-        ("where", "form"),
-        [
-            pytest.param(
-                {"field": "awk:a", "value": 5, "operator": "eq"}, "ragged", id="ragged"
-            ),
-            pytest.param({"layer_name": "X", "operator": "gt", "value": 5}, "2-D", id="2-D"),
-        ],
-    )
-    def test_query_raises_when_the_filter_holds_no_single_boolean_per_row(self, where, form):
-        """A ragged or whole-layer filter cannot select rows of the matrix."""
-        table = create_anndata(AnnDataConfig(count=4, include_awkward=True))
-        handler = TablesHandler.from_inputs(table, where=where)
-        #
-        with pytest.raises(
-            QueryMaskShapeError,
-            match=f"needs one boolean per row, but the filter produced a {form}",
-        ):
-            handler.query(handler.element_ids()[0])
 
 
 class TestTablesHandlerSampleRestriction:

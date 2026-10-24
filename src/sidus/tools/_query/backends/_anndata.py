@@ -20,7 +20,7 @@ import awkward as ak
 import dask.array as da
 import numpy as np
 import pandas as pd
-from anndata import AnnData
+from anndata import AnnData, settings
 from anndata import acc as ad
 from scipy.sparse import csr_matrix, issparse
 from spatialdata.models import TableModel
@@ -710,6 +710,17 @@ class _SelectEvaluator:
 
         return _AnnDataExpr(fn=_frame, axis=next((c.axis for c in columns if c.axis), None))
 
+    @staticmethod
+    def restrict(data: AnnData, mask: _AnnDataExpr, axis: Literal["obs", "var"]) -> AnnData:
+        """Return ``data`` subset along ``axis`` to the rows ``mask`` keeps.
+
+        The subset is a view built with anndata's unused-category removal switched off, so
+        a categorical read from it keeps every category of the source.
+        """
+        kept = np.asarray(mask(data), dtype=bool)
+        with settings.override(remove_unused_categories=False):
+            return data[kept] if axis == AnnDataCONST.OBS else data[:, kept]
+
 
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     """Lowers the query IR into callables over an :class:`~anndata.AnnData`.
@@ -841,30 +852,36 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         return columns, mask
 
     def compile_select(self, expr: Select) -> _AnnDataExpr:
-        """Project columns, applying the filter when one is present.
+        """Project columns, restricted by the filter when one is present.
 
-        A plan with neither a projection nor a filter projects the primary matrix. The
-        clauses are compiled through :meth:`~.AnnDataCompiler.compile_clauses`, which
-        raises for a plan this backend cannot apply.
+        A plan projecting nothing projects the primary matrix. A flat filter restricts the
+        relation along the query axis before the projection reads it, a filter spanning
+        both axes masks a two-dimensional projection in place, and a ragged filter
+        selects within a ragged projection. The clauses are compiled through
+        :meth:`~.AnnDataCompiler.compile_clauses`, which raises for a plan this backend
+        cannot apply.
         """
-        if expr.where is None and not expr.column:
+        if not expr.column:
             expr = expr.model_copy(update={"column": (Column(),)})
         columns, mask = self.compile_clauses(expr, applying=True)
+        projected = _SelectEvaluator.project(columns)
         #
         if mask is None:
-            return _SelectEvaluator.project(columns)
-        if not columns:
-            return mask
-        #
-        projected = _SelectEvaluator.project(columns)
-        if mask.axis is None and not mask.is_ragged:
+            return projected
+        if mask.is_ragged:
+            return replace(projected, fn=lambda data: projected(data)[mask(data)])
+        if mask.axis is None:
             return replace(
                 projected,
                 fn=lambda data: np.ma.masked_array(
                     projected(data), mask=~np.asarray(mask(data), dtype=bool)
                 ),
             )
-        return replace(projected, fn=lambda data: projected(data)[mask(data)])
+        axis = self.axis
+        return replace(
+            projected,
+            fn=lambda data: projected(_SelectEvaluator.restrict(data, mask, axis)),
+        )
 
 
 class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):

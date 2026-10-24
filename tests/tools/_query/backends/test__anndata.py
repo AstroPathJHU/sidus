@@ -798,6 +798,64 @@ class TestSelectEvaluation:
         # empty plan
         np.testing.assert_array_equal(array, AnnDataEngine(adata).execute(Select()))
 
+    @pytest.mark.parametrize(
+        ("axis", "predicate", "expected"),
+        [
+            pytest.param("obs", {"group": "A"}, [[0, 1, 2], [6, 7, 8]], id="obs"),
+            pytest.param(
+                "var", {"feature_type": "rna"}, [[0, 2], [3, 5], [6, 8], [9, 11]], id="var"
+            ),
+        ],
+    )
+    def test_the_matrix_is_cut_along_the_query_axis_when_only_a_filter_is_given(
+        self, adata, axis, predicate, expected
+    ):
+        """A filter-only plan returns the primary matrix of the rows or columns it keeps."""
+        out = AnnDataEngine(adata, axis=axis).select_data(select(where=predicate))
+        np.testing.assert_array_equal(out, expected)
+
+    @pytest.mark.parametrize(
+        ("axis", "column", "predicate", "expected"),
+        [
+            ("obs", {"field": "score", "agg": "mean"}, {"group": "A"}, 2.0),
+            ("obs", {"layer_name": "X", "agg": "mean"}, {"group": "A"}, [1.0, 7.0]),
+            ("var", {"layer_name": "X", "agg": "mean"}, {"feature_type": "rna"}, [4.5, 6.5]),
+        ],
+        ids=["scalar-of-a-flat-column", "matrix-onto-obs", "matrix-onto-var"],
+    )
+    def test_the_reduction_summarizes_the_kept_rows_when_filtered(
+        self, adata, axis, column, predicate, expected
+    ):
+        """A flat filter restricts the relation before a projected reduction reads it."""
+        plan = select(column=column, where=predicate)
+        out = AnnDataEngine(adata, axis=axis).select_data(plan)
+        np.testing.assert_allclose(out, expected)
+
+    def test_the_projected_categorical_keeps_its_categories_when_filtered(self, adata):
+        """A filter narrows a categorical's values and leaves its category list whole."""
+        out = AnnDataEngine(adata).select_data(select(column="group", where={"group": "A"}))
+        assert list(out) == ["A", "A"]
+        assert list(out.categories) == ["A", "B", "C"]
+
+    def test_the_matrix_is_masked_by_a_spanning_filter_and_refused_by_a_ragged_one(
+        self, adata_awkward
+    ):
+        """With nothing projected a spanning filter masks the matrix; a ragged one is refused."""
+        engine = AnnDataEngine(adata_awkward)
+        out = engine.select_data(
+            select(where={"layer_name": "X", "operator": "gt", "value": 5})
+        )
+        assert np.ma.isMaskedArray(out)
+        assert np.asarray(out.mask).tolist() == [
+            [True] * 3,
+            [True] * 3,
+            [False] * 3,
+            [False] * 3,
+        ]
+        assert out.compressed().tolist() == [6, 7, 8, 9, 10, 11]
+        with pytest.raises(CompileError, match="with a ragged array"):
+            engine.select_data(select(where={"field": "awk:a", "value": 5, "operator": "eq"}))
+
     def test_the_filter_is_rejected_when_it_produces_values_not_a_mask(self, adata):
         """``mean`` reduces to a value, and a value selects nothing."""
         agg_clause = Agg(column=col("score"), operator=AggregateOperator.MEAN)
@@ -819,7 +877,7 @@ class TestSelectEvaluation:
     def test_one_frame_is_returned_when_several_columns_are_projected(
         self, adata, value, rows
     ):
-        """A multi-column projection yields one frame of named columns, rows keyed by position."""
+        """A multi-column projection yields one frame of named columns over the kept rows."""
         predicate = None if value is None else where(field="group", value=value, operator="in")
         plan = Select(column=(col("group"), col("score")), where=predicate)
         out = AnnDataEngine(adata).compile(plan)(adata)
@@ -829,7 +887,7 @@ class TestSelectEvaluation:
             np.asarray(out["group"]), np.asarray(["A", "B", "A", "C"])[rows]
         )
         np.testing.assert_array_equal(np.asarray(out["score"]), np.array([1, 2, 3, 4])[rows])
-        np.testing.assert_array_equal(out.index, rows)
+        np.testing.assert_array_equal(out.index, range(len(rows)))
         assert out["score"].dtype.kind in "iuf"
         assert isinstance(out["group"].dtype, pd.CategoricalDtype)
 
