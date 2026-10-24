@@ -651,10 +651,9 @@ class _SelectEvaluator:
             plan: The selection being compiled or executed.
             columns: A tuple of compiled columns.
             mask: The mask expression.
-            applying: Whether the mask is being applied to ``columns``, rather
-                than standing on its own. A mask standing alone only has to be a
-                mask; its shape is only a problem once it is applied to a column
-                that does not share it.
+            applying: Whether the mask is being applied to ``columns``. A mask standing
+                alone only has to be a mask; its shape matters once it is applied to a
+                column that does not share it.
 
         Raises:
             CompileError: If ``mask`` is not a boolean mask
@@ -821,18 +820,14 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     ) -> tuple[tuple[_AnnDataExpr, ...], _AnnDataExpr | None]:
         """Compile a plan's projections and filter together, validated for their use.
 
-        The one place a plan's clauses are lowered: the select lowering applies the
-        filter to the projections, while the engine's mask and table selections read the
-        filter on its own. Compiling both here keeps the forms from drifting.
+        The one place a plan's clauses are lowered, so the select lowering and the
+        engine's mask and table selections cannot drift. The compiled filter is ``None``
+        when the plan has no filter.
 
         Args:
             expr: The plan whose clauses are compiled.
-            applying: Whether the filter will be applied to the projections. When it
-                stands alone the only check is that it produces a mask.
-
-        Returns:
-            The compiled projections, in order, and the compiled filter, or ``None`` when
-            the plan has no filter.
+            applying: Whether the filter will be applied to the projections. A filter
+                standing alone only has to produce a mask.
 
         Raises:
             NotImplementedError: If the plan carries a ``groupby``. The IR accepts the
@@ -1013,10 +1008,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
                 holds no single boolean per row.
         """
         selectable = self._as_select(expr)
-        _, mask = self._compiler.compile_clauses(selectable)
+        _, mask_expr = self._compiler.compile_clauses(selectable)
         subset = self.data
-        if mask is not None:
-            mask = mask(self.data)
+        if mask_expr is not None:
+            mask = mask_expr(self.data)
             if mask.ndim != 1:
                 form = "ragged" if isinstance(mask, ak.Array) else f"{mask.ndim}-D"
                 raise QueryMaskShapeError(self.axis, form)
