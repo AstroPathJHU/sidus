@@ -12,9 +12,8 @@ class CompileError(SidusValueError):
         "Cannot combine on different axes (%s and %s). Reduce one with an aggregation first."
     )
     MIXED_SOURCE: ClassVar[str] = (
-        "Cannot combine ragged arrays from different sources (%r and %r); "
-        "they have incompatible layouts. Reduce one with an 'any'/'all' "
-        "aggregation first."
+        "Cannot combine arrays from different sources (%r and %r); their layouts are "
+        "incompatible. Reduce one with an 'any'/'all' aggregation first."
     )
     RAGGED_FILTER: ClassVar[str] = (
         "Cannot filter %r with a ragged array from %r; only a ragged projection takes it. "

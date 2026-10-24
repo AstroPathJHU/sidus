@@ -1,5 +1,7 @@
 """Backend specific fixtures."""
 
+import anndata as ad
+import numpy as np
 import pytest
 
 from sidus.testing import AnnDataConfig, create_anndata
@@ -32,3 +34,14 @@ def degenerate_adata(request: pytest.FixtureRequest):
             as_csr_matrix=request.param["sparse"],
         )
     )
+
+
+@pytest.fixture
+def wide(adata_awkward: ad.AnnData) -> ad.AnnData:
+    """``adata_awkward`` with dense ``obsm`` stores ``X_pca`` (``arange(8)``) and ``X_umap``.
+
+    Both are ``(4, 2)``; ``X_umap`` holds ``arange(100, 108)``.
+    """
+    adata_awkward.obsm["X_pca"] = np.arange(8).reshape(4, 2)
+    adata_awkward.obsm["X_umap"] = np.arange(100, 108).reshape(4, 2)
+    return adata_awkward

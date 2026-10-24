@@ -8,7 +8,8 @@ plan's structure: the node discriminators (:class:`~._ClauseT`) and the
 clauses of a select statement (:class:`~._SelectClauseT`). They are kept
 apart from the expression IR in :mod:`sidus.tools._query._expr` so a parser,
 a facade, or a backend can import the vocabulary without importing the
-nodes.
+nodes. :class:`~.ReadShape`, an integer enum, orders the shapes a compiled AnnData read
+can take.
 
 Every member declares a canonical lower-case value, and the two alias enums
 declare a second, symbolic spelling as well, so ``GE`` answers to ``"ge"`` and
@@ -23,6 +24,7 @@ symbol resolves to, so ``"&"`` written as a clause's operator is an elementwise
 comparison, while ``"&"`` used as a mapping key is a boolean logical operation.
 """
 
+from enum import IntEnum
 from typing import Self
 
 from sidus.shared._enums import BaseStrEnum, BaseStrEnumWithAlias
@@ -152,6 +154,22 @@ class AggregateOperator(BaseStrEnum):
     ALL = "all"
     ANY = "any"
     MEAN = "mean"
+
+
+class ReadShape(IntEnum):
+    """The shape of a compiled AnnData read, ordered so a combination takes ``max``.
+
+    ``FLAT`` is one value per entity on the query axis; ``SPANNING`` an ``(n_obs, n_var)``
+    matrix aligned to neither axis; ``WIDE`` a dense multi-column ``obsm`` or ``varm`` store
+    whose ``column_key`` names the store; ``RAGGED`` an awkward ``obsm`` field whose
+    ``column_key`` is the field name. A read combined with a broader one takes the broader
+    shape, so the order is the resolution rule.
+    """
+
+    FLAT = 0
+    SPANNING = 1
+    WIDE = 2
+    RAGGED = 3
 
 
 class JoinType(BaseStrEnum):

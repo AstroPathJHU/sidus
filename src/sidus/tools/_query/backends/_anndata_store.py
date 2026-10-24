@@ -1,0 +1,413 @@
+"""The AnnData store: resolves where a column lives, reads it, and copies a selection.
+
+Everything that knows about AnnData's storage layout lives here, so the IR in
+:mod:`~._expr` stays neutral and :mod:`~._anndata` can lower the IR without addressing
+accessors itself. :class:`~._TableSelector` applies a compiled plan to a copy of the table,
+masking or filtering each store in the shape it was read in.
+
+Columns resolve against a table's schema when a plan is compiled, and the resulting
+:class:`~._AnnDataExpr` runs against data afterwards. Resolution fixes a column's axis and
+read shape, so the checks that make ragged combination safe run at compile time.
+"""
+
+from dataclasses import dataclass
+from typing import Any, ClassVar, Literal, Self
+
+import awkward as ak
+import dask.array as da
+import numpy as np
+import pandas as pd
+from anndata import AnnData
+from anndata import acc as ad
+from scipy.sparse import issparse, sparray, spmatrix
+from spatialdata.models import TableModel
+
+from sidus.logging.exceptions import CompileLookUpError, InvalidDtypeError, QueryMaskShapeError
+from sidus.shared._constants import AnnDataCONST
+from sidus.tools._query._compiler import CompiledExpr
+from sidus.tools._query._expr import Column
+from sidus.tools._query._types import ReadShape
+from sidus.utils._tables import (
+    _get_awkward_field_from_iter,
+    _verify_table_key,
+    get_sidus_keys,
+    is_table_dtype,
+)
+from sidus.utils._utils import _as_list
+
+
+def get_query_keys(
+    column: Column,
+    table: AnnData,
+    element_id: str | None = None,
+    *,
+    strict: bool = False,
+) -> ad.MetaAcc | ad.MultiMapAcc | ad.GraphMapAcc | ad.LayerAcc | ad.LayerMapAcc | None:
+    """Resolve the AnnData location holding ``column``'s field.
+
+    The column applies to ``table`` when its ``table_name`` matches ``element_id`` and its
+    ``dtype`` matches the table's :term:`datatype_key`; an unset side matches anything.
+
+    Args:
+        column: The column to resolve.
+        table: The table searched for the column's ``field``.
+        element_id: The key of ``table``'s element, matched to the column's ``table_name``.
+        strict: Whether a column that does not apply, or a field with no single location,
+            raises instead of returning ``None``.
+
+    Returns:
+        The accessor of the store holding the field, such as ``A.obs`` or ``A.var``, or
+        ``None`` when the column does not apply to the table.
+
+    Raises:
+        InvalidDtypeError: If ``strict`` and the column does not apply to the table.
+        KeyError: If ``strict`` and the field resolves to no location, or to several.
+    """
+    if (
+        None in (element_id, column.table_name) or element_id == column.table_name
+    ) and is_table_dtype(table, column.dtype):
+        return _verify_table_key(table, column.column_key, column.table_key, required=strict)
+    if strict:
+        raise InvalidDtypeError(
+            column.column_key, column.table_key, column.table_name, column.dtype
+        )
+    return None
+
+
+def _read_shape(
+    table_key: ad.MetaAcc | ad.MultiMapAcc | ad.LayerMapAcc, column_key: str | None
+) -> ReadShape:
+    """Return the shape of a read of ``column_key`` from the store ``table_key`` resolves."""
+    if (
+        table_key == ad.A.obsm
+        and column_key is not None
+        and AnnDataCONST.AWKWARD_ARRAY_ID_SEP in column_key
+    ):
+        return ReadShape.RAGGED
+    if table_key in (ad.A.obsm, ad.A.varm):
+        return ReadShape.WIDE
+    return ReadShape.SPANNING if table_key == ad.A.layers else ReadShape.FLAT
+
+
+@dataclass(frozen=True)
+class _AnnDataExpr(CompiledExpr):
+    """A compiled AnnData artifact, carrying the position and shape of its read.
+
+    Args:
+        index: The position pinned on the column's axis, or ``None`` when the read is
+            ragged, a whole layer, or aligned to the query axis.
+        shape: The shape of the read; see :class:`~.ReadShape` for each member.
+    """
+
+    index: int | None = None
+    shape: ReadShape = ReadShape.FLAT
+
+    @classmethod
+    def _get_valid_axis_index(
+        cls,
+        table: AnnData,
+        expr: Column,
+        table_key: ad.MetaAcc,
+        query_axis: Literal["obs", "var"],
+        axis: Literal["obs", "var"],
+    ) -> tuple[int, ad.LayerAcc]:
+        """Return the position ``expr`` pins on ``axis`` and the layer it reads."""
+        lookup = table_key[None] if expr.id_column is None else table_key[expr.id_column]
+        ids = pd.Index(table[lookup])
+        #
+        if expr.field not in ids or not ids.is_unique:
+            field = expr.field in table[lookup]
+            raise CompileLookUpError(
+                expr.field, table_key, query_axis, axis, is_unique=ids.is_unique, exists=field
+            )
+        #
+        index = int(ids.get_indexer(_as_list(expr.field, allow_none=True))[0])
+        layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
+        table_key = ad.A.layers[layer_name]
+        #
+        return index, table_key
+
+    @classmethod
+    def from_table(
+        cls, table: AnnData, expr: Column, query_axis: Literal["obs", "var"] = AnnDataCONST.OBS
+    ) -> Self:
+        """Resolve and check the storage location a column addresses.
+
+        Args:
+            table: The table to resolve against.
+            expr: The column being read.
+            query_axis: The axis the result aligns to; see :class:`~.CompiledExpr` for how
+                axes resolve.
+
+        Returns:
+            An instance holding the resolved location, with an identity ``fn`` the caller
+            replaces with the read.
+
+        Raises:
+            NotImplementedError: If the column resolves to ``obsp`` or ``varp``.
+            InvalidDtypeError: If the column addresses a different table.
+            KeyError: If the field resolves to no single store.
+            CompileLookUpError: If the field is missing from its axis, repeats in its id
+                column, names a metadata column of the other axis, or names an index value
+                of the query axis.
+        """
+        table_key = get_query_keys(expr, table, strict=True)
+        #
+        if table_key in (ad.A.obsp, ad.A.varp):
+            msg = f"Table key {table_key} is not supported for selection."
+            raise NotImplementedError(msg)
+        #
+        column_key = expr.column_key
+        axis = table_key.dim if table_key != ad.A.layers else None
+        shape = _read_shape(table_key, column_key)
+        #
+        if table_key in (ad.A.layers, ad.A.varm, ad.A.obsm) or axis == query_axis:
+            if table_key in (ad.A.obs, ad.A.var):
+                column_key = cls._metadata_key(table, table_key, column_key, query_axis)
+            elif shape is not ReadShape.RAGGED:
+                column_key = table_key[column_key]
+            index = None
+        else:
+            index, column_key = cls._get_valid_axis_index(
+                table, expr, table_key, query_axis, axis
+            )
+        #
+        return cls(
+            fn=lambda x: x,
+            table_key=table_key,
+            column_key=column_key,
+            axis=axis,
+            query_axis=query_axis,
+            index=index,
+            instance_key=expr.instance_key,
+            field=expr.field,
+            shape=shape,
+        )
+
+    @staticmethod
+    def _metadata_key(
+        table: AnnData,
+        table_key: ad.MetaAcc,
+        column_key: str,
+        query_axis: Literal["obs", "var"],
+    ) -> ad.AdRef:
+        """Address a column of the ``obs`` or ``var`` frame, or its index by name."""
+        frame = table[table_key]
+        if column_key in frame:
+            return table_key[column_key]
+        if column_key == frame.index.name:
+            return table_key.index
+        raise CompileLookUpError(column_key, table_key, query_axis, table_key.dim)
+
+
+@dataclass(frozen=True)
+class _KeptRows:
+    """A table paired with the positions a flat filter keeps along the query axis."""
+
+    table: AnnData
+    positions: np.ndarray
+
+    @classmethod
+    def from_mask(cls, table: AnnData, mask: _AnnDataExpr) -> Self:
+        """Pair ``table`` with the positions the flat ``mask``, read on all of it, keeps."""
+        return cls(table, np.flatnonzero(np.asarray(mask(table), dtype=bool)))
+
+
+class _AnnDataSelector:
+    """Reads the data a compiled column addresses, at the kept positions when given."""
+
+    N_AXES: ClassVar[int] = 2
+    """A table spans two axes, so a read is at most two-dimensional."""
+
+    @staticmethod
+    def _to_dense(
+        _x: np.ndarray | np.ma.MaskedArray | spmatrix | sparray | da.Array,
+    ) -> np.ndarray | np.ma.MaskedArray | da.Array:
+        """Densify a sparse read; every other read passes through uncopied."""
+        if np.ma.isMaskedArray(_x):
+            return np.ma.asanyarray(_x)  # keeps both the mask and the buffer
+        if isinstance(_x, np.ndarray):
+            return np.asarray(_x)  # strips ArrayView; shares the buffer
+        if issparse(_x):
+            return np.asarray(_x.toarray())
+        return _x
+
+    @staticmethod
+    def data_from_table(
+        table: AnnData | _KeptRows,
+        column_key: str | ad.AdRef,
+        axis: Literal["obs", "var"] | None,
+        index: int | None,
+        *,
+        shape: ReadShape = ReadShape.FLAT,
+        query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+    ) -> pd.api.extensions.ExtensionArray | pd.Series | np.ndarray | ak.Array:
+        """Return the values a compiled column addresses in ``table``.
+
+        Args:
+            table: The table to read, optionally paired with the positions a filter keeps.
+            column_key: The resolved location to read, or the ragged field name.
+            axis: The axis the read resolves on, ``None`` for a layer.
+            index: The position pinned on ``axis``, ``None`` when nothing is pinned.
+            shape: The shape of the read.
+            query_axis: The axis the kept positions index.
+
+        Returns:
+            A pandas extension array for metadata; a ``pd.Series`` for an axis index
+            addressed by name, indexed by the kept positions when given; an array for a
+            matrix read, raveled for a pinned position; or an ``ak.Array`` for a ragged
+            ``obsm`` field.
+        """
+        table, positions = (
+            (table.table, table.positions) if isinstance(table, _KeptRows) else (table, None)
+        )
+        along = slice(None) if positions is None else positions
+        if shape is ReadShape.RAGGED:
+            values = _get_awkward_field_from_iter(column_key, table=table)
+            return values if positions is None or axis != query_axis else values[positions]
+        if column_key in (ad.A.obs.index, ad.A.var.index):
+            values = table[column_key.acc].index
+            return pd.Series(
+                values if positions is None else values[positions], index=positions
+            )
+        if index is None and positions is None:
+            return _AnnDataSelector._to_dense(table[column_key])
+        #
+        values = table[column_key]
+        dims = AnnDataCONST.AXES if axis is None or index is not None else (axis,)
+        picks = {query_axis: along} if index is None else {query_axis: along, axis: index}
+        indexer = tuple(picks.get(dim, slice(None)) for dim in dims)
+        out = _AnnDataSelector._to_dense(values[indexer if len(indexer) > 1 else indexer[0]])
+        return np.ravel(out) if index is not None and out.ndim > 1 else out
+
+
+class _TableSelector:
+    """Copies a table restricted to the rows and fields a compiled plan selects."""
+
+    @staticmethod
+    def _narrowing(
+        columns: tuple[_AnnDataExpr, ...], table: AnnData
+    ) -> tuple[set[str], set[str]]:
+        """Return the variables and ``obs`` columns the compiled projections read.
+
+        Args:
+            columns: The compiled projections.
+            table: The table the projections were compiled against.
+
+        Returns:
+            The ``var_names`` and the ``obs`` column names read, each empty when no
+            projection reads one.
+        """
+        var_names = {
+            table.var_names[column.index]
+            for column in columns
+            if column.table_key == ad.A.var and column.index is not None
+        }
+        obs_columns = {
+            column.column_key.idx
+            for column in columns
+            if column.table_key == ad.A.obs
+            and column.index is None
+            and column.column_key != ad.A.obs.index
+        }
+        return var_names, obs_columns
+
+    @staticmethod
+    def _mask_matrices(table: AnnData, mask: np.ndarray) -> None:
+        """Mask the primary matrix and every layer of ``table`` where ``mask`` is False."""
+        if table.X is not None:
+            table.X = np.ma.masked_array(
+                table.X.toarray() if issparse(table.X) else table.X,
+                mask=~np.asarray(mask, dtype=bool),
+            )
+        for name in list(table.layers):
+            data = table.layers[name]
+            table.layers[name] = np.ma.masked_array(
+                data.toarray() if issparse(data) else data, mask=~np.asarray(mask, dtype=bool)
+            )
+
+    @staticmethod
+    def _keep_ragged(table: AnnData, mask: ak.Array, column_key: str) -> None:
+        """Keep in the ragged store ``column_key`` reads only the elements ``mask`` keeps."""
+        store = column_key.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP, maxsplit=1)[0]
+        table.obsm[store] = table.obsm[store][ak.fill_none(mask, value=False)]
+
+    @staticmethod
+    def _mask_store(table: AnnData, mask: np.ndarray, store: ad.MultiAcc) -> None:
+        """Mask the wide ``store`` of ``table`` where ``mask`` is False."""
+        stores = table.obsm if store.dim == AnnDataCONST.OBS else table.varm
+        stores[store.k] = np.ma.masked_array(
+            stores[store.k], mask=~np.asarray(mask, dtype=bool)
+        )
+
+    @staticmethod
+    def _apply_mask(
+        table: AnnData,
+        mask_expr: _AnnDataExpr | None,
+        mask: Any,
+        var_kept: np.ndarray | slice,
+        axis: Literal["obs", "var"],
+    ) -> AnnData:
+        """Return a copy of ``table`` with ``mask`` applied in the shape it was read in."""
+        if mask_expr is None:
+            return table.copy()
+        if mask_expr.shape is ReadShape.FLAT:
+            rows = np.asarray(mask, dtype=bool)
+            return (table[rows] if axis == AnnDataCONST.OBS else table[:, rows]).copy()
+        #
+        subset = table.copy()
+        if mask_expr.shape is ReadShape.SPANNING:
+            _TableSelector._mask_matrices(subset, np.asarray(mask)[:, var_kept])
+            return subset
+        if mask_expr.shape is ReadShape.RAGGED:
+            _TableSelector._keep_ragged(subset, mask, mask_expr.column_key)
+            return subset
+        store = mask_expr.column_key
+        kept = mask if store.dim == AnnDataCONST.OBS else np.asarray(mask)[var_kept]
+        _TableSelector._mask_store(subset, kept, store)
+        return subset
+
+    @staticmethod
+    def select_table(
+        table: AnnData,
+        columns: tuple[_AnnDataExpr, ...],
+        mask_expr: _AnnDataExpr | None,
+        axis: Literal["obs", "var"],
+    ) -> AnnData:
+        """Return a copy of ``table`` restricted to the rows and fields the clauses select.
+
+        Args:
+            table: The relation the clauses were compiled against.
+            columns: The compiled projections, which narrow the copy's fields.
+            mask_expr: The compiled filter, or ``None`` when the plan has none.
+            axis: The axis the plan selects along.
+
+        Raises:
+            QueryMaskShapeError: If the mask is wide and no projection reads its store.
+        """
+        mask = None if mask_expr is None else mask_expr(table)
+        #
+        if (
+            mask_expr is not None
+            and mask_expr.shape is ReadShape.WIDE
+            and not any(
+                column.shape is ReadShape.WIDE and column.column_key == mask_expr.column_key
+                for column in columns
+            )
+        ):
+            raise QueryMaskShapeError(axis, str(mask_expr.column_key))
+        var_names, obs_columns = _TableSelector._narrowing(columns, table)
+        var_kept = table.var_names.isin(var_names) if var_names else slice(None)
+        #
+        subset = _TableSelector._apply_mask(
+            table[:, var_kept] if var_names else table, mask_expr, mask, var_kept, axis
+        )
+        if obs_columns:
+            attrs = subset.uns.get(TableModel.ATTRS_KEY) or {}
+            keys = {
+                attrs.get(TableModel.REGION_KEY_KEY),
+                attrs.get(TableModel.INSTANCE_KEY),
+                get_sidus_keys(subset)[2],
+            }
+            subset.obs = subset.obs.loc[:, subset.obs.columns.isin(obs_columns | keys)]
+        return subset
