@@ -870,6 +870,30 @@ class TestSelectEvaluation:
         with pytest.raises(CompileError, match="spans both table axes"):
             AnnDataEngine(adata).compile(select(column="score", where=spanning))
 
+    @pytest.mark.parametrize(
+        ("predicate", "expected"),
+        [
+            pytest.param(
+                {"field": "awk:a", "value": 5, "operator": "eq"},
+                [[None], [None, None], [False, True, None], []],
+                id="ragged",
+            ),
+            pytest.param(
+                {"layer_name": "X", "operator": "gt", "value": 5},
+                [[False] * 3, [False] * 3, [True] * 3, [True] * 3],
+                id="spanning",
+            ),
+        ],
+    )
+    def test_the_mask_form_keeps_the_filters_shape_when_a_flat_column_is_projected(
+        self, adata_awkward, predicate, expected
+    ):
+        """``select_masks`` returns a ragged or 2-D mask beside a projection it never applies."""
+        mask = AnnDataEngine(adata_awkward).select_masks(
+            select(column="score", where=predicate)
+        )
+        assert ak.to_list(mask) == expected
+
 
 NARROWED = ["score", "cell_id", "regions", "sampleid"]
 """The obs columns left by projecting ``score``: it and the region, instance, and sample keys."""

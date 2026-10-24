@@ -645,41 +645,38 @@ class _SelectEvaluator:
         *,
         applying: bool = False,
     ) -> None:
-        """Raise if the plan is not executable against AnnData.
+        """Raise if the plan's filter cannot serve its use.
 
         Args:
             plan: The selection being compiled or executed.
             columns: A tuple of compiled columns.
             mask: The mask expression.
             applying: Whether the mask is being applied to ``columns``, rather
-                than returned on its own. A mask that spans both table axes
-                is only a problem once it is applied to a column that does not.
+                than standing on its own. A mask standing alone only has to be a
+                mask; its shape is only a problem once it is applied to a column
+                that does not share it.
 
         Raises:
-            NotImplementedError: If the plan carries a ``groupby``.
             CompileError: If ``mask`` is not a boolean mask
-                (:attr:`~.CompileError.NOT_A_MASK`); if it is ragged while a
-                projected column is flat (:attr:`~.CompileError.RAGGED_FILTER`);
-                or, when ``applying``, if it spans both axes while a projected
-                column does not (:attr:`~.CompileError.SPANNING_FILTER`).
+                (:attr:`~.CompileError.NOT_A_MASK`); or, when ``applying``, if it is
+                ragged while a projected column is flat
+                (:attr:`~.CompileError.RAGGED_FILTER`), or spans both axes while a
+                projected column does not (:attr:`~.CompileError.SPANNING_FILTER`).
         """
-        _SelectEvaluator.refuse_groupby(plan)
         if mask.return_type != QueryCONST.VALUES:
             raise CompileError(CompileError.NOT_A_MASK, (plan.where.kind, mask.return_type))
+        if not applying:
+            return
         #
+        spanning = mask.axis is None and not mask.is_ragged
         for node, column in zip(plan.column, columns, strict=True):
-            if (
-                applying
-                and mask.axis is None
-                and not mask.is_ragged
-                and (column.axis is not None or column.is_ragged)
-            ):
-                name = getattr(node, QueryCONST.FIELD, None) or node.kind
-                raise CompileError(CompileError.SPANNING_FILTER, (name,))
-            if not mask.is_ragged or column.is_ragged:
-                continue
             name = getattr(node, QueryCONST.FIELD, None) or node.kind
-            raise CompileError(CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis))
+            if spanning and (column.axis is not None or column.is_ragged):
+                raise CompileError(CompileError.SPANNING_FILTER, (name,))
+            if mask.is_ragged and not column.is_ragged:
+                raise CompileError(
+                    CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis)
+                )
 
     @staticmethod
     def _project_single_column(column: _AnnDataExpr) -> _AnnDataExpr:
@@ -819,31 +816,54 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             instance_key=subexpr.instance_key if subexpr.is_ragged else None,
         )
 
-    def compile_select(self, expr: Select) -> _AnnDataExpr:
-        """Project columns, applying the filter when one is present.
+    def compile_clauses(
+        self, expr: Select, *, applying: bool = False
+    ) -> tuple[tuple[_AnnDataExpr, ...], _AnnDataExpr | None]:
+        """Compile a plan's projections and filter together, validated for their use.
+
+        The one place a plan's clauses are lowered: the select lowering applies the
+        filter to the projections, while the engine's mask and table selections read the
+        filter on its own. Compiling both here keeps the forms from drifting.
+
+        Args:
+            expr: The plan whose clauses are compiled.
+            applying: Whether the filter will be applied to the projections. When it
+                stands alone the only check is that it produces a mask.
+
+        Returns:
+            The compiled projections, in order, and the compiled filter, or ``None`` when
+            the plan has no filter.
 
         Raises:
             NotImplementedError: If the plan carries a ``groupby``. The IR accepts the
                 clause but this backend has no reduction for it.
             CompileError: If the filter does not produce a mask -- a ``mean`` reduction;
-                if a ragged filter is applied to a flat column, whose rows it has no
-                per-element shape for; or if a mask spanning both table axes is applied
-                to a column that does not, which has no per-axis shape to index with it.
+                or, when ``applying``, if a ragged filter meets a flat column, whose rows
+                it has no per-element shape for, or a mask spanning both table axes meets
+                a column that does not, which has no per-axis shape to index with it.
         """
-        #
-        columns = tuple(self.compile(column) for column in expr.column)
         _SelectEvaluator.refuse_groupby(expr)
-        #
-        if expr.where is None and not columns:
-            expr = Select(column=(Column(),))
-            columns = tuple(self.compile(column) for column in expr.column)
-            return _SelectEvaluator.project(columns)
-        #
+        columns = tuple(self.compile(column) for column in expr.column)
         if expr.where is None:
-            return _SelectEvaluator.project(columns)
+            return columns, None
         #
         mask = self.compile(expr.where)
-        _SelectEvaluator.validate_mask_query(expr, columns, mask, applying=True)
+        _SelectEvaluator.validate_mask_query(expr, columns, mask, applying=applying)
+        return columns, mask
+
+    def compile_select(self, expr: Select) -> _AnnDataExpr:
+        """Project columns, applying the filter when one is present.
+
+        A plan with neither a projection nor a filter projects the primary matrix. The
+        clauses are compiled through :meth:`~.AnnDataCompiler.compile_clauses`, which
+        raises for a plan this backend cannot apply.
+        """
+        if expr.where is None and not expr.column:
+            expr = expr.model_copy(update={"column": (Column(),)})
+        columns, mask = self.compile_clauses(expr, applying=True)
+        #
+        if mask is None:
+            return _SelectEvaluator.project(columns)
         if not columns:
             return mask
         #
@@ -881,10 +901,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def _as_select(self, expr: Expr) -> Select:
         """Extract the select expression from a general expression.
 
-        A plan carrying a relational join is refused here, so ``select_masks``,
-        ``on_sampleid``, and ``on_region`` -- which compile clauses piecemeal rather than
-        the whole plan --
-        never run one.
+        A plan carrying a relational join is refused here, so every selection form and
+        the ``on_sampleid`` and ``on_region`` restrictions, which read the plan's clauses
+        rather than lowering the whole tree, never run one.
         """
         selectable = expr if isinstance(expr, Select) else Select.model_validate(expr)
         self._compiler.refuse_join(selectable)
@@ -950,15 +969,13 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         )
 
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
-        """Compile and execute the where mask clauses of a select expression."""
-        selectable = self._as_select(expr)
-        if selectable.where is None:
-            return None
-        column = tuple(self.compile(column) for column in selectable.column)
-        #
-        mask = self.compile(selectable.where)
-        _SelectEvaluator.validate_mask_query(selectable, column, mask)
-        return mask(self.data)
+        """Return the filter's mask in the shape it was read in, or ``None`` without one.
+
+        The mask stands alone, so it may be ragged or span both axes whatever the plan
+        projects; only applying it to a projection constrains its shape.
+        """
+        _, mask = self._compiler.compile_clauses(self._as_select(expr))
+        return None if mask is None else mask(self.data)
 
     def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the data ``plan`` projects, restricted by the masks.
@@ -996,9 +1013,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
                 holds no single boolean per row.
         """
         selectable = self._as_select(expr)
-        mask = self.select_masks(selectable)
+        _, mask = self._compiler.compile_clauses(selectable)
         subset = self.data
         if mask is not None:
+            mask = mask(self.data)
             if mask.ndim != 1:
                 form = "ragged" if isinstance(mask, ak.Array) else f"{mask.ndim}-D"
                 raise QueryMaskShapeError(self.axis, form)
