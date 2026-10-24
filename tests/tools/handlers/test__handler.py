@@ -2,15 +2,17 @@
 
 import dask
 import dask.dataframe as dd
+import numpy as np
+import pandas as pd
 import pytest
 from anndata import AnnData
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
+from spatialdata.models import Labels2DModel, PointsModel, TableModel
 from spatialdata.transformations import Scale, get_transformation, set_transformation
-from xarray import DataArray
+from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import QueryReturnFormError
-from sidus.testing import refuse_compute
+from sidus.testing import PointsConfig, SpatialDataConfig, create_sdata, refuse_compute
 from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.elements._resolver import (
     _elements_from_requests,
@@ -20,6 +22,15 @@ from sidus.tools.elements._resolver import (
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.utils._spatial import BBox
+
+
+def _labels_raster(scale_factors: list[int] | None = None) -> DataArray | DataTree:
+    """An 8x8 labels raster holding ids 1, 2, and 3 in three of its corners."""
+    raster = np.zeros((8, 8), dtype=np.int32)
+    raster[0:2, 0:2] = 1
+    raster[0:2, 6:8] = 2
+    raster[6:8, 6:8] = 3
+    return Labels2DModel.parse(raster, dims=("y", "x"), scale_factors=scale_factors)
 
 
 class TestElementHandler:
@@ -227,13 +238,8 @@ class TestElementHandlerQuery:
     """Tests for `ElementHandler.query` dispatch and its `SpatialData` form."""
 
     def test_returns_each_elements_result_keyed_in_element_order(self, sdata_image):
-        """Every resolved element maps to its kind's result, in element order, lazily.
-
-        The bbox spares the points extent its compute, leaving only the query to run.
-        """
-        handler = ElementHandler.from_inputs(
-            sdata_image, "test", column="total_counts", bbox=(0, 64, 0, 128)
-        )
+        """Every resolved element maps to its kind's result, in element order, lazily."""
+        handler = ElementHandler.from_inputs(sdata_image, "test", column="total_counts")
         #
         with dask.config.set(scheduler=refuse_compute):
             out = handler.query()
@@ -259,17 +265,6 @@ class TestElementHandlerQuery:
         assert list(handler.query("test_rna")) == [5, 10, 15, 20]
         with pytest.raises(ValueError, match="Could not find any matching elements"):
             handler.query("dummy_shapes")
-
-    def test_as_mask_returns_the_table_mask_and_leaves_other_kinds(self, sdata_image):
-        """``as_mask`` reshapes table results only."""
-        handler = ElementHandler.from_inputs(
-            sdata_image, "test", where={"total_counts": [5, 10]}
-        )
-        #
-        out = handler.query(as_mask=True)
-        #
-        assert out["test_rna"].tolist() == [True, True, False, False]
-        assert out["test_shapes"]["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
 
     def test_as_sdata_keeps_transforms_attrs_and_subset_tables(self, sdata_image):
         """The `SpatialData` form holds every result with its spatial metadata intact."""
@@ -334,9 +329,105 @@ class TestElementHandlerQuery:
         source_attrs = sdata_image["test_rna"].uns["spatialdata_attrs"]
         assert table.uns["spatialdata_attrs"] == source_attrs
 
-    def test_as_sdata_with_as_mask_raises(self, sdata_image):
-        """Both return forms together raise a `QueryReturnFormError` naming the flags."""
-        handler = ElementHandler.from_inputs(sdata_image, "test")
+    def test_as_sdata_restores_a_points_named_index_lazily(self):
+        """A points frame gets its named source index back per partition, lazily."""
+        sdata = create_sdata(
+            SpatialDataConfig(points_config=PointsConfig(count=12, npartitions=3))
+        )
+        named = sdata["test_points"].map_partitions(pd.DataFrame.rename_axis, "point_id")
+        sdata["test_points"] = PointsModel.parse(
+            named, feature_key="genes", instance_key="instance_id"
+        )
+        handler = ElementHandler.from_inputs(sdata, "test", element_type="points")
         #
-        with pytest.raises(QueryReturnFormError, match="'as_sdata' and 'as_mask' cannot both"):
-            handler.query(as_sdata=True, as_mask=True)
+        with dask.config.set(scheduler=refuse_compute):
+            out = handler.query("test_points", as_sdata=True)
+        #
+        points = out["test_points"]
+        assert points.index.name == "point_id"
+        assert points.npartitions == 3
+        assert not points.known_divisions
+        assert "point_id" not in points.columns
+        assert points.index.compute().tolist() == list(range(12))
+
+    @pytest.mark.parametrize(
+        ("labels", "bbox", "expected"),
+        [
+            (_labels_raster(), (0, 4, 0, 4), [1]),
+            (_labels_raster(scale_factors=[2]), (0, 4, 0, 4), [1]),
+            (_labels_raster(), None, [1, 2, 3]),
+        ],
+        ids=["cropped", "cropped-multiscale", "uncropped"],
+    )
+    def test_as_sdata_limits_a_table_to_the_ids_of_its_cropped_labels(
+        self, labels, bbox, expected
+    ):
+        """A box that crops labels drops the rows of the ids outside the crop."""
+        sdata = create_sdata(SpatialDataConfig())
+        sdata.labels["test_labels"] = labels
+        obs = pd.DataFrame(
+            {
+                "cell": [1, 2, 3],
+                "region": pd.Categorical(["test_labels"] * 3),
+                "sampleid": "test",
+            },
+            index=["0", "1", "2"],
+        )
+        sdata.tables["test_labels_table"] = TableModel.parse(
+            AnnData(obs=obs), region="test_labels", region_key="region", instance_key="cell"
+        )
+        handler = ElementHandler.from_inputs(
+            sdata, "test", labels="labels", tables="labels_table", bbox=bbox
+        )
+        #
+        out = handler.query(as_sdata=True)
+        #
+        assert out["test_labels_table"].obs["cell"].tolist() == expected
+
+    def test_as_sdata_without_clauses_or_box_leaves_the_points_lazy(self):
+        """An element with no clauses and no box keeps its table whole, computing nothing."""
+        sdata = create_sdata(
+            SpatialDataConfig(points_config=PointsConfig(npartitions=3), points_table=True)
+        )
+        handler = ElementHandler.from_inputs(sdata, "test")
+        #
+        with dask.config.set(scheduler=refuse_compute):
+            out = handler.query(as_sdata=True)
+        #
+        assert isinstance(out["test_points"], dd.DataFrame)
+        assert out["test_points"].npartitions == 3
+        assert out["test_points_table"].obs["instance_id"].tolist() == [0, 1, 2, 3]
+
+    @pytest.mark.parametrize(
+        "restriction",
+        [{"where": {"status": "kept"}}, {"bbox": (0, 2, 0, 2)}],
+        ids=["filter", "bbox"],
+    )
+    def test_as_sdata_restricts_a_table_through_points_computing_only_the_key(
+        self, mocker, restriction
+    ):
+        """A points frame restricting its table computes its key column and nothing else."""
+        sdata = create_sdata(SpatialDataConfig(points_table=True))
+        frame = pd.DataFrame(
+            {
+                "x": [0.5, 1.5, 5.0, 6.0],
+                "y": [0.5, 1.5, 5.0, 6.0],
+                "instance_id": [0, 1, 2, 3],
+                "status": ["kept", "kept", "dropped", "dropped"],
+            }
+        )
+        sdata["test_points"] = PointsModel.parse(
+            dd.from_pandas(frame, npartitions=2), instance_key="instance_id"
+        )
+        handler = ElementHandler.from_inputs(
+            sdata, "test", points="points", tables="points_table", **restriction
+        )
+        series_spy = mocker.spy(dd.Series, "compute")
+        frame_spy = mocker.spy(dd.DataFrame, "compute")
+        #
+        out = handler.query(as_sdata=True)
+        #
+        assert series_spy.call_count == 1
+        assert series_spy.call_args.args[0].name == "instance_id"
+        assert frame_spy.call_count == 0
+        assert out["test_points_table"].obs["instance_id"].tolist() == [0, 1]

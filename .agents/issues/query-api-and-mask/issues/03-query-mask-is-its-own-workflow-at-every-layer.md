@@ -27,26 +27,26 @@ names instead of `Any` or a repeated inline union.
 
 ## Acceptance criteria
 
-- [ ] `sidus.tools.query_mask` exists in the query-API module with the signature
+- [x] `sidus.tools.query_mask` exists in the query-API module with the signature
       `(data, sampleid=None, *, tables=None, where=None, select=None, axis="obs",
       **kwargs)`, is exported from `sidus.tools`, and is pinned for one table, `axis="var"`,
       a built plan, and the raises for zero and several resolved tables.
-- [ ] `ElementHandler.query_mask(element_id=None, *, axis="obs")` and
+- [x] `ElementHandler.query_mask(element_id=None, *, axis="obs")` and
       `TablesHandler.query_mask(element_id=None, sampleid=None, where=None, axis="obs",
       **kwargs)` exist with the contracts above and are pinned at their seams, including
       the dict forms and the non-table raise.
-- [ ] `as_mask` is removed from the three `query` methods and their docstrings; the
+- [x] `as_mask` is removed from the three `query` methods and their docstrings; the
       shared "how each element kind is queried" substitution drops the mask wording.
-- [ ] The return-form error class is removed from the exceptions package and its
+- [x] The return-form error class is removed from the exceptions package and its
       exports; `QueryMaskError` keeps its one-table message and gains a message for a
       non-table element or no resolved table, following the exceptions conventions.
-- [ ] The former `as_mask` tests move to the new seams; the former return-form raise
+- [x] The former `as_mask` tests move to the new seams; the former return-form raise
       tests are deleted. The selecting-data notebook is not touched.
-- [ ] The shared types module defines a result type naming one element's query result
+- [x] The shared types module defines a result type naming one element's query result
       (raster, tree, frame, lazy frame, array, series, data frame, ragged array, table,
       or none) and a mask type (array, series, ragged array, or none); `query`,
       `query_mask`, `ElementHandler.query`, `ElementHandler.query_mask`,
       `TablesHandler.query`, and `TablesHandler.query_mask` use them, and no `Any`
       return remains on those signatures.
-- [ ] Targeted pytest on the query-API, element handler, tables handler, and exceptions
+- [x] Targeted pytest on the query-API, element handler, tables handler, and exceptions
       tests passes; ruff check and format pass on every touched file.

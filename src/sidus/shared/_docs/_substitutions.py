@@ -98,8 +98,7 @@ SUB_QUERY_ELEMENT_KINDS = """
   ``where``, see :meth:`~.ShapesHandler.query`.
 - Points: the lazy frame annotated the same way, see :meth:`~.PointsHandler.query`.
 - Tables: the projected values aligned to ``axis``; with nothing projected, the table's
-  ``X`` matrix restricted to the rows ``where`` keeps; with ``as_mask``, the boolean mask
-  of those rows. See :meth:`~.TablesHandler.query`.
+  ``X`` matrix restricted to the rows ``where`` keeps. See :meth:`~.TablesHandler.query`.
 """
 # fmt: off
 PARAM_SUBSTITUTIONS = {
@@ -179,8 +178,8 @@ PARAM_SUBSTITUTIONS = {
     "column": (
         "column: The values the query projects. Accepts a field name, a mapping that "
         "locates the field (for example by ``table_key`` or ``layer_name``), a list of "
-        "those forms, or a built column expression such as :func:`~.query_dsl.col`, "
-        ":func:`~.query_dsl.agg`, or :func:`~.query_dsl.alias`. Fields resolve against "
+        "those forms, or a built column expression such as :func:`~sidus.tools.col`, "
+        ":func:`~sidus.tools.agg`, or :func:`~sidus.tools.alias`. Fields resolve against "
         "the element and the table annotating it."
     ),
     "var_column": (
@@ -193,7 +192,7 @@ PARAM_SUBSTITUTIONS = {
         "mapping of fields to the values they must match, a mapping keyed by ``and``, "
         "``or``, or ``not`` that combines its contents, a list of those forms (a row is "
         "kept when any item matches), or a built predicate such as "
-        ":func:`~.query_dsl.where` or :func:`~.query_dsl.and_`."
+        ":func:`~sidus.tools.where` or :func:`~sidus.tools.and_`."
     ),
     "groupby": (
         "groupby: The fields that group rows before an aggregated column is reduced. "
@@ -207,11 +206,11 @@ PARAM_SUBSTITUTIONS = {
     ),
     "join": (
         "join: An explicit join between a spatial element and its annotating table, as a "
-        "mapping of join fields or a built :func:`~.query_dsl.join`. Fields left unset are "
+        "mapping of join fields or a built :func:`~sidus.tools.join`. Fields left unset are "
         "completed from the element's annotation. Exclusive with ``how``."
     ),
     "select": (
-        "select: A built plan from :func:`~.query_dsl.select`. Given alone it is the "
+        "select: A built plan from :func:`~sidus.tools.select`. Given alone it is the "
         "whole query; given with ``column``, ``where``, ``groupby``, ``how``, or ``join`` "
         "its clauses come first and the keyword clauses merge after them."
     ),

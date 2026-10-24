@@ -28,10 +28,10 @@ from sidus.plotting._spatial._shapes_styles import (
     SpatialObjectStyle,
     SpotsGeomStyle,
 )
+from sidus.tools import alias, col
+from sidus.tools import where as dsl_where
 from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query_dsl import alias, col
-from sidus.tools.query_dsl import where as dsl_where
 
 
 class TestSpatialObjectStyle:
@@ -55,9 +55,6 @@ class TestSpatialObjectStyle:
         """Without elements the sample ids name the plot."""
         assert SpatialObjectStyle().plot_title([], samples=["pt15"]) == "Sample ID: ['pt15']"
 
-    @pytest.mark.xfail(
-        strict=True, reason="a where-only element emits an empty 'color by' segment"
-    )
     def test_omits_the_colour_segment_when_only_a_filter_is_set(self):
         """A where-only element names its aliased filter once and no colour column."""
         element = ShapesElement(

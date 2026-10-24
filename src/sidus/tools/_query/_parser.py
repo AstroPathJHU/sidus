@@ -13,7 +13,7 @@ already-built node passes through as-is.
 a plan's raw clause inputs and assembles the :class:`~.Select` they
 describe, and :meth:`~._ParseQueryInput.merge` combines two assembled plans
 additively, which is how a prebuilt plan joins the clause keywords given beside
-it. :mod:`~.query_dsl` builds the same nodes programmatically, for callers
+it. :mod:`~sidus.tools._query._dsl` builds the same nodes programmatically, for callers
 that already have a tree to construct rather than grammar to read.
 """
 
@@ -41,13 +41,12 @@ from sidus.utils._utils import _is_seq
 class _ParseQueryInput:
     """A namespace of classmethods that parse raw grammar into a :class:`~.Select` plan.
 
-    Never instantiated or subclassed :mod:`~._query._query` or :mod:`~.query_dsl` call
+    Never instantiated or subclassed :mod:`~._query._query` or :mod:`~sidus.tools._query._dsl` call
     its classmethods directly, :meth:`~._ParseQueryInput.parse_inputs` above
     all, to turn the loose shapes users write (strings, mappings, sequences)
     into the clauses a :class:`~.Select` accepts.
     """
 
-    NESTED_SELECT_ERROR: ClassVar[str] = "any expression except a select or query clause"
     NESTED_SEQUENCE_ERROR: ClassVar[str] = (
         "A nested sequence is not allowed in a '%s' clause. "
         "Only 'where' clauses can contain nested sequences which are OR'd together."
@@ -101,7 +100,7 @@ class _ParseQueryInput:
             otherwise ``obj`` itself.
         """
         if isinstance(obj, Select):
-            raise SidusTypeError(clause, cls.NESTED_SELECT_ERROR, obj)
+            return getattr(obj, clause.value)
         return obj
 
     @classmethod

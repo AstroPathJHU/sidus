@@ -1,45 +1,18 @@
-"""Build queries and run them on spatial data.
+"""Factories that build the query expression IR programmatically.
 
-The lowercase factories :func:`~.query_dsl.col`, :func:`~.query_dsl.where`,
-:func:`~.query_dsl.and_`, :func:`~.query_dsl.or_`, :func:`~.query_dsl.not_`,
-:func:`~.query_dsl.logical`, :func:`~.query_dsl.alias`, :func:`~.query_dsl.agg`, and
-:func:`~.query_dsl.join` each build one query node. :func:`~.query_dsl.select` combines
-clauses into a reusable plan, and :func:`~.query_dsl.query` executes a query against a
-:class:`~spatialdata.SpatialData` or a bare element and returns the selected data.
+The lowercase factories :func:`~sidus.tools.col`, :func:`~sidus.tools.where`,
+:func:`~sidus.tools.and_`, :func:`~sidus.tools.or_`, :func:`~sidus.tools.not_`,
+:func:`~sidus.tools.logical`, :func:`~sidus.tools.alias`, :func:`~sidus.tools.agg`, and
+:func:`~sidus.tools.join` each build one query node. :func:`~sidus.tools.select` combines
+clauses into a reusable plan for :func:`~sidus.tools.query` to execute.
 
-Every clause is written either as raw grammar -- strings, mappings, lists -- or as built
-nodes, never a mix of the two in one entry. A built node combined with field inputs, a
-built node nested inside a mapping, or a built aggregation given another reduction
-raises. A built projection passed alone is used as given, and a built column may be
-wrapped by a requested reduction.
-
-Examples:
-    .. code-block:: python
-
-        from sidus.tools import query
-        from sidus.tools.query_dsl import select, where
-
-        plan = select(column="leiden", where=where("total_counts", 10, ">"))
-        query(sdata, "pt15", tables="rna", query=plan)
-        query(sdata, "pt15", shapes="spots", query=plan)
+The factories are re-exported from :mod:`sidus.tools`; :mod:`~sidus.tools.query_api`
+states how built nodes and raw grammar combine.
 """
 
-import warnings
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal
+from typing import Any
 
-import dask.dataframe as dd
-from anndata import AnnData
-from geopandas import GeoDataFrame
-from spatialdata import SpatialData
-from xarray import DataArray, DataTree
-
-from sidus.logging._log_constants import WARN
-from sidus.logging.exceptions import QueryMaskError
-from sidus.logging.warnings import sidus_warning
-from sidus.shared._constants import AnnDataCONST
-from sidus.shared._docs import _docstring
-from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools._query._expr import (
     Agg,
     Alias,
@@ -55,8 +28,6 @@ from sidus.tools._query._expr import (
 )
 from sidus.tools._query._parser import _ParseQueryInput
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
-from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers._handler import ElementHandler
 
 
 def col(
@@ -359,149 +330,3 @@ def select(
         join=join,
         how=how,
     )
-
-
-@_docstring.interpd
-# pylint: disable-next=too-many-arguments, too-many-locals
-def query(  # noqa: PLR0913
-    data: SpatialData | ElementType,
-    sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
-    *,
-    images: str | list | Mapping[str, Any] | DataArray | DataTree | None = None,
-    labels: str | list | Mapping[str, Any] | DataArray | DataTree | None = None,
-    shapes: str | list | Mapping[str, Any] | GeoDataFrame | None = None,
-    points: str | list | Mapping[str, Any] | dd.DataFrame | None = None,
-    tables: str | list | Mapping[str, Any] | AnnData | None = None,
-    element_type: str | Sequence[str] | None = None,
-    column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = None,
-    where: (  # pylint: disable=redefined-outer-name
-        str | Predicate | Mapping[str, Any] | list | tuple | None
-    ) = None,
-    groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
-    how: str | JoinType | None = None,
-    join: Join | Mapping[str, Any] | None = None,  # pylint: disable=redefined-outer-name
-    select: Select | None = None,  # pylint: disable=redefined-outer-name
-    coordinate_system: str | None = None,
-    bbox: BBoxInputType | None = None,
-    scale: str | int | None = None,
-    axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-    as_mask: bool = False,
-    as_sdata: bool = False,
-    **kwargs,
-) -> Any:
-    """Run a query and return the selected data.
-
-    The elements to query are selected the same way as across the package, by
-    ``sampleid`` and the element arguments. Naming one or more element kinds, such as
-    ``tables="rna"``, queries only those kinds; ``element_type`` restricts the kinds
-    without naming an element. Each element is queried by its kind:
-    %{query_element_kinds}s
-    The clauses are written as raw grammar or as nodes built with the factories in
-    :mod:`~sidus.tools.query_dsl`, see the module notes for how the two forms combine.
-
-    Args:
-        %{data}s
-        %{sampleid}s
-        %{images}s
-        %{labels}s
-        %{shapes}s
-        %{points}s
-        %{tables}s
-        %{element_type}s
-        %{column}s
-        %{where}s
-        %{groupby}s
-        %{how}s
-        %{join}s
-        %{select}s
-        %{coordinate_system}s
-        %{bbox}s
-        scale: The scale level read from a multiscale image or label element.
-        axis: The table axis a table result aligns to, ``"obs"`` for observations or
-            ``"var"`` for features.
-        as_mask: Whether a table returns the boolean mask of the rows its filter
-            keeps. Other kinds are unaffected.
-        as_sdata: Whether to return a :class:`~spatialdata.SpatialData` even when one
-            element is selected.
-        **kwargs: Further element properties applied to the selected elements, such as
-            ``channels``.
-
-    Returns:
-        The selected element's result when one element is selected. When several are
-        selected, or with ``as_sdata``, a :class:`~spatialdata.SpatialData` holding each
-        element's result under its element id: shapes keep their instance index and
-        transformations, points keep their attributes, and each table is a copy subset
-        to the rows its filter keeps, narrowed to the projected fields. A table whose
-        annotated shapes or points are also selected holds only the rows of the
-        instances that remain in them.
-
-    Raises:
-        QueryMaskError: If ``as_mask`` is set and several elements are selected,
-            or ``as_mask`` is combined with ``as_sdata``.
-
-    Warns:
-        UserWarning: When several elements are selected and ``as_sdata`` is not set.
-
-    %{sample_elements_support}s
-
-    Examples:
-        .. code-block:: python
-
-            from sidus.tools import query
-            from sidus.tools.query_dsl import col, select, where
-
-            labels = query(sdata, "pt15", tables="rna", column="leiden")
-            mask = query(sdata, "pt15", tables="rna", where={"leiden": "0"}, as_mask=True)
-            spots = query(sdata, "pt15", shapes="spots", column="leiden", how="left")
-            plan = select(column=col("leiden"), where=where("leiden", ["0", "1"]))
-            spots = query(sdata, "pt15", shapes="spots", query=plan)
-            sample = query(sdata, "pt15", where={"leiden": "0"}, as_sdata=True)
-    """
-    if element_type is None:
-        selectors = {
-            DataElementType.IMAGES: images,
-            DataElementType.LABELS: labels,
-            DataElementType.SHAPES: shapes,
-            DataElementType.POINTS: points,
-            DataElementType.TABLES: tables,
-        }
-        element_type = [kind for kind, selector in selectors.items() if selector is not None]
-    #
-    handler = ElementHandler.from_inputs(
-        data,
-        sampleid,
-        images=images,
-        labels=labels,
-        shapes=shapes,
-        points=points,
-        tables=tables,
-        element_type=element_type or None,
-        column=column,
-        where=where,
-        groupby=groupby,
-        how=how,
-        join=join,
-        select=select,
-        coordinate_system=coordinate_system,
-        bbox=bbox,
-        scale=scale,
-        **kwargs,
-    )
-    #
-    element_ids = handler.element_ids
-    if as_mask and len(element_ids) > 1:
-        raise QueryMaskError(
-            QueryMaskError.MASK_NEEDS_ONE_TABLE, len(element_ids), element_ids
-        )
-    if len(element_ids) == 1 and not as_sdata:
-        return handler.query(element_ids[0], axis=axis, as_mask=as_mask)
-    #
-    out = handler.query(axis=axis, as_mask=as_mask, as_sdata=True)
-    if not as_sdata:
-        with sidus_warning():
-            warnings.warn(
-                WARN.QUERY_MULTIPLE_ELEMENTS % (len(element_ids), element_ids),
-                UserWarning,
-                stacklevel=2,
-            )
-    return out

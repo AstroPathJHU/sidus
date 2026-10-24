@@ -8,12 +8,12 @@ import pandas as pd
 import pytest
 from scipy.sparse import csc_array, csc_matrix, csr_array, csr_matrix, issparse
 
-from sidus.logging.exceptions import CompileError, CompileLookUpError
+from sidus.logging.exceptions import CompileError, CompileLookUpError, QueryMaskShapeError
+from sidus.tools._query import agg, alias, and_, col, not_, or_, select, where
 from sidus.tools._query._expr import Agg, Column, Join, Select
 from sidus.tools._query._types import AggregateOperator
 from sidus.tools._query.backends import _anndata as backend
 from sidus.tools._query.backends._anndata import AnnDataEngine
-from sidus.tools.query_dsl import agg, alias, and_, col, not_, or_, select, where
 
 
 class TestGetQueryKeys:
@@ -871,6 +871,91 @@ class TestSelectEvaluation:
             AnnDataEngine(adata).compile(select(column="score", where=spanning))
 
 
+NARROWED = ["score", "cell_id", "regions", "sampleid"]
+"""The obs columns left by projecting ``score``: it and the region, instance, and sample keys."""
+
+
+class TestTableSelection:
+    """``select_table`` copies the table subset by the filter and narrowed by projection."""
+
+    @pytest.mark.parametrize(
+        ("axis", "predicate", "obs_names", "var_names"),
+        [
+            pytest.param(
+                "obs", {"group": "A"}, ["obs1", "obs3"], ["var1", "var2", "var3"], id="obs"
+            ),
+            pytest.param(
+                "var",
+                {"feature_type": "protein"},
+                ["obs1", "obs2", "obs3", "obs4"],
+                ["var2"],
+                id="var",
+            ),
+        ],
+    )
+    def test_the_rows_the_filter_keeps_are_kept_on_the_engine_axis_only(
+        self, adata, axis, predicate, obs_names, var_names
+    ):
+        """The filter subsets its axis; the other axis and every obs column are kept."""
+        out = AnnDataEngine(adata, axis=axis).select_table(select(where=predicate))
+        assert list(out.obs_names) == obs_names
+        assert list(out.var_names) == var_names
+        assert list(out.obs.columns) == list(adata.obs.columns)
+
+    @pytest.mark.parametrize(
+        ("column", "var_names", "obs_columns"),
+        [
+            pytest.param(["var3", "var1"], ["var1", "var3"], None, id="var-features"),
+            pytest.param(["score"], ["var1", "var2", "var3"], NARROWED, id="obs-columns"),
+            pytest.param(["var2", "score"], ["var2"], NARROWED, id="both"),
+        ],
+    )
+    def test_each_axis_narrows_to_its_projected_fields_and_keeps_the_keys_and_uns(
+        self, adata, column, var_names, obs_columns
+    ):
+        """Projected var features narrow ``var``; projected obs columns narrow ``obs``.
+
+        An axis with nothing projected on it is kept whole, the region, instance, and
+        sampleid key columns and ``uns`` are always kept, and the projection never
+        reorders what it keeps.
+        """
+        out = AnnDataEngine(adata).select_table(select(column=column))
+        expected_obs = list(adata.obs.columns) if obs_columns is None else obs_columns
+        assert list(out.obs_names) == ["obs1", "obs2", "obs3", "obs4"]
+        assert list(out.var_names) == var_names
+        assert list(out.obs.columns) == expected_obs
+        assert out.uns["spatialdata_attrs"] == adata.uns["spatialdata_attrs"]
+        assert out.uns["sidus_attrs"] == adata.uns["sidus_attrs"]
+
+    def test_the_whole_table_is_copied_when_nothing_is_filtered_or_projected(self, adata):
+        """No filter and no projection return an independent copy of the whole table."""
+        out = AnnDataEngine(adata).select_table(Select())
+        out.obs["score"] = 0
+        assert out.shape == adata.shape
+        assert not out.is_view
+        np.testing.assert_array_equal(out.X, adata.X)
+        assert adata.obs["score"].tolist() == [1, 2, 3, 4]
+
+    @pytest.mark.parametrize(
+        ("predicate", "form"),
+        [
+            pytest.param(
+                {"field": "awk:a", "value": 5, "operator": "eq"}, "ragged", id="ragged"
+            ),
+            pytest.param({"layer_name": "X", "operator": "gt", "value": 5}, "2-D", id="2-D"),
+        ],
+    )
+    def test_the_selection_is_refused_when_the_mask_holds_no_single_boolean_per_row(
+        self, adata_awkward, predicate, form
+    ):
+        """A ragged or whole-layer filter cannot select rows of the table."""
+        with pytest.raises(
+            QueryMaskShapeError,
+            match=f"needs one boolean per row, but the filter produced a {form}",
+        ):
+            AnnDataEngine(adata_awkward).select_table(select(where=predicate))
+
+
 class TestCompileOnceExecuteMany:
     """The artifact is reusable, which is the point of compiling."""
 
@@ -913,21 +998,22 @@ class TestSampleRestriction:
         assert unfiltered.where == where("sampleid", "test")
 
     @pytest.mark.parametrize(
-        ("drop", "sampleid", "plan_where"),
+        ("drop", "sampleid", "plan_where", "axis"),
         [
-            pytest.param([], None, None, id="no-sample"),
-            pytest.param([], "absent", None, id="sample-not-carried"),
-            pytest.param(["sampleid"], "test", None, id="no-sample-column"),
-            pytest.param([], "test", {"sampleid": "other"}, id="sample-filtered"),
+            pytest.param([], None, None, "obs", id="no-sample"),
+            pytest.param([], "absent", None, "obs", id="sample-not-carried"),
+            pytest.param(["sampleid"], "test", None, "obs", id="no-sample-column"),
+            pytest.param([], "test", {"sampleid": "other"}, "obs", id="sample-filtered"),
+            pytest.param([], "test", None, "var", id="var-axis"),
         ],
     )
     def test_the_plan_is_returned_unchanged_when_the_restriction_stands_down(
-        self, adata, drop, sampleid, plan_where
+        self, adata, drop, sampleid, plan_where, axis
     ):
-        """No sample, one not carried, no sample column, or a user's own sample filter leaves it."""
+        """No sample, one not carried, no sample column, a sample filter, or ``var`` leave it."""
         adata.obs = adata.obs.drop(columns=drop)
         plan = select(column="score", where=plan_where)
-        assert AnnDataEngine(adata).on_sampleid(plan, sampleid) == plan
+        assert AnnDataEngine(adata, axis=axis).on_sampleid(plan, sampleid) == plan
 
 
 class TestRegionRestriction:
@@ -970,7 +1056,15 @@ class TestEngineRefusesJoinedPlans:
 
     @pytest.mark.parametrize(
         "name",
-        ["execute", "select_data", "select_masks", "on_sampleid", "on_region", "compile"],
+        [
+            "execute",
+            "select_data",
+            "select_masks",
+            "select_table",
+            "on_sampleid",
+            "on_region",
+            "compile",
+        ],
     )
     def test_every_entry_point_refuses_the_plan_when_it_carries_a_join(self, adata, name):
         """Joins are resolved above the engines; whether the join is bound is immaterial."""

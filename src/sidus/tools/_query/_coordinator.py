@@ -75,7 +75,7 @@ class QueryCoordinator:
 
     Examples:
         >>> import anndata as ad
-        >>> from sidus.tools.query_dsl import col, join, select
+        >>> from sidus.tools._query import col, join, select
         >>> from sidus.tools._query.backends._anndata import AnnDataEngine
         >>> from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
         >>> frame = pd.DataFrame({"cell_id": ["c1", "c2", "c3"], "x": [0.0, 1.0, 2.0]})

@@ -209,7 +209,7 @@ class SpatialObjectStyle(SpatialStyleBase):
             #
             ganno_label = _get_std_title(element.element_id)
             #
-            if column is not None:
+            if column:
                 column_label = _get_std_title(", ".join(map(str, column)))
                 ganno_label += f" -\n color by: {column_label}"
             #

@@ -49,8 +49,8 @@ from sidus.testing import (
     create_polygons,
     scaled_cs,
 )
+from sidus.tools import where
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.query_dsl import where
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 

@@ -11,7 +11,7 @@ from sidus.testing import (
     create_points,
     create_polygons,
 )
-from sidus.tools.query_dsl import col, join
+from sidus.tools._query import col, join
 
 
 @pytest.fixture

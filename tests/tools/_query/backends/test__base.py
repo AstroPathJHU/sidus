@@ -4,10 +4,10 @@ import inspect
 
 import pytest
 
+from sidus.tools._query import col
 from sidus.tools._query.backends._anndata import AnnDataEngine
 from sidus.tools._query.backends._base import QueryEngine, SupportsMerge
 from sidus.tools._query.backends._spatial_frame import SpatialFrameCompiler, SpatialFrameEngine
-from sidus.tools.query_dsl import col
 
 
 class TestQueryEngineSeam:

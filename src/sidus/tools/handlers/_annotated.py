@@ -29,11 +29,27 @@ from sidus.utils._spatial import BBox, bbox_from_points_model, bbox_from_shapes_
 class AnnotatedHandler(DataHandlerBase):
     """Handle the shapes when needed, mainly used by plotting methods."""
 
+    BBOX_FUNCS: ClassVar[dict[DataElementType, callable]] = {
+        DataElementType.SHAPES: bbox_from_shapes_model,
+        DataElementType.POINTS: bbox_from_points_model,
+    }
+
     def _reset_index(self, anno: GeoDataFrame | dd.DataFrame) -> GeoDataFrame | dd.DataFrame:
         """Reset the index if the index name is not in the columns."""
         if anno.index.name and anno.index.name not in anno.columns:
             return anno.reset_index(drop=False)
         return anno
+
+    def _set_default_bounds(self, element_id: str | None = None) -> None:
+        #
+        if element_id is None:
+            self._set_spatial_extent()
+            return
+        bbox = transform_bbox(
+            self.BBOX_FUNCS.get(self.element_type)(self.get_element(element_id=element_id)),
+            self.get_transformation(element_id),
+        )
+        self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
 
     def _filter_by_bb(
         self,
@@ -43,10 +59,7 @@ class AnnotatedHandler(DataHandlerBase):
         scope: UpdateScope | str | None = None,
     ) -> GeoDataFrame | dd.DataFrame:
         """Filter the annotation by the bounding box."""
-        _ = self.get_transformed_bbox(
-            element_id, bbox=bbox, scope=scope, element_object=element_object
-        )
-        return element_object
+        raise NotImplementedError
 
     def _annotated_frame(
         self,
@@ -60,7 +73,9 @@ class AnnotatedHandler(DataHandlerBase):
 
         Args:
             element_id: The element to read.
-            bbox: The bounding box to clip to, in the element's coordinate system.
+            bbox: The bounding box to clip to, in the element's coordinate system. When
+                omitted, the box configured at element or context scope is used; with
+                none, the frame is read whole.
             scope: The scope the bounding box is read from.
 
         Returns:
@@ -69,7 +84,10 @@ class AnnotatedHandler(DataHandlerBase):
         frame: GeoDataFrame | dd.DataFrame = self.get_element(element_id)
         element = self.get_element(element_id=element_id, as_object=False)
         #
-        frame = self._filter_by_bb(frame, element.element_id, bbox, scope)
+        bbox = self.get_bbox(element.element_id, bbox, scope or UpdateScope.BOTH)
+        if bbox:
+            frame = self._filter_by_bb(frame, element.element_id, bbox, scope)
+        #
         table_name = _validate_table_name_consistency(element.query)
         table_engine = (
             None if table_name is None else AnnDataEngine(self.sdata.tables[table_name])
@@ -85,10 +103,11 @@ class AnnotatedHandler(DataHandlerBase):
     ) -> GeoDataFrame | dd.DataFrame | dict[str, GeoDataFrame | dd.DataFrame]:
         """Select the elements' frames, annotated from their tables by their queries.
 
-        Each frame is clipped to the element's bounds and filtered by the element's
-        query. When the query projects table labels, the frame is joined to the table on
-        the resolved binding: ``inner`` keeps the rows with an annotation and ``left``
-        keeps every row, with unmatched labels missing. A table annotating several
+        Each frame is clipped to the bounding box configured at element or context
+        scope, or read whole when none is, and filtered by the element's query. When
+        the query projects table labels, the frame is joined to the table on the
+        resolved binding: ``inner`` keeps the rows with an annotation and ``left`` keeps
+        every row, with unmatched labels missing. A table annotating several
         samples or regions contributes only the rows of the element's own sample and
         region, unless the query already filters that column. A filter through a ragged
         table field needs an explicit ``any`` or ``all`` reduction; the table engine
@@ -112,35 +131,22 @@ class AnnotatedHandler(DataHandlerBase):
             QueryCoordinationError: If the table holds several rows per binding value, or
                 the query breaks the join contract.
         """
-        if element_id is not None:
-            return self._annotated_frame(element_id)
         #
-        elements = self.get_elements(as_objects=False)
-        return {
-            element.element_id: self._annotated_frame(element.element_id)
-            for element in sorted(
-                elements, key=lambda item: len(self.sdata[item.element_id].index)
-            )
-        }
+        if element_id is None:
+            return {
+                element.element_id: self._annotated_frame(element.element_id)
+                for element in sorted(
+                    self.get_elements(as_objects=False),
+                    key=lambda item: len(self.sdata[item.element_id].index),
+                )
+            }
+        return self._annotated_frame(element_id)
 
 
 class ShapesHandler(AnnotatedHandler):
     """Handle the shapes when needed, mainly used by plotting methods."""
 
     element_type = DataElementType.SHAPES
-
-    def _set_default_bounds(self, element_id: str | None = None) -> None:
-        #
-        if element_id is None:
-            self._set_spatial_extent()
-            return
-        #
-        element: GeoDataFrame = self.get_element(element_id=element_id)
-        bbox = bbox_from_shapes_model(element)
-        transforms = self.get_transformation(element_id, element_object=element)
-        #
-        bbox = transform_bbox(bbox, transforms)
-        self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
 
     def _filter_by_bb(
         self,
@@ -163,23 +169,6 @@ class PointsHandler(AnnotatedHandler):
     element_type = DataElementType.POINTS
     axes: ClassVar[list[str]] = [SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X]
 
-    def _set_default_bounds(self, element_id: str | None = None) -> None:
-        #
-        if element_id is None:
-            self._set_spatial_extent()
-            return
-        #
-        element: dd.DataFrame = self.get_element(element_id=element_id)
-        #
-        bbox = bbox_from_points_model(element)
-        #
-        transforms = self.get_transformation(
-            element_id, self.get_coordinate_system(element_id=element_id)
-        )
-        #
-        bbox = transform_bbox(bbox, transforms)
-        self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
-
     def _filter_by_bb(
         self,
         element_object: dd.DataFrame,
@@ -187,7 +176,7 @@ class PointsHandler(AnnotatedHandler):
         bbox: BBox | None = None,
         scope: UpdateScope | str | None = None,
     ) -> dd.DataFrame:
-        """Filter the shapes by the bounding box."""
+        """Filter the points by the bounding box."""
         bbox = self.get_transformed_bbox(
             element_id, bbox=bbox, scope=scope, element_object=element_object
         )
@@ -201,10 +190,7 @@ class PointsHandler(AnnotatedHandler):
             ax_mask = (element_object[ax] >= lower) & (element_object[ax] <= upper)
             mask = ax_mask if mask is None else mask & ax_mask
         #
-        if mask is None:
-            return element_object
-        #
-        return element_object.loc[mask]
+        return element_object if mask is None else element_object.loc[mask]
 
 
 def add_shape(

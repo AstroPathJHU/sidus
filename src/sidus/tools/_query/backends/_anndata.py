@@ -25,7 +25,12 @@ from anndata import acc as ad
 from scipy.sparse import csr_matrix, issparse
 from spatialdata.models import TableModel
 
-from sidus.logging.exceptions import CompileError, CompileLookUpError, InvalidDtypeError
+from sidus.logging.exceptions import (
+    CompileError,
+    CompileLookUpError,
+    InvalidDtypeError,
+    QueryMaskShapeError,
+)
 from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools._query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools._query._expr import Agg, Alias, Column, Expr, Logical, Select, Where
@@ -121,6 +126,7 @@ class _AnnDataExpr(CompiledExpr):
         *args: Passed to :class:`~.CompiledExpr`.
         index: The position along the column's axis, or ``None`` when ragged, a layer
             expression, or aligned to the query axis.
+        is_ragged: Whether the column is a ragged obsm field.
         **kwargs: Passed to :class:`~.CompiledExpr`.
     """
 
@@ -712,8 +718,8 @@ class _SelectEvaluator:
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     """Lowers the query IR into callables over an :class:`~anndata.AnnData`.
 
-    Columns are compiled with ``table``. That determines which determines a node's axis and
-    raggedness. The compiled objects are reusable with schema's sharing the sharing schema.
+    Columns are compiled with ``table``. That determines a node's axis and raggedness. The
+    compiled objects are reusable with schema's sharing the sharing schema.
 
     Args:
         table: A representative table used to resolve columns.
@@ -858,8 +864,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     Owns an :class:`~.AnnDataCompiler` for lowering and the table for execution.
     :meth:`compile` and :meth:`execute` are the entry points; :meth:`select_masks`
     and :meth:`select_data` implement the :class:`~.QueryEngine` seam the front end is
-    written against, and :meth:`on_sampleid` and :meth:`on_region` restrict a query to
-    the element's sample and region before it runs.
+    written against, :meth:`select_table` returns the subset table beside them, and
+    :meth:`on_sampleid` and :meth:`on_region` restrict a query to the element's sample
+    and region before it runs.
 
     Args:
         data: The table queries run against, needed to resolve columns at compile time.
@@ -883,25 +890,47 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         self._compiler.refuse_join(selectable)
         return selectable
 
+    def _append_filter(
+        self, selectable: Select, column: str, value: str, possible_values: list[str]
+    ) -> Select:
+        """Return a new select expression with ``filter_`` added to ``expr.where``.
+
+        Args:
+            selectable: The select expression to add the filter to.
+            column: The column to filter on.
+            value: The value to filter for.
+            possible_values: The values the column may take, used to skip a filter
+                when ``value`` is not among them.
+
+        Returns:
+            A new select expression with the filter added.
+        """
+        if value is None or column is None or value not in possible_values:
+            return selectable
+        if selectable.where is not None and any(
+            col.field == column for col in walk_filtered(selectable.where, Column)
+        ):
+            return selectable
+        _filter = Where(column=column, value=value)
+        filters = _filter if selectable.where is None else selectable.where & _filter
+        return selectable.model_copy(update={"where": filters})
+
     def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
         """Return ``expr`` constrained to ``sampleid``, when that is wanted.
 
         If a sampleid was passed along with the query to execute, then it is
-        added as a where clause filter to the query's existing filter.
+        added as a where clause filter to the query's existing filter. The query is
+        returned unchanged when no sample is given, the table does not carry it, or the
+        query already constrains the sample column.
         """
         selectable = self._as_select(expr)
-        sample_key = get_sidus_keys(self.data)[2]
-        constrained = any(
-            column.field == sample_key for column in walk_filtered(selectable, Column)
-        )
-        carried = get_sampleid(self.data) or ()
-        if sampleid is None or constrained or sampleid not in carried:
+        if self.axis == AnnDataCONST.VAR:
             return selectable
-        sample_filter = Where(column=sample_key, value=sampleid)
-        filters = (
-            sample_filter if selectable.where is None else selectable.where & sample_filter
+        sample_key = get_sidus_keys(self.data)[2]
+        #
+        return self._append_filter(
+            selectable, sample_key, sampleid, _as_list(get_sampleid(self.data))
         )
-        return selectable.model_copy(update={"where": filters})
 
     def on_region(self, expr: Expr, region: str | None = None) -> Select:
         """Return ``expr`` constrained to the element ``region``, when the table annotates it.
@@ -915,19 +944,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         selectable = self._as_select(expr)
         attrs = self.data.uns.get(TableModel.ATTRS_KEY) or {}
         region_key = attrs.get(TableModel.REGION_KEY_KEY)
-        if region is None or region_key is None:
-            return selectable
         #
-        constrained = selectable.where is not None and any(
-            column.field == region_key for column in walk_filtered(selectable.where, Column)
+        return self._append_filter(
+            selectable, region_key, region, _as_list(attrs.get(TableModel.REGION_KEY))
         )
-        if constrained or region not in _as_list(attrs.get(TableModel.REGION_KEY)):
-            return selectable
-        region_filter = Where(column=region_key, value=region)
-        filters = (
-            region_filter if selectable.where is None else selectable.where & region_filter
-        )
-        return selectable.model_copy(update={"where": filters})
 
     def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
         """Compile and execute the where mask clauses of a select expression."""
@@ -959,6 +979,60 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
                 while compiling ``expr``.
         """
         return self.compile(self._as_select(expr))(self.data)
+
+    def select_table(self, expr: Expr) -> AnnData:
+        """Return a copy of the table restricted to the rows and fields ``expr`` selects.
+
+        Rows on the engine's axis are kept by the filter's mask, or all kept without a
+        filter. Each projected column is compiled to learn where it resolves: a feature
+        indexed along ``var`` narrows ``var_names`` and a column of the ``obs`` frame
+        narrows ``obs``. An axis no projected field resolves on keeps all of its fields,
+        so a plan with no filter and no projection copies the whole table. The region,
+        instance, and sampleid key columns are always kept, and the copy carries ``uns``
+        unchanged.
+
+        Raises:
+            QueryMaskShapeError: If the filter's mask is ragged or spans both axes, so it
+                holds no single boolean per row.
+        """
+        selectable = self._as_select(expr)
+        mask = self.select_masks(selectable)
+        subset = self.data
+        if mask is not None:
+            if mask.ndim != 1:
+                form = "ragged" if isinstance(mask, ak.Array) else f"{mask.ndim}-D"
+                raise QueryMaskShapeError(self.axis, form)
+            mask = np.asarray(mask, dtype=bool)
+            subset = subset[mask] if self.axis == AnnDataCONST.OBS else subset[:, mask]
+        #
+        compiled = [
+            self.compile(column)
+            for node in selectable.column
+            for column in walk_filtered(node, Column)
+        ]
+        var_names = {
+            self.data.var_names[artifact.index]
+            for artifact in compiled
+            if artifact.axis == AnnDataCONST.VAR and artifact.index is not None
+        }
+        obs_columns = {
+            artifact.column_key.idx
+            for artifact in compiled
+            if artifact.table_key == ad.A.obs and artifact.index is None
+        }
+        #
+        if var_names:
+            subset = subset[:, subset.var_names.isin(var_names)]
+        subset = subset.copy()
+        if obs_columns:
+            attrs = subset.uns.get(TableModel.ATTRS_KEY) or {}
+            keys = {
+                attrs.get(TableModel.REGION_KEY_KEY),
+                attrs.get(TableModel.INSTANCE_KEY),
+                get_sidus_keys(subset)[2],
+            }
+            subset.obs = subset.obs.loc[:, subset.obs.columns.isin(obs_columns | keys)]
+        return subset
 
     def compile(self, expr: Expr) -> _AnnDataExpr:
         """Lower ``expr`` against this engine's table into a reusable artifact.

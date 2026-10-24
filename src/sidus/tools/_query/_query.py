@@ -458,9 +458,21 @@ class Query(RootModel[Select]):
         )
         return _engine.select_masks(input_query)
 
+    def _with_column(self, column: str | Projection | None = None, **kwargs: Any) -> Self:
+        """Return a new query that AND-joins ``other`` onto this one.
+
+        The new query keeps this one's ``source_token``, because the user
+        supplied the original query and the other is a synthesized filter.
+        """
+        if column is not None or kwargs:
+            column_query = ValueExpression.as_projection(column, **kwargs)
+            return self.root.model_copy(update={"column": (column_query, *self.root.column)})
+        return self.root
+
     def data_from_query(
         self,
         table: AnnData,
+        sampleid: str | None = None,
         column: str | Projection | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs,
@@ -469,6 +481,8 @@ class Query(RootModel[Select]):
 
         Args:
             table: The table to select from.
+            sampleid: When the table carries a sample key and the query does not
+                already constrain it, restrict to this sample.
             column: The column to project, as a field name or a built
                 projection -- a :class:`~.Column`, an :class:`~.Agg`, or an
                 :class:`~.Alias`.
@@ -484,15 +498,37 @@ class Query(RootModel[Select]):
             primary matrix, which is what a caller asking only for a layer
             expects.
         """
-        if column is not None or kwargs:
-            column_query = ValueExpression.as_projection(column, **kwargs)
-            out_select = self.root.model_copy(
-                update={"column": (column_query, *self.root.column)}
-            )
-        else:
-            out_select = self.root
+        out_select = self._with_column(column, **kwargs)
         _engine = self._engine(table, axis=axis)
-        return _engine.select_data(out_select)
+        return _engine.select_data(_engine.on_sampleid(out_select, sampleid))
+
+    def table_from_query(
+        self,
+        table: AnnData,
+        sampleid: str | None = None,
+        column: str | Projection | None = None,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        **kwargs: Any,
+    ) -> AnnData:
+        """Selects a copy of the table subset by this query.
+
+        Args:
+            table: The table to subset.
+            sampleid: When the table carries a sample key and the query does not
+                already constrain it, restrict to this sample.
+            column: The column to project, as a field name or a built
+                projection -- a :class:`~.Column`, an :class:`~.Agg`, or an
+                :class:`~.Alias`.
+            axis: The axis the filter selects rows along.
+            **kwargs: Additional keys for the added column query.
+
+        Returns:
+            A copy of ``table`` holding the rows the filter keeps on ``axis``, narrowed
+            to the projected fields; see :meth:`~.AnnDataEngine.select_table`.
+        """
+        out_select = self._with_column(column, **kwargs)
+        _engine = self._engine(table, axis=axis)
+        return _engine.select_table(_engine.on_sampleid(out_select, sampleid))
 
     def execute(
         self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS

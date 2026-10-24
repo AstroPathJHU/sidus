@@ -199,29 +199,20 @@ class CompileLookUpError(CompileError):
         super().__init__(self.INVALID_FIELD + msg, (column_key, table_key, query_axis, axis))
 
 
-class QueryReturnFormError(SidusValueError):
-    """Raised when a query is asked for return forms that cannot be combined."""
-
-    AS_SDATA_WITH_MASK: ClassVar[str] = (
-        "'as_sdata' and 'as_mask' cannot both be set; a SpatialData holds subset tables, "
-        "not masks."
-    )
-    """Message raised when an element query is asked for a SpatialData and a mask."""
-
-    AS_TABLE_WITH_MASK: ClassVar[str] = (
-        "'as_table' and 'as_mask' cannot both be set; each reshapes the return of query."
-    )
-    """Message raised when a table query is asked for a subset table and a mask."""
-
-
 class QueryMaskError(SidusValueError):
-    """Raised when a query is asked for return forms that cannot be combined."""
+    """Raised when a mask is asked for without the one table it is read from."""
 
     MASK_NEEDS_ONE_TABLE: ClassVar[str] = (
-        "'as_mask' needs exactly one resolved table, but the query resolved %d elements "
-        "%r. Select one table, for example with 'tables' or 'element_type'."
+        "A mask needs exactly one resolved table, but the query resolved %d elements "
+        "%r. Select one table, for example with 'tables' or 'sampleid'."
     )
-    """Message raised when a mask is asked for over several resolved elements."""
+    """Message raised when a mask is asked for over zero or several resolved tables."""
+
+    MASK_NEEDS_A_TABLE: ClassVar[str] = (
+        "A mask is read from a table, but none of the %d resolved element(s) %r is a "
+        "table. Name a table, or resolve one with 'tables' or 'element_type'."
+    )
+    """Message raised when a mask is asked for from a non-table element or no table."""
 
     def __init__(self, msg: str, n_elements: int, element_ids: list) -> None:
         super().__init__(msg, (n_elements, element_ids))
@@ -233,7 +224,7 @@ class QueryMaskShapeError(SidusValueError):
     NOT_ONE_DIMENSIONAL: ClassVar[str] = (
         "Selecting rows along %r needs one boolean per row, but the filter produced a %s "
         "mask. Reduce the predicate onto the %r axis with an 'any' or 'all' aggregation, "
-        "or read the mask itself with 'as_mask'."
+        "or read the mask itself with 'query_mask'."
     )
 
     def __init__(self, axis: str, form: str) -> None:

@@ -1,9 +1,10 @@
 """tests for spatial data accessor utilities."""
 
+import anndata as ad
 import numpy as np
 import pytest
 
-from sidus.logging.exceptions import QueryMaskShapeError, QueryReturnFormError
+from sidus.logging.exceptions import QueryMaskShapeError
 from sidus.testing import AnnDataConfig, create_anndata
 from sidus.tools.handlers._tables import TablesHandler
 
@@ -140,22 +141,26 @@ class TestTablesHandlerQuery:
 
         np.testing.assert_array_equal(out, [5, 10, 15, 20])
 
-    def test_query_as_mask_returns_the_filter_mask(self, sdata):
-        """``as_mask`` returns the attached filter's mask, joined with an added predicate."""
+    def test_query_mask_returns_the_filter_mask(self, sdata):
+        """The attached filter's mask, joined with an added predicate, or keyed by table."""
         handler = TablesHandler.from_inputs(
             sdata, sampleid="test", tables="rna", where={"total_counts": [10, 15]}
         )
-        unfiltered = TablesHandler.from_inputs(sdata, sampleid="test")
+        unsampled = TablesHandler.from_inputs(
+            sdata, where={"total_counts": [10, 15]}, strict=False
+        )
 
-        attached = handler.query("test_rna", as_mask=True)
-        added = handler.query("test_rna", as_mask=True, where="cell_id", value="test_cell_2")
-        by_sample = unfiltered.query(sampleid="test", as_mask=True)
+        attached = handler.query_mask("test_rna")
+        added = handler.query_mask("test_rna", where="cell_id", value="test_cell_2")
+        by_sample = unsampled.query_mask()
 
         np.testing.assert_array_equal(attached, [False, True, True, False])
         np.testing.assert_array_equal(added, [False, True, False, False])
-        assert unfiltered.query("test_rna", as_mask=True) is None
-        assert list(by_sample) == ["test_rna"]
-        np.testing.assert_array_equal(by_sample["test_rna"], [True] * 4)
+        np.testing.assert_array_equal(
+            unsampled.query_mask("test_rna"), [False, True, True, False]
+        )
+        assert list(by_sample) == ["test_rna", "dummy"]
+        np.testing.assert_array_equal(by_sample["test_rna"], [False, True, True, False])
 
     @pytest.mark.parametrize(
         ("axis", "where", "expected"),
@@ -170,7 +175,7 @@ class TestTablesHandlerQuery:
         """A filter-only query restricts the primary matrix on the queried axis."""
         handler = TablesHandler.from_inputs(sdata, sampleid="test", tables="rna", where=where)
 
-        mask = handler.query("test_rna", axis=axis, as_mask=True)
+        mask = handler.query_mask("test_rna", axis=axis)
         out = handler.query("test_rna", axis=axis)
 
         axis_index = 0 if axis == "obs" else 1
@@ -185,102 +190,16 @@ class TestTablesHandlerQuery:
         with pytest.raises(ValueError, match="Could not find any matching"):
             handler.query("absent_table")
 
-    @pytest.mark.parametrize(
-        ("axis", "where", "obs_names", "var_names"),
-        [
-            pytest.param(
-                "obs",
-                {"total_counts": [10, 15]},
-                ["obs2", "obs3"],
-                ["var1", "var2", "var3"],
-                id="obs",
-            ),
-            pytest.param(
-                "var",
-                {"var_col": 10},
-                ["obs1", "obs2", "obs3", "obs4"],
-                ["var2"],
-                id="var",
-            ),
-        ],
-    )
-    def test_query_as_table_keeps_the_rows_the_filter_keeps(
-        self, sdata, axis, where, obs_names, var_names
-    ):
-        """``as_table`` subsets the table to the filter's rows on the queried axis only."""
-        handler = TablesHandler.from_inputs(sdata, sampleid="test", tables="rna", where=where)
-
-        out = handler.query("test_rna", axis=axis, as_table=True)
-
-        assert list(out.obs_names) == obs_names
-        assert list(out.var_names) == var_names
-        assert list(out.obs.columns) == list(sdata["test_rna"].obs.columns)
-
-    @pytest.mark.parametrize(
-        ("column", "var_names", "obs_columns"),
-        [
-            pytest.param(
-                ["var3", "var1"],
-                ["var1", "var3"],
-                ["total_counts", "cell_id", "regions", "sampleid", "extra"],
-                id="var-features",
-            ),
-            pytest.param(
-                ["total_counts"],
-                ["var1", "var2", "var3"],
-                ["total_counts", "cell_id", "regions", "sampleid"],
-                id="obs-columns",
-            ),
-            pytest.param(
-                ["var2", "total_counts"],
-                ["var2"],
-                ["total_counts", "cell_id", "regions", "sampleid"],
-                id="both",
-            ),
-        ],
-    )
-    def test_query_as_table_narrows_each_axis_to_its_projected_fields(
-        self, sdata, column, var_names, obs_columns
-    ):
-        """Projected var features narrow ``var``; projected obs columns narrow ``obs``.
-
-        The region, instance, and sampleid key columns and ``uns`` are always kept, and
-        the projection never reorders what it keeps.
-        """
-        sdata["test_rna"].obs["extra"] = list("abcd")
+    def test_query_as_table_folds_an_added_projection_into_the_attached_one(self, sdata):
+        """An added field narrows the copy alongside the attached projection."""
         handler = TablesHandler.from_inputs(
-            sdata, sampleid="test", tables="rna", column=column
+            sdata, sampleid="test", tables="rna", column="total_counts"
         )
 
-        out = handler.query("test_rna", as_table=True)
+        out = handler.query("test_rna", column="var2", as_table=True)
 
-        assert list(out.obs_names) == ["obs1", "obs2", "obs3", "obs4"]
-        assert list(out.var_names) == var_names
-        assert list(out.obs.columns) == obs_columns
-        assert out.uns["spatialdata_attrs"] == sdata["test_rna"].uns["spatialdata_attrs"]
-        assert out.uns["sidus_attrs"] == sdata["test_rna"].uns["sidus_attrs"]
-
-    def test_query_as_table_without_a_query_returns_a_copy_of_the_whole_table(self, sdata):
-        """No attached query returns an independent copy; ``as_table=False`` is unchanged."""
-        handler = TablesHandler.from_inputs(sdata, sampleid="test", tables="rna")
-        table = sdata["test_rna"]
-
-        out = handler.query("test_rna", as_table=True)
-        out.obs["total_counts"] = 0
-
-        assert out.shape == table.shape
-        assert not out.is_view
-        np.testing.assert_array_equal(out.X, table.X)
-        np.testing.assert_array_equal(table.obs["total_counts"], [5, 10, 15, 20])
-        np.testing.assert_array_equal(
-            handler.query("test_rna", column="total_counts", as_table=False),
-            handler.query("test_rna", column="total_counts"),
-        )
-
-    def test_query_raises_for_as_table_with_as_mask(self, handler):
-        """``as_table`` and ``as_mask`` each reshape the return, so both are refused."""
-        with pytest.raises(QueryReturnFormError, match="'as_table' and 'as_mask' cannot both"):
-            handler.query("test_rna", as_table=True, as_mask=True)
+        assert list(out.var_names) == ["var2"]
+        assert list(out.obs.columns) == ["total_counts", "cell_id", "regions", "sampleid"]
 
     @pytest.mark.parametrize(
         ("where", "form"),
@@ -291,11 +210,8 @@ class TestTablesHandlerQuery:
             pytest.param({"layer_name": "X", "operator": "gt", "value": 5}, "2-D", id="2-D"),
         ],
     )
-    @pytest.mark.parametrize("as_table", [False, True], ids=["matrix", "table"])
-    def test_query_raises_when_the_filter_holds_no_single_boolean_per_row(
-        self, where, form, as_table
-    ):
-        """A ragged or whole-layer filter cannot select rows of the matrix or the table."""
+    def test_query_raises_when_the_filter_holds_no_single_boolean_per_row(self, where, form):
+        """A ragged or whole-layer filter cannot select rows of the matrix."""
         table = create_anndata(AnnDataConfig(count=4, include_awkward=True))
         handler = TablesHandler.from_inputs(table, where=where)
         #
@@ -303,4 +219,46 @@ class TestTablesHandlerQuery:
             QueryMaskShapeError,
             match=f"needs one boolean per row, but the filter produced a {form}",
         ):
-            handler.query(handler.element_ids()[0], as_table=as_table)
+            handler.query(handler.element_ids()[0])
+
+
+class TestTablesHandlerSampleRestriction:
+    """The requested sample restricts every result form of a merged multi-sample table."""
+
+    @pytest.fixture
+    def handler(self, sdata) -> TablesHandler:
+        """A handler over a merged table of samples ``test`` and ``other``, four rows each."""
+        samples = [
+            create_anndata(AnnDataConfig(sampleid=sampleid, instance_prefix=f"{sampleid}_"))
+            for sampleid in ("test", "other")
+        ]
+        merged = ad.concat(samples, index_unique="-")
+        merged.uns = samples[0].uns
+        sdata["merged_rna"] = merged
+        return TablesHandler.from_inputs(sdata, tables="merged_rna")
+
+    @pytest.mark.parametrize(
+        ("sampleid", "samples", "mask"),
+        [
+            pytest.param("test", ["test"], [True] * 4 + [False] * 4, id="carried"),
+            pytest.param("absent", ["test", "other"], None, id="not-carried"),
+        ],
+    )
+    def test_query_restricts_the_values_table_and_mask_to_a_carried_sample(
+        self, handler, sampleid, samples, mask
+    ):
+        """A carried sample keeps its rows in every form, in one order; an absent one none."""
+        values = handler.query("merged_rna", sampleid, column="cell_id")
+        matrix = handler.query("merged_rna", sampleid)
+        table = handler.query("merged_rna", sampleid, as_table=True)
+        out_mask = handler.query_mask("merged_rna", sampleid)
+
+        n_rows = 4 * len(samples)
+        assert matrix.shape == (n_rows, 3)
+        assert len(values) == n_rows
+        assert list(table.obs["cell_id"]) == list(values)
+        assert list(table.obs["sampleid"].unique()) == samples
+        if mask is None:
+            assert out_mask is None
+        else:
+            np.testing.assert_array_equal(out_mask, mask)

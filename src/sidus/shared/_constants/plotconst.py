@@ -147,7 +147,7 @@ class PlotWidgets:
     CHECKBOX: ClassVar[dict[str, str | int]] = {"type": pn.widgets.Checkbox}
     FLOAT_INPUT: ClassVar[dict[str, str | int]] = {"type": pn.widgets.FloatInput, "width": 125}
     MULTI_CHOICE_PARAMS: ClassVar[dict[str, str | int]] = {
-        "name": "Column",
+        "label": "Column",
         "option_limit": 5,
         "search_option_limit": 5,
         "placeholder": "Select...",
@@ -173,7 +173,7 @@ class MetricWidgets:
         "basis": {
             "type": pn.widgets.RadioButtonGroup,
             "align": "center",
-            "button_type": "primary",
+            "color": "primary",
             "height": 30,
         },
     }

@@ -21,23 +21,23 @@ This is the mechanical prefactor for the mask split (ticket 03). No shim is kept
 
 ## Acceptance criteria
 
-- [ ] The factories are moved, not copied, into a private DSL module of the private
+- [x] The factories are moved, not copied, into a private DSL module of the private
       query package, keeping their signatures, docstrings, and doctests; the private
       package's public names include them and its module docstring no longer points at
       `query_dsl`.
-- [ ] `sidus.tools` exports the factories beside `query`, and `query` is defined in a
+- [x] `sidus.tools` exports the factories beside `query`, and `query` is defined in a
       public query-API module under `sidus.tools`; the `query_dsl` module is deleted.
-- [ ] `uv run python -c "import sidus.tools._query, sidus.tools.query_api"` succeeds
+- [x] `uv run python -c "import sidus.tools._query, sidus.tools.query_api"` succeeds
       without a cycle, and no module in the private package imports the handlers.
-- [ ] Every import of the old module follows: the query, plotting, utils, and handler
+- [x] Every import of the old module follows: the query, plotting, utils, and handler
       tests; the coordinator doctest; the IR, parser, and private-package docstrings; the
       shared docstring substitutions. Cross-references resolve to the public re-export on
       `sidus.tools`.
-- [ ] The DSL test module moves under the private package's test directory with its
+- [x] The DSL test module moves under the private package's test directory with its
       assertions unchanged, and the public-function tests move to a test module named for
       the query-API module beside the other tools tests.
-- [ ] The tutorials landing card and the query bullet of `AGENTS.md` name `sidus.tools`
+- [x] The tutorials landing card and the query bullet of `AGENTS.md` name `sidus.tools`
       as the factories' home. The selecting-data notebook is not touched; it is updated
       in a separate task.
-- [ ] `uv run pytest tests/tools tests/plotting tests/utils` passes, and ruff check and
+- [x] `uv run pytest tests/tools tests/plotting tests/utils` passes, and ruff check and
       format pass on every touched file.

@@ -7,14 +7,15 @@ in ``backends/test__anndata.py``; here the facade is checked to forward them.
 """
 
 import numpy as np
+import pandas as pd
 import pytest
 from anndata import AnnData
 
+from sidus.tools._query import col, select
+from sidus.tools._query import where as dsl_where
 from sidus.tools._query._expr import Alias, Column, Join, Logical, Select, Where
 from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools._query._types import JoinType, _SelectClauseT
-from sidus.tools.query_dsl import col, select
-from sidus.tools.query_dsl import where as dsl_where
 
 
 class TestQueryConstruction:
@@ -91,8 +92,10 @@ class TestQueryConstruction:
         assert Query(where=dsl_where(field="a", value=1)).map == Select(
             where=dsl_where(field="a", value=1)
         )
-        with pytest.raises(TypeError, match="Invalid input type for 'column'"):
-            _ = Query(column=plan).map.column
+        assert Query(column=plan).map.column == (col("a"), col("b"))
+        assert Query(where=plan).map.where == dsl_where(field="w", value=1)
+        assert Query(groupby=plan).map.groupby == (col("g"),)
+        assert Query(root=plan).map == plan
 
     def test_a_plan_under_select_merges_with_the_clause_keys_when_both_are_given(self):
         """``select`` is a whole plan: alone it is the root, with clauses it merges first."""
@@ -272,6 +275,41 @@ class TestDataFromQuery:
         assert np.asarray(added).tolist() == [1, 3]
         whole = Query(column="score", where={"group": "A"}).execute(adata)
         assert np.asarray(whole).tolist() == [1, 3]
+
+
+class TestTableFromQuery:
+    """The behavior ``table_from_query`` adds over the engine's table selection."""
+
+    def test_the_plan_reaches_the_engine_when_the_subset_table_is_requested(
+        self, adata: AnnData
+    ):
+        """The query's filter keeps the rows and its projection narrows the columns."""
+        out = Query(column="score", where={"group": "A"}).table_from_query(adata)
+        assert list(out.obs_names) == ["obs1", "obs3"]
+        assert list(out.obs.columns) == ["score", "cell_id", "regions", "sampleid"]
+
+
+class TestSampleForwarding:
+    """The data and table forms forward the sample to the engine like the mask form."""
+
+    @pytest.mark.parametrize(
+        ("sampleid", "rows", "scores"),
+        [
+            pytest.param("test", ["obs1", "obs2"], [1, 2], id="carried"),
+            pytest.param(
+                "absent", ["obs1", "obs2", "obs3", "obs4"], [1, 2, 3, 4], id="not-carried"
+            ),
+        ],
+    )
+    def test_the_sample_restricts_the_values_and_the_table_when_the_table_carries_it(
+        self, adata: AnnData, sampleid, rows, scores
+    ):
+        """A carried sample keeps its rows in both forms; an unknown one restricts nothing."""
+        adata.obs["sampleid"] = pd.Categorical(["test", "test", "other", "other"])
+        values = Query().data_from_query(adata, sampleid=sampleid, column="score")
+        table = Query().table_from_query(adata, sampleid=sampleid)
+        assert np.asarray(values).tolist() == scores
+        assert list(table.obs_names) == rows
 
 
 class TestMasksFromQuery:

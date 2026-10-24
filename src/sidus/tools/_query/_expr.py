@@ -10,8 +10,9 @@ a compiler dispatches on. Compilation is performed by a compiler, see :mod:`~._c
 
 The nodes are the vocabulary for queries. :class:`~._ParseQueryInput` normalizes raw query
 input (referred to as "raw grammar") into these nodes. This allows users to write queries
-using the programmatic constructors in :mod:`~.query_dsl` or as basic strings, mappings, or
-lists. The nodes themselves only contain the normalization each node owes itself. For example,
+using the programmatic constructors in :mod:`~sidus.tools._query._dsl` or as basic strings,
+mappings, or lists. The nodes themselves only contain the normalization each node owes
+itself. For example,
 :class:`~.Where` canonicalizes its operator and value, then folds a flattened configuration
 into a :class:`~.Column`, and :class:`~.Select` moves a column-level condition out of the
 projection and into the filter.
@@ -822,7 +823,7 @@ class Select(Expr):
     is reachable from here.
 
     :class:`~._ParseQueryInput` normalizes raw grammar into these clauses, and
-    :mod:`~.query_dsl` builds them programmatically. The normalization this node owns
+    :mod:`~sidus.tools._query._dsl` builds them programmatically. The normalization this node owns
     is the column split: an entry may both name a column and constrain it, and
     validation moves the constraint into the filter so the projection holds
     columns.

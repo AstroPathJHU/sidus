@@ -1,12 +1,12 @@
 """Tests for raw-grammar parsing in ``sidus.tools._query._parser``.
 
 Exercises :meth:`~._ParseQueryInput.parse_inputs` through the ``select``
-factory in :mod:`~.query_dsl`, which is a thin wrapper around it -- bare strings,
+factory in :mod:`~sidus.tools._query._dsl`, which is a thin wrapper around it -- bare strings,
 mappings, sequences, logical groupings, and already-built nodes all reach the
 parser this way. The other factories (``where``, ``col``, ``agg``, ``and_``)
 build the inputs and expected values; they do not parse grammar themselves.
 Node construction and validation are covered in ``test__expr.py``; the dsl
-factories' own behavior in ``test_query_dsl.py``.
+factories' own behavior in ``test__dsl.py``.
 
 Test classes follow the source order of ``_parser.py``, ending with
 ``TestParseInputs`` for :meth:`~._ParseQueryInput.parse_inputs` itself and
@@ -17,10 +17,10 @@ import pytest
 from pydantic import ValidationError
 
 from sidus.logging.exceptions import SidusValueError
+from sidus.tools._query import agg, and_, col, select, where
 from sidus.tools._query._expr import Agg, Column, Join, Logical, Select, Where
 from sidus.tools._query._parser import _ParseQueryInput
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
-from sidus.tools.query_dsl import agg, and_, col, select, where
 
 
 class TestParseSelectWhere:

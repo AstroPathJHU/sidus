@@ -656,7 +656,7 @@ def apply_transforms_to_geodataframe(
     geometry_col = geometry_col or gdf.geometry.name
     geom = gdf[geometry_col]
 
-    mask = geom.notna() & ~geom.is_empty
+    mask = ~geom.isna() & ~geom.is_empty
 
     if not mask.any():
         return gdf

@@ -11,11 +11,10 @@ import pytest
 from pydantic_core import PydanticUndefinedType
 
 from sidus.logging.exceptions import CompileError
-from sidus.tools._query import _expr
+from sidus.tools._query import _expr, and_, col, not_, where
 from sidus.tools._query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools._query._expr import Agg, Alias, Column, Expr, Join, Logical, Select, Where
 from sidus.tools._query._types import AggregateOperator
-from sidus.tools.query_dsl import and_, col, not_, where
 
 
 class NullCompiler(BaseQueryCompiler):

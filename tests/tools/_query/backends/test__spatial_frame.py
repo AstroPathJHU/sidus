@@ -9,10 +9,10 @@ from dask.dataframe.dask_expr._shuffle import Shuffle
 
 from sidus.logging.exceptions import CompileError, MergeKeyTypeError, SidusValueError
 from sidus.testing import SpatialFrameTestData, computed_values, label_values, refuse_compute
+from sidus.tools._query import agg, alias, and_, col, not_, or_, select, where
 from sidus.tools._query._expr import Column, Join, Select
 from sidus.tools._query._types import JoinType
 from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
-from sidus.tools.query_dsl import agg, alias, and_, col, not_, or_, select, where
 from sidus.utils._utils import _safe_compute
 
 

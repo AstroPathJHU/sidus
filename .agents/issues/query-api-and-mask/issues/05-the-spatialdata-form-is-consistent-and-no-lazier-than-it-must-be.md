@@ -20,18 +20,18 @@ whole frame or its index.
 
 ## Acceptance criteria
 
-- [ ] In the `SpatialData` form a points frame with a named source index comes back with
+- [x] In the `SpatialData` form a points frame with a named source index comes back with
       that index, restored per partition, and stays lazy under `refuse_compute`.
-- [ ] A table annotating a labels element cropped by a box in the same result holds only
+- [x] A table annotating a labels element cropped by a box in the same result holds only
       the rows of the ids present in the crop; with no box the table keeps its own
       subset. Pinned with the synthetic builders' labels and a table annotating them.
-- [ ] An element with no clauses and no configured box skips the restriction of its
+- [x] An element with no clauses and no configured box skips the restriction of its
       table; `ElementHandler.query(as_sdata=True)` with no clauses on a sample holding
       multi-partition points runs under `refuse_compute`.
-- [ ] When a points frame restricts its table (a filter or a box), only the key column is
+- [x] When a points frame restricts its table (a filter or a box), only the key column is
       computed; pinned by spying on compute with the mocking guide's pattern and by the
       table holding only the surviving instances.
-- [ ] The `as_sdata` docstrings on `query` and `ElementHandler.query` describe the four
+- [x] The `as_sdata` docstrings on `query` and `ElementHandler.query` describe the four
       behaviors above.
-- [ ] Targeted pytest on the element handler and query-API tests passes; ruff check and
+- [x] Targeted pytest on the element handler and query-API tests passes; ruff check and
       format pass on every touched file.

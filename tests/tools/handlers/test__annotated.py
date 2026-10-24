@@ -21,8 +21,8 @@ from sidus.testing import (
     label_values,
     refuse_compute,
 )
+from sidus.tools import where
 from sidus.tools.handlers import PointsHandler, ShapesHandler
-from sidus.tools.query_dsl import where
 
 
 class TestShapesHandler:
@@ -498,20 +498,16 @@ class TestPointsAnnotatedFrame:
         )
 
     def test_the_frame_stays_lazy_when_points_resolve_a_table_or_none(self, points_sdata):
-        """A dask frame comes back with no compute, annotated one label per matched point."""
+        """With no bbox a dask frame comes back uncomputed, one label per matched point."""
         annotated = PointsHandler.from_inputs(
-            points_sdata,
-            points="test_points",
-            column="total_counts",
-            bbox=(-100, 100, -100, 100),
+            points_sdata, points="test_points", column="total_counts"
         )
-        plain = PointsHandler.from_inputs(
-            points_sdata, points="test_points", bbox=(-100, 100, -100, 100)
-        )
+        plain = PointsHandler.from_inputs(points_sdata, points="test_points")
         #
         with dask.config.set(scheduler=refuse_compute):
             out = annotated.query("test_points")
             unannotated = plain.query("test_points")
+        assert annotated.get_element("test_points", as_object=False).bounds is None
         assert isinstance(out, dd.DataFrame)
         assert isinstance(unannotated, dd.DataFrame)
         assert (out.npartitions, unannotated.npartitions) == (3, 3)
@@ -522,3 +518,19 @@ class TestPointsAnnotatedFrame:
         assert len(result.index) == 38
         assert result["instance_id"].nunique() == 4
         assert (result["total_counts"] == (result["instance_id"] + 1) * 5).all()
+
+    def test_the_rows_without_a_bbox_equal_the_rows_clipped_to_the_points_extent(
+        self, points_sdata
+    ):
+        """Reading the frame whole selects the rows its own extent as the bbox selects."""
+        extent = get_extent(points_sdata["test_points"], "global")
+        bbox = (*extent["y"], *extent["x"])
+        #
+        whole = PointsHandler.from_inputs(
+            points_sdata, points="test_points", column="total_counts"
+        ).query("test_points")
+        clipped = PointsHandler.from_inputs(
+            points_sdata, points="test_points", column="total_counts", bbox=bbox
+        ).query("test_points")
+        #
+        pd.testing.assert_frame_equal(whole.compute(), clipped.compute())

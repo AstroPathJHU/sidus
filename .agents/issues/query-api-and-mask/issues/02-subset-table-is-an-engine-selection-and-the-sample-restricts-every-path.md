@@ -24,24 +24,24 @@ reads compiled-expression fields itself.
 
 ## Acceptance criteria
 
-- [ ] The AnnData engine exposes the table selection with the contract above; the engine
+- [x] The AnnData engine exposes the table selection with the contract above; the engine
       protocol is not extended, and the table-selection matrix (rows on `obs` and on
       `var`, var and obs narrowing, whole copy without filter or projection, keys and
       `uns` retained, ragged and two-axis raises) is pinned in the engine's test module,
       moved from the tables handler tests.
-- [ ] The query wrapper has a table form beside its mask and data forms, and the data
+- [x] The query wrapper has a table form beside its mask and data forms, and the data
       form takes `sampleid`; all three apply the sample through the engine's loose-label
       rule.
-- [ ] `TablesHandler.query` keeps its signature (minus nothing yet; `as_mask` leaves in
+- [x] `TablesHandler.query` keeps its signature (minus nothing yet; `as_mask` leaves in
       ticket 03), routes `as_table` through one private as-table method, and its
       filter-only values path uses the table form; the handler's row-mask helper is
       removed and the mask-shape error is raised from the engine.
-- [ ] On a merged multi-sample table built with the synthetic builders, the values, the
+- [x] On a merged multi-sample table built with the synthetic builders, the values, the
       subset table, and the mask for a requested sample are all restricted to that
       sample's rows, and all unrestricted for a sample the table does not carry; this is
       pinned on the tables handler as its delta, and `query`'s docstring documents the
       restriction.
-- [ ] The existing tables handler query tests other than the moved matrix keep passing
+- [x] The existing tables handler query tests other than the moved matrix keep passing
       unchanged.
-- [ ] Targeted pytest on the engine, query wrapper, tables handler, and query-API tests
+- [x] Targeted pytest on the engine, query wrapper, tables handler, and query-API tests
       passes; ruff check and format pass on every touched file.
