@@ -123,6 +123,9 @@ neither the matrix nor the rows have a shape for it.
     and the sample and region restrictions it reports keep their meaning.
 21. As a maintainer, I want the execution order recorded as an ADR, so that the next
     reader knows restriction precedes projection on purpose.
+22. As an analyst, I want a filtered projection of one column of a 100M-cell table to
+    cost that column's kept rows, not every column of the metadata frame, so that a
+    filtered read stays affordable however wide the table's annotations grow.
 
 ## Implementation Decisions
 
@@ -132,10 +135,17 @@ neither the matrix nor the rows have a shape for it.
   the plan projects nothing, with or without a filter. The filter-only case joins the
   existing no-clause case.
 - A flat mask aligned to the query axis restricts the relation along that axis before the
-  projection reads: the compiled plan subsets the table on the query axis and projects
-  from the subset. Position-pinned reads stay valid because they pin the other axis. The
-  subset is built with anndata's unused-category removal switched off for the data form,
-  so a projected categorical keeps its categories as it does today.
+  projection reads. The restriction is applied at the read: the mask is evaluated once
+  against the table, and the projection runs against the table paired with the kept
+  positions, which only the leaf reads consume. A metadata column is indexed by its rows,
+  a layer by rows on `obs` or columns on `var`, a position-pinned feature by rows at its
+  pinned position, and a ragged field by its rows, so a filtered selection costs what the
+  plan reads and not the width of the metadata frames. The filter's own reads see the
+  full table. Position-pinned reads stay valid because they pin the other axis, and an
+  indexed categorical keeps its categories as it does today. A multi-column frame under
+  a filter is indexed by the kept rows' positions in the source table. An anndata view
+  of the relation is built only where a table is needed: the table form's copy and the
+  opposite-axis relation restriction.
 - A mask spanning both axes keeps ADR 0002: a two-dimensional projection comes back as a
   masked array; an axis-aligned or ragged projection is refused at compile.
 - A ragged mask applies element-wise to a ragged projection, keeping missing elements
@@ -245,6 +255,10 @@ values are derived by hand from the fixture docstrings.
   - A flat filter restricts the relation before projection: a scalar reduction of a flat
     column equals the reduction over the kept rows; a reduction of the matrix onto the
     query axis likewise; a projected categorical keeps its categories.
+  - The restriction is applied at the read: a dask layer projected under a flat filter
+    stays lazy (the compute spy of the mocking guide sees no call) and a backed matrix
+    under a flat filter returns the kept rows only; a multi-column frame under a filter is
+    indexed by the kept rows' positions in the source table.
   - A filter spanning both axes with nothing projected returns a masked matrix; a ragged
     filter with nothing projected raises the ragged-filter compile error.
   - A wide predicate over a dense `obsm` store: with that store projected the data form
@@ -296,10 +310,12 @@ values are derived by hand from the fixture docstrings.
 - Restriction must precede compilation for opposite-axis conjuncts because indexed reads
   pin positions against the schema table at compile time; subsetting the relation after
   compiling would silently shift a `var`-axis plan's pinned `obs` positions.
-- anndata strips unused categories when it builds a view, under a setting that defaults
-  on. The data form switches it off around its subset so projected categoricals keep
-  their categories; the table form keeps anndata's default so a subset table's sampleid
-  categories name the samples it holds, which the sidus key helpers read.
+- An anndata view copies the kept rows of every `obs` and `var` column when it is built,
+  whatever the plan reads, and strips unused categories from them under a setting that
+  defaults on. The data form therefore restricts at the read and never builds a view: an
+  indexed categorical keeps its categories on its own. The table form builds the view
+  because it needs a table to copy, and keeps anndata's default so a subset table's
+  sampleid categories name the samples it holds, which the sidus key helpers read.
 - A view of a masked matrix drops the mask, which is why the table form masks the copy
   rather than subsetting through a masked relation. The implementer verifies that an
   `obsm` store holds a masked array through `.copy()` the way the matrix and layers do.
@@ -311,3 +327,9 @@ values are derived by hand from the fixture docstrings.
 ## Comments
 
 - 2026-10-23: Ticketed as `issues/01`-`05`. No ADR is recorded for the execution order (decided at ticketing); the Documentation section's ADR item and the "execution order is recorded" story do not apply. Docstrings land with the ticket that changes the behavior they describe.
+- 2026-10-23: Amended after ticket 02 landed. The data form's query-axis restriction is
+  applied at the read rather than by an anndata view, because the view copies the kept
+  rows of every `obs` and `var` column when it is built (measured at 122 MB against 5 MB
+  for one column of a 2M-row, 31-column `obs` frame with a quarter of the rows kept).
+  Ticket 02's view is the interim mechanism; ticket 06, blocked by 04 and 05, moves the
+  restriction to the read and restores the multi-column frame's source-position index.
