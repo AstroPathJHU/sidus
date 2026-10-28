@@ -874,11 +874,7 @@ class TestAggEvaluation:
     def test_each_row_skips_a_stored_nan_and_takes_the_identity_when_a_float_layer_reduces(
         self, adata, operator, expected, kind
     ):
-        """``normalized`` as float holds ``NaN`` on row 0 throughout and at ``103`` on row 1.
-
-        A stored ``NaN`` is missing like a hidden entry: ``sum`` fills ``0``, ``count``
-        excludes it, and ``mean``, ``min``, and ``max`` fill ``NaN``.
-        """
+        """``normalized`` as float holds ``NaN`` on row 0 throughout and at ``103`` on row 1."""
         engine = AnnDataEngine(_with_nan_layer(adata))
         out = engine.execute(agg(col(layer_name="normalized"), operator))
         assert type(out) is np.ndarray
@@ -907,16 +903,34 @@ class TestAggEvaluation:
         assert engine.execute(agg("m", "mean")) == pytest.approx(5 / 3)
         assert engine.execute(agg("m", "count")) == 3
 
-    def test_each_nan_row_takes_the_identity_when_a_float_wide_store_reduces(self, wide):
+    @pytest.mark.parametrize(
+        ("operator", "expected"),
+        [
+            pytest.param("mean", [np.nan, 3.0, 4.5, 6.5], id="mean"),
+            pytest.param("sum", [0, 3, 9, 13], id="sum"),
+        ],
+    )
+    def test_each_nan_row_takes_the_identity_when_a_float_wide_store_reduces(
+        self, wide, operator, expected
+    ):
         """``X_pca`` as float holds ``NaN`` on row 0 throughout and at ``2`` on row 1."""
         wide.obsm["X_pca"] = wide.obsm["X_pca"].astype(float)
         wide.obsm["X_pca"][0] = np.nan
         wide.obsm["X_pca"][1, 0] = np.nan
+        out = AnnDataEngine(wide).execute(agg("X_pca", operator))
+        assert type(out) is np.ndarray
+        np.testing.assert_array_equal(out, expected)
+
+    def test_the_integer_dtype_is_kept_when_nothing_is_missing_in_a_wide_or_spanning_read(
+        self, wide
+    ):
+        """An integer read carries no ``NaN``, so ``min`` keeps its dtype in either shape."""
         engine = AnnDataEngine(wide)
-        for operator, expected in [("mean", [np.nan, 3.0, 4.5, 6.5]), ("sum", [0, 3, 9, 13])]:
-            out = engine.execute(agg("X_pca", operator))
-            assert type(out) is np.ndarray
-            np.testing.assert_array_equal(out, expected)
+        store = engine.execute(agg("X_pca", "min"))
+        layer = engine.execute(agg(col(layer_name="X"), "min"))
+        assert (store.dtype.kind, layer.dtype.kind) == ("i", "i")
+        np.testing.assert_array_equal(store, [0, 2, 4, 6])
+        np.testing.assert_array_equal(layer, [0, 3, 6, 9])
 
 
 class TestRaggedReduction:

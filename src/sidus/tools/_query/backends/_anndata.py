@@ -448,13 +448,17 @@ class _AggEvaluator:
         missing at the operand and skipped, and a row with none present takes the
         operator's identity, so the result is never masked. The result takes the dtype the
         reducer gives the operand's values, promoted by the identity, so ``min`` and ``max``
-        over a masked read are float whether or not a row is hidden.
+        over a masked read are float whether or not a row is hidden; a dense read with no
+        missing entry keeps the reducer's own dtype.
         """
         identity = _AggEvaluator.AWK_IDENTITY[op]
-        data = mask_missing(data, is_missing(data))
+        missing = is_missing(data)
         if isinstance(data, ak.Array):
+            data = mask_missing(data, missing)
             out = _AggEvaluator.AWK_AGG[op](data, axis=1, mask_identity=True)
             return ak.to_numpy(ak.fill_none(out, value=identity))
+        if missing.any():
+            data = mask_missing(data, missing)
         #
         over = None
         if operand_shape is ReadShape.WIDE:
