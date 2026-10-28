@@ -303,9 +303,12 @@ class _LogicalEvaluator:
         return layout.is_option
 
     @staticmethod
-    def _kleene(op: LogicalOperator, left: ak.Array, right: ak.Array) -> ak.Array:
-        """Combine two ragged masks under three-valued (Kleene) logic.
+    def _kleene(
+        op: LogicalOperator, left: np.ndarray | ak.Array, right: np.ndarray | ak.Array
+    ) -> ak.Array:
+        """Combine two masks under three-valued (Kleene) logic.
 
+        A flat mask is never missing and broadcasts across the other operand's ragged rows.
         The deciding value (``True`` for ``or``, ``False`` for ``and``) wins over a missing
         operand; the result is missing only where it is undecided and an operand is missing.
         """
@@ -357,12 +360,10 @@ class _LogicalEvaluator:
             ]
             raise CompileError(CompileError.MIXED_SOURCE, tuple(keys[:2]))
         #
-        # Ragged operands combine three-valued once any carries an option type; flat ones,
-        # never missing, then combine with the result as plain booleans.
-        if len(ragged) > 1 and any(map(_LogicalEvaluator._is_option_typed, ragged)):
-            flat = [d for d in datas if not isinstance(d, ak.Array)]
-            kleene = reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), ragged)
-            datas = [kleene, *flat]
+        # Every operand combines three-valued once a ragged one carries an option type; a
+        # flat one takes part as a never-missing operand broadcast across the ragged rows.
+        if any(map(_LogicalEvaluator._is_option_typed, ragged)):
+            return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
         return reduce(_LogicalEvaluator.BINARY[op], datas)
 
 

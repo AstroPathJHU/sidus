@@ -290,21 +290,40 @@ class TestRaggedSemantics:
     @pytest.mark.parametrize(
         ("field", "value", "expected"),
         [
-            ("awk:a", 5, [[None], [None, None], [False, True, None], []]),
-            ("awk:b", 2, [[None], [False, None], [None, None, False], []]),
+            ("awk:a", 5, [[None], [False, False], [False, True, None], []]),
+            ("awk:b", 2, [[None], [False, False], [None, None, False], []]),
         ],
-        ids=["row-2-is-group-A-so-the-element-is-kept", "row-1-is-group-B-so-b-2-is-masked"],
+        ids=["row-2-is-group-A-so-the-element-is-kept", "row-1-is-group-B-so-b-2-is-false"],
     )
     def test_the_flat_mask_broadcasts_across_rows_when_combined_with_a_ragged_one(
         self, adata_awkward, field, value, expected
     ):
-        """A flat obs mask broadcasts across each ragged row rather than being reduced."""
+        """A flat obs mask broadcasts across each ragged row rather than being reduced.
+
+        The flat side is never missing, so it combines three-valued: row 1 is group B, and
+        its ``False`` decides ``and`` over every ragged element, missing ones included.
+        """
         left = where(field=field, value=value, operator="eq")
         right = where(field="group", value=["A"])
         compiled = AnnDataEngine(adata_awkward).compile(and_(left, right))
         expected_data = (ReadShape.RAGGED, field, "obs")
         assert (compiled.shape, compiled.column_key, compiled.axis) == expected_data
         assert ak.to_list(compiled(adata_awkward)) == expected
+
+    def test_a_flat_true_decides_or_when_the_ragged_row_is_missing_throughout(
+        self, adata_awkward
+    ):
+        """``or`` with a flat ``True`` is ``True`` on every element, so ``any`` keeps the row.
+
+        Rows 0 and 1 hold only missing ``awk:a`` values and have ``score <= 2``; row 2 fails
+        the flat side and keeps its ragged reading.
+        """
+        plan = or_(where("awk:a", 4, "eq"), where("score", 2, "le"))
+        engine = AnnDataEngine(adata_awkward)
+        expected = [[True], [True, True], [True, False, None], []]
+        assert ak.to_list(engine.execute(plan)) == expected
+        any_ = engine.execute(agg(plan, "any"))
+        np.testing.assert_array_equal(any_, [True, True, True, False])
 
     def test_the_predicates_combine_elementwise_when_their_layouts_match(self, adata_awkward):
         """Two obsm names sharing a layout combine element-wise."""
@@ -577,7 +596,11 @@ class TestRaggedReduction:
         np.testing.assert_array_equal(np.asarray(out), [False, False, True, False])
 
     def test_logical_stays_ragged_only_when_reduced_mask_combines(self, adata_awkward):
-        """A reduced mask with a flat one is flat; with a still-ragged one it broadcasts."""
+        """A reduced mask with a flat one is flat; with a still-ragged one it broadcasts.
+
+        The broadcast reduced mask is never missing, so its ``False`` on rows 0 and 1
+        decides ``and`` over the missing ``awk:c`` elements there.
+        """
         engine = AnnDataEngine(adata_awkward)
         ragged = where(field="awk:a", value=5, operator="eq")
         reduced = Agg(column=ragged, operator=AggregateOperator.ANY)
@@ -588,7 +611,7 @@ class TestRaggedReduction:
         assert engine.compile(and_(ragged, still_ragged)).shape is ReadShape.RAGGED
         compiled = engine.compile(and_(reduced, still_ragged))
         assert compiled.shape is ReadShape.RAGGED
-        expected = [[None], [None, False], [False, None, True], []]
+        expected = [[False], [False, False], [False, None, True], []]
         assert ak.to_list(compiled(adata_awkward)) == expected
 
     def test_flat_column_is_filtered_once_ragged_predicate_is_reduced_and_refused_before(

@@ -177,9 +177,11 @@ amended to record the connective rule beside the end-to-end rule it already stat
   `True`, and missing otherwise. `or` yields `True` where any operand is `True`, `False`
   where every operand is `False`, and missing otherwise. `not` maps `True` to `False`,
   `False` to `True`, and missing to missing, which is what awkward already does.
-- The rule applies only when an operand carries an option type. Flat boolean operands,
-  and a flat operand broadcast across a ragged one, combine as today; a flat operand
-  never contributes a missing value.
+- The rule applies whenever a ragged operand carries an option type, and every operand
+  takes part. A flat operand never contributes a missing value: it broadcasts across the
+  ragged rows as an always-present operand, so a flat `True` decides `or` and a flat
+  `False` decides `and` over a missing ragged element. Combinations with no option-typed
+  operand, flat or ragged, combine as today.
 - The reduction's final fill of a missing row to `False` under `any` and `all` is
   unchanged, so a row that is missing throughout is still never kept.
 - ADR 0004 is amended, not replaced: a paragraph records that the connectives are
@@ -275,7 +277,9 @@ declared values by hand and written into the tests before they run.
     drops a cell the flat side alone would keep. The rationale this spec gives for Kleene
     over two ragged paths applies here too. Extending the rule means converting the flat
     broadcast to a non-option awkward operand and applying the connective whenever any
-    operand is option-typed; two existing pins would change.
+    operand is option-typed; two existing pins would change. 2026-10-28: decided and
+    landed this way; a flat operand now takes part in the Kleene combination as a
+    never-missing operand, and the two pins were updated to the three-valued reading.
   - **Dense reduction over a fully masked row returns a masked sentinel.** `sum`, `min`,
     `max`, and `mean` over a layer read that an earlier subset masked return a
     `MaskedArray`; a row masked throughout surfaces its fill value (`0`, the dtype
