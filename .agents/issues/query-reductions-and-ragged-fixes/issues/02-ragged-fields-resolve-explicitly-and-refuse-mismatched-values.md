@@ -1,7 +1,7 @@
 # Ragged fields resolve with an explicit store key and refuse mismatched values at compile time
 
 Type: build
-Status: ready-for-agent
+Status: done
 Blocked by: None
 Skills: sidus-dataflow-management, sidus-exceptions, sidus-pytest-conventions, sidus-documentation, sidus-uv-commands
 
@@ -27,19 +27,19 @@ unchanged.
 
 ## Acceptance criteria
 
-- [ ] `_verify_table_key` resolves a colon path with an explicit `obsm` key to `obsm`,
+- [x] `_verify_table_key` resolves a colon path with an explicit `obsm` key to `obsm`,
       pinned at the table-key resolution seam beside the bare-path case, which keeps
       resolving.
-- [ ] A new compile error case exists in the query exceptions, with a message naming the
+- [x] A new compile error case exists in the query exceptions, with a message naming the
       field, the field's kind, and the value's kind.
-- [ ] On the AnnData engine the mismatch raises that compile error at compile time,
+- [x] On the AnnData engine the mismatch raises that compile error at compile time,
       parametrized over a string against a ragged integer field, a number against a
       ragged string field, a string against a flat integer column, and a number against
       a flat string column, for an equality operator and a membership operator; a
       matching kind still compiles and evaluates with the same values as before.
-- [ ] No bare `AssertionError` or numpy `TypeError` escapes for these inputs, string
+- [x] No bare `AssertionError` or numpy `TypeError` escapes for these inputs, string
       membership against a numeric field no longer returns the field as its mask, and a
       flat mismatch no longer yields the quiet all-`False` (`eq`, `in`) or all-`True`
       (`ne`, `not_in`) mask it yields today.
-- [ ] `uv run ruff check` and `uv run ruff format --check` pass on the changed files, and
+- [x] `uv run ruff check` and `uv run ruff format --check` pass on the changed files, and
       the AnnData backend and utils table test modules pass.

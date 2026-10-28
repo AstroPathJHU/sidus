@@ -1,6 +1,6 @@
 # Query reductions and ragged fixes: numeric reductions, Kleene connectives, typed comparisons
 
-Status: ready-for-agent
+Status: done
 
 ## Problem Statement
 
@@ -259,4 +259,27 @@ declared values by hand and written into the tests before they run.
   specified in `query-missing-values-and-mask-contracts`, which runs after this set.
 - Kleene `and` changes a direct ragged mask only in cells where one side is `False` and
   the other missing, which today read missing and after the fill read `False` either way.
-  The observable change is in the direct mask, not in any reduced mask.
+  `any` over such a row is unchanged. `all` is not: awkward's `all` skips a missing
+  element, so a row reading `[True, None, None]` reduced to `True` before and reduces to
+  `False` under Kleene, which is the correct answer, since those elements fail the
+  predicate. (Corrected 2026-10-28 during implementation.)
+
+## Comments
+
+- 2026-10-28, integration review. Two findings were deferred because they exceed this
+  spec's stated decisions; they need a decision, not a patch.
+  - **Flat operand against an option-typed ragged operand is not Kleene.** The spec says
+    a flat operand broadcast across a ragged one combines as today, and ticket 03 keeps
+    those pins. Awkward's `True | None` is `None`, so `or_(where("airr:x", 1),
+    where("obs_flag", True))` reads missing where the ragged value is missing, and `any`
+    drops a cell the flat side alone would keep. The rationale this spec gives for Kleene
+    over two ragged paths applies here too. Extending the rule means converting the flat
+    broadcast to a non-option awkward operand and applying the connective whenever any
+    operand is option-typed; two existing pins would change.
+  - **Dense reduction over a fully masked row returns a masked sentinel.** `sum`, `min`,
+    `max`, and `mean` over a layer read that an earlier subset masked return a
+    `MaskedArray`; a row masked throughout surfaces its fill value (`0`, the dtype
+    extreme) under `np.asarray`, which the pairwise comparison path calls. This predates
+    the new reductions (`mean` had it) and sits beside the masked-read contract that
+    `query-missing-values-and-mask-contracts` decides; the natural fix is filling with
+    the same per-operator identity the ragged path uses.

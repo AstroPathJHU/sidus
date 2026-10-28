@@ -150,6 +150,53 @@ class _OperatorEvaluator:
         return np.ones(np.shape(data), dtype=bool)
 
     @staticmethod
+    def _field_kind(dtype: np.dtype | pd.api.extensions.ExtensionDtype | None) -> str | None:
+        """Return ``"numeric"`` or ``"string"`` for a field's dtype, a category's by its own.
+
+        Any other dtype, or none, has no kind and is not checked.
+        """
+        if isinstance(dtype, pd.CategoricalDtype):
+            dtype = dtype.categories.dtype
+        if dtype is None:
+            return None
+        if pd.api.types.is_numeric_dtype(dtype):  # booleans included
+            return "numeric"
+        return "string" if pd.api.types.is_string_dtype(dtype) else None
+
+    @staticmethod
+    def _value_kind(value: Any) -> str | None:
+        """Return ``"numeric"`` (a boolean included) or ``"string"`` for a literal value."""
+        if isinstance(value, str):
+            return "string"
+        return "numeric" if isinstance(value, (Number, np.bool_)) else None
+
+    @staticmethod
+    def check_kind(
+        field: str | None,
+        dtype: np.dtype | pd.api.extensions.ExtensionDtype | None,
+        value: Any,
+    ) -> None:
+        """Refuse a literal, or any value of a literal list, whose kind is not the field's.
+
+        Args:
+            field: The name the compared column addresses.
+            dtype: The dtype of the column's read.
+            value: The literal compared against, or a list of literals.
+
+        Raises:
+            CompileError: If a value is a string and the field numeric, or the reverse.
+        """
+        field_kind = _OperatorEvaluator._field_kind(dtype)
+        if field_kind is None:
+            return
+        for item in _as_list(value):
+            value_kind = _OperatorEvaluator._value_kind(item)
+            if value_kind not in (None, field_kind):
+                raise CompileError(
+                    CompileError.KIND_MISMATCH, (field, field_kind, value_kind, item)
+                )
+
+    @staticmethod
     def evaluate(
         data: Any, op: Operator, value: Any, *, is_noop: bool
     ) -> np.ndarray | ak.Array:
@@ -246,6 +293,29 @@ class _LogicalEvaluator:
     """Element-wise combiners for the binary logical operators."""
 
     @staticmethod
+    def _is_option_typed(data: np.ndarray | ak.Array) -> bool:
+        """Return whether ``data`` is a ragged mask that can hold a missing value."""
+        if not isinstance(data, ak.Array):
+            return False
+        layout = data.layout
+        while not layout.is_option and layout.is_list:
+            layout = layout.content
+        return layout.is_option
+
+    @staticmethod
+    def _kleene(op: LogicalOperator, left: ak.Array, right: ak.Array) -> ak.Array:
+        """Combine two ragged masks under three-valued (Kleene) logic.
+
+        The deciding value (``True`` for ``or``, ``False`` for ``and``) wins over a missing
+        operand; the result is missing only where it is undecided and an operand is missing.
+        """
+        decider = op is LogicalOperator.OR
+        combine = _LogicalEvaluator.BINARY[op]
+        out = combine(ak.fill_none(left, not decider), ak.fill_none(right, not decider))
+        known = ~ak.is_none(left, axis=-1) & ~ak.is_none(right, axis=-1)
+        return ak.mask(out, (out == decider) | known)
+
+    @staticmethod
     def get_keys(
         operands: tuple[_AnnDataExpr, ...],
     ) -> tuple[Literal["obs", "var"] | None, str | None, ReadShape]:
@@ -287,7 +357,20 @@ class _LogicalEvaluator:
             ]
             raise CompileError(CompileError.MIXED_SOURCE, tuple(keys[:2]))
         #
+        # Ragged operands combine three-valued once any carries an option type; flat ones,
+        # never missing, then combine with the result as plain booleans.
+        if len(ragged) > 1 and any(map(_LogicalEvaluator._is_option_typed, ragged)):
+            flat = [d for d in datas if not isinstance(d, ak.Array)]
+            kleene = reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), ragged)
+            datas = [kleene, *flat]
         return reduce(_LogicalEvaluator.BINARY[op], datas)
+
+
+def _count_present(data: Any, axis: int | None = None) -> np.ndarray | np.integer:
+    """Count the entries of a dense read that are neither masked nor missing along ``axis``."""
+    data = np.ma.asanyarray(data)
+    present = pd.notna(data.data) & ~np.ma.getmaskarray(data)
+    return np.count_nonzero(present, axis=axis)
 
 
 class _AggEvaluator:
@@ -297,13 +380,36 @@ class _AggEvaluator:
         AggregateOperator.ANY: ak.any,
         AggregateOperator.ALL: ak.all,
         AggregateOperator.MEAN: ak.mean,
+        AggregateOperator.SUM: ak.sum,
+        AggregateOperator.COUNT: ak.count,
+        AggregateOperator.MIN: ak.min,
+        AggregateOperator.MAX: ak.max,
     }
     """Reducers over the ragged dimension of a ragged read."""
+    #
+    AWK_IDENTITY: ClassVar[dict[AggregateOperator, bool | int | float]] = {
+        AggregateOperator.ANY: False,
+        AggregateOperator.ALL: False,
+        AggregateOperator.MEAN: np.nan,
+        AggregateOperator.SUM: 0,
+        AggregateOperator.COUNT: 0,
+        AggregateOperator.MIN: np.nan,
+        AggregateOperator.MAX: np.nan,
+    }
+    """The value a ragged row with no present values reduces to, per reducer.
+
+    The reducers run identity-masked, so such a row is ``None`` until filled with this;
+    a ``NaN`` fill promotes an integer result to float.
+    """
     #
     NUMPY_AGG: ClassVar[dict[AggregateOperator, Callable[..., np.ndarray]]] = {
         AggregateOperator.ANY: np.any,
         AggregateOperator.ALL: np.all,
         AggregateOperator.MEAN: np.mean,
+        AggregateOperator.SUM: np.sum,
+        AggregateOperator.COUNT: _count_present,
+        AggregateOperator.MIN: np.min,
+        AggregateOperator.MAX: np.max,
     }
     """Reducers for dense reads."""
 
@@ -331,7 +437,7 @@ class _AggEvaluator:
         """Reduce ``data`` with ``op``, dispatching on the operand's alignment."""
         if isinstance(data, ak.Array):
             out = _AggEvaluator.AWK_AGG[op](data, axis=1, mask_identity=True)
-            return ak.to_numpy(ak.fill_none(out, value=False))
+            return ak.to_numpy(ak.fill_none(out, value=_AggEvaluator.AWK_IDENTITY[op]))
         if operand_shape is ReadShape.SPANNING and operand_return_type == QueryCONST.VALUES:
             over = 1 if query_axis == AnnDataCONST.OBS else 0
             return _AggEvaluator.NUMPY_AGG[op](data, axis=over)
@@ -440,7 +546,12 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         return replace(self.compile(expr.expression), label=expr.label)
 
     def compile_where(self, expr: Where) -> _AnnDataExpr:
-        """Apply a comparison, or an all-True mask when the value is a no-op."""
+        """Apply a comparison, or an all-True mask when the value is a no-op.
+
+        Raises:
+            CompileError: If the operands align to different axes, or a literal value's
+                kind, string or numeric, is not the compared column's.
+        """
         column = self.compile(expr.column)
         op, value, is_noop = expr.operator, expr.value, expr.is_noop()
         right = self.compile(value) if isinstance(value, Expr) else value
@@ -450,6 +561,15 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         }
         if len(axes) > 1:
             raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes)))
+        #
+        field = expr.column
+        while isinstance(field, Alias):
+            field = field.expression
+        if isinstance(field, Column) and not (is_noop or isinstance(value, Expr)):
+            dtype = _AnnDataSelector.dtype_from_table(
+                self.table, column.column_key, shape=column.shape
+            )
+            _OperatorEvaluator.check_kind(column.field, dtype, value)
         broadest = max(operands, key=lambda operand: operand.shape)
         #
         return replace(

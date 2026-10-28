@@ -134,6 +134,65 @@ class TestWhereEvaluation:
         with pytest.raises(CompileError, match="Cannot filter 'score' with a"):
             AnnDataEngine(adata_awkward).execute(plan)
 
+    @pytest.mark.parametrize(
+        ("field", "operator", "value", "field_kind", "value_kind"),
+        [
+            pytest.param("awk:a", "eq", "0", "numeric", "string", id="ragged-int-eq-string"),
+            pytest.param("awk:a", "in", ["0", "1"], "numeric", "string", id="ragged-int-in"),
+            pytest.param("awk:a", "in", [1, "1"], "numeric", "string", id="ragged-int-mixed"),
+            pytest.param("awk:x", "eq", 0, "string", "numeric", id="ragged-str-eq-number"),
+            pytest.param("awk:x", "in", [0], "string", "numeric", id="ragged-str-in"),
+            pytest.param("score", "eq", "x", "numeric", "string", id="flat-int-eq-string"),
+            pytest.param("score", "ne", "x", "numeric", "string", id="flat-int-ne-string"),
+            pytest.param("score", "in", ["x"], "numeric", "string", id="flat-int-in"),
+            pytest.param("score", "not_in", ["x"], "numeric", "string", id="flat-int-not_in"),
+            pytest.param("group", "eq", 1, "string", "numeric", id="flat-category-eq-number"),
+            pytest.param("group", "in", [1], "string", "numeric", id="flat-category-in"),
+            pytest.param("group", "eq", True, "string", "numeric", id="boolean-is-numeric"),
+        ],
+    )
+    def test_the_comparison_raises_at_compile_when_the_value_kind_mismatches_the_field(
+        self, adata_awkward, field, operator, value, field_kind, value_kind
+    ):
+        """A literal whose kind disagrees with the field's kind is refused before any read."""
+        plan = where(field, value=value, operator=operator)
+        match = rf"{field!r} holds {field_kind} values .* the {value_kind} value"
+        with pytest.raises(CompileError, match=match):
+            AnnDataEngine(adata_awkward).compile(plan)
+
+    @pytest.mark.parametrize(
+        ("field", "operator", "value", "expected"),
+        [
+            ("awk:x", "in", ["j"], [[None], [None, True], [None, None, True], []]),
+            ("awk:a", "in", [5], [[None], [None, None], [False, True, None], []]),
+            ("group", "in", ["A"], [True, False, True, False]),
+            ("group", "ne", "A", [False, True, False, True]),
+            ("group", "not_in", ["A", "C"], [False, True, False, False]),
+        ],
+        ids=[
+            "ragged-string",
+            "ragged-numeric",
+            "flat-category",
+            "flat-category-ne",
+            "flat-category-not_in",
+        ],
+    )
+    def test_the_comparison_evaluates_when_the_value_kind_matches_the_field(
+        self, adata_awkward, field, operator, value, expected
+    ):
+        """A matching kind compiles and keeps the mask the field's values give."""
+        out = AnnDataEngine(adata_awkward).compile(
+            where(field, value=value, operator=operator)
+        )
+        assert ak.to_list(out(adata_awkward)) == expected
+
+    def test_an_object_column_is_left_unchecked_when_compared_to_a_number(self, adata):
+        """An object column has no kind, so a numeric literal compiles and compares."""
+        adata = adata.copy()
+        adata.obs["o"] = pd.Series([1, 2, 3, 4], index=adata.obs_names, dtype=object)
+        out = AnnDataEngine(adata).execute(where("o", value=1, operator="eq"))
+        np.testing.assert_array_equal(np.asarray(out), [True, False, False, False])
+
 
 class TestRaggedSemantics:
     """Ragged obsm fields are obs-aligned but ragged within each row."""
@@ -177,21 +236,56 @@ class TestRaggedSemantics:
         assert ak.to_list(AnnDataEngine(adata_awkward).execute(where(*clause))) == expected
 
     @pytest.mark.parametrize(
-        ("value_a", "value_c", "expected"),
+        ("combine", "value_a", "value_c", "expected", "any_", "all_"),
         [
-            (5, 9, [[None], [None, None], [False, None, None], []]),
-            (4, 8, [[None], [None, None], [True, None, None], []]),
+            pytest.param(
+                and_,
+                5,
+                9,
+                [[None], [None, False], [False, None, None], []],
+                [False] * 4,
+                [False] * 4,
+                id="and-different-elements-satisfy-each-side",
+            ),
+            pytest.param(
+                and_,
+                4,
+                8,
+                [[None], [None, False], [True, False, False], []],
+                [False, False, True, False],
+                [False] * 4,
+                id="and-one-element-satisfies-both",
+            ),
+            pytest.param(
+                or_,
+                5,
+                9,
+                [[None], [None, None], [False, True, True], []],
+                [False, False, True, False],
+                [False] * 4,
+                id="or-different-elements-satisfy-each-side",
+            ),
         ],
-        ids=["different-elements-satisfy-each-side", "one-element-satisfies-both"],
     )
-    def test_the_same_element_must_satisfy_both_sides_when_ragged_predicates_combine(
-        self, adata_awkward, value_a, value_c, expected
+    def test_each_element_combines_three_valued_when_ragged_predicates_connect(
+        self, adata_awkward, combine, value_a, value_c, expected, any_, all_
     ):
-        """Element-wise AND needs the same element to satisfy both sides."""
+        """Connectives are element-wise and Kleene: a deciding side outweighs a missing one.
+
+        ``and`` is False where either side is False and ``or`` is True where either side is
+        True, whatever the other side holds; otherwise a missing side leaves it missing.
+        """
         left = where(field="awk:a", value=value_a, operator="eq")
         right = where(field="awk:c", value=value_c, operator="eq")
-        compiled = AnnDataEngine(adata_awkward).compile(and_(left, right))
-        assert ak.to_list(compiled(adata_awkward)) == expected
+        engine = AnnDataEngine(adata_awkward)
+        assert ak.to_list(engine.execute(combine(left, right))) == expected
+        np.testing.assert_array_equal(engine.execute(agg(combine(left, right), "any")), any_)
+        np.testing.assert_array_equal(engine.execute(agg(combine(left, right), "all")), all_)
+
+    def test_missing_stays_missing_when_a_ragged_predicate_is_negated(self, adata_awkward):
+        """``not`` inverts each present element and leaves a missing one missing."""
+        out = AnnDataEngine(adata_awkward).execute(not_(where("awk:a", 5, "eq")))
+        assert ak.to_list(out) == [[None], [None, None], [True, False, None], []]
 
     @pytest.mark.parametrize(
         ("field", "value", "expected"),
@@ -367,6 +461,10 @@ class TestAggEvaluation:
             pytest.param("mean", 2.5, id="mean"),
             pytest.param("any", True, id="any"),
             pytest.param("all", True, id="all"),
+            pytest.param("sum", 10, id="sum"),
+            pytest.param("count", 4, id="count"),
+            pytest.param("min", 1, id="min"),
+            pytest.param("max", 4, id="max"),
         ],
     )
     def test_the_column_collapses_to_a_scalar_when_a_reduction_is_applied(
@@ -378,20 +476,31 @@ class TestAggEvaluation:
         assert (compiled.return_type, compiled.axis) == ("scalar", None)
 
     @pytest.mark.parametrize(
-        ("axis", "operator", "expected"),
+        ("axis", "layer", "operator", "expected"),
         [
-            ("obs", "any", [False, False, True, True]),
-            ("var", "all", [False, False, False]),
+            ("obs", where(col(layer_name="X"), 5, ">"), "any", [False, False, True, True]),
+            ("var", where(col(layer_name="X"), 5, ">"), "all", [False, False, False]),
+            ("obs", col(layer_name="X"), "sum", [3, 12, 21, 30]),
+            ("var", col(layer_name="X"), "count", [4, 4, 4]),
+            ("obs", col(layer_name="X"), "min", [0, 3, 6, 9]),
+            ("var", col(layer_name="X"), "max", [9, 10, 11]),
         ],
-        ids=["any-over-features-per-obs", "all-over-observations-per-var"],
+        ids=[
+            "any-over-features-per-obs",
+            "all-over-observations-per-var",
+            "sum-over-features-per-obs",
+            "count-over-observations-per-var",
+            "min-over-features-per-obs",
+            "max-over-observations-per-var",
+        ],
     )
-    def test_the_mask_collapses_onto_the_query_axis_when_a_whole_layer_reduces(
-        self, adata, axis, operator, expected
+    def test_the_layer_collapses_onto_the_query_axis_when_a_whole_layer_reduces(
+        self, adata, axis, layer, operator, expected
     ):
-        """A whole-layer predicate reduces along the other axis onto the query axis."""
-        plan = agg(where(col(layer_name="X"), 5, ">"), operator)
-        out = AnnDataEngine(adata, axis=axis).execute(plan)
-        np.testing.assert_array_equal(np.asarray(out), expected)
+        """A whole-layer read or predicate reduces along the other axis onto the query axis."""
+        compiled = AnnDataEngine(adata, axis=axis).compile(agg(layer, operator))
+        assert compiled.axis == axis
+        np.testing.assert_array_equal(np.asarray(compiled(adata)), expected)
 
     def test_return_type_stays_scalar_when_a_reduction_is_compared_and_combined(self, adata):
         """A scalar reduction compared to a literal, or two such anded, stays a scalar."""
@@ -434,6 +543,32 @@ class TestRaggedReduction:
         assert isinstance(compiled(adata_awkward), np.ndarray)
         assert compiled(adata_awkward).dtype == bool
         np.testing.assert_array_equal(compiled(adata_awkward), expected)
+
+    @pytest.mark.parametrize(
+        ("operator", "expected", "kind"),
+        [
+            pytest.param("sum", [0, 0, 9, 0], "i", id="sum"),
+            pytest.param("count", [0, 0, 2, 0], "i", id="count"),
+            pytest.param("mean", [np.nan, np.nan, 4.5, np.nan], "f", id="mean"),
+            pytest.param("min", [np.nan, np.nan, 4.0, np.nan], "f", id="min"),
+            pytest.param("max", [np.nan, np.nan, 5.0, np.nan], "f", id="max"),
+        ],
+    )
+    def test_each_row_reduces_its_present_values_and_takes_the_identity_when_none(
+        self, adata_awkward, operator, expected, kind
+    ):
+        """Rows 0-1 are all missing, row 2 mixes ``4, 5`` with a ``None``, row 3 is empty.
+
+        ``sum`` and ``count`` fill with ``0`` and stay integer; ``mean``, ``min``, and
+        ``max`` fill with ``NaN`` and become float. ``count`` skips row 2's ``None``.
+        """
+        compiled = AnnDataEngine(adata_awkward).compile(agg("awk:a", operator))
+        expected_data = (ReadShape.FLAT, "obs", "computed")
+        assert (compiled.shape, compiled.axis, compiled.return_type) == expected_data
+        out = compiled(adata_awkward)
+        assert type(out) is np.ndarray
+        assert out.dtype.kind == kind
+        np.testing.assert_array_equal(out, expected)
 
     def test_all_reduces_over_values_and_empty_to_false_when_ragged(self, adata_awkward):
         """A row reduces over its present values; an all-missing or empty row is never kept."""

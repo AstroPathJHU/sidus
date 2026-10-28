@@ -233,6 +233,18 @@ class _AnnDataSelector:
         return _x
 
     @staticmethod
+    def _ragged_dtype(values: ak.Array) -> np.dtype | None:
+        """Return the dtype of a ragged field's primitive, ``str`` for a string field."""
+        node = values.type.content
+        while not isinstance(node, ak.types.NumpyType):
+            if node.parameter("__array__") in ("string", "bytestring"):
+                return np.dtype(str)
+            if not hasattr(node, "content"):  # a record or union has no single primitive
+                return None
+            node = node.content
+        return np.dtype(node.primitive)
+
+    @staticmethod
     def data_from_table(
         table: AnnData | _KeptRows,
         column_key: str | ad.AdRef,
@@ -279,6 +291,30 @@ class _AnnDataSelector:
         indexer = tuple(picks.get(dim, slice(None)) for dim in dims)
         out = _AnnDataSelector._to_dense(values[indexer if len(indexer) > 1 else indexer[0]])
         return np.ravel(out) if index is not None and out.ndim > 1 else out
+
+    @staticmethod
+    def dtype_from_table(
+        table: AnnData, column_key: str | ad.AdRef, *, shape: ReadShape = ReadShape.FLAT
+    ) -> np.dtype | pd.api.extensions.ExtensionDtype | None:
+        """Return the dtype of the data a compiled column addresses, without densifying it.
+
+        Args:
+            table: The table to read.
+            column_key: The resolved location to read, or the ragged field name.
+            shape: The shape of the read.
+
+        Returns:
+            The read's numpy or pandas dtype; for a ragged field, the numpy dtype of its
+            primitive, ``str`` for a string field. ``None`` when the read has no single
+            dtype, such as a ragged record or a frame stored in ``obsm``.
+        """
+        if shape is ReadShape.RAGGED:
+            return _AnnDataSelector._ragged_dtype(
+                _get_awkward_field_from_iter(column_key, table=table)
+            )
+        if column_key in (ad.A.obs.index, ad.A.var.index):
+            return table[column_key.acc].index.dtype
+        return getattr(table[column_key], "dtype", None)
 
 
 class _TableSelector:

@@ -159,6 +159,10 @@ class TestAggEvaluation:
             pytest.param("score", "mean", 0.45, id="mean"),
             pytest.param("immune", "any", True, id="any"),
             pytest.param("immune", "all", False, id="all"),
+            pytest.param("count", "sum", 21, id="sum"),
+            pytest.param("count", "count", 6, id="count"),
+            pytest.param("count", "min", 1, id="min"),
+            pytest.param("count", "max", 6, id="max"),
         ],
     )
     def test_the_column_collapses_to_a_scalar_when_a_reduction_is_applied(

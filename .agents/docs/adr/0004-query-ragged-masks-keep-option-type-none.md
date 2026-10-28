@@ -8,3 +8,17 @@ Chosen so information about missingness is not destroyed before the reduction
 that decides how to treat it. A bare ragged predicate used as a filter raises
 (`CompileError.RAGGED_FILTER`); users must reduce explicitly with
 `agg="any"/"all"` (Ben, 2026-08-18).
+
+**Amended 2026-10-28: connectives are Kleene over option types.** When an operand of
+`and` or `or` is an option-typed ragged mask, the ragged operands combine under
+three-valued logic: `and` is `False` where any operand is `False`, `or` is `True` where
+any operand is `True`, each is decided where every operand is present, and the result is
+missing otherwise; `not` keeps missing missing. Flat operands, which never carry a
+missing value, combine with that result as before. Awkward's own connectives propagate
+`None` (`None | True` is `None`), so a disjunction over two ragged paths whose matches
+fall on different elements of a row came back missing on exactly the elements that
+matched, and `any` could never keep the row. `None | True` must be `True` for such a
+disjunction to be reducible with `any`. Also corrected 2026-10-28: the `fill_none(False)`
+above holds only for `any` and `all`. Each reduction fills missing entries with its own
+identity, so a row with no present values reduces to `False` for `any` and `all`, `0` for
+`sum` and `count`, and `NaN` for `mean`, `min`, and `max`.

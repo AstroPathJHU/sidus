@@ -122,7 +122,14 @@ def agg(
             addresses on its own, such as a whole layer. A prebuilt
             :class:`~.Agg` cannot be re-reduced here; the factory always
             carries a reduction, so passing one raises.
-        reduction: The reduction -- ``all``, ``any`` or ``mean``.
+        reduction: The reduction. ``any`` and ``all`` reduce a predicate to a mask;
+            ``sum``, ``count``, ``mean``, ``min``, and ``max`` reduce values, where
+            ``count`` counts the values that are present. Over a field holding a
+            variable number of values per row, each row reduces its own present
+            values, and a row with no present values yields ``False`` for ``any``
+            and ``all``, ``0`` for ``sum`` and ``count``, and ``NaN`` for ``mean``,
+            ``min``, and ``max``. That ``NaN`` makes ``mean``, ``min``, and ``max``
+            over an integer field return floats.
         **column_fields: Column field data to locate the field in
             an abstract store.
 

@@ -553,11 +553,12 @@ class Where(_ColumnClause, PredicateExpression):
 class Agg(ValueExpression, PredicateExpression, _ColumnClause):
     """A reduction over an expression.
 
-    ``ANY``/``ALL`` over a ragged predicate are the explicit ragged-to-flat
-    boundary -- they are predicates themselves, which is why this inherits
-    :class:`~.PredicateExpression`. ``MEAN`` over a column reduces to a scalar,
-    which is why it also inherits :class:`~.ValueExpression`. A backend decides
-    which of those a given operand produces.
+    ``ANY`` and ``ALL`` are the predicate reductions: over a ragged predicate they
+    are the explicit ragged-to-flat boundary and yield a mask, which is why this
+    inherits :class:`~.PredicateExpression`. ``SUM``, ``COUNT``, ``MEAN``, ``MIN``,
+    and ``MAX`` are the value reductions and yield values, which is why it also
+    inherits :class:`~.ValueExpression`. A backend decides which of those a given
+    operand produces.
 
     Args:
         column: The expression being reduced. May be given nested or flattened

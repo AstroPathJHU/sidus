@@ -127,6 +127,10 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         AggregateOperator.ANY: lambda column: column.any(),
         AggregateOperator.ALL: lambda column: column.all(),
         AggregateOperator.MEAN: lambda column: column.mean(),
+        AggregateOperator.SUM: lambda column: column.sum(),
+        AggregateOperator.COUNT: lambda column: column.count(),
+        AggregateOperator.MIN: lambda column: column.min(),
+        AggregateOperator.MAX: lambda column: column.max(),
     }
     """Reductions over the row axis; each yields a scalar, lazy on dask."""
 

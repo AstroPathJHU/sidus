@@ -570,9 +570,15 @@ def _verify_table_key(
     if column_key is None and resolved_key in (None, acc.A.layers):
         return acc.A.layers
     if resolved_key is not None:
+        # the whole key first, then a colon path's prefix, as the bare route below
         if (
             _names_axis_index(table, resolved_key, column_key)
             or resolved_key[column_key] in table
+            or (
+                column_key is not None
+                and ":" in column_key
+                and resolved_key[column_key.split(":", 1)[0]] in table
+            )
         ):
             return resolved_key
         return _fullfill_required_table_key(resolved_key, column_key, required=required)

@@ -36,6 +36,10 @@ class CompileError(SidusValueError):
         "Cannot compare expressions with incompatible outputs: left is %s; right is "
         "%s. Align the outputs, or reduce one side first."
     )
+    KIND_MISMATCH: ClassVar[str] = (
+        "Field %r holds %s values and cannot be compared with the %s value %r. Give a "
+        "value of the field's kind."
+    )
 
     TABLE_ADDRESSED: ClassVar[str] = (
         "Column %r is addressed at the table %r, but a spatial frame engine reads only the "

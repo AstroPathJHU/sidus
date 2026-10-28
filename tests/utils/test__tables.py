@@ -406,6 +406,13 @@ class TestGetOneTableValueKey:
         assert _verify_table_key(adata, "axis_id") == expected
         assert _verify_table_key(adata, "axis_id", table_key=axis) == expected
 
+    @pytest.mark.parametrize("table_key", [None, "obsm"], ids=["bare", "explicit-obsm"])
+    def test_a_colon_path_resolves_to_obsm_by_its_prefix(self, adata_awkward, table_key):
+        """A ragged path resolves to ``obsm`` whether or not the store is named."""
+        assert _verify_table_key(adata_awkward, "awk:a", table_key) == A.obsm
+        with pytest.raises(KeyError, match="could not be resolved"):
+            _verify_table_key(adata_awkward, "missing:a", table_key)
+
     def test_duplicate_obs_names_returns_one_accessor(self, adata):
         """A duplicate obs names should resolve to one accessor."""
         names = adata.obs_names

@@ -1,7 +1,7 @@
 # Kleene connectives over option-typed ragged masks, recorded in ADR 0004
 
 Type: build
-Status: ready-for-agent
+Status: done
 Blocked by: None
 Skills: sidus-dataflow-management, sidus-pytest-conventions, sidus-documentation, domain-modeling, sidus-uv-commands
 
@@ -23,16 +23,16 @@ paths to be reducible with `any`.
 
 ## Acceptance criteria
 
-- [ ] On the AnnData engine, `and` and `or` over two ragged predicates whose matches fall
+- [x] On the AnnData engine, `and` and `or` over two ragged predicates whose matches fall
       on different elements of one row are pinned as direct ragged mask value lists and
       through `any` and `all`; the `or` case whose rows are all missing today is pinned
       with its Kleene values; `and` with one side `False` and the other missing is pinned
       as `False`; `not` is pinned to keep missing missing.
-- [ ] Flat and flat-broadcast-into-ragged combinations keep their existing pins
+- [x] Flat and flat-broadcast-into-ragged combinations keep their existing pins
       unchanged.
-- [ ] The existing reduced-mask pins (`any`/`all` over an empty row is `False`) pass
+- [x] The existing reduced-mask pins (`any`/`all` over an empty row is `False`) pass
       unchanged.
-- [ ] ADR 0004 carries a dated amendment paragraph stating the connective rule and its
+- [x] ADR 0004 carries a dated amendment paragraph stating the connective rule and its
       reason; no new ADR is created.
-- [ ] `uv run ruff check` and `uv run ruff format --check` pass on the changed files, and
+- [x] `uv run ruff check` and `uv run ruff format --check` pass on the changed files, and
       the AnnData backend test module passes.

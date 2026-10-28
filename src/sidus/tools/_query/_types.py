@@ -135,9 +135,9 @@ class LogicalOperator(BaseStrEnumWithAlias):
 class AggregateOperator(BaseStrEnum):
     """Reductions an :class:`~.Agg` node can apply to an expression.
 
-    ``ALL`` and ``ANY`` reduce boolean matches and yield a mask; ``MEAN``
-    reduces numeric values and yields values. Which of those a given operand
-    produces is a backend's decision, not this enum's.
+    ``ALL`` and ``ANY`` reduce boolean matches and yield a mask; ``SUM``,
+    ``COUNT``, ``MEAN``, ``MIN``, and ``MAX`` reduce values and yield values.
+    Which of those a given operand produces is a backend's decision.
 
     This vocabulary declares no aliases, so members are constructed from their
     canonical values, case-insensitively.
@@ -154,6 +154,10 @@ class AggregateOperator(BaseStrEnum):
     ALL = "all"
     ANY = "any"
     MEAN = "mean"
+    SUM = "sum"
+    COUNT = "count"
+    MIN = "min"
+    MAX = "max"
 
 
 class ReadShape(IntEnum):

@@ -1,7 +1,7 @@
 # Numeric reductions with per-operator identities on both engines
 
 Type: build
-Status: ready-for-agent
+Status: done
 Blocked by: None
 Skills: sidus-dataflow-management, sidus-pytest-conventions, sidus-documentation, sidus-uv-commands
 
@@ -28,21 +28,21 @@ engines accept the whole vocabulary.
 
 ## Acceptance criteria
 
-- [ ] `AggregateOperator` carries `sum`, `count`, `min`, and `max`; `Agg(operator="sum")`
+- [x] `AggregateOperator` carries `sum`, `count`, `min`, and `max`; `Agg(operator="sum")`
       validates; the `agg` factory docstring lists the seven reductions, each identity
       over an empty row, and the float promotion; the reduction node's docstring names
       the predicate reductions and the value reductions.
-- [ ] On the AnnData engine the five numeric reductions over a ragged integer field are
+- [x] On the AnnData engine the five numeric reductions over a ragged integer field are
       pinned on an empty row, an all-missing row, and a mixed row for their values, their
       dtype (integer for `sum` and `count`, float for `mean`, `min`, `max`), the computed
       return type, and the kept axis; `mean` over an empty row is pinned as `NaN`;
       `count` is pinned to skip a `None` entry on a mixed row.
-- [ ] The new reductions over a flat column collapse to a scalar and over a whole layer
+- [x] The new reductions over a flat column collapse to a scalar and over a whole layer
       collapse onto the query axis, as added parameters on the existing reduction cases.
-- [ ] The identity is declared per operator in one table beside the reducers; the
+- [x] The identity is declared per operator in one table beside the reducers; the
       evaluator carries no per-operator branch; the ragged result is a plain numpy
       array.
-- [ ] The spatial frame engine accepts the four reductions over a frame column, pinned as
+- [x] The spatial frame engine accepts the four reductions over a frame column, pinned as
       added parameters on its existing reduction case.
-- [ ] `uv run ruff check` and `uv run ruff format --check` pass on the changed files, and
+- [x] `uv run ruff check` and `uv run ruff format --check` pass on the changed files, and
       the AnnData and spatial-frame backend test modules pass.

@@ -142,7 +142,7 @@ def adata_awkward() -> AnnData:
     semantics: it holds ``a=5`` and ``c=9`` on *different* elements, so an
     element-wise ``a == 5 & c == 9`` is empty while reducing each side first
     would wrongly report a match. The trailing empty row exercises reductions
-    over no elements.
+    over no elements. ``awk:a`` is ``[[None], [None, None], [4, 5, None], []]``.
 
     Those values are drawn from ``AwkArrayConfig(seed=42)``, not hardcoded, so
     changing the seed invalidates both this description and the assertions in
