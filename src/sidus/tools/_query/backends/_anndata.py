@@ -8,7 +8,7 @@ callable, and :class:`~.AnnDataEngine` runs plans against one table.
 
 import operator
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import reduce
 from numbers import Number
@@ -58,6 +58,28 @@ from sidus.tools._query.backends._anndata_store import (
 from sidus.tools._query.backends._base import QueryEngine
 from sidus.utils._tables import _check_awkward_compatibility, get_sampleid, get_sidus_keys
 from sidus.utils._utils import _as_list
+
+
+def _operands_align(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -> bool:
+    """Return whether two evaluated reads can combine element-wise.
+
+    Two dense reads align when their shapes broadcast; two ragged reads when their jagged
+    layouts match; a ragged read beside a dense one when the dense read is a scalar or a
+    flat read with one entry per ragged row. A comparison and a connective both read this
+    rule, so they refuse the same pairs.
+    """
+    if isinstance(left, np.ndarray) and isinstance(right, np.ndarray):
+        try:
+            np.broadcast_shapes(np.shape(left), np.shape(right))
+        except ValueError:
+            return False
+        return True
+    #
+    if isinstance(left, ak.Array) and isinstance(right, ak.Array):
+        return _check_awkward_compatibility([left, right])
+    #
+    ragged, flat = (left, right) if isinstance(left, ak.Array) else (right, left)
+    return np.ndim(flat) == 0 or (np.ndim(flat) == 1 and len(flat) == len(ragged))
 
 
 class _OperatorEvaluator:
@@ -195,24 +217,6 @@ class _OperatorEvaluator:
         return _OperatorEvaluator._mask_missing(result, is_missing(data))
 
     @staticmethod
-    def _check_pair(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -> bool:
-        """Return whether the two evaluated outputs can broadcast together."""
-        if isinstance(left, np.ndarray) and isinstance(right, np.ndarray):
-            try:
-                np.broadcast_shapes(np.shape(left), np.shape(right))
-            except ValueError:
-                return False
-            return True
-        #
-        if isinstance(left, ak.Array) and isinstance(right, ak.Array):
-            return _check_awkward_compatibility([left, right])
-        #
-        ragged_side, flat = (left, right) if isinstance(left, ak.Array) else (right, left)
-        return (np.ndim(flat) == 1 and len(flat) == len(ragged_side)) or (
-            np.isscalar(flat) or flat.ndim == 0
-        )
-
-    @staticmethod
     def _evaluate_pairwise(
         op: Operator, left: ak.Array | np.ndarray, right: ak.Array | np.ndarray
     ) -> ak.Array | np.ma.MaskedArray:
@@ -221,7 +225,7 @@ class _OperatorEvaluator:
         A pair with a ragged side compares through awkward; any other pair is masked where
         either side is missing.
         """
-        if not _OperatorEvaluator._check_pair(left, right):
+        if not _operands_align(left, right):
             raise CompileIncompatibleComparisonError(left, right)
         #
         left_data, right_data = (
@@ -345,6 +349,34 @@ class _LogicalEvaluator:
         return ordered[0].axis, next(iter(fields), None), shapes[0]
 
     @staticmethod
+    def check_alignment(operands: tuple[_AnnDataExpr, ...], datas: Sequence[Any]) -> None:
+        """Refuse an operand whose read cannot align with the broadest operand's.
+
+        The broadcast aligns every operand to the broadest, so that is the pair that must
+        combine. The message names each operand by its column key, or by its evaluated
+        layout when it has none.
+
+        Args:
+            operands: The compiled operands of a connective.
+            datas: Their reads, as :func:`~.broadcast_operands` aligned them.
+
+        Raises:
+            CompileError: If a read cannot align with the broadest operand's read.
+        """
+        broadest = max(range(len(operands)), key=lambda i: operands[i].shape)
+        for i, out in enumerate(datas):
+            if i != broadest and not _operands_align(datas[broadest], out):
+                names = tuple(
+                    (
+                        CompileError.layout_of(datas[j])
+                        if operands[j].column_key is None
+                        else operands[j].column_key
+                    )
+                    for j in (broadest, i)
+                )
+                raise CompileError(CompileError.MIXED_SOURCE, names)
+
+    @staticmethod
     def evaluate(data: Any, op: LogicalOperator, operands: tuple[_AnnDataExpr, ...]) -> Any:
         """Apply the operator to operands under three-valued logic, dispatching on container.
 
@@ -354,15 +386,8 @@ class _LogicalEvaluator:
             return ~operands[0](data)
         #
         datas = broadcast_operands(operands, [operand(data) for operand in operands])
+        _LogicalEvaluator.check_alignment(operands, datas)
         ragged = [d for d in datas if isinstance(d, ak.Array)]
-        #
-        if len(ragged) > 1 and not _check_awkward_compatibility(ragged):
-            keys = [
-                operand.column_key
-                for operand, out in zip(operands, datas, strict=True)
-                if isinstance(out, ak.Array)
-            ]
-            raise CompileError(CompileError.MIXED_SOURCE, tuple(keys[:2]))
         #
         if not ragged:
             return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
@@ -625,8 +650,9 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         """Combine predicates, broadcasting flat operands into ragged and 2-D ones.
 
         Raises:
-            CompileError: If operands align to different axes, a ragged operand meets a
-                wide one, or two ragged layouts cannot be combined.
+            CompileError: If operands align to different axes or a ragged operand meets a
+                wide one; at evaluation, if an operand's read cannot align with the
+                broadest operand's.
         """
         operands = tuple(self.compile(operand) for operand in expr.operands)
         axes, column_key, shape = _LogicalEvaluator.get_keys(operands)

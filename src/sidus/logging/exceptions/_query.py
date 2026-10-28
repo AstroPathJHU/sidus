@@ -41,6 +41,13 @@ class CompileError(SidusValueError):
         "Filter by bounding box through the handler's 'bbox' argument instead."
     )
 
+    @staticmethod
+    def layout_of(data: Any) -> str:
+        """Return the spelling of an evaluated read: ``ragged[n]`` or ``shape (...)``."""
+        return (
+            f"ragged[{len(data)}]" if isinstance(data, ak.Array) else f"shape {np.shape(data)}"
+        )
+
 
 class CompileKindMismatchError(CompileError):
     """Raised when a comparison is attempted between incompatible kinds of values."""
@@ -64,11 +71,9 @@ class CompileIncompatibleComparisonError(CompileError):
     )
 
     def __init__(self, left: Any, right: Any) -> None:
-        shapes = tuple(
-            f"ragged[{len(d)}]" if isinstance(d, ak.Array) else f"shape {np.shape(d)}"
-            for d in (left, right)
+        super().__init__(
+            self.INCOMPATIBLE_COMPARISON, (self.layout_of(left), self.layout_of(right))
         )
-        super().__init__(self.INCOMPATIBLE_COMPARISON, shapes)
 
 
 class CompileIncompatibleFilterError(CompileError):

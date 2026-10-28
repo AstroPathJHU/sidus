@@ -455,6 +455,19 @@ class TestRaggedSemantics:
         with pytest.raises(CompileError, match="different sources"):
             AnnDataEngine(adata_awkward).execute(and_(left, right))
 
+    def test_combination_is_refused_when_a_ragged_mask_meets_a_layer_mask(self, adata_awkward):
+        """A layer mask has no element per ragged row, so the connective refuses the pair.
+
+        The message names the broadest operand and the first that cannot align with it, so
+        a flat operand that broadcasts across the ragged rows is passed over.
+        """
+        engine = AnnDataEngine(adata_awkward)
+        ragged, layer = where("awk:a", 5, "eq"), where(col(), 4, ">")
+        with pytest.raises(CompileError, match=r"different sources \('awk:a' and A\.X\)"):
+            engine.execute(and_(ragged, layer))
+        with pytest.raises(CompileError, match=r"different sources \('awk:a' and A\.X\)"):
+            engine.execute(or_(where("group", "A"), ragged, layer))
+
     def test_combination_is_refused_at_compile_when_a_ragged_mask_meets_wide(self, wide):
         """A ragged field and a wide store have no common layout to combine element-wise."""
         plan = and_(where("awk:a", 5, "eq"), where("X_pca", 2, ">"))
@@ -648,6 +661,15 @@ class TestLogicalEvaluation:
         compared = where(col(), agg("loadings", "sum"), ">")
         expected = [[False] * 3, [True, False, False], [True, True, False], [True] * 3]
         np.testing.assert_array_equal(AnnDataEngine(adata).execute(compared), expected)
+
+    def test_combination_is_refused_when_dense_masks_cannot_broadcast(self, wide):
+        """A ``(4, 2)`` store mask and a ``(4, 3)`` layer mask share no element-wise shape.
+
+        The store is the broadest operand, so the message names it first whatever its place.
+        """
+        plan = or_(where(col(), 4, ">"), where("X_pca", 2, ">"))
+        with pytest.raises(CompileError, match=r"sources \(A\.obsm\['X_pca'\] and A\.X\)"):
+            AnnDataEngine(wide).execute(plan)
 
     def test_scalar_broadcasts_across_matrix_when_combined_with_a_matrix_mask(self, adata):
         """A reduced-to-scalar mask applies to every entry of the matrix mask."""
