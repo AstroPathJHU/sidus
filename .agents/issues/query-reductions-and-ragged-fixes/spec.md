@@ -20,11 +20,15 @@ Three ragged behaviours are wrong or unguarded:
   assertion with no message, or worse, succeeds silently: a string value against a
   numeric field raises a bare `AssertionError`, string membership against a numeric field
   returns the field itself as the mask, and numeric membership against a string field
-  raises a numpy `TypeError`. A flat column has the same hole, where an integer column
-  compared against a string raises a numpy ufunc error.
+  raises a numpy `TypeError`. A flat column has the same hole and fails quietly: an
+  integer column compared against a string with `eq` or `in` yields an all-`False` mask,
+  and with `ne` or `not_in` an all-`True` one, so `where("score", "x", "ne")` keeps every
+  row. The ordering operators are not affected, since the node already refuses a value
+  that is not a number.
 - `or` over two ragged predicates is not three-valued. Awkward's `None | True` is `None`,
-  so a disjunction of two predicates that each match on a different element of the same
-  row comes back missing on both elements, and `any` over it is `False` for every row.
+  and `None & False` is `None` as well, so a disjunction of two predicates that each
+  match on a different element of the same row comes back missing on both elements, and
+  `any` over it is `False` for every row.
   ADR 0004 keeps `None` end to end on purpose, and its test of the `and` case passes only
   because the final fill to `False` happens to agree with three-valued logic there; no
   test covers `or`.
@@ -45,7 +49,8 @@ A comparison whose value kind does not match the field kind, a string against a 
 field or a number against a string field, is refused when the plan is compiled, with a
 compile error naming the field, the field's kind, and the value's kind. The rule covers
 ragged and flat fields alike and every comparison and membership operator; for a
-membership list every value must match the field.
+membership list every value must match the field. On a flat column the refusal replaces
+a silently wrong mask, not an error.
 
 `and` and `or` over option-typed ragged masks follow Kleene three-valued logic: a
 missing operand defers to the other when the other decides the outcome, so `None | True`
@@ -146,8 +151,11 @@ amended to record the connective rule beside the end-to-end rule it already stat
 
 ### Typed comparisons
 
-- A comparison or membership predicate with a literal value is checked when the column is
-  compiled against the schema table. The field's kind is read from the resolved data's
+- A comparison or membership predicate with a literal value is checked when the
+  comparison compiles, after its column has resolved against the schema table. Column
+  resolution and reads live in the engine's store module and evaluation in the engine
+  module, so the kind check sits in the comparison's compile step, beside the axis check
+  already made there, and asks the resolved read for its dtype. The field's kind is read from the resolved data's
   type: a ragged field from its awkward primitive, a flat column from its numpy or pandas
   dtype. A categorical column takes the kind of its categories. The value's kind is
   string or numeric; a boolean counts as numeric. A membership list is checked value by
@@ -158,7 +166,9 @@ amended to record the connective rule beside the end-to-end rule it already stat
   pairwise path, which already refuses incompatible shapes and is not in scope.
 - The check removes the need for the layout-dependent membership branches that today
   route string lists through awkward string membership and numeric lists through numpy;
-  those branches stay, but they can rely on the value kind matching the field.
+  those branches stay, but they can rely on the value kind matching the field. The
+  numeric branch's regular-layout shortcut through numpy has a missing-value defect of its
+  own, fixed by the follow-on spec `query-missing-values-and-mask-contracts`, not here.
 
 ### Kleene connectives
 
@@ -209,7 +219,8 @@ declared values by hand and written into the tests before they run.
     string against a ragged integer field, a number against a ragged string field, a
     string against a flat integer column, and a number against a flat string column, for
     an equality operator and a membership operator; and a matching kind still compiles
-    and evaluates.
+    and evaluates. The flat `ne` and `not_in` cases are the ones whose all-`True` mask
+    kept every row before, so they are among the parameters.
 - **Spatial frame engine** (prior art: its reduction test class), delta only: the four
   reductions over a frame column as added parameters.
 - **Table key resolution** (prior art: the table-key test class in the utils tests): a
@@ -234,8 +245,18 @@ declared values by hand and written into the tests before they run.
   masked form, awkward's own identities for `min` and `max` are the dtype's sentinel
   extremes, which is why the engine asks for the masked form and fills itself.
 - The flat-path type mismatch is included because the same evaluator owns both layouts
-  and the rule is about fields and values; leaving the flat path to numpy's ufunc error
-  would make the guard look like a ragged feature.
+  and the rule is about fields and values; numpy answers the flat mismatch with a quiet
+  all-`False` or all-`True` mask, so without the guard a typo selects nothing or
+  everything with no signal.
+- Re-verified against the engine on 2026-10-24, after the backend was split into a
+  store module and an engine module: `mean` over an empty row is `0.0`; the explicit
+  `obsm` key raises the resolution error; the bare `AssertionError`, the field-as-mask,
+  and the numpy `TypeError` all reproduce; `None | True` and `None & False` are both
+  missing. The decisions above stand. The `agg` factory now lives in the DSL module and
+  is re-exported from `sidus.tools`; the identity table belongs beside the reducers on
+  the engine's reduction evaluator.
+- The same review found defects outside this spec's three behaviours. They are
+  specified in `query-missing-values-and-mask-contracts`, which runs after this set.
 - Kleene `and` changes a direct ragged mask only in cells where one side is `False` and
   the other missing, which today read missing and after the fill read `False` either way.
   The observable change is in the direct mask, not in any reduced mask.

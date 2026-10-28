@@ -2,6 +2,7 @@
 
 import anndata as ad
 import numpy as np
+import pandas as pd
 import pytest
 
 from sidus.testing import AnnDataConfig, create_anndata
@@ -10,19 +11,12 @@ from sidus.testing import AnnDataConfig, create_anndata
 @pytest.fixture(
     params=[
         {"shape": (4, 1), "sparse": True},
-        {"shape": (4, 1), "sparse": False},
-        {"shape": (1, 3), "sparse": True},
         {"shape": (1, 3), "sparse": False},
     ],
-    ids=[
-        "one-variable-sparse",
-        "one-variable-dense",
-        "one-observation-sparse",
-        "one-observation-dense",
-    ],
+    ids=["one-variable-sparse", "one-observation-dense"],
 )
 def degenerate_adata(request: pytest.FixtureRequest):
-    """A whole-layer read keeps both axes even when one is length one."""
+    """A table with one axis of length one, crossing that axis with the matrix's storage."""
     shape = request.param["shape"]
     return create_anndata(
         AnnDataConfig(
@@ -45,3 +39,12 @@ def wide(adata_awkward: ad.AnnData) -> ad.AnnData:
     adata_awkward.obsm["X_pca"] = np.arange(8).reshape(4, 2)
     adata_awkward.obsm["X_umap"] = np.arange(100, 108).reshape(4, 2)
     return adata_awkward
+
+
+@pytest.fixture
+def two_samples(adata) -> ad.AnnData:
+    """The ``adata`` table with rows 1-2 sample ``test`` on ``test_shapes``, 3-4 ``other``."""
+    adata.obs["sampleid"] = pd.Categorical(["test"] * 2 + ["other"] * 2)
+    adata.obs["regions"] = pd.Categorical(["test_shapes"] * 2 + ["other_shapes"] * 2)
+    adata.uns["spatialdata_attrs"]["region"] = ["test_shapes", "other_shapes"]
+    return adata

@@ -13,8 +13,8 @@ column key against that store as a whole and then, when it carries a colon, by i
 prefix, the order the bare route already uses, and a key that resolves by neither raises
 the existing resolution error. The same analyst writes `where("airr:clone_id", "0")`
 against an integer field, or `where("airr:clone_id", ["0", "1"], "in")`, or
-`where("airr:locus", [0], "in")` against a string field, and the plan is refused when it
-compiles with a new compile error case naming the field, the field's kind, and the
+`where("airr:locus", [0], "in")` against a string field, or `where("score", "x", "ne")`
+against a flat integer column, and the plan is refused when it compiles with a new compile error case naming the field, the field's kind, and the
 offending value's kind, in the style of the existing compile error cases. The field's
 kind comes from the resolved data's type, a ragged field from its awkward primitive, a
 flat column from its numpy or pandas dtype, a categorical from its categories; the
@@ -37,8 +37,9 @@ unchanged.
       ragged string field, a string against a flat integer column, and a number against
       a flat string column, for an equality operator and a membership operator; a
       matching kind still compiles and evaluates with the same values as before.
-- [ ] No bare `AssertionError`, numpy `TypeError`, or ufunc error escapes for these
-      inputs, and string membership against a numeric field no longer returns the field
-      as its mask.
+- [ ] No bare `AssertionError` or numpy `TypeError` escapes for these inputs, string
+      membership against a numeric field no longer returns the field as its mask, and a
+      flat mismatch no longer yields the quiet all-`False` (`eq`, `in`) or all-`True`
+      (`ne`, `not_in`) mask it yields today.
 - [ ] `uv run ruff check` and `uv run ruff format --check` pass on the changed files, and
       the AnnData backend and utils table test modules pass.
