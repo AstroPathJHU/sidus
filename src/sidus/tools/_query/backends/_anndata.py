@@ -363,18 +363,22 @@ class _LogicalEvaluator:
         Raises:
             CompileError: If a read cannot align with the broadest operand's read.
         """
-        broadest = max(range(len(operands)), key=lambda i: operands[i].shape)
-        for i, out in enumerate(datas):
-            if i != broadest and not _operands_align(datas[broadest], out):
-                names = tuple(
-                    (
-                        CompileError.layout_of(datas[j])
-                        if operands[j].column_key is None
-                        else operands[j].column_key
-                    )
-                    for j in (broadest, i)
+        pairs = list(zip(operands, datas, strict=True))
+        broadest, anchor = max(pairs, key=lambda pair: pair[0].shape)
+        for operand, out in pairs:
+            if operand is not broadest and not _operands_align(anchor, out):
+                names = (
+                    _LogicalEvaluator._name(broadest, anchor),
+                    _LogicalEvaluator._name(operand, out),
                 )
                 raise CompileError(CompileError.MIXED_SOURCE, names)
+
+    @staticmethod
+    def _name(operand: _AnnDataExpr, out: Any) -> str:
+        """Return the operand's column key, or its evaluated layout when it has none."""
+        return (
+            CompileError.layout_of(out) if operand.column_key is None else operand.column_key
+        )
 
     @staticmethod
     def evaluate(data: Any, op: LogicalOperator, operands: tuple[_AnnDataExpr, ...]) -> Any:
