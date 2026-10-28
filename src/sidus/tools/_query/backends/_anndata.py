@@ -48,8 +48,12 @@ from sidus.tools._query.backends._anndata_store import (
     _AnnDataSelector,
     _KeptRows,
     _TableSelector,
+    broadcast_operands,
     fill_mask,
+    fill_missing,
     get_query_keys,
+    is_missing,
+    mask_missing,
 )
 from sidus.tools._query.backends._base import QueryEngine
 from sidus.utils._tables import _check_awkward_compatibility, get_sampleid, get_sidus_keys
@@ -161,15 +165,6 @@ class _OperatorEvaluator:
         return _OperatorEvaluator.NUMPY_OPERATORS[op](array, value)
 
     @staticmethod
-    def _missing(data: Any) -> np.ndarray:
-        """Return where ``data`` is missing: a null or ``NaN`` value, or a masked entry."""
-        return (
-            np.asarray(pd.isna(data))
-            if isinstance(data, pd.api.extensions.ExtensionArray)
-            else np.ma.getmaskarray(data) | pd.isna(np.ma.getdata(data))
-        )
-
-    @staticmethod
     def _mask_missing(result: Any, missing: np.ndarray) -> np.ma.MaskedArray:
         """Return ``result`` as a boolean mask, masked and ``False`` where ``missing``."""
         if isinstance(result, pd.api.extensions.ExtensionArray):  # may hold ``NA``
@@ -197,17 +192,7 @@ class _OperatorEvaluator:
             if isinstance(data, pd.api.extensions.ExtensionArray)
             else _OperatorEvaluator._eval_numpy(data, op, value)
         )
-        return _OperatorEvaluator._mask_missing(result, _OperatorEvaluator._missing(data))
-
-    @staticmethod
-    def _broadcast_axis(left: _AnnDataExpr, right: _AnnDataExpr) -> int | None:
-        """Return the axis to broadcast along, or ``None`` if no broadcasting is needed."""
-        shape = max(left.shape, right.shape)
-        if shape not in (ReadShape.SPANNING, ReadShape.WIDE):
-            return None
-        return CompiledValidator.get_broadcast_axis(
-            left if left.shape is ReadShape.FLAT else right, shape
-        )
+        return _OperatorEvaluator._mask_missing(result, is_missing(data))
 
     @staticmethod
     def _check_pair(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -> bool:
@@ -229,25 +214,13 @@ class _OperatorEvaluator:
 
     @staticmethod
     def _evaluate_pairwise(
-        left: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical,
-        op: Operator,
-        right: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical,
-        at: int | None = None,
+        op: Operator, left: ak.Array | np.ndarray, right: ak.Array | np.ndarray
     ) -> ak.Array | np.ma.MaskedArray:
-        """Compare two evaluated operands element-wise.
+        """Compare two aligned operands element-wise.
 
         A pair with a ragged side compares through awkward; any other pair is masked where
         either side is missing.
         """
-        left, right = (
-            (_op if isinstance(_op, ak.Array) else np.ma.asanyarray(_op))
-            for _op in (left, right)
-        )
-        if at is not None:
-            left, right = (
-                np.expand_dims(d, at) if isinstance(d, np.ndarray) and d.ndim == 1 else d
-                for d in (left, right)
-            )
         if not _OperatorEvaluator._check_pair(left, right):
             raise CompileIncompatibleComparisonError(left, right)
         #
@@ -257,8 +230,7 @@ class _OperatorEvaluator:
         result = _OperatorEvaluator._eval_numpy(left_data, op, right_data)
         if any(isinstance(d, ak.Array) for d in (left, right)):
             return result
-        missing = _OperatorEvaluator._missing(left) | _OperatorEvaluator._missing(right)
-        return _OperatorEvaluator._mask_missing(result, missing)
+        return _OperatorEvaluator._mask_missing(result, is_missing(left) | is_missing(right))
 
     @classmethod
     def evaluate(
@@ -270,7 +242,7 @@ class _OperatorEvaluator:
                 column(data), op, value, is_noop=is_noop
             )
         return lambda data: _OperatorEvaluator._evaluate_pairwise(
-            column(data), op, value(data), _OperatorEvaluator._broadcast_axis(column, value)
+            op, *broadcast_operands((column, value), (column(data), value(data)))
         )
 
     @staticmethod
@@ -336,36 +308,21 @@ class _LogicalEvaluator:
         return ak.mask(np.ma.getdata(data), ~np.ma.getmaskarray(data))
 
     @staticmethod
-    def _kleene_awkward(
+    def _kleene(
         op: LogicalOperator, left: np.ndarray | ak.Array, right: np.ndarray | ak.Array
-    ) -> ak.Array:
-        """Combine two masks, one or both ragged, under three-valued (Kleene) logic.
+    ) -> np.ma.MaskedArray | ak.Array:
+        """Combine two masks, dense or ragged, under three-valued (Kleene) logic.
 
         A flat mask broadcasts across the other operand's ragged rows. The deciding value
         (``True`` for ``or``, ``False`` for ``and``) wins over a missing operand; the result
         is missing only where it is undecided and an operand is missing.
         """
         out = _LogicalEvaluator.BINARY[op](
-            ak.fill_none(left, op is not LogicalOperator.OR),
-            ak.fill_none(right, op is not LogicalOperator.OR),
+            fill_missing(left, value=op is not LogicalOperator.OR),
+            fill_missing(right, value=op is not LogicalOperator.OR),
         )
-        return ak.mask(
-            out,
-            (out == (op is LogicalOperator.OR))
-            | (~ak.is_none(left, axis=-1) & ~ak.is_none(right, axis=-1)),
-        )
-
-    @staticmethod
-    def _kleene_numpy(op: LogicalOperator, left: Any, right: Any) -> np.ma.MaskedArray:
-        """Combine two flat or two-dimensional masks under three-valued (Kleene) logic."""
-        out = _LogicalEvaluator.BINARY[op](
-            np.ma.filled(left, op is not LogicalOperator.OR),
-            np.ma.filled(right, op is not LogicalOperator.OR),
-        )
-        return np.ma.masked_array(
-            out,
-            mask=(np.ma.getmaskarray(left) | np.ma.getmaskarray(right))
-            & (out != (op is LogicalOperator.OR)),
+        return mask_missing(
+            out, (is_missing(left) | is_missing(right)) & (out != (op is LogicalOperator.OR))
         )
 
     @staticmethod
@@ -396,17 +353,7 @@ class _LogicalEvaluator:
         if op is LogicalOperator.NOT:
             return ~operands[0](data)
         #
-        datas = [operand(data) for operand in operands]
-        shape = max(operand.shape for operand in operands)
-        if shape in (ReadShape.SPANNING, ReadShape.WIDE):
-            datas = [
-                (
-                    np.expand_dims(d, CompiledValidator.get_broadcast_axis(o, shape))
-                    if np.ndim(d) == 1
-                    else d
-                )
-                for o, d in zip(operands, datas, strict=True)
-            ]
+        datas = broadcast_operands(operands, [operand(data) for operand in operands])
         ragged = [d for d in datas if isinstance(d, ak.Array)]
         #
         if len(ragged) > 1 and not _check_awkward_compatibility(ragged):
@@ -418,21 +365,14 @@ class _LogicalEvaluator:
             raise CompileError(CompileError.MIXED_SOURCE, tuple(keys[:2]))
         #
         if not ragged:
-            return reduce(lambda a, b: _LogicalEvaluator._kleene_numpy(op, a, b), datas)
+            return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
         #
         # Beside a ragged operand, every operand combines three-valued once any carries an
         # option type; a flat one broadcasts across the ragged rows.
         datas = [_LogicalEvaluator._as_awkward(d) for d in datas]
         if any(map(_LogicalEvaluator._is_option_typed, datas)):
-            return reduce(lambda a, b: _LogicalEvaluator._kleene_awkward(op, a, b), datas)
+            return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
         return reduce(_LogicalEvaluator.BINARY[op], datas)
-
-
-def _count_present(data: Any, axis: int | None = None) -> np.ndarray | np.integer:
-    """Count the entries of a dense read that are neither masked nor missing along ``axis``."""
-    data = np.ma.asanyarray(data)
-    present = pd.notna(data.data) & ~np.ma.getmaskarray(data)
-    return np.count_nonzero(present, axis=axis)
 
 
 class _AggEvaluator:
@@ -467,7 +407,9 @@ class _AggEvaluator:
         AggregateOperator.ALL: np.all,
         AggregateOperator.MEAN: np.mean,
         AggregateOperator.SUM: np.sum,
-        AggregateOperator.COUNT: _count_present,
+        AggregateOperator.COUNT: lambda data, axis=None: np.count_nonzero(
+            ~is_missing(data), axis=axis
+        ),
         AggregateOperator.MIN: np.min,
         AggregateOperator.MAX: np.max,
     }

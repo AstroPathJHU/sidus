@@ -3,13 +3,17 @@
 Everything that knows about AnnData's storage layout lives here, so the IR in
 :mod:`~._expr` stays neutral and :mod:`~._anndata` can lower the IR without addressing
 accessors itself. :class:`~._TableSelector` applies a compiled plan to a copy of the table,
-masking or filtering each store in the shape it was read in.
+masking or filtering each store in the shape it was read in. How a read represents a
+missing value, masked in a dense container and ``None`` in a ragged one, is also decided
+here, through :func:`~.is_missing`, :func:`~.fill_missing`, and :func:`~.mask_missing`,
+so the evaluators never dispatch on the container themselves.
 
 Columns resolve against a table's schema when a plan is compiled, and the resulting
 :class:`~._AnnDataExpr` runs against data afterwards. Resolution fixes a column's axis and
 read shape, so the checks that make ragged combination safe run at compile time.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, Self
 
@@ -89,6 +93,39 @@ def _read_shape(
     if table_key in (ad.A.obsm, ad.A.varm):
         return ReadShape.WIDE
     return ReadShape.SPANNING if table_key == ad.A.layers else ReadShape.FLAT
+
+
+def is_missing(data: Any) -> np.ndarray | ak.Array:
+    """Return where ``data`` is missing: a null or ``NaN`` value, or a masked entry.
+
+    A ragged read is missing at each ``None`` element.
+    """
+    if isinstance(data, ak.Array):
+        return ak.is_none(data, axis=-1)
+    if isinstance(data, pd.api.extensions.ExtensionArray):
+        return np.asarray(pd.isna(data))
+    return np.ma.getmaskarray(data) | pd.isna(np.ma.getdata(data))
+
+
+def fill_missing(data: Any, value: Any) -> np.ndarray | ak.Array:
+    """Return ``data`` with ``value`` at each missing entry.
+
+    A ragged read fills each ``None`` element and a dense read each masked entry, so a
+    plain array passes through unchanged.
+    """
+    if isinstance(data, ak.Array):
+        return ak.fill_none(data, value)
+    return np.ma.filled(data, value)
+
+
+def mask_missing(data: Any, missing: Any) -> np.ma.MaskedArray | ak.Array:
+    """Return ``data`` made missing where ``missing`` is ``True``.
+
+    A ragged read takes ``None`` there; a dense read is masked there.
+    """
+    if isinstance(data, ak.Array):
+        return ak.mask(data, ~missing)
+    return np.ma.masked_array(data, mask=missing)
 
 
 def fill_mask(mask: Any) -> np.ndarray | ak.Array:
@@ -250,6 +287,29 @@ class CompiledValidator:
     def get_broadcast_axis(o: _AnnDataExpr, shape: ReadShape) -> int:
         """Return the axis to broadcast ``o`` along, when ``shape`` is wide or the query axis."""
         return 1 if shape is ReadShape.WIDE or o.query_axis == AnnDataCONST.OBS else 0
+
+
+def broadcast_operands(
+    operands: tuple[_AnnDataExpr, ...], datas: Sequence[Any]
+) -> list[np.ndarray | ak.Array]:
+    """Return ``datas``, the reads of ``operands``, aligned to combine element-wise.
+
+    A pandas read lifts to a masked array. When the operands combine to a two-dimensional
+    shape, a flat read gains the axis it broadcasts along. A ragged read is never lifted,
+    since a ragged operand makes the combination ragged.
+    """
+    ds = [d if isinstance(d, (ak.Array, np.ndarray)) else np.ma.asanyarray(d) for d in datas]
+    shape = max(operand.shape for operand in operands)
+    if shape not in (ReadShape.SPANNING, ReadShape.WIDE):
+        return ds
+    return [
+        (
+            np.expand_dims(d, CompiledValidator.get_broadcast_axis(o, shape))
+            if np.ndim(d) == 1
+            else d
+        )
+        for o, d in zip(operands, ds, strict=True)
+    ]
 
 
 @dataclass(frozen=True)
