@@ -3,7 +3,7 @@
 Decided by Ben, 2026-08-14. `compile_where`/`compile_logical` derive
 `return_type` from their operands: a 0-d filter is typed `"scalar"` and refuses
 as a mask everywhere (`CompileError.NOT_A_MASK`); a 2-D mask over an
-axis-aligned or ragged projection raises `CompileError.SPANNING_FILTER` at
+axis-aligned or ragged projection raises `CompileIncompatibleFilterError` at
 compile; a 2-D mask over a 2-D projection applies as a shape-preserving `np.ma`
 masked array.
 

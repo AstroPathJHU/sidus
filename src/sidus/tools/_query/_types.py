@@ -175,6 +175,10 @@ class ReadShape(IntEnum):
     WIDE = 2
     RAGGED = 3
 
+    def __str__(self) -> str:
+        """Return the canonical lower-case name of this shape."""
+        return self.name.lower()
+
 
 class JoinType(BaseStrEnum):
     """How a relational :class:`~.Join` combines the spatial relation with an annotating relation.

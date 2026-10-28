@@ -21,7 +21,12 @@ from anndata import AnnData, settings
 from anndata import acc as ad
 from spatialdata.models import TableModel
 
-from sidus.logging.exceptions import CompileError
+from sidus.logging.exceptions import (
+    CompileError,
+    CompileIncompatibleComparisonError,
+    CompileIncompatibleFilterError,
+    CompileKindMismatchError,
+)
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools._query._compiler import BaseQueryCompiler
@@ -38,6 +43,7 @@ from sidus.tools._query._expr import (
 from sidus.tools._query._types import AggregateOperator, LogicalOperator, Operator, ReadShape
 from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._anndata_store import (
+    CompiledValidator,
     _AnnDataExpr,
     _AnnDataSelector,
     _KeptRows,
@@ -139,12 +145,11 @@ class _OperatorEvaluator:
         array: pd.api.extensions.ExtensionArray, op: Operator, value: Any
     ) -> pd.api.extensions.ExtensionArray | np.ndarray:
         """Apply the operator with Pandas semantics; a bitwise result is tested nonzero."""
-        result = _OperatorEvaluator.PANDAS_OPERATORS[op](array, value)
         if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
             return np.not_equal(
                 _OperatorEvaluator.PANDAS_OPERATORS[op](array, value), 0, dtype=bool
             )
-        return result
+        return _OperatorEvaluator.PANDAS_OPERATORS[op](array, value)
 
     @staticmethod
     def _eval_numpy(
@@ -174,7 +179,7 @@ class _OperatorEvaluator:
         return np.ma.masked_array(values.astype(bool, copy=False), mask=missing)
 
     @staticmethod
-    def evaluate(
+    def _evaluate_singleton(
         data: Any, op: Operator, value: Any, *, is_noop: bool
     ) -> np.ndarray | ak.Array:
         """Return the mask ``op`` against ``value`` gives on ``data``, all-True for a no-op.
@@ -195,24 +200,29 @@ class _OperatorEvaluator:
         return _OperatorEvaluator._mask_missing(result, _OperatorEvaluator._missing(data))
 
     @staticmethod
-    def _check_pair(
-        left: ak.Array | np.ndarray,
-        left_type: type,
-        right: ak.Array | np.ndarray,
-        right_type: type,
-    ) -> bool:
+    def _broadcast_axis(left: _AnnDataExpr, right: _AnnDataExpr) -> int | None:
+        """Return the axis to broadcast along, or ``None`` if no broadcasting is needed."""
+        shape = max(left.shape, right.shape)
+        if shape not in (ReadShape.SPANNING, ReadShape.WIDE):
+            return None
+        return CompiledValidator.get_broadcast_axis(
+            left if left.shape is ReadShape.FLAT else right, shape
+        )
+
+    @staticmethod
+    def _check_pair(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -> bool:
         """Return whether the two evaluated outputs can broadcast together."""
-        if left_type is np.ndarray and right_type is np.ndarray:
+        if isinstance(left, np.ndarray) and isinstance(right, np.ndarray):
             try:
                 np.broadcast_shapes(np.shape(left), np.shape(right))
             except ValueError:
                 return False
             return True
         #
-        if left_type is ak.Array and right_type is ak.Array:
+        if isinstance(left, ak.Array) and isinstance(right, ak.Array):
             return _check_awkward_compatibility([left, right])
         #
-        ragged_side, flat = (left, right) if left_type is ak.Array else (right, left)
+        ragged_side, flat = (left, right) if isinstance(left, ak.Array) else (right, left)
         return (np.ndim(flat) == 1 and len(flat) == len(ragged_side)) or (
             np.isscalar(flat) or flat.ndim == 0
         )
@@ -222,7 +232,6 @@ class _OperatorEvaluator:
         left: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical,
         op: Operator,
         right: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical,
-        *,
         at: int | None = None,
     ) -> ak.Array | np.ma.MaskedArray:
         """Compare two evaluated operands element-wise.
@@ -230,101 +239,66 @@ class _OperatorEvaluator:
         A pair with a ragged side compares through awkward; any other pair is masked where
         either side is missing.
         """
-        (left, left_type), (right, right_type) = (
-            (
-                (_op, ak.Array)
-                if isinstance(_op, ak.Array)
-                else (np.ma.asanyarray(_op), np.ndarray)
-            )
+        left, right = (
+            (_op if isinstance(_op, ak.Array) else np.ma.asanyarray(_op))
             for _op in (left, right)
         )
         if at is not None:
             left, right = (
-                np.expand_dims(d, at) if t is np.ndarray and d.ndim == 1 else d
-                for d, t in ((left, left_type), (right, right_type))
-            )
-        if not _OperatorEvaluator._check_pair(left, left_type, right, right_type):
-            shapes = tuple(
-                f"ragged[{len(d)}]" if isinstance(d, ak.Array) else f"shape {np.shape(d)}"
+                np.expand_dims(d, at) if isinstance(d, np.ndarray) and d.ndim == 1 else d
                 for d in (left, right)
             )
-            raise CompileError(CompileError.INCOMPATIBLE_COMPARISON, shapes)
+        if not _OperatorEvaluator._check_pair(left, right):
+            raise CompileIncompatibleComparisonError(left, right)
         #
         left_data, right_data = (
             d if isinstance(d, ak.Array) else np.ma.getdata(d) for d in (left, right)
         )
         result = _OperatorEvaluator._eval_numpy(left_data, op, right_data)
-        if ak.Array in (left_type, right_type):
+        if any(isinstance(d, ak.Array) for d in (left, right)):
             return result
         missing = _OperatorEvaluator._missing(left) | _OperatorEvaluator._missing(right)
         return _OperatorEvaluator._mask_missing(result, missing)
 
     @classmethod
-    def choose_evaluator(
+    def evaluate(
         cls, column: _AnnDataExpr, op: Operator, value: Any, *, is_noop: bool
     ) -> Callable[[AnnData | _KeptRows], ak.Array | np.ndarray]:
         """Return the callable comparing ``column`` with ``value`` on a table."""
         if not isinstance(value, _AnnDataExpr):
-            return lambda data: _OperatorEvaluator.evaluate(
+            return lambda data: _OperatorEvaluator._evaluate_singleton(
                 column(data), op, value, is_noop=is_noop
             )
-        shape = max(column.shape, value.shape)
-        if shape not in (ReadShape.SPANNING, ReadShape.WIDE):
-            return lambda data: _OperatorEvaluator._evaluate_pairwise(
-                column(data), op, value(data)
-            )
-        flat = column if column.shape is ReadShape.FLAT else value
-        at = 1 if shape is ReadShape.WIDE or flat.query_axis == AnnDataCONST.OBS else 0
         return lambda data: _OperatorEvaluator._evaluate_pairwise(
-            column(data), op, value(data), at=at
+            column(data), op, value(data), _OperatorEvaluator._broadcast_axis(column, value)
         )
 
     @staticmethod
-    def _field_kind(dtype: np.dtype | pd.api.extensions.ExtensionDtype | None) -> str | None:
-        """Return ``"numeric"`` or ``"string"`` for a field's dtype, a category's by its own.
-
-        Any other dtype, or none, has no kind and is not checked.
-        """
-        if isinstance(dtype, pd.CategoricalDtype):
-            dtype = dtype.categories.dtype
-        if dtype is None:
-            return None
-        if pd.api.types.is_numeric_dtype(dtype):  # booleans included
-            return "numeric"
-        return "string" if pd.api.types.is_string_dtype(dtype) else None
-
-    @staticmethod
-    def _value_kind(value: Any) -> str | None:
-        """Return ``"numeric"`` (a boolean included) or ``"string"`` for a literal value."""
-        if isinstance(value, str):
-            return "string"
-        return "numeric" if isinstance(value, (Number, np.bool_)) else None
-
-    @staticmethod
-    def check_kind(
-        field: str | None,
-        dtype: np.dtype | pd.api.extensions.ExtensionDtype | None,
-        value: Any,
-    ) -> None:
+    def check_kind(table: AnnData, expr: Where, column: _AnnDataExpr) -> None:
         """Refuse a literal, or any value of a literal list, whose kind is not the field's.
 
         Args:
-            field: The name the compared column addresses.
-            dtype: The dtype of the column's read.
-            value: The literal compared against, or a list of literals.
+            table: The AnnData object being queried.
+            expr: The Where expression being evaluated.
+            column: The compiled column being compared.
 
         Raises:
             CompileError: If a value is a string and the field numeric, or the reverse.
         """
-        field_kind = _OperatorEvaluator._field_kind(dtype)
-        if field_kind is None:
+        field = expr.column
+        while isinstance(field, Alias):
+            field = field.expression
+        if not isinstance(field, Column) or expr.is_noop() or isinstance(expr.value, Expr):
             return
-        for item in _as_list(value):
-            value_kind = _OperatorEvaluator._value_kind(item)
-            if value_kind not in (None, field_kind):
-                raise CompileError(
-                    CompileError.KIND_MISMATCH, (field, field_kind, value_kind, item)
-                )
+        dtype = _AnnDataSelector.dtype_from_table(table, column.column_key, shape=column.shape)
+        if isinstance(dtype, pd.CategoricalDtype):
+            dtype = dtype.categories.dtype
+        if not (pd.api.types.is_numeric_dtype(dtype) or pd.api.types.is_string_dtype(dtype)):
+            return
+        refused = str if pd.api.types.is_numeric_dtype(dtype) else (Number, np.bool_)
+        for item in _as_list(expr.value):
+            if isinstance(item, refused):
+                raise CompileKindMismatchError(column.field, refused, item)
 
 
 class _LogicalEvaluator:
@@ -399,17 +373,15 @@ class _LogicalEvaluator:
         operands: tuple[_AnnDataExpr, ...],
     ) -> tuple[Literal["obs", "var"] | None, str | None, ReadShape]:
         """Return the axis, the key, and the shape the operands combine to."""
-        axes = {o.query_axis if o.shape is ReadShape.FLAT else o.axis for o in operands}
-        if len(axes - {None}) > 1:
-            raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes - {None})))
+        CompiledValidator.check_mixed_axis(operands)
         #
         ordered = sorted(operands, key=lambda operand: operand.shape, reverse=True)
         shapes = [operand.shape for operand in ordered]
         #
         if ReadShape.RAGGED in shapes and ReadShape.WIDE in shapes:
-            wide = ordered[shapes.index(ReadShape.WIDE)]
             raise CompileError(
-                CompileError.MIXED_SOURCE, (ordered[0].column_key, wide.column_key)
+                CompileError.MIXED_SOURCE,
+                (ordered[0].column_key, ordered[shapes.index(ReadShape.WIDE)].column_key),
             )
         #
         fields = [operand.column_key for operand in ordered if operand.column_key is not None]
@@ -429,14 +401,7 @@ class _LogicalEvaluator:
         if shape in (ReadShape.SPANNING, ReadShape.WIDE):
             datas = [
                 (
-                    np.expand_dims(
-                        d,
-                        (
-                            1
-                            if shape is ReadShape.WIDE or o.query_axis == AnnDataCONST.OBS
-                            else 0
-                        ),
-                    )
+                    np.expand_dims(d, CompiledValidator.get_broadcast_axis(o, shape))
                     if np.ndim(d) == 1
                     else d
                 )
@@ -589,10 +554,12 @@ class _SelectEvaluator:
     ) -> None:
         """Raise if the plan's filter cannot serve its use.
 
-        Applied, a flat filter must reach every projection: a read bound to the filter's
-        axis, pinned to a position on the other axis, or spanning both. A ragged or wide
-        store bound to the other axis, or a reduction over one, is not reached unless the
-        filter is the no-op predicate, which filters nothing.
+        Applied, a spanning, ragged, or wide filter takes only a projection of its shape,
+        and a wide one only a projection of its store. A flat filter must reach every
+        projection: a read bound to the filter's axis, pinned to a position on the other
+        axis, or spanning both. A ragged or wide store bound to the other axis, or a
+        reduction over one, is not reached unless the filter is the no-op predicate, which
+        filters nothing.
         """
         if mask.return_type != QueryCONST.VALUES:
             raise CompileError(CompileError.NOT_A_MASK, (plan.where.kind, mask.return_type))
@@ -609,16 +576,13 @@ class _SelectEvaluator:
                 if node == Column()
                 else getattr(node, QueryCONST.FIELD, node.kind)
             )
-            if mask.shape is ReadShape.SPANNING and column.shape is not ReadShape.SPANNING:
-                raise CompileError(CompileError.SPANNING_FILTER, (name,))
-            if mask.shape is ReadShape.RAGGED and column.shape is not ReadShape.RAGGED:
-                raise CompileError(
-                    CompileError.RAGGED_FILTER, (name, mask.column_key, mask.axis)
-                )
-            if mask.shape is ReadShape.WIDE and not (
-                column.shape is ReadShape.WIDE and column.column_key == mask.column_key
+            if mask.shape is not ReadShape.FLAT and not (
+                column.shape is mask.shape
+                and (mask.shape is not ReadShape.WIDE or column.column_key == mask.column_key)
             ):
-                raise CompileError(CompileError.WIDE_FILTER, (name, mask.column_key))
+                raise CompileIncompatibleFilterError(
+                    name, column.shape, column.column_key, mask.shape, mask.column_key
+                )
             if (
                 filters
                 and mask.shape is ReadShape.FLAT
@@ -694,30 +658,16 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         op, value, is_noop = expr.operator, expr.value, expr.is_noop()
         right = self.compile(value) if isinstance(value, Expr) else value
         operands = (column, right) if isinstance(right, _AnnDataExpr) else (column,)
-        axes = {o.query_axis if o.shape is ReadShape.FLAT else o.axis for o in operands} - {
-            None
-        }
-        if len(axes) > 1:
-            raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes)))
         #
-        field = expr.column
-        while isinstance(field, Alias):
-            field = field.expression
-        if isinstance(field, Column) and not (is_noop or isinstance(value, Expr)):
-            dtype = _AnnDataSelector.dtype_from_table(
-                self.table, column.column_key, shape=column.shape
-            )
-            _OperatorEvaluator.check_kind(column.field, dtype, value)
+        CompiledValidator.check_mixed_axis(operands)
+        _OperatorEvaluator.check_kind(self.table, expr, column)
+        #
         broadest = max(operands, key=lambda operand: operand.shape)
         #
         return replace(
             column,
-            fn=_OperatorEvaluator.choose_evaluator(column, op, right, is_noop=is_noop),
-            return_type=(
-                QueryCONST.SCALAR
-                if all(o.return_type == QueryCONST.SCALAR for o in operands)
-                else QueryCONST.VALUES
-            ),
+            fn=_OperatorEvaluator.evaluate(column, op, right, is_noop=is_noop),
+            return_type=CompiledValidator.compiled_return_type(operands),
             shape=broadest.shape,
             axis=broadest.axis,
             column_key=broadest.column_key,
@@ -738,11 +688,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             fn=lambda data: _LogicalEvaluator.evaluate(data, op, operands=operands),
             column_key=column_key,
             axis=axes,
-            return_type=(
-                QueryCONST.SCALAR
-                if all(_op.return_type == QueryCONST.SCALAR for _op in operands)
-                else QueryCONST.VALUES
-            ),
+            return_type=CompiledValidator.compiled_return_type(operands),
             query_axis=operands[0].query_axis if shape is ReadShape.FLAT else self.axis,
             shape=shape,
         )
@@ -800,14 +746,14 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             return projected
         if mask.shape is ReadShape.RAGGED:
             return replace(projected, fn=lambda data: projected(data)[fill_mask(mask(data))])
-        if mask.shape in (ReadShape.SPANNING, ReadShape.WIDE):
+        if mask.shape is ReadShape.FLAT:
             return replace(
-                projected,
-                fn=lambda data: np.ma.masked_array(
-                    projected(data), mask=~fill_mask(mask(data))
-                ),
+                projected, fn=lambda data: projected(_KeptRows.from_mask(data, mask))
             )
-        return replace(projected, fn=lambda data: projected(_KeptRows.from_mask(data, mask)))
+        return replace(
+            projected,
+            fn=lambda data: np.ma.masked_array(projected(data), mask=~fill_mask(mask(data))),
+        )
 
 
 class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):

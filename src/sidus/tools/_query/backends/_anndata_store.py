@@ -23,7 +23,9 @@ from scipy.sparse import issparse, sparray, spmatrix
 from spatialdata.models import TableModel
 
 from sidus.logging.exceptions import CompileLookUpError, InvalidDtypeError, QueryMaskShapeError
+from sidus.logging.exceptions._query import CompileError
 from sidus.shared._constants import AnnDataCONST
+from sidus.shared._constants.dataconst import QueryCONST
 from sidus.tools._query._compiler import CompiledExpr
 from sidus.tools._query._expr import Column
 from sidus.tools._query._types import ReadShape
@@ -124,31 +126,6 @@ class _AnnDataExpr(CompiledExpr):
     shape: ReadShape = ReadShape.FLAT
 
     @classmethod
-    def _get_valid_axis_index(
-        cls,
-        table: AnnData,
-        expr: Column,
-        table_key: ad.MetaAcc,
-        query_axis: Literal["obs", "var"],
-        axis: Literal["obs", "var"],
-    ) -> tuple[int, ad.LayerAcc]:
-        """Return the position ``expr`` pins on ``axis`` and the layer it reads."""
-        lookup = table_key[None] if expr.id_column is None else table_key[expr.id_column]
-        ids = pd.Index(table[lookup])
-        #
-        if expr.field not in ids or not ids.is_unique:
-            field = expr.field in table[lookup]
-            raise CompileLookUpError(
-                expr.field, table_key, query_axis, axis, is_unique=ids.is_unique, exists=field
-            )
-        #
-        index = int(ids.get_indexer(_as_list(expr.field, allow_none=True))[0])
-        layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
-        table_key = ad.A.layers[layer_name]
-        #
-        return index, table_key
-
-    @classmethod
     def from_table(
         cls, table: AnnData, expr: Column, query_axis: Literal["obs", "var"] = AnnDataCONST.OBS
     ) -> Self:
@@ -219,6 +196,60 @@ class _AnnDataExpr(CompiledExpr):
         if column_key == frame.index.name:
             return table_key.index
         raise CompileLookUpError(column_key, table_key, query_axis, table_key.dim)
+
+    @staticmethod
+    def _get_valid_axis_index(
+        table: AnnData,
+        expr: Column,
+        table_key: ad.MetaAcc,
+        query_axis: Literal["obs", "var"],
+        axis: Literal["obs", "var"],
+    ) -> tuple[int, ad.LayerAcc]:
+        """Return the position ``expr`` pins on ``axis`` and the layer it reads."""
+        lookup = table_key[None] if expr.id_column is None else table_key[expr.id_column]
+        ids = pd.Index(table[lookup])
+        #
+        if expr.field not in ids or not ids.is_unique:
+            field = expr.field in table[lookup]
+            raise CompileLookUpError(
+                expr.field, table_key, query_axis, axis, is_unique=ids.is_unique, exists=field
+            )
+        #
+        index = int(ids.get_indexer(_as_list(expr.field, allow_none=True))[0])
+        layer_name = None if expr.layer_name == AnnDataCONST.X else expr.layer_name
+        table_key = ad.A.layers[layer_name]
+        #
+        return index, table_key
+
+
+class CompiledValidator:
+    """Validates a compiled plan's operands for safe operations.
+
+    Contains operations for validation steps shared across ``expr`` types.
+    """
+
+    @staticmethod
+    def check_mixed_axis(operands: tuple[_AnnDataExpr, ...]) -> None:
+        """Raise if ``expr`` addresses a column of the other axis, or an index of ``query_axis``."""
+        axes = {o.query_axis if o.shape is ReadShape.FLAT else o.axis for o in operands}
+        if len(axes - {None}) > 1:
+            raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes - {None})))
+
+    @staticmethod
+    def compiled_return_type(
+        operands: tuple[_AnnDataExpr, ...],
+    ) -> Literal["values", "scalar"]:
+        """Return the type of a compiled expression that combines ``operands``."""
+        return (
+            QueryCONST.SCALAR
+            if all(o.return_type == QueryCONST.SCALAR for o in operands)
+            else QueryCONST.VALUES
+        )
+
+    @staticmethod
+    def get_broadcast_axis(o: _AnnDataExpr, shape: ReadShape) -> int:
+        """Return the axis to broadcast ``o`` along, when ``shape`` is wide or the query axis."""
+        return 1 if shape is ReadShape.WIDE or o.query_axis == AnnDataCONST.OBS else 0
 
 
 @dataclass(frozen=True)

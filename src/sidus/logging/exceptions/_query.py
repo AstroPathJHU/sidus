@@ -2,6 +2,9 @@
 
 from typing import Any, ClassVar
 
+import awkward as ak
+import numpy as np
+
 from sidus.logging.exceptions._base_exceptions import (
     SidusError,
     SidusTypeError,
@@ -19,34 +22,10 @@ class CompileError(SidusValueError):
         "Cannot combine arrays from different sources (%r and %r); their layouts are "
         "incompatible. Reduce one with an 'any'/'all' aggregation first."
     )
-    RAGGED_FILTER: ClassVar[str] = (
-        "Cannot filter %r with a ragged array from %r; only a ragged projection takes it. "
-        "Wrap the array input in an 'any' or 'all' aggregation to reduce it to "
-        "the %r axis first."
-    )
     NOT_A_MASK: ClassVar[str] = "A %r expression produced %r, not a boolean mask."
-
-    SPANNING_FILTER: ClassVar[str] = (
-        "Cannot filter %r with a mask that spans both table axes. "
-        "Reduce the mask with an aggregation onto the query axis first."
-    )
-    WIDE_FILTER: ClassVar[str] = (
-        "Cannot filter %r with a mask read from the multi-column store %r; the mask "
-        "selects only within a projection of that store. Project the store, or reduce the "
-        "mask with an aggregation onto the query axis first."
-    )
     UNREACHED_PROJECTION: ClassVar[str] = (
         "A filter on the %r query axis does not reach the projection %r, which is bound to "
         "the %r axis; query along the %r axis, or project a read the filter reaches."
-    )
-
-    INCOMPATIBLE_COMPARISON: ClassVar[str] = (
-        "Cannot compare expressions with incompatible outputs: left is %s; right is "
-        "%s. Align the outputs, or reduce one side first."
-    )
-    KIND_MISMATCH: ClassVar[str] = (
-        "Field %r holds %s values and cannot be compared with the %s value %r. Give a "
-        "value of the field's kind."
     )
 
     TABLE_ADDRESSED: ClassVar[str] = (
@@ -61,6 +40,52 @@ class CompileError(SidusValueError):
         "Cannot filter on the geometry column %r; spatial predicates are not compiled. "
         "Filter by bounding box through the handler's 'bbox' argument instead."
     )
+
+
+class CompileKindMismatchError(CompileError):
+    """Raised when a comparison is attempted between incompatible kinds of values."""
+
+    KIND_MISMATCH: ClassVar[str] = (
+        "Field %r holds %s values and cannot be compared with the %s value %r. Give a "
+        "value of the field's kind."
+    )
+
+    def __init__(self, field: str, refused: tuple[type, type] | type, value: Any) -> None:
+        kinds = ("string", "numeric") if isinstance(refused, tuple) else ("numeric", "string")
+        super().__init__(self.KIND_MISMATCH, (field, *kinds, value))
+
+
+class CompileIncompatibleComparisonError(CompileError):
+    """Raised when a comparison is attempted between incompatible expressions."""
+
+    INCOMPATIBLE_COMPARISON: ClassVar[str] = (
+        "Cannot compare expressions with incompatible outputs: left is %s; right is "
+        "%s. Align the outputs, or reduce one side first."
+    )
+
+    def __init__(self, left: Any, right: Any) -> None:
+        shapes = tuple(
+            f"ragged[{len(d)}]" if isinstance(d, ak.Array) else f"shape {np.shape(d)}"
+            for d in (left, right)
+        )
+        super().__init__(self.INCOMPATIBLE_COMPARISON, shapes)
+
+
+class CompileIncompatibleFilterError(CompileError):
+    """Raised when a filter is incompatible with a projection."""
+
+    INCOMPATIBLE_FILTER: ClassVar[str] = (
+        "Cannot filter %r with a mask of an incompatible shape: the projection reads %s "
+        "and the mask reads %s. Project a read of the mask's shape, or reduce the mask "
+        "with an aggregation onto the query axis first."
+    )
+
+    def __init__(
+        self, name: str, column: Any, column_key: str | None, mask: Any, mask_key: str | None
+    ) -> None:
+        col = column if column_key is None else f"{column} {column_key!r}"
+        mask = mask if mask_key is None else f"{mask} {mask_key!r}"
+        super().__init__(self.INCOMPATIBLE_FILTER, (name, col, mask))
 
 
 class MergeKeyTypeError(SidusTypeError):

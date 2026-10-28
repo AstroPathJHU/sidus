@@ -210,7 +210,7 @@ class TestWhereSplitting:
         """The binding key the coordinator projects is flat, so a bare ragged filter is refused."""
         plan = select(where=where(col("awk:a", table_name="t"), 5), join=cell_join)
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(adata_awkward))
-        with pytest.raises(CompileError, match="Wrap the array input in an 'any' or 'all'"):
+        with pytest.raises(CompileError, match="mask of an incompatible shape"):
             coordinator.execute(plan)
 
     def test_the_plan_is_refused_when_a_predicate_reads_both_relations(

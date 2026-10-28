@@ -170,7 +170,10 @@ class TestWhereEvaluation:
         """A ragged right side makes the pair ragged, so the ragged-filter guard fires."""
         plan = select(column="score", where=where("score2", value=col("awk:a"), operator="eq"))
         assert AnnDataEngine(adata_awkward).compile(plan.where).shape is ReadShape.RAGGED
-        with pytest.raises(CompileError, match="Cannot filter 'score' with a"):
+        with pytest.raises(
+            CompileError,
+            match=r"projection reads flat A\.obs\['score'\] and the mask reads ragged 'awk:a'",
+        ):
             AnnDataEngine(adata_awkward).execute(plan)
 
     @pytest.mark.parametrize(
@@ -932,7 +935,7 @@ class TestRaggedReduction:
         reduced = Agg(column=predicate, operator=AggregateOperator.ANY)
         out = engine.execute(Select(column=(col("group"),), where=reduced))
         np.testing.assert_array_equal(np.asarray(out), ["A"])
-        with pytest.raises(CompileError, match="Wrap the array input"):
+        with pytest.raises(CompileError, match="the mask reads ragged 'awk:a'"):
             engine.compile(Select(column=(col("group"),), where=predicate))
 
 
@@ -1024,7 +1027,10 @@ class TestSelectEvaluation:
         expected = [[True] * 3, [True] * 3, [False] * 3, [False] * 3]
         assert np.asarray(engine.select_data(plan).mask).tolist() == expected
         assert engine.select_data(plan).compressed().tolist() == [6, 7, 8, 9, 10, 11]
-        with pytest.raises(CompileError, match="Cannot filter 'X' with a ragged"):
+        with pytest.raises(
+            CompileError,
+            match=r"projection reads spanning A\.X and the mask reads ragged 'awk:a'",
+        ):
             engine.select_data(select(where={"field": "awk:a", "value": 5, "operator": "eq"}))
 
     def test_the_select_is_refused_when_it_groups_even_with_nothing_projected(self, adata):
@@ -1107,10 +1113,13 @@ class TestSelectEvaluation:
         expected = [106, 107, 108, 109, 110, 111]
         assert AnnDataEngine(adata).execute(plan).compressed().tolist() == expected
         #
-        with pytest.raises(CompileError, match="'score' with a mask that spans"):
+        with pytest.raises(
+            CompileError,
+            match=r"projection reads flat A\.obs\['score'\] and the mask reads spanning",
+        ):
             AnnDataEngine(adata).compile(select(column="score", where=spanning))
         reduced = select(column={"field": "score", "agg": "mean"}, where=spanning)
-        with pytest.raises(CompileError, match="spans both table axes"):
+        with pytest.raises(CompileError, match="mask of an incompatible shape"):
             AnnDataEngine(adata).compile(reduced)
 
     def test_a_hidden_entry_never_matches_when_a_masked_layer_is_compared(self, adata):
@@ -1194,8 +1203,8 @@ class TestWideFilter:
         plan = select(column=column, where=where("X_pca", 2, ">"))
         with pytest.raises(
             CompileError,
-            match=rf"Cannot filter {name} with a mask read from the multi-column store "
-            r"A\.obsm\['X_pca'\]",
+            match=rf"Cannot filter {name} with a mask of an incompatible shape: .* and the "
+            r"mask reads wide A\.obsm\['X_pca'\]",
         ):
             AnnDataEngine(wide).select_data(plan)
         assert (~AnnDataEngine(wide).select_masks(plan)).tolist() == WIDE_HIDDEN

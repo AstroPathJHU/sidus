@@ -37,6 +37,9 @@ from sidus.logging.exceptions._plotting import (
 )
 from sidus.logging.exceptions._query import (
     CompileError,
+    CompileIncompatibleComparisonError,
+    CompileIncompatibleFilterError,
+    CompileKindMismatchError,
     CompileLookUpError,
     InvalidDtypeError,
     MergeKeyTypeError,
@@ -53,6 +56,9 @@ __all__ = [
     "AxesInputError",
     "ColumnInputError",
     "CompileError",
+    "CompileIncompatibleComparisonError",
+    "CompileIncompatibleFilterError",
+    "CompileKindMismatchError",
     "CompileLookUpError",
     "CoordinateSystemError",
     "DirectElementAssignmentError",
