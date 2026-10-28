@@ -7,7 +7,6 @@ from typing import Any, Literal
 
 import awkward as ak
 import numpy as np
-import pandas as pd
 from anndata import AnnData
 from spatialdata import SpatialData
 
@@ -412,13 +411,7 @@ class TablesHandler(DataHandlerBase):
         where: str | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         **kwargs: Any,
-    ) -> (
-        np.ndarray
-        | pd.Series
-        | ak.Array
-        | dict[str, np.ndarray | pd.Series | ak.Array | None]
-        | None
-    ):
+    ) -> np.ndarray | ak.Array | dict[str, np.ndarray | ak.Array | None] | None:
         """Return the boolean mask of the rows the tables' query filters keep.
 
         The filter is the query attached to the table on construction of the
@@ -432,7 +425,7 @@ class TablesHandler(DataHandlerBase):
                 the table along with the name. Without a table named, only this sample's
                 tables are masked. The mask keeps only this sample's rows when the table
                 carries the sample and the query does not already constrain it; a sample
-                the table does not carry restricts nothing.
+                the table does not carry restricts nothing and logs a warning.
             where: The field of an added predicate, AND-joined onto the attached filter.
             axis: The axis the mask aligns to (obs or var).
             **kwargs: Further fields for the added predicate: ``value``, ``operator``,
@@ -440,9 +433,12 @@ class TablesHandler(DataHandlerBase):
 
         Returns:
             The mask for ``element_id``, or a dict of masks keyed by table name when no
-            table is named. A mask is aligned to ``axis`` and is a NumPy array, a pandas
-            ``Series``, or an ``ak.Array`` for a ragged predicate, or ``None`` when
-            neither a filter nor the sample restricts the rows.
+            table is named. A mask is a plain boolean NumPy array with no missing entry,
+            or an ``ak.Array`` for a ragged predicate, where a missing element stays
+            missing. A mask has the shape of the table the same query returns: aligned to
+            ``axis``, and a filter across both axes or on a multi-column store covers only
+            the rows and features the sample or a filter on the other axis keeps. The mask
+            is ``None`` when nothing filters along ``axis``.
 
         Raises:
             ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
@@ -493,7 +489,8 @@ class TablesHandler(DataHandlerBase):
                 the table along with the name. Without a table named, only this sample's
                 tables are queried. Every result form is restricted to this sample's rows
                 when the table carries the sample and the query does not already
-                constrain it; a sample the table does not carry restricts nothing.
+                constrain it; a sample the table does not carry restricts nothing and logs
+                a warning.
             column: The field to project into the values.
             axis: The axis the result aligns to (obs or var).
             as_table: Whether to return a copy of the table subset by the query.

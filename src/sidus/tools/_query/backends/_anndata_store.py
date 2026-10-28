@@ -89,6 +89,27 @@ def _read_shape(
     return ReadShape.SPANNING if table_key == ad.A.layers else ReadShape.FLAT
 
 
+def fill_mask(mask: Any) -> np.ndarray | ak.Array:
+    """Return ``mask`` as the plain boolean selection it makes, each missing entry ``False``.
+
+    Every place a mask is consumed, to keep rows, cut a table, or select elements, reads it
+    through this rule, so a missing entry selects nothing.
+
+    Args:
+        mask: A mask in the shape it was read in: a boolean numpy array, a boolean
+            ``np.ma.MaskedArray`` whose masked entries are missing, or an ``ak.Array`` that
+            may carry missing elements.
+
+    Returns:
+        An ``ak.Array`` of booleans for a ragged mask, otherwise a boolean numpy array.
+    """
+    return (
+        ak.fill_none(mask, value=False)
+        if isinstance(mask, ak.Array)
+        else np.asarray(np.ma.filled(mask, fill_value=False), dtype=bool)
+    )
+
+
 @dataclass(frozen=True)
 class _AnnDataExpr(CompiledExpr):
     """A compiled AnnData artifact, carrying the position and shape of its read.
@@ -210,7 +231,7 @@ class _KeptRows:
     @classmethod
     def from_mask(cls, table: AnnData, mask: _AnnDataExpr) -> Self:
         """Pair ``table`` with the positions the flat ``mask``, read on all of it, keeps."""
-        return cls(table, np.flatnonzero(np.asarray(mask(table), dtype=bool)))
+        return cls(table, np.flatnonzero(fill_mask(mask(table))))
 
 
 class _AnnDataSelector:
@@ -353,53 +374,49 @@ class _TableSelector:
         """Mask the primary matrix and every layer of ``table`` where ``mask`` is False."""
         if table.X is not None:
             table.X = np.ma.masked_array(
-                table.X.toarray() if issparse(table.X) else table.X,
-                mask=~np.asarray(mask, dtype=bool),
+                table.X.toarray() if issparse(table.X) else table.X, mask=~mask
             )
         for name in list(table.layers):
             data = table.layers[name]
             table.layers[name] = np.ma.masked_array(
-                data.toarray() if issparse(data) else data, mask=~np.asarray(mask, dtype=bool)
+                data.toarray() if issparse(data) else data, mask=~mask
             )
 
     @staticmethod
     def _keep_ragged(table: AnnData, mask: ak.Array, column_key: str) -> None:
         """Keep in the ragged store ``column_key`` reads only the elements ``mask`` keeps."""
         store = column_key.split(AnnDataCONST.AWKWARD_ARRAY_ID_SEP, maxsplit=1)[0]
-        table.obsm[store] = table.obsm[store][ak.fill_none(mask, value=False)]
+        table.obsm[store] = table.obsm[store][mask]
 
     @staticmethod
     def _mask_store(table: AnnData, mask: np.ndarray, store: ad.MultiAcc) -> None:
         """Mask the wide ``store`` of ``table`` where ``mask`` is False."""
         stores = table.obsm if store.dim == AnnDataCONST.OBS else table.varm
-        stores[store.k] = np.ma.masked_array(
-            stores[store.k], mask=~np.asarray(mask, dtype=bool)
-        )
+        stores[store.k] = np.ma.masked_array(stores[store.k], mask=~mask)
 
     @staticmethod
     def _apply_mask(
         table: AnnData,
         mask_expr: _AnnDataExpr | None,
-        mask: Any,
+        mask: np.ndarray | ak.Array | None,
         var_kept: np.ndarray | slice,
         axis: Literal["obs", "var"],
     ) -> AnnData:
-        """Return a copy of ``table`` with ``mask`` applied in the shape it was read in."""
+        """Return a copy of ``table`` with the filled ``mask`` applied in its read shape."""
         if mask_expr is None:
             return table.copy()
         if mask_expr.shape is ReadShape.FLAT:
-            rows = np.asarray(mask, dtype=bool)
-            return (table[rows] if axis == AnnDataCONST.OBS else table[:, rows]).copy()
+            return (table[mask] if axis == AnnDataCONST.OBS else table[:, mask]).copy()
         #
         subset = table.copy()
         if mask_expr.shape is ReadShape.SPANNING:
-            _TableSelector._mask_matrices(subset, np.asarray(mask)[:, var_kept])
+            _TableSelector._mask_matrices(subset, mask[:, var_kept])
             return subset
         if mask_expr.shape is ReadShape.RAGGED:
             _TableSelector._keep_ragged(subset, mask, mask_expr.column_key)
             return subset
         store = mask_expr.column_key
-        kept = mask if store.dim == AnnDataCONST.OBS else np.asarray(mask)[var_kept]
+        kept = mask if store.dim == AnnDataCONST.OBS else mask[var_kept]
         _TableSelector._mask_store(subset, kept, store)
         return subset
 
@@ -412,6 +429,9 @@ class _TableSelector:
     ) -> AnnData:
         """Return a copy of ``table`` restricted to the rows and fields the clauses select.
 
+        A flat mask subsets ``table`` along ``axis``; stores bound to the other axis ride
+        along whole, since a projection of one narrows nothing.
+
         Args:
             table: The relation the clauses were compiled against.
             columns: The compiled projections, which narrow the copy's fields.
@@ -421,7 +441,7 @@ class _TableSelector:
         Raises:
             QueryMaskShapeError: If the mask is wide and no projection reads its store.
         """
-        mask = None if mask_expr is None else mask_expr(table)
+        mask = None if mask_expr is None else fill_mask(mask_expr(table))
         #
         if (
             mask_expr is not None

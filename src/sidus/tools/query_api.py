@@ -30,7 +30,6 @@ from typing import Any, Literal
 import awkward as ak
 import dask.dataframe as dd
 import numpy as np
-import pandas as pd
 from anndata import AnnData
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
@@ -60,13 +59,7 @@ def query_mask(
     select: Select | None = None,  # pylint: disable=redefined-outer-name
     axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     **kwargs,
-) -> (
-    np.ndarray
-    | pd.Series
-    | ak.Array
-    | dict[str, np.ndarray | pd.Series | ak.Array | None]
-    | None
-):
+) -> np.ndarray | ak.Array | dict[str, np.ndarray | ak.Array | None] | None:
     """Return the boolean mask of the table rows a filter keeps.
 
     The table is selected by ``sampleid`` and ``tables`` the same way as across the
@@ -76,7 +69,8 @@ def query_mask(
 
     A table holding several samples, such as a merged project table, masks only the rows
     of the requested sample when it carries that sample and the filter does not already
-    constrain its sample column. A sample the table does not carry restricts nothing.
+    constrain its sample column. A sample the table does not carry restricts nothing and logs
+    a warning.
 
     Args:
         %{data}s
@@ -92,9 +86,12 @@ def query_mask(
             ``dtype``.
 
     Returns:
-        The mask aligned to ``axis``: a NumPy array, a pandas ``Series``, or an
-        ``ak.Array`` for a ragged predicate, or ``None`` when neither a filter nor the
-        sample restricts the rows.
+        The mask aligned to ``axis``: a plain boolean NumPy array with no missing entry,
+        or an ``ak.Array`` for a ragged predicate, where a missing element stays missing.
+        The mask has the shape of the table :func:`~sidus.tools.query` returns for the
+        same filter, so a filter across both axes or on a multi-column store covers only
+        the rows and features the sample or a filter on the other axis keeps. ``None``
+        when nothing filters along ``axis``.
 
     Raises:
         QueryMaskError: If the selection resolves to no table.
@@ -159,7 +156,8 @@ def query(  # noqa: PLR0913
 
     A table holding several samples, such as a merged project table, returns only the rows
     of the requested sample when it carries that sample and the query does not already
-    filter its sample column. A sample the table does not carry restricts nothing.
+    filter its sample column. A sample the table does not carry restricts nothing and logs a
+    warning.
 
     Args:
         %{data}s

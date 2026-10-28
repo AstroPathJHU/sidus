@@ -305,6 +305,16 @@ class TestTableSelection:
         assert list(out.var_names) == var_names
         assert list(out.obs.columns) == list(adata.obs.columns)
 
+    def test_an_other_axis_store_rides_along_whole_when_the_filter_cuts_the_query_axis(
+        self, both_axes
+    ):
+        """A ``var`` filter cuts the matrix along ``var``; a projected ``obsm`` store is whole."""
+        plan = select(column="X_pca", where=where("gene_id", "ENSG1"))
+        out = AnnDataEngine(both_axes, axis="var").select_table(plan)
+        assert list(out.var_names) == ["var1"]
+        np.testing.assert_array_equal(out.X, [[0], [3], [6], [9]])
+        np.testing.assert_array_equal(out.obsm["X_pca"], np.arange(8).reshape(4, 2))
+
     @pytest.mark.parametrize(
         ("column", "var_names", "obs_columns"),
         [

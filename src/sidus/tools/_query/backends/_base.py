@@ -11,7 +11,8 @@ projection comes back as what it read, with no row labels of its own. The
 coordinator projects the binding key into every sub-plan it hands an engine, so
 each relation carries the keys it aligns on as fields, and relations are merged
 column-to-column on those projected keys. A mask from ``select_masks`` is
-positional along the engine's join axis.
+positional along the join axis of the relation the plan runs on, which a restriction
+has already cut.
 
 The merge itself is a capability the engine owning the spatial frame offers
 (:class:`~.SupportsMerge`): the coordinator hands it the annotation relation and
@@ -24,6 +25,7 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 
+from sidus.logging.exceptions import QueryPlanTypeError
 from sidus.shared._constants import AnnDataCONST
 from sidus.tools._query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools._query._expr import Expr, Select
@@ -39,12 +41,11 @@ type EngineExprGeneric = CompiledExpr | type
 class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Protocol):
     """The operations the query front end needs from a backend.
 
-    An engine owns the table in ``data`` and the join ``axis`` queries align
-    to. It lowers a plan through its compiler into a reusable artifact
-    (:meth:`compile`) and runs that artifact against ``data``
-    (:meth:`execute`). Reads return relations -- a mask along the join axis, a
-    projection as the bare read or a frame of the projected fields -- which a
-    coordinator aligns by the keys they project, without knowing how each
+    An engine owns the table in ``data`` and the join ``axis`` queries align to. The lowers a
+    plan through its compiler into a reusable artifact (:meth:`~.compile`) and runs that
+    artifact against ``data`` (:meth:`~.execute`). Reads return relations which are either
+    a mask along the join axis, a projection as the bare read or a frame of the projected
+    fields. A coordinator aligns relations by the keys they project, without knowing how each
     engine stores data.
     """
 
@@ -57,17 +58,24 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
     ) -> None:
         """Initialize the query engine with the given data and axis."""
 
-    def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
-        """Build the flat axis mask for ``expr``, and the element-level mask when ragged."""
+    def _as_select(self, expr: Select) -> Select:
+        """Return the plan ``expr``, refusing a bare node and a relational join."""
+        if not isinstance(expr, Select):
+            raise QueryPlanTypeError(expr)
+        self._compiler.refuse_join(expr)
+        return expr
 
-    def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
-        """Project ``expr``'s columns, restricted along the join axis by its filter."""
+    def select_masks(self, expr: Select) -> pd.Series | ak.Array | np.ndarray | None:
+        """Build the flat axis mask for the plan ``expr``, and the element mask when ragged."""
 
-    def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
-        """Return ``expr`` as a :class:`~.Select` restricted to ``sampleid``, when given."""
+    def select_data(self, expr: Select) -> pd.Series | pd.DataFrame | np.ndarray | ak.Array:
+        """Project the plan ``expr``'s columns, restricted along the join axis by its filter."""
 
-    def on_region(self, expr: Expr, region: str | None = None) -> Select:
-        """Return ``expr`` as a :class:`~.Select` restricted to the ``region``, when given."""
+    def on_sampleid(self, expr: Select, sampleid: str | None = None) -> Select:
+        """Return the plan ``expr`` restricted to ``sampleid``, when given."""
+
+    def on_region(self, expr: Select, region: str | None = None) -> Select:
+        """Return the plan ``expr`` restricted to the ``region``, when given."""
 
     def compile(self, expr: Expr) -> EngineExprGeneric:
         """Lower ``expr`` against this engine's table into a reusable artifact."""

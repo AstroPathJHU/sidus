@@ -129,7 +129,12 @@ def agg(
             values, and a row with no present values yields ``False`` for ``any``
             and ``all``, ``0`` for ``sum`` and ``count``, and ``NaN`` for ``mean``,
             ``min``, and ``max``. That ``NaN`` makes ``mean``, ``min``, and ``max``
-            over an integer field return floats.
+            over an integer field return floats. A multi-column store, such as an
+            ``obsm`` embedding or a ``varm`` loading, reduces onto its own axis: each
+            row of the store reduces across its columns to one value per observation
+            for ``obsm`` or per variable for ``varm``, so ``any`` over a predicate on
+            the store yields a mask that filters that axis. A whole matrix or layer
+            reduces onto the query axis, and a single column reduces to one value.
         **column_fields: Column field data to locate the field in
             an abstract store.
 

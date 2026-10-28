@@ -44,9 +44,9 @@ from sidus.utils._utils import _as_list
 class _SpatialFrameExpr(CompiledExpr):
     """A compiled closure over a spatial frame.
 
-    Carries the :class:`~.CompiledExpr` metadata unchanged. ``axis`` and ``query_axis``
-    are always the row axis, and ``return_type`` tells a scalar reduction, which
-    broadcasts in a comparison, from a per-row result, which may serve as a mask.
+    ``axis`` and ``query_axis`` are the row axis. ``return_type`` denotes a scalar
+    reduction from a per-row result, which broadcasts in a comparison or may serve as a mask
+    respectively.
     """
 
 
@@ -115,30 +115,36 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         Operator.BITWISE_AND: lambda column, value: (column & value) != 0,
         Operator.BITWISE_OR: lambda column, value: (column | value) != 0,
     }
-    """Comparison callables over a column and a literal or an evaluated expression."""
+    """Comparison callables over a column and a literal or an evaluated expression.
+
+    The raw result is pandas' per-dtype answer at a missing value; :meth:`~.compile_where`
+    replaces the raw result with a missing value.
+    """
 
     CONNECTIVES: ClassVar[dict[LogicalOperator, Callable[[Any, Any], Any]]] = {
         LogicalOperator.AND: operator.and_,
         LogicalOperator.OR: operator.or_,
     }
-    """Binary connectives; ``not`` is unary and inverts its one operand."""
+    """Binary connectives, Kleene over a nullable mask; ``not`` inverts its one operand."""
 
     REDUCERS: ClassVar[dict[AggregateOperator, Callable[[Any], Any]]] = {
-        AggregateOperator.ANY: lambda column: column.any(),
-        AggregateOperator.ALL: lambda column: column.all(),
+        AggregateOperator.ANY: lambda column: column.fillna(value=False).any(),
+        AggregateOperator.ALL: lambda column: column.fillna(value=False).all(),
         AggregateOperator.MEAN: lambda column: column.mean(),
         AggregateOperator.SUM: lambda column: column.sum(),
         AggregateOperator.COUNT: lambda column: column.count(),
         AggregateOperator.MIN: lambda column: column.min(),
         AggregateOperator.MAX: lambda column: column.max(),
     }
-    """Reductions over the row axis; each yields a scalar, lazy on dask."""
+    """Reductions over the row axis; each yields a scalar, lazy on dask.
+
+    ``any`` and ``all`` read a missing entry as ``False``, similar to the AnnData engine.
+    """
 
     REFUSE_GROUPBY: ClassVar[str] = (
         "'groupby' expressions are not yet supported (grouping on %s). "
         "Reduce with an aggregation instead, or group the projected data beforehand."
     )
-    """Message raised for a plan that groups, which no frame lowering implements."""
 
     def __init__(self, frame: pd.DataFrame | dd.DataFrame) -> None:
         self.frame = frame
@@ -147,7 +153,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     @staticmethod
     def _all_true(column: pd.Series) -> pd.Series:
         """An all-True mask aligned to ``column``; both halves are lazy on dask."""
-        # a constant Series cannot be built lazily, so the mask is derived from the column
         return ~column.isna() | column.isna()
 
     @staticmethod
@@ -239,10 +244,11 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         A literal value is wrapped as a scalar artifact so both sides evaluate alike; an
         expression value is compiled, and a scalar reduction broadcasts against the column.
+        A per-row comparison is a nullable boolean mask, missing wherever a per-row side
+        is missing, so no operator matches a missing value and ``not`` keeps it missing.
 
         Raises:
-            CompileError: If the column is the geometry column
-                (:attr:`~.CompileError.GEOMETRY_PREDICATE`).
+            CompileError: If the column is the geometry column.
         """
         column = self.compile(expr.column)
         if column.column_key == getattr(self.frame, "active_geometry_name", None):
@@ -256,23 +262,29 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             if isinstance(value, Expr)
             else _SpatialFrameExpr(fn=lambda _: value, return_type=QueryCONST.SCALAR)
         )
+        per_row = [side for side in (column, right) if side.return_type != QueryCONST.SCALAR]
+        compare = self.OPERATORS[expr.operator]
+
+        def apply(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
+            out = compare(column(data), right(data))
+            if not per_row:
+                return out
+            # pandas answers a missing value per dtype; the comparison makes it missing
+            missing = reduce(operator.or_, (side(data).isna() for side in per_row))
+            return out.astype("boolean").mask(missing)
+
         #
         return replace(
             column,
-            fn=(
-                (lambda data: self._all_true(column(data)))
-                if expr.is_noop()
-                else (lambda data: self.OPERATORS[expr.operator](column(data), right(data)))
-            ),
-            return_type=(
-                QueryCONST.SCALAR
-                if QueryCONST.SCALAR == column.return_type == right.return_type
-                else QueryCONST.VALUES
-            ),
+            fn=(lambda data: self._all_true(column(data))) if expr.is_noop() else apply,
+            return_type=QueryCONST.VALUES if per_row else QueryCONST.SCALAR,
         )
 
     def compile_logical(self, expr: Logical) -> _SpatialFrameExpr:
-        """Combine predicates with a connective, or invert the one operand of ``not``."""
+        """Combine predicates with a connective, or invert the one operand of ``not``.
+
+        A missing operand combines under Kleene logic, and ``not`` keeps it missing.
+        """
         operands = tuple(self.compile(operand) for operand in expr.operands)
         connective = self.CONNECTIVES.get(expr.operator)
 
@@ -311,14 +323,21 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     def compile_filter(self, expr: Expr) -> _SpatialFrameExpr:
         """Compile a plan's filter, refusing one that reduces to a scalar.
 
+        The filter is a plain boolean mask, lazy on dask; missing entries are ``False``
+        so they are never selected.
+
         Raises:
-            CompileError: If ``expr`` produces a scalar rather than a row mask
-                (:attr:`~.CompileError.NOT_A_MASK`).
+            CompileError: If ``expr`` produces a scalar rather than a row mask.
         """
         mask = self.compile(expr)
         if mask.return_type != QueryCONST.VALUES:
             raise CompileError(CompileError.NOT_A_MASK, (expr.kind, mask.return_type))
-        return mask
+        # a dask filter keyed by a bare `astype` returns the key instead of the rows
+        # (dask's AsType rewrites its parent Filter even as the predicate), so the cast
+        # is not the mask's last operation; observed in dask 2026.7.1
+        return replace(
+            mask, fn=lambda data: mask(data).fillna(value=False).astype(bool) & True
+        )
 
     def compile_select(self, expr: Select) -> _SpatialFrameExpr:
         """Filter the frame, then project.
@@ -328,8 +347,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         Raises:
             NotImplementedError: If the plan carries a ``groupby``.
-            CompileError: If the filter reduces to a scalar rather than a mask
-                (:attr:`~.CompileError.NOT_A_MASK`).
+            CompileError: If the filter reduces to a scalar rather than a mask.
         """
         self.refuse_groupby(expr)
         columns = tuple(self.compile(column) for column in expr.column)
@@ -349,17 +367,14 @@ class SpatialFrameEngine(
     """Executes query plans against one spatial frame and merges annotations onto it.
 
     Owns a :class:`~.SpatialFrameCompiler` for lowering and the frame for execution.
-    :meth:`compile` and :meth:`execute` are the entry points; :meth:`select_masks`,
-    :meth:`select_data`, :meth:`on_sampleid`, and :meth:`on_region` implement the
-    :class:`~.QueryEngine` seam, and :meth:`merge` the :class:`~.SupportsMerge` capability.
+    The :meth:`~.merge` method implements the :class:`~.SupportsMerge` capability.
     Results are lazy for a dask frame: a mask is a dask Series, a projection a dask
     collection, and a merge a dask frame with its partitions preserved.
 
     Args:
         data: The frame queries run against, a GeoDataFrame or a dask frame; needed to
             resolve columns at compile time.
-        axis: The axis queries join on. A frame has rows only, so only ``"obs"`` is
-            accepted.
+        axis: The axis queries join on. This must be ``"obs"``.
 
     Raises:
         SidusValueError: If ``axis`` is not the row axis.
@@ -368,7 +383,6 @@ class SpatialFrameEngine(
     AXIS_PINNED: ClassVar[str] = (
         "A spatial frame has rows only; queries join on axis %r, got %r."
     )
-    """Message raised when the engine is built over any axis but the row axis."""
 
     def __init__(
         self, data: pd.DataFrame | dd.DataFrame, axis: Literal["obs", "var"] = AnnDataCONST.OBS
@@ -424,31 +438,16 @@ class SpatialFrameEngine(
             return pd.Int64Dtype() if nullable else np.dtype(np.int64)
         return frame_dtype
 
-    def _as_select(self, expr: Expr) -> Select:
-        """Extract the select expression from a general expression, refusing a joined plan."""
-        selectable = expr if isinstance(expr, Select) else Select.model_validate(expr)
-        self._compiler.refuse_join(selectable)
-        return selectable
-
-    def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:  # noqa: ARG002
-        """Return ``expr`` as a :class:`~.Select`, unchanged.
-
-        Sample restriction lives on the annotation side; a spatial frame carries no
-        single-sample invariant, and a sampleid-like column is filterable through an
-        ordinary :class:`~.Where`.
-        """
+    def on_sampleid(self, expr: Select, sampleid: str | None = None) -> Select:  # noqa: ARG002
+        """Return the plan ``expr`` unchanged (sampleid lives on the annotation side)."""
         return self._as_select(expr)
 
-    def on_region(self, expr: Expr, region: str | None = None) -> Select:  # noqa: ARG002
-        """Return ``expr`` as a :class:`~.Select`, unchanged.
-
-        Region restriction lives on the annotation side; a spatial frame is its own
-        region.
-        """
+    def on_region(self, expr: Select, region: str | None = None) -> Select:  # noqa: ARG002
+        """Return the plan ``expr`` unchanged (region lives on the annotation side)."""
         return self._as_select(expr)
 
-    def select_masks(self, expr: Expr) -> pd.Series | None:
-        """Compile and execute the filter of a select expression as a row mask.
+    def select_masks(self, expr: Select) -> pd.Series | None:
+        """Compile and execute the plan's filter as a row mask.
 
         Returns:
             A boolean Series aligned to the frame's rows, lazy for a dask frame, or
@@ -462,12 +461,11 @@ class SpatialFrameEngine(
             return None
         return self._compiler.compile_filter(selectable.where)(self.data)
 
-    def select_data(self, expr: Expr) -> pd.Series | pd.DataFrame:
+    def select_data(self, expr: Select) -> pd.Series | pd.DataFrame:
         """Return the data ``expr`` projects from the rows its filter selects.
 
         Args:
-            expr: The selection to evaluate. Nothing projected returns the whole
-                filtered frame.
+            expr: The plan to evaluate. Nothing projected returns the whole filtered frame.
 
         Returns:
             The projected values, lazy for a dask frame. One projection returns the
@@ -475,8 +473,7 @@ class SpatialFrameEngine(
             the frame itself, filtered.
 
         Raises:
-            NotImplementedError: If the plan carries a ``groupby``, raised while
-                compiling ``expr``.
+            NotImplementedError: If the plan carries a ``groupby``, raised while compiling.
         """
         return self.compile(self._as_select(expr))(self.data)
 

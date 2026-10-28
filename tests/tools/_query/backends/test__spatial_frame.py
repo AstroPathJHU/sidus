@@ -3,17 +3,42 @@
 import dask
 import dask.dataframe as dd
 import geopandas as gpd
+import numpy as np
 import pandas as pd
 import pytest
 from dask.dataframe.dask_expr._shuffle import Shuffle
 
-from sidus.logging.exceptions import CompileError, MergeKeyTypeError, SidusValueError
+from sidus.logging.exceptions import (
+    CompileError,
+    MergeKeyTypeError,
+    QueryPlanTypeError,
+    SidusValueError,
+)
 from sidus.testing import SpatialFrameTestData, computed_values, label_values, refuse_compute
 from sidus.tools._query import agg, alias, and_, col, not_, or_, select, where
 from sidus.tools._query._expr import Column, Join, Select
 from sidus.tools._query._types import JoinType
 from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
 from sidus.utils._utils import _safe_compute
+
+MISSING_COLUMNS = {
+    "nullable_int": (pd.array([1, None, 2], dtype="Int64"), 1),
+    "nullable_str": (pd.array(["a", None, "b"], dtype="string"), "a"),
+    "categorical": (
+        pd.Categorical(["a", None, "b"], categories=["a", "b"], ordered=True),
+        "a",
+    ),
+    "float_nan": (np.array([1.0, np.nan, 2.0]), 1.0),
+}
+"""Columns whose middle row is missing, each with the value its first row holds."""
+
+
+@pytest.fixture(params=["pandas", "dask"])
+def missing_frame(request):
+    """Three rows over every missing-capable dtype, the middle one missing, and a full column."""
+    columns = {name: values for name, (values, _) in MISSING_COLUMNS.items()}
+    data = pd.DataFrame({**columns, "full": [1, 2, 3]})
+    return data if request.param == "pandas" else dd.from_pandas(data, npartitions=2)
 
 
 class TestColumnSelection:
@@ -123,6 +148,41 @@ class TestWhereEvaluation:
         out = SpatialFrameEngine(frame).execute(where(col("count"), col("count"), ">="))
         assert computed_values(out) == [True, True, True, True, True, True]
 
+    @pytest.mark.parametrize(
+        ("field", "predicate", "expected"),
+        [
+            *(
+                pytest.param(field, predicate, expected, id=f"{name}-{field}")
+                for field in MISSING_COLUMNS
+                for name, predicate, expected in [
+                    ("eq", where, [True, False, False]),
+                    ("ne", lambda f, v: where(f, v, "ne"), [False, False, True]),
+                    ("not-in", lambda f, v: where(f, [v], "not_in"), [False, False, True]),
+                    ("not-eq", lambda f, v: not_(where(f, v)), [False, False, True]),
+                ]
+            ),
+            *(
+                pytest.param(
+                    field,
+                    lambda f, v: where(f, v, ">"),
+                    [False, False, True],
+                    id=f"gt-{field}",
+                )
+                for field in ["nullable_int", "float_nan"]
+            ),
+        ],
+    )
+    def test_the_missing_row_is_dropped_when_any_comparison_is_applied(
+        self, missing_frame, field, predicate, expected
+    ):
+        """No spelling of a comparison selects a missing value; ``>`` takes numeric columns."""
+        engine = SpatialFrameEngine(missing_frame)
+        plan = select(column="full", where=predicate(field, MISSING_COLUMNS[field][1]))
+        assert computed_values(engine.select_masks(plan)) == expected
+        assert computed_values(engine.select_data(plan)) == [
+            full for full, keep in zip([1, 2, 3], expected, strict=True) if keep
+        ]
+
     def test_the_filter_is_refused_when_it_addresses_the_geometry_column(self, gdf):
         """A spatial predicate is not compiled; the message names the handler's bbox path."""
         with pytest.raises(CompileError, match=r"geometry column 'geometry'.*'bbox'"):
@@ -148,6 +208,28 @@ class TestLogicalEvaluation:
         """``not`` inverts its one operand."""
         out = SpatialFrameEngine(frame).execute(not_(where("phenotype", "CD8")))
         assert computed_values(out) == [False, True, False, True, True, False]
+
+    @pytest.mark.parametrize(
+        ("other", "expected"),
+        [
+            pytest.param(where("full", 2), [True, False, True], id="unknown-conjunction"),
+            pytest.param(where("full", 2, "ne"), [False, True, False], id="false-conjunction"),
+        ],
+    )
+    def test_the_negated_conjunction_follows_kleene_logic_when_one_operand_is_missing(
+        self, missing_frame, other, expected
+    ):
+        """``missing and False`` is ``False``, so ``not`` selects; otherwise it stays missing."""
+        predicate = not_(and_(where("nullable_int", 0, ">"), other))
+        mask = SpatialFrameEngine(missing_frame).select_masks(select(where=predicate))
+        assert computed_values(mask) == expected
+
+    def test_every_row_is_kept_when_the_predicate_is_a_noop(self, missing_frame):
+        """The no-op is an all-``True`` mask, the missing row included."""
+        mask = SpatialFrameEngine(missing_frame).select_masks(
+            select(where=where("nullable_int", None))
+        )
+        assert computed_values(mask) == [True, True, True]
 
 
 class TestAggEvaluation:
@@ -212,6 +294,19 @@ class TestAggEvaluation:
             SpatialFrameEngine(frame).compile(select(column="score", where=predicate))
         with pytest.raises(CompileError, match="not a boolean mask"):
             SpatialFrameEngine(frame).select_masks(select(where=predicate))
+
+    @pytest.mark.parametrize("backend", ["pandas", "dask"])
+    @pytest.mark.parametrize("operator", ["any", "all"])
+    def test_the_reduction_is_false_when_the_predicate_is_missing_on_every_row(
+        self, backend, operator
+    ):
+        """A missing entry fills to ``False`` before ``any`` or ``all`` reduces it (ADR 0011)."""
+        data = pd.DataFrame({"value": pd.array([None, None, None], dtype="Int64")})
+        if backend == "dask":
+            data = dd.from_pandas(data, npartitions=2)
+        reduced = agg(where("value", 0, ">"), operator)
+        out = computed_values(SpatialFrameEngine(data).execute(reduced))
+        assert bool(out) is False
 
 
 class TestSelectEvaluation:
@@ -290,6 +385,26 @@ class TestEngineRefusesJoinedPlans:
         )
         with pytest.raises(NotImplementedError, match="relational join"):
             getattr(SpatialFrameEngine(gdf), name)(plan)
+
+
+class TestEngineRefusesBareNodes:
+    """The selection entry points take a plan; ``compile`` takes any expression."""
+
+    @pytest.mark.parametrize(
+        "name", ["select_data", "select_masks", "on_sampleid", "on_region"]
+    )
+    def test_every_entry_point_refuses_the_input_when_it_is_not_a_plan(self, frame, name):
+        """A bare predicate and a raw plan mapping are refused rather than wrapped."""
+        entry_point = getattr(SpatialFrameEngine(frame), name)
+        with pytest.raises(QueryPlanTypeError, match="take a plan; got a 'where'"):
+            entry_point(where("phenotype", "CD8"))
+        with pytest.raises(QueryPlanTypeError, match="take a plan; got a 'dict'"):
+            entry_point(select(where=where("phenotype", "CD8")).model_dump())
+
+    def test_a_bare_column_compiles_when_handed_to_compile(self, frame):
+        """``compile`` lowers a bare column, as the coordinator's existence check needs."""
+        compiled = SpatialFrameEngine(frame).compile(col("score"))
+        assert computed_values(compiled(frame)) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
 
 
 class TestMergeSemantics:
@@ -581,3 +696,15 @@ class TestDaskExecution:
         assert isinstance(reduced, dd.Scalar)
         assert mask.compute().tolist() == [True, False, True, False, False, True]
         assert projected.compute()["score"].tolist() == [0.1, 0.9, 0.2]
+
+    def test_the_mask_is_plain_boolean_and_lazy_when_the_filter_meets_a_missing_value(
+        self, missing_frame
+    ):
+        """The mask form fills missing to ``False`` and carries no nullable dtype."""
+        plan = select(where=not_(where("nullable_int", 1)))
+        with dask.config.set(scheduler=refuse_compute):
+            mask = SpatialFrameEngine(missing_frame).select_masks(plan)
+        assert mask.dtype == bool
+        computed = _safe_compute(mask)
+        assert computed.dtype == bool
+        assert computed.tolist() == [False, False, True]

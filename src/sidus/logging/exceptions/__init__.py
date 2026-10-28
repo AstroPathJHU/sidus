@@ -43,6 +43,7 @@ from sidus.logging.exceptions._query import (
     QueryCoordinationError,
     QueryMaskError,
     QueryMaskShapeError,
+    QueryPlanTypeError,
 )
 
 __all__ = [
@@ -74,6 +75,7 @@ __all__ = [
     "QueryCoordinationError",
     "QueryMaskError",
     "QueryMaskShapeError",
+    "QueryPlanTypeError",
     "RNAAnalysisInputError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",

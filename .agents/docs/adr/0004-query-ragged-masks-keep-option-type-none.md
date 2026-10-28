@@ -25,3 +25,26 @@ disjunction to be reducible with `any`. Also corrected 2026-10-28: the `fill_non
 above holds only for `any` and `all`. Each reduction fills missing entries with its own
 identity, so a row with no present values reduces to `False` for `any` and `all`, `0` for
 `sum` and `count`, and `NaN` for `mean`, `min`, and `max`.
+
+**Amended 2026-10-28: the identity table binds a hidden dense entry too.** A numeric
+reduction over a matrix, layer, or wide store read that an earlier subset masked skips
+every hidden entry, and a row hidden throughout (or a flat operand hidden throughout)
+yields the operator's identity above, so the reducer returns a plain numpy array and a
+hidden row reads like an empty ragged row. `count` counts no hidden entry, as it already
+did. Chosen over keeping the masked array for its consumers to fill: numpy keeps the mask
+through a reduction with `0` or the dtype's fill sentinel under it, `np.asarray` drops the
+mask and surfaced that sentinel as a measurement in the pairwise comparison, and the
+data form filled to `NaN` only when pandas happened to build the result, so one plan read
+`NaN` aliased and a mask bare. A ragged `NaN` and a hidden mask would otherwise mean one
+thing in two representations. The read itself stays a masked array (ADR 0002); only its
+reduction fills (Ben, 2026-10-28).
+
+**Amended 2026-10-28: a ragged selection skips a missing element too.** The selection is
+the second boundary, beside the reduction, where a missing ragged element is resolved: a
+ragged mask consumed as a selection fills missing to `False`, so the data form of
+`select(col("airr:umi"), where=where("airr:umi", 5))` keeps only the elements whose
+predicate is `True`, the same elements the subset-table form keeps. The direct mask the
+mask form returns still carries `None`; only its consumption as a selection fills. Chosen
+because the data form indexed the field with the option-typed mask and returned `None`
+in place of every missing element, so a selection filtered by value reported elements
+that never matched, and the two selecting forms of one plan disagreed (Ben, 2026-10-28).

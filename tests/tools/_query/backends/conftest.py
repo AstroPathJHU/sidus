@@ -48,3 +48,15 @@ def two_samples(adata) -> ad.AnnData:
     adata.obs["regions"] = pd.Categorical(["test_shapes"] * 2 + ["other_shapes"] * 2)
     adata.uns["spatialdata_attrs"]["region"] = ["test_shapes", "other_shapes"]
     return adata
+
+
+@pytest.fixture
+def both_axes(wide) -> ad.AnnData:
+    """``wide`` with a ``(3, 2)`` ``varm`` store ``loadings`` and two samples on ``obs``.
+
+    ``loadings`` is ``[[0, 1], [2, 3], [4, 5]]``; rows 1-2 are sample ``test``, 3-4
+    ``other``.
+    """
+    wide.varm["loadings"] = np.arange(6).reshape(3, 2)
+    wide.obs["sampleid"] = pd.Categorical(["test"] * 2 + ["other"] * 2)
+    return wide

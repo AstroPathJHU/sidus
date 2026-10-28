@@ -34,3 +34,4 @@ class WARN:
         "result. Pass 'as_sdata=True' to request this form, or select one element to "
         "return its result directly."
     )
+    QUERY_SAMPLE_NOT_CARRIED = "Sample %r is not among the values of the sample column"

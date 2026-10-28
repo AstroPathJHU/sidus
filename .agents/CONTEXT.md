@@ -58,6 +58,14 @@ A table-shaped query result — produced by structured Sidus IR (`Select`) or by
 statement. What a Join relates.
 _Avoid_: table (reserved for SpatialData/AnnData tables), dataframe
 
+**Plan**:
+The relational root of a query: a projection, an optional filter, grouping, and an
+optional join. The only expression an engine's selection entry points accept; a
+**bare node** is any expression that is not a plan, such as a lone predicate or
+column, and is refused there rather than wrapped. Loose grammar becomes a plan at the
+public query surface, never inside an engine.
+_Avoid_: query (when the root object is meant), select expression
+
 **Spatial relation**:
 The relation backing a resolved spatial element (a shapes or points frame) on the
 requested query axis.
@@ -105,6 +113,13 @@ supplied explicitly, and verified at execution. Each side's key is a field of th
 side's relation. Distinct from instance grain.
 _Avoid_: join key (when the grain is meant), key mapping
 
+**Restriction**:
+A filter conjunct whose mask aligns to the axis opposite the plan's. It cuts the
+relation the plan runs on and vanishes from the plan, so every form reads the cut
+relation; the plan's remaining filter cuts the output along the plan's axis. The sample
+and region restrictions are the common case.
+_Avoid_: other-axis filter, pre-filter, subset (when the conjunct is meant)
+
 **Grain rule**:
 The requirement that an annotation relation carry at most one row per binding after
 the sample and region restrictions, so that annotating a spatial relation never
@@ -123,3 +138,9 @@ _Avoid_: orchestrator, executor
 **Spatial frame engine**:
 The query engine adapter over spatial frames (GeoDataFrame, dask DataFrame).
 _Avoid_: dataframe backend, frame engine
+
+**Missing**:
+A value a relation does not carry at a position: a nullable `NA`, a float `NaN`, a
+category with no code, a ragged `None`, or an entry an earlier subset masked. A predicate
+never matches it, and `not` of missing is missing.
+_Avoid_: null, NaN (when the general case is meant), hidden (except for a masked read)

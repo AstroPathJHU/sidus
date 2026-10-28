@@ -2,7 +2,11 @@
 
 from typing import Any, ClassVar
 
-from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions._base_exceptions import (
+    SidusError,
+    SidusTypeError,
+    SidusValueError,
+)
 
 
 class CompileError(SidusValueError):
@@ -30,6 +34,10 @@ class CompileError(SidusValueError):
         "Cannot filter %r with a mask read from the multi-column store %r; the mask "
         "selects only within a projection of that store. Project the store, or reduce the "
         "mask with an aggregation onto the query axis first."
+    )
+    UNREACHED_PROJECTION: ClassVar[str] = (
+        "A filter on the %r query axis does not reach the projection %r, which is bound to "
+        "the %r axis; query along the %r axis, or project a read the filter reaches."
     )
 
     INCOMPATIBLE_COMPARISON: ClassVar[str] = (
@@ -71,6 +79,23 @@ class MergeKeyTypeError(SidusTypeError):
             right_on,
             possible_type=right_dtype,
         )
+
+
+class QueryPlanTypeError(SidusError, TypeError):
+    """Raised when an engine's selection entry point is handed an expression that is not a plan.
+
+    Args:
+        node: The input given in place of a :class:`~.Select`; the message names its
+            ``kind``, or its type when it is not an expression.
+    """
+
+    NOT_A_PLAN: ClassVar[str] = (
+        "The engine's selection entry points take a plan; got a %r. Build one with select()."
+    )
+
+    def __init__(self, node: Any) -> None:
+        kind = str(getattr(node, "kind", type(node).__name__))
+        super().__init__(self.NOT_A_PLAN % kind)
 
 
 class QueryCoordinationError(SidusValueError):

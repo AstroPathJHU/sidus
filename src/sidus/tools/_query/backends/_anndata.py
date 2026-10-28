@@ -7,6 +7,7 @@ callable, and :class:`~.AnnDataEngine` runs plans against one table.
 """
 
 import operator
+import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from functools import reduce
@@ -21,6 +22,7 @@ from anndata import acc as ad
 from spatialdata.models import TableModel
 
 from sidus.logging.exceptions import CompileError
+from sidus.logging.warnings import WARN, sidus_warning
 from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools._query._compiler import BaseQueryCompiler
 from sidus.tools._query._expr import (
@@ -40,6 +42,7 @@ from sidus.tools._query.backends._anndata_store import (
     _AnnDataSelector,
     _KeptRows,
     _TableSelector,
+    fill_mask,
     get_query_keys,
 )
 from sidus.tools._query.backends._base import QueryEngine
@@ -48,7 +51,13 @@ from sidus.utils._utils import _as_list
 
 
 class _OperatorEvaluator:
-    """Applies a comparison operator to selected data."""
+    """Applies a comparison operator to selected data.
+
+    A flat or two-dimensional comparison yields a boolean ``np.ma.MaskedArray`` that is
+    masked where an operand is missing (a null, a ``NaN``, or an entry an earlier subset
+    hid), so it satisfies no comparison and ``not`` cannot select it. A ragged comparison
+    yields an ``ak.Array`` that keeps a missing element ``None``.
+    """
 
     NUMPY_OPERATORS: ClassVar[
         dict[Operator, Callable[[np.ndarray | ak.Array, Any], np.ndarray | ak.Array]]
@@ -93,41 +102,24 @@ class _OperatorEvaluator:
     """Element-wise callables for pandas containers."""
 
     @staticmethod
-    def _eval_numpy(
-        array: np.ndarray | ak.Array, op: Operator, value: Any
-    ) -> np.ndarray | ak.Array:
-        """Apply the operator with NumPy semantics; a bitwise result is tested nonzero."""
-        if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
-            return np.not_equal(_OperatorEvaluator.NUMPY_OPERATORS[op](array, value), 0)
-        return _OperatorEvaluator.NUMPY_OPERATORS[op](array, value)
-
-    @staticmethod
-    def _eval_pandas(
-        array: pd.api.extensions.ExtensionArray, op: Operator, value: Any
-    ) -> np.ndarray:
-        """Apply the operator with Pandas semantics."""
-        result = _OperatorEvaluator.PANDAS_OPERATORS[op](array, value)
-        if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
-            result = np.not_equal(result, 0, dtype=bool)
-        if isinstance(result, np.ndarray):
-            return np.asarray(result, dtype=bool)
-        return result.to_numpy(dtype=bool, na_value=False)
+    def _all_true(data: Any) -> Any:
+        """Return an all-True mask shaped like ``data``."""
+        return (
+            ak.ones_like(data, dtype=bool)
+            if isinstance(data, ak.Array)
+            else np.ones(np.shape(data), dtype=bool)
+        )
 
     @staticmethod
     def _awk_is_in(values: ak.Array, value: list[str | Number]) -> ak.Array:
-        """Apply an ``in`` filter to a ragged array.
+        """Apply an ``in`` filter to a ragged array, keeping missing elements missing.
 
-        The strategy comes from the first filter value's type: strings go
-        through ``ak.str.is_in``, numbers through numpy when every row has the
-        same length, and anything else builds the mask by OR-ing element-wise
-        equality against each filter value.
+        A list of strings goes through ``ak.str.is_in``; any other list, the
+        empty one included, ORs element-wise equality against each filter value.
         """
-        if isinstance(value[0], str):
+        if value and isinstance(value[0], str):
             # pylint: disable=no-member, invalid-unary-operand-type
             return ak.mask(ak.str.is_in(values, value), ~ak.is_none(values, axis=1))
-        # A regular array can go through numpy directly.
-        if isinstance(value[0], Number) and len(np.unique_values(ak.num(values))) == 1:
-            return ak.from_regular(np.isin(values, value))
         mask = ak.zeros_like(values, dtype=bool)
         for val in value:
             mask = mask | (values == val)
@@ -143,11 +135,149 @@ class _OperatorEvaluator:
         return _OperatorEvaluator._eval_numpy(array, op, value)
 
     @staticmethod
-    def _all_true(data: Any) -> Any:
-        """Return an all-True mask shaped like ``data``."""
+    def _eval_pandas(
+        array: pd.api.extensions.ExtensionArray, op: Operator, value: Any
+    ) -> pd.api.extensions.ExtensionArray | np.ndarray:
+        """Apply the operator with Pandas semantics; a bitwise result is tested nonzero."""
+        result = _OperatorEvaluator.PANDAS_OPERATORS[op](array, value)
+        if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
+            return np.not_equal(
+                _OperatorEvaluator.PANDAS_OPERATORS[op](array, value), 0, dtype=bool
+            )
+        return result
+
+    @staticmethod
+    def _eval_numpy(
+        array: np.ndarray | ak.Array, op: Operator, value: Any
+    ) -> np.ndarray | ak.Array:
+        """Apply the operator with NumPy semantics; a bitwise result is tested nonzero."""
+        if op in (Operator.BITWISE_OR, Operator.BITWISE_AND):
+            return np.not_equal(_OperatorEvaluator.NUMPY_OPERATORS[op](array, value), 0)
+        return _OperatorEvaluator.NUMPY_OPERATORS[op](array, value)
+
+    @staticmethod
+    def _missing(data: Any) -> np.ndarray:
+        """Return where ``data`` is missing: a null or ``NaN`` value, or a masked entry."""
+        return (
+            np.asarray(pd.isna(data))
+            if isinstance(data, pd.api.extensions.ExtensionArray)
+            else np.ma.getmaskarray(data) | pd.isna(np.ma.getdata(data))
+        )
+
+    @staticmethod
+    def _mask_missing(result: Any, missing: np.ndarray) -> np.ma.MaskedArray:
+        """Return ``result`` as a boolean mask, masked and ``False`` where ``missing``."""
+        if isinstance(result, pd.api.extensions.ExtensionArray):  # may hold ``NA``
+            result = result.to_numpy(dtype=bool, na_value=False)
+        values = np.array(np.ma.getdata(result))
+        values[missing] = False
+        return np.ma.masked_array(values.astype(bool, copy=False), mask=missing)
+
+    @staticmethod
+    def evaluate(
+        data: Any, op: Operator, value: Any, *, is_noop: bool
+    ) -> np.ndarray | ak.Array:
+        """Return the mask ``op`` against ``value`` gives on ``data``, all-True for a no-op.
+
+        An axis index read by name compares by its values, like any flat column.
+        """
+        if is_noop:
+            return _OperatorEvaluator._all_true(data)
         if isinstance(data, ak.Array):
-            return ak.ones_like(data, dtype=bool)
-        return np.ones(np.shape(data), dtype=bool)
+            return _OperatorEvaluator._eval_awkward(data, op, value)
+        if isinstance(data, pd.Series):
+            data = data.array
+        result = (
+            _OperatorEvaluator._eval_pandas(data, op, value)
+            if isinstance(data, pd.api.extensions.ExtensionArray)
+            else _OperatorEvaluator._eval_numpy(data, op, value)
+        )
+        return _OperatorEvaluator._mask_missing(result, _OperatorEvaluator._missing(data))
+
+    @staticmethod
+    def _check_pair(
+        left: ak.Array | np.ndarray,
+        left_type: type,
+        right: ak.Array | np.ndarray,
+        right_type: type,
+    ) -> bool:
+        """Return whether the two evaluated outputs can broadcast together."""
+        if left_type is np.ndarray and right_type is np.ndarray:
+            try:
+                np.broadcast_shapes(np.shape(left), np.shape(right))
+            except ValueError:
+                return False
+            return True
+        #
+        if left_type is ak.Array and right_type is ak.Array:
+            return _check_awkward_compatibility([left, right])
+        #
+        ragged_side, flat = (left, right) if left_type is ak.Array else (right, left)
+        return (np.ndim(flat) == 1 and len(flat) == len(ragged_side)) or (
+            np.isscalar(flat) or flat.ndim == 0
+        )
+
+    @staticmethod
+    def _evaluate_pairwise(
+        left: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical,
+        op: Operator,
+        right: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical,
+        *,
+        at: int | None = None,
+    ) -> ak.Array | np.ma.MaskedArray:
+        """Compare two evaluated operands element-wise.
+
+        A pair with a ragged side compares through awkward; any other pair is masked where
+        either side is missing.
+        """
+        (left, left_type), (right, right_type) = (
+            (
+                (_op, ak.Array)
+                if isinstance(_op, ak.Array)
+                else (np.ma.asanyarray(_op), np.ndarray)
+            )
+            for _op in (left, right)
+        )
+        if at is not None:
+            left, right = (
+                np.expand_dims(d, at) if t is np.ndarray and d.ndim == 1 else d
+                for d, t in ((left, left_type), (right, right_type))
+            )
+        if not _OperatorEvaluator._check_pair(left, left_type, right, right_type):
+            shapes = tuple(
+                f"ragged[{len(d)}]" if isinstance(d, ak.Array) else f"shape {np.shape(d)}"
+                for d in (left, right)
+            )
+            raise CompileError(CompileError.INCOMPATIBLE_COMPARISON, shapes)
+        #
+        left_data, right_data = (
+            d if isinstance(d, ak.Array) else np.ma.getdata(d) for d in (left, right)
+        )
+        result = _OperatorEvaluator._eval_numpy(left_data, op, right_data)
+        if ak.Array in (left_type, right_type):
+            return result
+        missing = _OperatorEvaluator._missing(left) | _OperatorEvaluator._missing(right)
+        return _OperatorEvaluator._mask_missing(result, missing)
+
+    @classmethod
+    def choose_evaluator(
+        cls, column: _AnnDataExpr, op: Operator, value: Any, *, is_noop: bool
+    ) -> Callable[[AnnData | _KeptRows], ak.Array | np.ndarray]:
+        """Return the callable comparing ``column`` with ``value`` on a table."""
+        if not isinstance(value, _AnnDataExpr):
+            return lambda data: _OperatorEvaluator.evaluate(
+                column(data), op, value, is_noop=is_noop
+            )
+        shape = max(column.shape, value.shape)
+        if shape not in (ReadShape.SPANNING, ReadShape.WIDE):
+            return lambda data: _OperatorEvaluator._evaluate_pairwise(
+                column(data), op, value(data)
+            )
+        flat = column if column.shape is ReadShape.FLAT else value
+        at = 1 if shape is ReadShape.WIDE or flat.query_axis == AnnDataCONST.OBS else 0
+        return lambda data: _OperatorEvaluator._evaluate_pairwise(
+            column(data), op, value(data), at=at
+        )
 
     @staticmethod
     def _field_kind(dtype: np.dtype | pd.api.extensions.ExtensionDtype | None) -> str | None:
@@ -196,87 +326,6 @@ class _OperatorEvaluator:
                     CompileError.KIND_MISMATCH, (field, field_kind, value_kind, item)
                 )
 
-    @staticmethod
-    def evaluate(
-        data: Any, op: Operator, value: Any, *, is_noop: bool
-    ) -> np.ndarray | ak.Array:
-        """Return the mask ``op`` against ``value`` gives on ``data``, all-True for a no-op."""
-        if is_noop:
-            return _OperatorEvaluator._all_true(data)
-        if isinstance(data, pd.api.extensions.ExtensionArray):
-            return _OperatorEvaluator._eval_pandas(data, op, value)
-        if isinstance(data, ak.Array):
-            return _OperatorEvaluator._eval_awkward(data, op, value)
-        return _OperatorEvaluator._eval_numpy(data, op, value)
-
-    @staticmethod
-    def _check_pair(
-        left: ak.Array | np.ndarray,
-        left_type: type,
-        right: ak.Array | np.ndarray,
-        right_type: type,
-    ) -> bool:
-        """Return whether the two evaluated outputs can broadcast together."""
-        if left_type is np.ndarray and right_type is np.ndarray:
-            try:
-                np.broadcast_shapes(np.shape(left), np.shape(right))
-            except ValueError:
-                return False
-            return True
-        #
-        if left_type is ak.Array and right_type is ak.Array:
-            return _check_awkward_compatibility([left, right])
-        #
-        ragged_side, flat = (left, right) if left_type is ak.Array else (right, left)
-        return (np.ndim(flat) == 1 and len(flat) == len(ragged_side)) or (
-            np.isscalar(flat) or flat.ndim == 0
-        )
-
-    @staticmethod
-    def _evaluate_pairwise(
-        left: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical,
-        op: Operator,
-        right: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Categorical,
-        *,
-        at: int | None = None,
-    ) -> ak.Array | np.ndarray:
-        """Compare two evaluated operands element-wise."""
-        (left, left_type), (right, right_type) = (
-            (_op, ak.Array) if isinstance(_op, ak.Array) else (np.asarray(_op), np.ndarray)
-            for _op in (left, right)
-        )
-        if at is not None:
-            left, right = (
-                np.expand_dims(d, at) if t is np.ndarray and d.ndim == 1 else d
-                for d, t in ((left, left_type), (right, right_type))
-            )
-        if _OperatorEvaluator._check_pair(left, left_type, right, right_type):
-            return _OperatorEvaluator._eval_numpy(left, op, right)
-        shapes = tuple(
-            f"ragged[{len(d)}]" if isinstance(d, ak.Array) else f"shape {np.shape(d)}"
-            for d in (left, right)
-        )
-        raise CompileError(CompileError.INCOMPATIBLE_COMPARISON, shapes)
-
-    @classmethod
-    def choose_evaluator(
-        cls, column: _AnnDataExpr, op: Operator, value: Any, *, is_noop: bool
-    ) -> Callable[[AnnData | _KeptRows], ak.Array | np.ndarray]:
-        """Return the callable comparing ``column`` with ``value`` on a table."""
-        if not isinstance(value, _AnnDataExpr):
-            return lambda data: _OperatorEvaluator.evaluate(
-                column(data), op, value, is_noop=is_noop
-            )
-        shape = max(column.shape, value.shape)
-        if shape not in (ReadShape.SPANNING, ReadShape.WIDE):
-            return lambda data: _OperatorEvaluator._evaluate_pairwise(
-                column(data), op, value(data)
-            )
-        at = 1 if shape is ReadShape.WIDE or column.query_axis == AnnDataCONST.OBS else 0
-        return lambda data: _OperatorEvaluator._evaluate_pairwise(
-            column(data), op, value(data), at=at
-        )
-
 
 class _LogicalEvaluator:
     """Evaluate logical expressions in the context of an AnnData object."""
@@ -286,15 +335,12 @@ class _LogicalEvaluator:
             LogicalOperator,
             Callable[[np.ndarray | ak.Array, np.ndarray | ak.Array], np.ndarray | ak.Array],
         ]
-    ] = {
-        LogicalOperator.AND: operator.and_,
-        LogicalOperator.OR: operator.or_,
-    }
+    ] = {LogicalOperator.AND: operator.and_, LogicalOperator.OR: operator.or_}
     """Element-wise combiners for the binary logical operators."""
 
     @staticmethod
     def _is_option_typed(data: np.ndarray | ak.Array) -> bool:
-        """Return whether ``data`` is a ragged mask that can hold a missing value."""
+        """Return whether ``data`` is an awkward mask that can hold a missing value."""
         if not isinstance(data, ak.Array):
             return False
         layout = data.layout
@@ -303,53 +349,99 @@ class _LogicalEvaluator:
         return layout.is_option
 
     @staticmethod
-    def _kleene(
+    def _as_awkward(data: Any) -> Any:
+        """Return a flat mask ready to broadcast across ragged rows, a masked entry ``None``.
+
+        A mask with no masked entry passes as plain data, so it combines two-valued unless
+        a ragged operand carries an option type.
+        """
+        if not np.ma.isMaskedArray(data):
+            return data
+        if not np.ma.is_masked(data):
+            return np.ma.getdata(data)
+        return ak.mask(np.ma.getdata(data), ~np.ma.getmaskarray(data))
+
+    @staticmethod
+    def _kleene_awkward(
         op: LogicalOperator, left: np.ndarray | ak.Array, right: np.ndarray | ak.Array
     ) -> ak.Array:
-        """Combine two masks under three-valued (Kleene) logic.
+        """Combine two masks, one or both ragged, under three-valued (Kleene) logic.
 
-        A flat mask is never missing and broadcasts across the other operand's ragged rows.
-        The deciding value (``True`` for ``or``, ``False`` for ``and``) wins over a missing
-        operand; the result is missing only where it is undecided and an operand is missing.
+        A flat mask broadcasts across the other operand's ragged rows. The deciding value
+        (``True`` for ``or``, ``False`` for ``and``) wins over a missing operand; the result
+        is missing only where it is undecided and an operand is missing.
         """
-        decider = op is LogicalOperator.OR
-        combine = _LogicalEvaluator.BINARY[op]
-        out = combine(ak.fill_none(left, not decider), ak.fill_none(right, not decider))
-        known = ~ak.is_none(left, axis=-1) & ~ak.is_none(right, axis=-1)
-        return ak.mask(out, (out == decider) | known)
+        out = _LogicalEvaluator.BINARY[op](
+            ak.fill_none(left, op is not LogicalOperator.OR),
+            ak.fill_none(right, op is not LogicalOperator.OR),
+        )
+        return ak.mask(
+            out,
+            (out == (op is LogicalOperator.OR))
+            | (~ak.is_none(left, axis=-1) & ~ak.is_none(right, axis=-1)),
+        )
+
+    @staticmethod
+    def _kleene_numpy(op: LogicalOperator, left: Any, right: Any) -> np.ma.MaskedArray:
+        """Combine two flat or two-dimensional masks under three-valued (Kleene) logic."""
+        out = _LogicalEvaluator.BINARY[op](
+            np.ma.filled(left, op is not LogicalOperator.OR),
+            np.ma.filled(right, op is not LogicalOperator.OR),
+        )
+        return np.ma.masked_array(
+            out,
+            mask=(np.ma.getmaskarray(left) | np.ma.getmaskarray(right))
+            & (out != (op is LogicalOperator.OR)),
+        )
 
     @staticmethod
     def get_keys(
         operands: tuple[_AnnDataExpr, ...],
     ) -> tuple[Literal["obs", "var"] | None, str | None, ReadShape]:
         """Return the axis, the key, and the shape the operands combine to."""
-        axes = {o.query_axis if o.shape is ReadShape.FLAT else o.axis for o in operands} - {
-            None
-        }
-        if len(axes) > 1:
-            raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes)))
+        axes = {o.query_axis if o.shape is ReadShape.FLAT else o.axis for o in operands}
+        if len(axes - {None}) > 1:
+            raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes - {None})))
+        #
         ordered = sorted(operands, key=lambda operand: operand.shape, reverse=True)
         shapes = [operand.shape for operand in ordered]
+        #
         if ReadShape.RAGGED in shapes and ReadShape.WIDE in shapes:
             wide = ordered[shapes.index(ReadShape.WIDE)]
             raise CompileError(
                 CompileError.MIXED_SOURCE, (ordered[0].column_key, wide.column_key)
             )
+        #
         fields = [operand.column_key for operand in ordered if operand.column_key is not None]
         return ordered[0].axis, next(iter(fields), None), shapes[0]
 
     @staticmethod
     def evaluate(data: Any, op: LogicalOperator, operands: tuple[_AnnDataExpr, ...]) -> Any:
-        """Apply the operator to operands, dispatching on the container type."""
+        """Apply the operator to operands under three-valued logic, dispatching on container.
+
+        ``not`` keeps a missing entry missing.
+        """
         if op is LogicalOperator.NOT:
             return ~operands[0](data)
         #
         datas = [operand(data) for operand in operands]
         shape = max(operand.shape for operand in operands)
         if shape in (ReadShape.SPANNING, ReadShape.WIDE):
-            _check = shape is ReadShape.WIDE or operands[0].query_axis == AnnDataCONST.OBS
-            at = 1 if _check else 0
-            datas = [np.expand_dims(d, at) if np.ndim(d) == 1 else d for d in datas]
+            datas = [
+                (
+                    np.expand_dims(
+                        d,
+                        (
+                            1
+                            if shape is ReadShape.WIDE or o.query_axis == AnnDataCONST.OBS
+                            else 0
+                        ),
+                    )
+                    if np.ndim(d) == 1
+                    else d
+                )
+                for o, d in zip(operands, datas, strict=True)
+            ]
         ragged = [d for d in datas if isinstance(d, ak.Array)]
         #
         if len(ragged) > 1 and not _check_awkward_compatibility(ragged):
@@ -360,10 +452,14 @@ class _LogicalEvaluator:
             ]
             raise CompileError(CompileError.MIXED_SOURCE, tuple(keys[:2]))
         #
-        # Every operand combines three-valued once a ragged one carries an option type; a
-        # flat one takes part as a never-missing operand broadcast across the ragged rows.
-        if any(map(_LogicalEvaluator._is_option_typed, ragged)):
-            return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
+        if not ragged:
+            return reduce(lambda a, b: _LogicalEvaluator._kleene_numpy(op, a, b), datas)
+        #
+        # Beside a ragged operand, every operand combines three-valued once any carries an
+        # option type; a flat one broadcasts across the ragged rows.
+        datas = [_LogicalEvaluator._as_awkward(d) for d in datas]
+        if any(map(_LogicalEvaluator._is_option_typed, datas)):
+            return reduce(lambda a, b: _LogicalEvaluator._kleene_awkward(op, a, b), datas)
         return reduce(_LogicalEvaluator.BINARY[op], datas)
 
 
@@ -387,7 +483,6 @@ class _AggEvaluator:
         AggregateOperator.MAX: ak.max,
     }
     """Reducers over the ragged dimension of a ragged read."""
-    #
     AWK_IDENTITY: ClassVar[dict[AggregateOperator, bool | int | float]] = {
         AggregateOperator.ANY: False,
         AggregateOperator.ALL: False,
@@ -397,12 +492,11 @@ class _AggEvaluator:
         AggregateOperator.MIN: np.nan,
         AggregateOperator.MAX: np.nan,
     }
-    """The value a ragged row with no present values reduces to, per reducer.
+    """The value a row with no present values reduces to, per reducer.
 
-    The reducers run identity-masked, so such a row is ``None`` until filled with this;
-    a ``NaN`` fill promotes an integer result to float.
+    A ragged row with no present values and a dense row a masked read hides throughout
+    both reduce to missing until filled; ``NaN`` fill promotes an integer result to float.
     """
-    #
     NUMPY_AGG: ClassVar[dict[AggregateOperator, Callable[..., np.ndarray]]] = {
         AggregateOperator.ANY: np.any,
         AggregateOperator.ALL: np.all,
@@ -418,10 +512,14 @@ class _AggEvaluator:
     def return_type(
         op: AggregateOperator, operand: _AnnDataExpr
     ) -> tuple[Literal["values", "computed", "scalar"], Literal["obs", "var"] | None]:
-        """Return the type of result an aggregation produces, and its axis."""
+        """Return the type of result an aggregation produces, and the axis it aligns to.
+
+        A ragged or wide read reduces onto its store's axis and a whole-matrix read onto
+        the query axis; a flat read collapses to a scalar with no axis.
+        """
         reduces_to_mask = op in (AggregateOperator.ANY, AggregateOperator.ALL)
         return_type = QueryCONST.VALUES if reduces_to_mask else QueryCONST.COMPUTED
-        if operand.shape is ReadShape.RAGGED:
+        if operand.shape in (ReadShape.RAGGED, ReadShape.WIDE):
             return return_type, operand.axis
         if operand.shape is ReadShape.SPANNING and operand.return_type == QueryCONST.VALUES:
             return return_type, operand.query_axis
@@ -434,15 +532,34 @@ class _AggEvaluator:
         operand_shape: ReadShape,
         operand_return_type: Literal["values", "computed", "scalar"],
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-    ) -> np.ndarray | np.ma.MaskedArray | np.generic:
-        """Reduce ``data`` with ``op``, dispatching on the operand's alignment."""
+    ) -> np.ndarray | np.generic:
+        """Reduce ``data`` with ``op``, dispatching on the operand's alignment.
+
+        A ragged or wide read reduces along its store's columns, one value per row of the
+        store; a whole-matrix read reduces onto ``query_axis``; anything else collapses.
+        A masked entry is skipped, and a row with none present takes the
+        operator's identity, so the result is never masked. The result takes the dtype the
+        reducer gives the operand's values, promoted by the identity, so ``min`` and ``max``
+        over a masked read are float whether or not a row is hidden.
+        """
+        identity = _AggEvaluator.AWK_IDENTITY[op]
         if isinstance(data, ak.Array):
             out = _AggEvaluator.AWK_AGG[op](data, axis=1, mask_identity=True)
-            return ak.to_numpy(ak.fill_none(out, value=_AggEvaluator.AWK_IDENTITY[op]))
-        if operand_shape is ReadShape.SPANNING and operand_return_type == QueryCONST.VALUES:
+            return ak.to_numpy(ak.fill_none(out, value=identity))
+        #
+        over = None
+        if operand_shape is ReadShape.WIDE:
+            over = 1
+        elif operand_shape is ReadShape.SPANNING and operand_return_type == QueryCONST.VALUES:
             over = 1 if query_axis == AnnDataCONST.OBS else 0
-            return _AggEvaluator.NUMPY_AGG[op](data, axis=over)
-        return _AggEvaluator.NUMPY_AGG[op](data)
+        out = _AggEvaluator.NUMPY_AGG[op](data, axis=over)
+        if not np.ma.isMaskedArray(out):
+            return out
+        # `out` is the float64 `masked` constant when a flat read is hidden throughout, so
+        # the dtype comes from reducing a probe of the operand's values instead
+        probe = np.zeros(1, dtype=np.ma.getdata(data).dtype)
+        dtype = np.result_type(_AggEvaluator.NUMPY_AGG[op](probe), identity)
+        return np.ma.filled(out.astype(dtype), identity)[()]
 
 
 class _SelectEvaluator:
@@ -470,12 +587,22 @@ class _SelectEvaluator:
         *,
         applying: bool = False,
     ) -> None:
-        """Raise if the plan's filter cannot serve its use."""
+        """Raise if the plan's filter cannot serve its use.
+
+        Applied, a flat filter must reach every projection: a read bound to the filter's
+        axis, pinned to a position on the other axis, or spanning both. A ragged or wide
+        store bound to the other axis, or a reduction over one, is not reached unless the
+        filter is the no-op predicate, which filters nothing.
+        """
         if mask.return_type != QueryCONST.VALUES:
             raise CompileError(CompileError.NOT_A_MASK, (plan.where.kind, mask.return_type))
         if not applying:
             return
         #
+        filters = not all(
+            isinstance(conjunct, Where) and conjunct.is_noop()
+            for conjunct in conjuncts(plan.where)
+        )
         for node, column in zip(plan.column, columns, strict=True):
             name = (
                 AnnDataCONST.X
@@ -492,6 +619,16 @@ class _SelectEvaluator:
                 column.shape is ReadShape.WIDE and column.column_key == mask.column_key
             ):
                 raise CompileError(CompileError.WIDE_FILTER, (name, mask.column_key))
+            if (
+                filters
+                and mask.shape is ReadShape.FLAT
+                and column.index is None
+                and column.axis not in (None, mask.query_axis)
+            ):
+                raise CompileError(
+                    CompileError.UNREACHED_PROJECTION,
+                    (mask.query_axis, column.name, column.axis, column.axis),
+                )
 
     @staticmethod
     def _project_single_column(column: _AnnDataExpr) -> _AnnDataExpr:
@@ -606,12 +743,17 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
                 if all(_op.return_type == QueryCONST.SCALAR for _op in operands)
                 else QueryCONST.VALUES
             ),
-            query_axis=self.axis,
+            query_axis=operands[0].query_axis if shape is ReadShape.FLAT else self.axis,
             shape=shape,
         )
 
     def compile_agg(self, expr: Agg) -> _AnnDataExpr:
-        """Reduce an expression by one dimension to a ``FLAT`` result."""
+        """Reduce an expression by one dimension to a ``FLAT`` result.
+
+        A reduction that keeps an axis aligns to it, so its ``axis`` and ``query_axis``
+        are both that axis: the store's for a ragged or wide read, which may be the axis
+        opposite the plan's, and the query axis for a whole-matrix read.
+        """
         subexpr = self.compile(expr.column)
         args = subexpr.shape, subexpr.return_type, subexpr.query_axis
         return_type, return_axis = _AggEvaluator.return_type(expr.operator, subexpr)
@@ -622,6 +764,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             fn=lambda data: _AggEvaluator.evaluate(subexpr(data), op, *args),
             shape=ReadShape.FLAT,
             axis=return_axis,
+            query_axis=return_axis or subexpr.query_axis,
             return_type=return_type,
             instance_key=subexpr.instance_key if subexpr.shape is ReadShape.RAGGED else None,
         )
@@ -656,12 +799,12 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         if mask is None:
             return projected
         if mask.shape is ReadShape.RAGGED:
-            return replace(projected, fn=lambda data: projected(data)[mask(data)])
+            return replace(projected, fn=lambda data: projected(data)[fill_mask(mask(data))])
         if mask.shape in (ReadShape.SPANNING, ReadShape.WIDE):
             return replace(
                 projected,
                 fn=lambda data: np.ma.masked_array(
-                    projected(data), mask=~np.asarray(mask(data), dtype=bool)
+                    projected(data), mask=~fill_mask(mask(data))
                 ),
             )
         return replace(projected, fn=lambda data: projected(_KeptRows.from_mask(data, mask)))
@@ -680,54 +823,50 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         self.axis = axis
         self._compiler = AnnDataCompiler(data, axis=axis)
 
-    def _as_select(self, expr: Expr) -> Select:
-        """Return ``expr`` as a :class:`~.Select`, refusing a relational join."""
-        selectable = expr if isinstance(expr, Select) else Select.model_validate(expr)
-        self._compiler.refuse_join(selectable)
-        return selectable
-
-    def _append_filter(
-        self,
-        selectable: Select,
-        column: str | None,
-        value: str | None,
-        possible_values: list[str],
-    ) -> Select:
-        """Return ``selectable`` with ``column`` equal to ``value`` anded onto its filter."""
-        if value is None or column is None or value not in possible_values:
-            return selectable
-        if selectable.where is not None and any(
+    @staticmethod
+    def _filters(selectable: Select, column: str) -> bool:
+        """Whether the filter of ``selectable`` reads ``column``."""
+        return selectable.where is not None and any(
             col.field == column for col in walk_filtered(selectable.where, Column)
-        ):
-            return selectable
+        )
+
+    @staticmethod
+    def _append_filter(selectable: Select, column: str, value: str) -> Select:
+        """Return ``selectable`` with ``column`` equal to ``value`` anded onto its filter."""
         _filter = Where(column=column, value=value)
         filters = _filter if selectable.where is None else selectable.where & _filter
         return selectable.model_copy(update={"where": filters})
 
     def _is_restriction(self, conjunct: Predicate) -> bool:
-        """Whether ``conjunct`` has columns, each a column of the opposite axis's frame.
+        """Whether ``conjunct`` aligns to the axis opposite the plan's.
 
-        A column qualifies when it is named directly, without an id column, and resolves
-        to a column of the opposite axis's ``obs`` or ``var`` frame; a value of that
-        frame's index does not qualify.
+        A conjunct aligns there when each of its columns is a column of the opposite
+        axis's ``obs`` or ``var`` frame, named directly without an id column, which the
+        plan's axis cannot compile; a value of that frame's index does not qualify.
+        Otherwise it aligns there when its compiled mask is flat on the opposite axis,
+        such as a reduction over a ``varm`` store on an ``obs`` plan or over a ragged
+        field on a ``var`` plan.
         """
         other = ad.A.var if self.axis == AnnDataCONST.OBS else ad.A.obs
         frame = self.data[other]
         columns = list(walk_filtered(conjunct, Column))
-        return bool(columns) and all(
+        if columns and all(
             column.id_column is None
             and column.field in frame.columns
             and get_query_keys(column, self.data) == other
             for column in columns
-        )
+        ):
+            return True
+        mask = self._compiler.compile(conjunct)
+        return mask.shape is ReadShape.FLAT and mask.query_axis == other.dim
 
     def _prepare(
-        self, expr: Expr, *, remove_unused_categories: bool = False
+        self, expr: Select, *, remove_unused_categories: bool = False
     ) -> tuple[AnnDataCompiler, Select]:
         """Restrict the relation by the plan's opposite-axis conjuncts.
 
         Args:
-            expr: The selection to prepare.
+            expr: The plan to prepare.
             remove_unused_categories: Whether the restricted table drops the categories
                 its rows no longer use, as anndata does by default for a subset.
 
@@ -753,7 +892,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         restricting = Select(where=Logical.safe_join(restriction))
         _, mask = AnnDataCompiler(self.data, axis=other).compile_clauses(restricting)
         #
-        kept = np.asarray(mask(self.data), dtype=bool)
+        kept = fill_mask(mask(self.data))
         plan = selectable.model_copy(update={"where": Logical.safe_join(remaining)})
         #
         if kept.all():
@@ -762,24 +901,46 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
             table = self.data[kept] if other == AnnDataCONST.OBS else self.data[:, kept]
         return AnnDataCompiler(table, axis=self.axis), plan
 
-    def on_sampleid(self, expr: Expr, sampleid: str | None = None) -> Select:
-        """Return ``expr`` constrained to ``sampleid`` through the table's sample column."""
+    def on_sampleid(self, expr: Select, sampleid: str | None = None) -> Select:
+        """Return ``expr`` constrained to ``sampleid`` through the table's sample column.
+
+        The restriction stands down, returning the plan unchanged, when no sample is
+        given, the table has no sample column, or the plan already filters that column.
+        A sample the column does not carry also stands down, and logs a warning.
+        """
         selectable = self._as_select(expr)
         sample_key = get_sidus_keys(self.data)[2]
+        samples = get_sampleid(self.data)
         #
-        return self._append_filter(
-            selectable, sample_key, sampleid, _as_list(get_sampleid(self.data))
-        )
+        if sampleid is None or samples is None or self._filters(selectable, sample_key):
+            return selectable
+        if sampleid not in samples:
+            with sidus_warning():
+                warnings.warn(
+                    WARN.QUERY_SAMPLE_NOT_CARRIED % (sampleid,), UserWarning, stacklevel=2
+                )
+            return selectable
+        return self._append_filter(selectable, sample_key, sampleid)
 
-    def on_region(self, expr: Expr, region: str | None = None) -> Select:
-        """Return ``expr`` constrained to the element ``region`` through the region key."""
+    def on_region(self, expr: Select, region: str | None = None) -> Select:
+        """Return ``expr`` constrained to the element ``region`` through the region key.
+
+        The restriction stands down silently, returning the plan unchanged, when no
+        region is given, the table declares no region key or does not declare the
+        region, or the plan already filters the region key.
+        """
         selectable = self._as_select(expr)
         attrs = self.data.uns.get(TableModel.ATTRS_KEY) or {}
         region_key = attrs.get(TableModel.REGION_KEY_KEY)
         #
-        return self._append_filter(
-            selectable, region_key, region, _as_list(attrs.get(TableModel.REGION_KEY))
-        )
+        if (
+            region is None
+            or region_key is None
+            or self._filters(selectable, region_key)
+            or region not in _as_list(attrs.get(TableModel.REGION_KEY))
+        ):
+            return selectable
+        return self._append_filter(selectable, region_key, region)
 
     def compile(self, expr: Expr) -> _AnnDataExpr:
         """Lower ``expr`` against this engine's table into a reusable artifact."""
@@ -792,19 +953,38 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         compiled = self._compiler.compile(expr) if isinstance(expr, Expr) else expr
         return compiled(self.data if data is None else data)
 
-    def select_masks(self, expr: Expr) -> pd.Series | ak.Array | np.ndarray | None:
-        """Return the filter's mask in the shape it was read in, or ``None`` without one."""
+    def select_masks(self, expr: Select) -> ak.Array | np.ndarray | None:
+        """Return the filter's mask over the relation the plan runs on.
+
+        A restriction cuts that relation before the filter reads it, so the mask has the
+        shape of the matrix :meth:`~.AnnDataEngine.select_data` returns for the same plan.
+        A flat mask runs along the query axis. A spanning mask keeps the matrix's
+        orientation, so an ``obs`` plan loses the ``var`` columns a restriction cut and a
+        ``var`` plan loses the ``obs`` rows. A ``varm``-wide mask on an ``obs`` plan has the
+        store's shape over the restricted ``var`` axis.
+
+        Args:
+            expr: The plan whose filter is masked.
+
+        Returns:
+            A plain boolean numpy array, each missing entry ``False``, or an ``ak.Array``
+            for a ragged filter, which keeps a missing element ``None``. ``None`` when no
+            filter remains along the query axis, as when the filter is consumed whole as a
+            restriction.
+        """
         compiler, selectable = self._prepare(expr)
         _, mask = compiler.compile_clauses(selectable)
-        return None if mask is None else mask(compiler.table)
+        if mask is None:
+            return None
+        out = mask(compiler.table)
+        return out if mask.shape is ReadShape.RAGGED else fill_mask(out)
 
     def select_data(
-        self, expr: Expr
+        self, expr: Select
     ) -> pd.api.extensions.ExtensionArray | pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the data ``expr`` projects, restricted by its filter.
 
-        Args:
-            expr: The selection to evaluate, No projection returns the primary matrix.
+        No projection returns the primary matrix.
 
         Returns:
             One projection returns its read as a pandas extension array for metadata, a
@@ -815,17 +995,21 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
 
         Raises:
             NotImplementedError: If the plan carries a ``groupby`` or a join.
-            CompileError: If the filter cannot apply to the projections.
+            CompileError: If the filter cannot apply to the projections, or a filter on
+                the query axis does not reach a projected store bound to the other axis
+                (:attr:`~.CompileError.UNREACHED_PROJECTION`).
         """
         compiler, selectable = self._prepare(expr)
         return compiler.compile(selectable)(compiler.table)
 
-    def select_table(self, expr: Expr) -> AnnData:
+    def select_table(self, expr: Select) -> AnnData:
         """Return a copy of the table restricted to the rows and fields ``expr`` selects.
 
         The filter's mask applies in the shape it was read in and a flat mask keeps the rows
         it selects, while a spanning, ragged, or wide mask keeps every row and masks the
-        store it reads, matching :meth:`~.AnnDataEngine.select_data`. Fields narrow to the
+        store it reads, matching :meth:`~.AnnDataEngine.select_data`. A flat filter cuts the
+        table along the query axis only, so a projected ``obsm`` or ``varm`` store bound to
+        the other axis rides along whole, where the data form refuses it. Fields narrow to the
         ``var`` features and ``obs`` columns the projections read; the region, instance,
         and sampleid key columns and ``uns`` are always kept. The copy is held in memory,
         and a spanning mask densifies the primary matrix and every layer.
