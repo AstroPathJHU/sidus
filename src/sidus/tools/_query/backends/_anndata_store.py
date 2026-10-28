@@ -98,10 +98,10 @@ def _read_shape(
 def is_missing(data: Any) -> np.ndarray | ak.Array:
     """Return where ``data`` is missing: a null or ``NaN`` value, or a masked entry.
 
-    A ragged read is missing at each ``None`` element.
+    A ragged read is missing at each ``None`` or ``NaN`` element.
     """
     if isinstance(data, ak.Array):
-        return ak.is_none(data, axis=-1)
+        return ak.is_none(ak.nan_to_none(data), axis=-1)
     if isinstance(data, pd.api.extensions.ExtensionArray):
         return np.asarray(pd.isna(data))
     return np.ma.getmaskarray(data) | pd.isna(np.ma.getdata(data))

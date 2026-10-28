@@ -444,12 +444,14 @@ class _AggEvaluator:
 
         A ragged or wide read reduces along its store's columns, one value per row of the
         store; a whole-matrix read reduces onto ``query_axis``; anything else collapses.
-        A masked entry is skipped, and a row with none present takes the
+        A missing entry, whether masked, a ragged ``None``, or a stored ``NaN``, is made
+        missing at the operand and skipped, and a row with none present takes the
         operator's identity, so the result is never masked. The result takes the dtype the
         reducer gives the operand's values, promoted by the identity, so ``min`` and ``max``
         over a masked read are float whether or not a row is hidden.
         """
         identity = _AggEvaluator.AWK_IDENTITY[op]
+        data = mask_missing(data, is_missing(data))
         if isinstance(data, ak.Array):
             out = _AggEvaluator.AWK_AGG[op](data, axis=1, mask_identity=True)
             return ak.to_numpy(ak.fill_none(out, value=identity))

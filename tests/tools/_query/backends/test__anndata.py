@@ -50,6 +50,16 @@ def _with_missing_row(adata, dtype):
     return adata, low
 
 
+def _with_nan_layer(adata):
+    """Return a copy of ``adata`` with float ``normalized``, ``NaN`` on row 0 and at ``103``."""
+    adata = adata.copy()
+    layer = adata.layers["normalized"].astype(float)
+    layer[0] = np.nan
+    layer[1, 0] = np.nan
+    adata.layers["normalized"] = layer
+    return adata
+
+
 class TestWhereEvaluation:
     """Comparisons lower to masks over the addressed column."""
 
@@ -851,6 +861,63 @@ class TestAggEvaluation:
         np.testing.assert_array_equal(bare, [np.nan, 104.5, 107.0, 110.0])
         np.testing.assert_array_equal(np.asarray(aliased), bare)
 
+    @pytest.mark.parametrize(
+        ("operator", "expected", "kind"),
+        [
+            pytest.param("sum", [0, 209, 321, 330], "f", id="sum"),
+            pytest.param("count", [0, 2, 3, 3], "i", id="count"),
+            pytest.param("mean", [np.nan, 104.5, 107.0, 110.0], "f", id="mean"),
+            pytest.param("min", [np.nan, 104.0, 106.0, 109.0], "f", id="min"),
+            pytest.param("max", [np.nan, 105.0, 108.0, 111.0], "f", id="max"),
+        ],
+    )
+    def test_each_row_skips_a_stored_nan_and_takes_the_identity_when_a_float_layer_reduces(
+        self, adata, operator, expected, kind
+    ):
+        """``normalized`` as float holds ``NaN`` on row 0 throughout and at ``103`` on row 1.
+
+        A stored ``NaN`` is missing like a hidden entry: ``sum`` fills ``0``, ``count``
+        excludes it, and ``mean``, ``min``, and ``max`` fill ``NaN``.
+        """
+        engine = AnnDataEngine(_with_nan_layer(adata))
+        out = engine.execute(agg(col(layer_name="normalized"), operator))
+        assert type(out) is np.ndarray
+        assert out.dtype.kind == kind
+        np.testing.assert_array_equal(out, expected)
+
+    @pytest.mark.parametrize(
+        ("operator", "expected"),
+        [
+            pytest.param("ne", [False, True, True, True], id="ne"),
+            pytest.param("gt", [False, True, True, True], id="gt"),
+        ],
+    )
+    def test_the_all_nan_row_never_matches_when_a_nan_reduction_is_compared(
+        self, adata, operator, expected
+    ):
+        """Row 0's all-``NaN`` mean is missing; row 1's mean skips its ``NaN`` and matches."""
+        compared = where(agg(col(layer_name="normalized"), "mean"), 0, operator)
+        out = AnnDataEngine(_with_nan_layer(adata)).select_masks(select(where=compared))
+        np.testing.assert_array_equal(out, expected)
+
+    def test_the_flat_column_reduces_its_present_values_when_it_holds_a_nan(self, adata):
+        """``m`` is ``[1, NaN, 3, 1]``, so ``mean`` is ``5 / 3`` and ``count`` is ``3``."""
+        adata, _ = _with_missing_row(adata, "float")
+        engine = AnnDataEngine(adata)
+        assert engine.execute(agg("m", "mean")) == pytest.approx(5 / 3)
+        assert engine.execute(agg("m", "count")) == 3
+
+    def test_each_nan_row_takes_the_identity_when_a_float_wide_store_reduces(self, wide):
+        """``X_pca`` as float holds ``NaN`` on row 0 throughout and at ``2`` on row 1."""
+        wide.obsm["X_pca"] = wide.obsm["X_pca"].astype(float)
+        wide.obsm["X_pca"][0] = np.nan
+        wide.obsm["X_pca"][1, 0] = np.nan
+        engine = AnnDataEngine(wide)
+        for operator, expected in [("mean", [np.nan, 3.0, 4.5, 6.5]), ("sum", [0, 3, 9, 13])]:
+            out = engine.execute(agg("X_pca", operator))
+            assert type(out) is np.ndarray
+            np.testing.assert_array_equal(out, expected)
+
 
 class TestRaggedReduction:
     """``any``/``all`` are the explicit ragged-to-flat boundary."""
@@ -899,6 +966,30 @@ class TestRaggedReduction:
         out = compiled(adata_awkward)
         assert type(out) is np.ndarray
         assert out.dtype.kind == kind
+        np.testing.assert_array_equal(out, expected)
+
+    @pytest.mark.parametrize(
+        ("operator", "expected"),
+        [
+            pytest.param("sum", [4.0, 0.0, 0.0, 4.0], id="sum"),
+            pytest.param("count", [2, 0, 0, 1], id="count"),
+            pytest.param("mean", [2.0, np.nan, np.nan, 4.0], id="mean"),
+        ],
+    )
+    def test_each_row_skips_a_stored_nan_when_a_ragged_float_field_reduces(
+        self, adata_awkward, operator, expected
+    ):
+        """``nan:v`` is ``[[1, NaN, 3], [NaN, NaN], [], [4]]``; a ``NaN`` counts as ``None``."""
+        adata_awkward.obsm["nan"] = ak.Array(
+            [
+                [{"v": 1.0}, {"v": np.nan}, {"v": 3.0}],
+                [{"v": np.nan}, {"v": np.nan}],
+                [],
+                [{"v": 4.0}],
+            ]
+        )
+        out = AnnDataEngine(adata_awkward).execute(agg("nan:v", operator))
+        assert type(out) is np.ndarray
         np.testing.assert_array_equal(out, expected)
 
     def test_all_reduces_over_values_and_empty_to_false_when_ragged(self, adata_awkward):

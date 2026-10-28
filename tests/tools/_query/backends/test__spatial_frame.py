@@ -255,6 +255,17 @@ class TestAggEvaluation:
         assert computed_values(compiled(frame)) == pytest.approx(expected)
         assert (compiled.return_type, compiled.axis) == ("scalar", None)
 
+    @pytest.mark.parametrize(
+        ("operator", "expected"),
+        [pytest.param("mean", 1.5, id="mean"), pytest.param("count", 2, id="count")],
+    )
+    def test_the_stored_nan_is_skipped_when_a_float_column_reduces(
+        self, missing_frame, operator, expected
+    ):
+        """``float_nan`` is ``[1, NaN, 2]``; the ``NaN`` is missing, as on the AnnData engine."""
+        out = SpatialFrameEngine(missing_frame).execute(agg("float_nan", operator))
+        assert computed_values(out) == pytest.approx(expected)
+
     def test_the_scalar_broadcasts_when_a_column_is_compared_against_it(self, frame):
         """A reduction on the right of a comparison applies to every row."""
         predicate = where(col("score"), agg("score", "mean"), ">")
