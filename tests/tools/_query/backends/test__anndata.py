@@ -1251,6 +1251,11 @@ class TestSelectEvaluation:
         assert out.tolist() == [2, 3, 4]
         plan = select(column=[col("group").alias("phenotype"), col("score")])
         assert list(engine.execute(plan).columns) == ["phenotype", "score"]
+        adata.obsm["X_pca"] = np.arange(8).reshape(4, 2)
+        wide = engine.execute(select(column=col("X_pca").alias("pca")))
+        assert isinstance(wide, np.ndarray)
+        np.testing.assert_array_equal(wide, [[0, 1], [2, 3], [4, 5], [6, 7]])
+        np.testing.assert_array_equal(engine.execute(select(column=col().alias("x"))), adata.X)
 
     def test_the_frame_holds_two_columns_when_the_same_field_is_projected_twice(self, adata):
         """Projecting one field twice yields two frame columns, not a collapsed one."""
