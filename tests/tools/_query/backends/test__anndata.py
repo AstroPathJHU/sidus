@@ -554,7 +554,7 @@ class TestSelectEvaluation:
         adata.obs.index.name = "obs_id"
         engine = AnnDataEngine(adata)
         out = engine.execute(select(column=["group", "score"]))
-        assert type(out) is pd.DataFrame
+        assert isinstance(out, pd.DataFrame)
         assert (list(out.columns), out.index.tolist()) == (["group", "score"], [0, 1, 2, 3])
         values = (["A", "B", "A", "C"], [1, 2, 3, 4])
         assert (out["group"].tolist(), out["score"].tolist()) == values
@@ -574,13 +574,14 @@ class TestSelectEvaluation:
         assert engine.compile(col("group").alias("g")).label == "g"
         plan = select(column=col("score").alias("s"), where=where("score", 2, ">="))
         out = engine.execute(plan)
-        assert (type(out), out.name, out.tolist()) == (pd.Series, "s", [2, 3, 4])
+        assert isinstance(out, pd.Series)
+        assert (out.name, out.tolist()) == ("s", [2, 3, 4])
         plan = select(column=agg(col(layer_name="normalized"), "sum").alias("t"))
         total = engine.execute(plan)
         assert (total.name, total.tolist()) == ("t", [303, 312, 321, 330])
         frame = engine.execute(select(column=[col("group").alias("phenotype"), col("score")]))
         assert list(frame.columns) == ["phenotype", "score"]
-        assert type(engine.execute(select(column=col("X_pca").alias("pca")))) is np.ndarray
+        assert isinstance(engine.execute(select(column=col("X_pca").alias("pca"))), np.ndarray)
 
     def test_hidden_entry_never_matches_when_a_masked_layer_is_compared(self, adata):
         """Rows an earlier subset hid compare ``False``, under ``not`` too, as a plain mask."""
@@ -606,7 +607,7 @@ class TestSelectEvaluation:
         assert engine.select_masks(spanning).tolist() == [[False] * 3] * 2 + [[True] * 3] * 2
         plan = select(column=col("awk:a").alias("a"), where=where("awk:a", 5, "eq"))
         out = engine.select_data(plan)
-        assert type(out) is ak.Array
+        assert isinstance(out, ak.Array)
         assert ak.to_list(out) == [[], [], [5], []]
 
     def test_store_is_masked_in_shape_when_the_plan_projects_it(self, wide):
