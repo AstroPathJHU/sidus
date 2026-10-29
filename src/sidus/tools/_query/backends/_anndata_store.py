@@ -3,14 +3,19 @@
 Everything that knows about AnnData's storage layout lives here, so the IR in
 :mod:`~._expr` stays neutral and :mod:`~._anndata` can lower the IR without addressing
 accessors itself. :class:`~._TableSelector` applies a compiled plan to a copy of the table,
-masking or filtering each store in the shape it was read in. How a read represents a
-missing value, masked in a dense container and ``None`` in a ragged one, is also decided
-here, through :func:`~.is_missing`, :func:`~.fill_missing`, and :func:`~.mask_missing`,
-so the evaluators never dispatch on the container themselves.
+masking or filtering each store in the shape it was read in.
+
+The missing-value rule also lives here. A dense read marks a missing entry with a mask
+and a ragged read with a ``None`` element; a stored null or ``NaN`` is missing in either.
+:func:`~.is_missing` finds missing entries in either form, :func:`~.fill_missing` fills
+each ``None`` or masked one and keeps a stored ``NaN``, :func:`~.mask_missing` makes
+chosen entries missing, and :func:`~.fill_mask` turns a mask into the plain selection
+every consumer reads, each missing entry ``False``.
 
 Columns resolve against a table's schema when a plan is compiled, and the resulting
 :class:`~._AnnDataExpr` runs against data afterwards. Resolution fixes a column's axis and
-read shape, so the checks that make ragged combination safe run at compile time.
+read shape, so operands on different axes, or a ragged read beside a wide one, are refused
+at compile time; whether the evaluated reads align is checked when the plan runs.
 """
 
 from collections.abc import Sequence
@@ -62,8 +67,9 @@ def get_query_keys(
             raises instead of returning ``None``.
 
     Returns:
-        The accessor of the store holding the field, such as ``A.obs`` or ``A.var``, or
-        ``None`` when the column does not apply to the table.
+        The accessor of the store holding the field, such as ``A.obs`` or ``A.var``.
+        ``None`` when not ``strict`` and the column does not apply to the table or the
+        field has no single location.
 
     Raises:
         InvalidDtypeError: If ``strict`` and the column does not apply to the table.
@@ -108,10 +114,9 @@ def is_missing(data: Any) -> np.ndarray | ak.Array:
 
 
 def fill_missing(data: Any, value: Any) -> np.ndarray | ak.Array:
-    """Return ``data`` with ``value`` at each missing entry.
+    """Return ``data`` with ``value`` at each ``None`` element or masked entry.
 
-    A ragged read fills each ``None`` element and a dense read each masked entry, so a
-    plain array passes through unchanged.
+    A stored ``NaN`` is kept, so a plain array passes through unchanged.
     """
     if isinstance(data, ak.Array):
         return ak.fill_none(data, value)
@@ -135,12 +140,13 @@ def fill_mask(mask: Any) -> np.ndarray | ak.Array:
     through this rule, so a missing entry selects nothing.
 
     Args:
-        mask: A mask in the shape it was read in: a boolean numpy array, a boolean
-            ``np.ma.MaskedArray`` whose masked entries are missing, or an ``ak.Array`` that
-            may carry missing elements.
+        mask: A mask in the shape it was read in: a boolean :class:`~numpy.ndarray`, a
+            boolean :class:`~numpy.ma.MaskedArray` whose masked entries are missing, or an
+            :class:`~awkward.Array` that may carry ``None`` elements.
 
     Returns:
-        An ``ak.Array`` of booleans for a ragged mask, otherwise a boolean numpy array.
+        A boolean :class:`~awkward.Array` for a ragged mask, otherwise a boolean
+        :class:`~numpy.ndarray`.
     """
     return (
         ak.fill_none(mask, value=False)
@@ -154,8 +160,8 @@ class _AnnDataExpr(CompiledExpr):
     """A compiled AnnData artifact, carrying the position and shape of its read.
 
     Args:
-        index: The position pinned on the column's axis, or ``None`` when the read is
-            ragged, a whole layer, or aligned to the query axis.
+        index: The position pinned on the column's axis, or ``None`` when the read is a
+            whole layer, an ``obsm`` or ``varm`` store, or aligned to the query axis.
         shape: The shape of the read; see :class:`~.ReadShape` for each member.
     """
 
@@ -226,7 +232,11 @@ class _AnnDataExpr(CompiledExpr):
         column_key: str,
         query_axis: Literal["obs", "var"],
     ) -> ad.AdRef:
-        """Address a column of the ``obs`` or ``var`` frame, or its index by name."""
+        """Address a column of the ``obs`` or ``var`` frame, or its index by name.
+
+        Raises:
+            CompileLookUpError: If ``column_key`` names neither a column nor the index.
+        """
         frame = table[table_key]
         if column_key in frame:
             return table_key[column_key]
@@ -242,7 +252,11 @@ class _AnnDataExpr(CompiledExpr):
         query_axis: Literal["obs", "var"],
         axis: Literal["obs", "var"],
     ) -> tuple[int, ad.LayerAcc]:
-        """Return the position ``expr`` pins on ``axis`` and the layer it reads."""
+        """Return the position ``expr`` pins on ``axis`` and the layer it reads.
+
+        Raises:
+            CompileLookUpError: If the field is absent from, or repeats in, its id column.
+        """
         lookup = table_key[None] if expr.id_column is None else table_key[expr.id_column]
         ids = pd.Index(table[lookup])
         #
@@ -260,14 +274,15 @@ class _AnnDataExpr(CompiledExpr):
 
 
 class CompiledValidator:
-    """Validates a compiled plan's operands for safe operations.
-
-    Contains operations for validation steps shared across ``expr`` types.
-    """
+    """Checks and derivations shared by the compilers of nodes that combine operands."""
 
     @staticmethod
     def check_mixed_axis(operands: tuple[_AnnDataExpr, ...]) -> None:
-        """Raise if ``expr`` addresses a column of the other axis, or an index of ``query_axis``."""
+        """Raise :class:`~.CompileError` if ``operands`` align to more than one axis.
+
+        A flat operand aligns to its query axis and any other to its store's axis; a whole
+        layer aligns to neither.
+        """
         axes = {o.query_axis if o.shape is ReadShape.FLAT else o.axis for o in operands}
         if len(axes - {None}) > 1:
             raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes - {None})))
@@ -276,7 +291,7 @@ class CompiledValidator:
     def compiled_return_type(
         operands: tuple[_AnnDataExpr, ...],
     ) -> Literal["values", "scalar"]:
-        """Return the type of a compiled expression that combines ``operands``."""
+        """Return ``scalar`` when every operand is a scalar, otherwise ``values``."""
         return (
             QueryCONST.SCALAR
             if all(o.return_type == QueryCONST.SCALAR for o in operands)
@@ -285,7 +300,11 @@ class CompiledValidator:
 
     @staticmethod
     def get_broadcast_axis(o: _AnnDataExpr, shape: ReadShape) -> int:
-        """Return the axis to broadcast ``o`` along, when ``shape`` is wide or the query axis."""
+        """Return the axis a flat read of ``o`` gains to broadcast against a ``shape`` read.
+
+        The read becomes a column, except along ``var`` beside a spanning read, where it
+        becomes a row.
+        """
         return 1 if shape is ReadShape.WIDE or o.query_axis == AnnDataCONST.OBS else 0
 
 
@@ -294,9 +313,9 @@ def broadcast_operands(
 ) -> list[np.ndarray | ak.Array]:
     """Return ``datas``, the reads of ``operands``, aligned to combine element-wise.
 
-    A pandas read lifts to a masked array. When the operands combine to a two-dimensional
-    shape, a flat read gains the axis it broadcasts along. A ragged read is never lifted,
-    since a ragged operand makes the combination ragged.
+    A pandas read lifts to a :class:`~numpy.ma.MaskedArray`. When the operands combine to
+    a spanning or wide shape, a flat read gains the axis it broadcasts along. A ragged
+    operand makes the combination ragged, so then every read keeps its shape.
     """
     ds = [d if isinstance(d, (ak.Array, np.ndarray)) else np.ma.asanyarray(d) for d in datas]
     shape = max(operand.shape for operand in operands)
@@ -321,7 +340,10 @@ class _KeptRows:
 
     @classmethod
     def from_mask(cls, table: AnnData, mask: _AnnDataExpr) -> Self:
-        """Pair ``table`` with the positions the flat ``mask``, read on all of it, keeps."""
+        """Pair ``table`` with the positions the flat ``mask``, read on all of it, keeps.
+
+        A missing mask entry keeps nothing.
+        """
         return cls(table, np.flatnonzero(fill_mask(mask(table))))
 
 
@@ -346,7 +368,10 @@ class _AnnDataSelector:
 
     @staticmethod
     def _ragged_dtype(values: ak.Array) -> np.dtype | None:
-        """Return the dtype of a ragged field's primitive, ``str`` for a string field."""
+        """Return the dtype of a ragged field's primitive, ``str`` for a string field.
+
+        ``None`` when the field is a record or union, which has no single primitive.
+        """
         node = values.type.content
         while not isinstance(node, ak.types.NumpyType):
             if node.parameter("__array__") in ("string", "bytestring"):
@@ -369,7 +394,8 @@ class _AnnDataSelector:
         """Return the values a compiled column addresses in ``table``.
 
         Args:
-            table: The table to read, optionally paired with the positions a filter keeps.
+            table: The table to read, optionally paired with the positions a flat filter
+                keeps along ``query_axis``. A read bound to the other axis reads whole.
             column_key: The resolved location to read, or the ragged field name.
             axis: The axis the read resolves on, ``None`` for a layer.
             index: The position pinned on ``axis``, ``None`` when nothing is pinned.
@@ -377,10 +403,11 @@ class _AnnDataSelector:
             query_axis: The axis the kept positions index.
 
         Returns:
-            A pandas extension array for metadata; a ``pd.Series`` for an axis index
-            addressed by name, indexed by the kept positions when given; an array for a
-            matrix read, raveled for a pinned position; or an ``ak.Array`` for a ragged
-            ``obsm`` field.
+            A pandas extension array for metadata; a :class:`~pandas.Series` for an axis
+            index addressed by name, indexed by the kept positions when given; an array
+            for a matrix read, densified when sparse and raveled for a pinned position;
+            an ``obsm`` or ``varm`` store as stored; or an :class:`~awkward.Array` for a
+            ragged ``obsm`` field.
         """
         table, positions = (
             (table.table, table.positions) if isinstance(table, _KeptRows) else (table, None)
@@ -430,7 +457,7 @@ class _AnnDataSelector:
 
 
 class _TableSelector:
-    """Copies a table restricted to the rows and fields a compiled plan selects."""
+    """Copies a table restricted to the rows, elements, and fields a compiled plan selects."""
 
     @staticmethod
     def _narrowing(
@@ -462,7 +489,10 @@ class _TableSelector:
 
     @staticmethod
     def _mask_matrices(table: AnnData, mask: np.ndarray) -> None:
-        """Mask the primary matrix and every layer of ``table`` where ``mask`` is False."""
+        """Mask the primary matrix and every layer of ``table`` where ``mask`` is ``False``.
+
+        A sparse matrix or layer is densified first.
+        """
         if table.X is not None:
             table.X = np.ma.masked_array(
                 table.X.toarray() if issparse(table.X) else table.X, mask=~mask
@@ -481,7 +511,7 @@ class _TableSelector:
 
     @staticmethod
     def _mask_store(table: AnnData, mask: np.ndarray, store: ad.MultiAcc) -> None:
-        """Mask the wide ``store`` of ``table`` where ``mask`` is False."""
+        """Mask the wide ``store`` of ``table`` where ``mask`` is ``False``."""
         stores = table.obsm if store.dim == AnnDataCONST.OBS else table.varm
         stores[store.k] = np.ma.masked_array(stores[store.k], mask=~mask)
 
@@ -493,7 +523,11 @@ class _TableSelector:
         var_kept: np.ndarray | slice,
         axis: Literal["obs", "var"],
     ) -> AnnData:
-        """Return a copy of ``table`` with the filled ``mask`` applied in its read shape."""
+        """Return a copy of ``table`` with the filled ``mask`` applied in its read shape.
+
+        ``mask`` is read on the table before its ``var`` narrowing, so ``var_kept``, the
+        narrowing already applied to ``table``, cuts it to match.
+        """
         if mask_expr is None:
             return table.copy()
         if mask_expr.shape is ReadShape.FLAT:
@@ -520,8 +554,13 @@ class _TableSelector:
     ) -> AnnData:
         """Return a copy of ``table`` restricted to the rows and fields the clauses select.
 
-        A flat mask subsets ``table`` along ``axis``; stores bound to the other axis ride
-        along whole, since a projection of one narrows nothing.
+        A flat mask subsets ``table`` along ``axis``, and a store bound to the other axis
+        is not filtered by it. A ragged mask keeps the elements it selects in its store; a
+        spanning mask masks the primary matrix and every layer, densified, and a wide mask
+        masks its own store. A missing mask entry selects nothing. Fields narrow to the
+        ``var`` features and ``obs`` columns the projections read, which also narrows a
+        ``varm`` store; when ``obs`` columns narrow, the region, instance, and sampleid key
+        columns are kept too, and ``uns`` is always kept.
 
         Args:
             table: The relation the clauses were compiled against.

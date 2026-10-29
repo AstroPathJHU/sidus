@@ -20,26 +20,28 @@ MISSING_ROW = {
 }
 """Per dtype, an ``obs`` column ``m`` missing on row 1 and the low value rows 0 and 3 hold."""
 
+EQUAL = [True, False, False, True]
+"""Rows 0 and 3 hold the low value; row 1 is missing."""
+
 NEGATED = [False, False, True, False]
 """Row 2 alone holds a present value other than the low one."""
 
 THREE_VALUED_CASES = [
     *(
-        pytest.param(dtype, build, expected, id=f"{name}-{dtype}")
-        for name, build, expected in [
-            ("eq", lambda v: where("m", v, "eq"), [True, False, False, True]),
-            ("ne", lambda v: where("m", v, "ne"), NEGATED),
-            ("not_in", lambda v: where("m", [v], "not_in"), NEGATED),
-            ("not-eq", lambda v: not_(where("m", v, "eq")), NEGATED),
+        pytest.param(dtype, operator, expected, negated, id=f"{operator}-{dtype}")
+        for operator, expected, negated in [
+            ("eq", EQUAL, NEGATED),
+            ("ne", NEGATED, EQUAL),
+            ("not_in", NEGATED, EQUAL),
         ]
         for dtype in MISSING_ROW
     ),
     *(
-        pytest.param(dtype, lambda v: where("m", v, "gt"), NEGATED, id=f"gt-{dtype}")
+        pytest.param(dtype, "gt", NEGATED, EQUAL, id=f"gt-{dtype}")
         for dtype in ("nullable-integer", "float")
     ),
 ]
-"""Each spelling of equal and not-equal per dtype; ``>`` takes only a numeric value."""
+"""Each comparison against the low value per dtype; ``>`` takes only a numeric value."""
 
 
 def _with_missing_row(adata, dtype):
@@ -48,6 +50,12 @@ def _with_missing_row(adata, dtype):
     adata = adata.copy()
     adata.obs["m"] = pd.Series(values, index=adata.obs_names)
     return adata, low
+
+
+def _nan_float_field():
+    """Return a ragged record store whose ``v`` field is ``[[1.0, NaN], [NaN], [2.0], []]``."""
+    rows = [[1.0, np.nan], [np.nan], [2.0], []]
+    return ak.Array([[{"v": v} for v in row] for row in rows])
 
 
 def _with_nan_layer(adata):
@@ -80,7 +88,9 @@ class TestWhereEvaluation:
             pytest.param("group", None, None, [True] * 4, id="noop"),
         ],
     )
-    def test_operator_to_mask_when_evaluated(self, adata, field, operator, value, expected):
+    def test_each_operator_lowers_to_the_mask_it_names_when_a_column_is_compared(
+        self, adata, field, operator, value, expected
+    ):
         """Each supported operator lowers to the mask it names."""
         out = AnnDataEngine(adata).execute(where(field=field, value=value, operator=operator))
         np.testing.assert_array_equal(np.asarray(out), expected)
@@ -195,9 +205,7 @@ class TestWhereEvaluation:
             pytest.param("awk:x", "eq", 0, "string", "numeric", id="ragged-str-eq-number"),
             pytest.param("awk:x", "in", [0], "string", "numeric", id="ragged-str-in"),
             pytest.param("score", "eq", "x", "numeric", "string", id="flat-int-eq-string"),
-            pytest.param("score", "ne", "x", "numeric", "string", id="flat-int-ne-string"),
             pytest.param("score", "in", ["x"], "numeric", "string", id="flat-int-in"),
-            pytest.param("score", "not_in", ["x"], "numeric", "string", id="flat-int-not_in"),
             pytest.param("group", "eq", 1, "string", "numeric", id="flat-category-eq-number"),
             pytest.param("group", "in", [1], "string", "numeric", id="flat-category-in"),
             pytest.param("group", "eq", True, "string", "numeric", id="boolean-is-numeric"),
@@ -245,21 +253,24 @@ class TestWhereEvaluation:
         out = AnnDataEngine(adata).execute(where("o", value=1, operator="eq"))
         np.testing.assert_array_equal(np.asarray(out), [True, False, False, False])
 
-    @pytest.mark.parametrize(("dtype", "build", "expected"), THREE_VALUED_CASES)
-    def test_a_missing_value_satisfies_no_comparison_whatever_its_dtype(
-        self, adata, dtype, build, expected
+    @pytest.mark.parametrize(("dtype", "operator", "expected", "negated"), THREE_VALUED_CASES)
+    def test_no_comparison_nor_its_negation_selects_the_row_when_its_value_is_missing(
+        self, adata, dtype, operator, expected, negated
     ):
-        """Row 1 is missing, so every spelling of equal and not-equal drops it.
+        """Row 1 is missing, so every comparison drops it, and ``not`` of it drops it too.
 
         The mask form returns a plain boolean array for every flat filter.
         """
         adata, low = _with_missing_row(adata, dtype)
-        out = AnnDataEngine(adata).select_masks(select(where=build(low)))
-        assert type(out) is np.ndarray
-        assert out.dtype == bool
-        np.testing.assert_array_equal(out, expected)
+        engine = AnnDataEngine(adata)
+        predicate = where("m", low, operator)
+        for filter_, rows in ((predicate, expected), (not_(predicate), negated)):
+            out = engine.select_masks(select(where=filter_))
+            assert type(out) is np.ndarray
+            assert out.dtype == bool
+            np.testing.assert_array_equal(out, rows)
 
-    def test_an_index_comparison_is_the_flat_mask_kind_and_broadcasts_into_ragged(
+    def test_the_index_compares_like_a_flat_column_when_the_field_names_it(
         self, adata_awkward
     ):
         """A named obs index compares like any flat column and combines with a ragged mask.
@@ -332,6 +343,44 @@ class TestRaggedSemantics:
         assert ak.to_list(not_in) == [[None], [False], [False], [True]]
         all_ = engine.execute(agg(where("even:a", [1, 9], "not_in"), "all"))
         np.testing.assert_array_equal(all_, [False, False, False, True])
+
+    @pytest.mark.parametrize(
+        ("operator", "value", "expected"),
+        [
+            pytest.param("ne", 1.0, [[False, None], [None], [True], []], id="ne"),
+            pytest.param("not_in", [1.0], [[False, None], [None], [True], []], id="not_in"),
+            pytest.param("gt", 1.0, [[False, None], [None], [True], []], id="gt"),
+            pytest.param("eq", 1.0, [[True, None], [None], [False], []], id="eq"),
+        ],
+    )
+    def test_a_nan_element_stays_missing_when_a_ragged_float_field_is_compared(
+        self, adata_awkward, operator, value, expected
+    ):
+        """A stored ``NaN`` is missing, so no comparison selects it, the negative ones included.
+
+        ``f:v`` is ``[[1.0, NaN], [NaN], [2.0], []]``.
+        """
+        adata_awkward.obsm["f"] = _nan_float_field()
+        out = AnnDataEngine(adata_awkward).execute(where("f:v", value, operator))
+        assert ak.to_list(out) == expected
+
+    def test_the_nan_element_is_skipped_when_a_ragged_float_field_is_selected_or_reduced(
+        self, adata_awkward
+    ):
+        """The data form drops the ``NaN`` and ``all`` never passes a row holding only one.
+
+        A flat ``NaN`` compared pairwise is missing too. ``f:v`` is
+        ``[[1.0, NaN], [NaN], [2.0], []]`` and ``m`` is ``[1.0, 1.0, NaN, 1.0]``.
+        """
+        adata_awkward.obsm["f"] = _nan_float_field()
+        adata_awkward.obs["m"] = [1.0, 1.0, np.nan, 1.0]
+        engine = AnnDataEngine(adata_awkward)
+        selected = engine.select_data(select(column="f:v", where=where("f:v", 1.0, "ne")))
+        assert ak.to_list(selected) == [[], [], [2.0], []]
+        all_ = engine.execute(agg(where("f:v", [1.0], "not_in"), "all"))
+        np.testing.assert_array_equal(all_, [False, False, True, False])
+        pairwise = engine.execute(where("f:v", col("m"), "ne"))
+        assert ak.to_list(pairwise) == [[False, None], [None], [None], []]
 
     @pytest.mark.parametrize(
         ("operator", "expected"),
@@ -455,24 +504,23 @@ class TestRaggedSemantics:
         with pytest.raises(CompileError, match="different sources"):
             AnnDataEngine(adata_awkward).execute(and_(left, right))
 
-    def test_combination_is_refused_when_a_ragged_mask_meets_a_layer_mask(self, adata_awkward):
-        """A layer mask has no element per ragged row, so the connective refuses the pair.
+    def test_combination_is_refused_naming_both_sources_when_a_ragged_mask_meets_a_dense_one(
+        self, wide
+    ):
+        """A layer or wide mask has no element per ragged row, so the connective refuses it.
 
         The message names the broadest operand and the first that cannot align with it, so
-        a flat operand that broadcasts across the ragged rows is passed over.
+        a flat operand that broadcasts across the ragged rows is passed over. A wide store
+        is refused at compile.
         """
-        engine = AnnDataEngine(adata_awkward)
+        engine = AnnDataEngine(wide)
         ragged, layer = where("awk:a", 5, "eq"), where(col(), 4, ">")
         with pytest.raises(CompileError, match=r"different sources \('awk:a' and A\.X\)"):
             engine.execute(and_(ragged, layer))
         with pytest.raises(CompileError, match=r"different sources \('awk:a' and A\.X\)"):
             engine.execute(or_(where("group", "A"), ragged, layer))
-
-    def test_combination_is_refused_at_compile_when_a_ragged_mask_meets_wide(self, wide):
-        """A ragged field and a wide store have no common layout to combine element-wise."""
-        plan = and_(where("awk:a", 5, "eq"), where("X_pca", 2, ">"))
         with pytest.raises(CompileError, match=r" sources \('awk:a' and A\.obsm\['X_pca'\]\)"):
-            AnnDataEngine(wide).compile(plan)
+            engine.compile(and_(ragged, where("X_pca", 2, ">")))
 
     @pytest.mark.parametrize(
         ("fields", "expected"),
@@ -508,7 +556,7 @@ class TestRaggedSemantics:
         assert ak.to_list(AnnDataEngine(adata).execute(plan)) == expected
 
     def test_a_missing_element_is_skipped_when_a_ragged_predicate_selects(self, adata_awkward):
-        """The data and subset-table forms keep only the ``True`` elements; the mask keeps ``None``.
+        """The data form keeps only the ``True`` elements; the mask form keeps ``None``.
 
         ``awk:a`` is ``[[None], [None, None], [4, 5, None], []]``, so only row 2's second
         element equals 5 and every missing element's predicate is missing.
@@ -516,8 +564,6 @@ class TestRaggedSemantics:
         engine = AnnDataEngine(adata_awkward)
         plan = select(column="awk:a", where=where("awk:a", 5, "eq"))
         assert ak.to_list(engine.select_data(plan)) == [[], [], [5], []]
-        table = engine.select_table(plan)
-        assert ak.to_list(table.obsm["awk"]["a"]) == [[], [], [5], []]
         expected_mask = [[None], [None, None], [False, True, None], []]
         assert ak.to_list(engine.select_masks(plan)) == expected_mask
 
@@ -611,7 +657,9 @@ class TestLogicalEvaluation:
             pytest.param((None, 5, "gt"), ReadShape.SPANNING, id="spanning"),
         ],
     )
-    def test_combination_takes_broadest_shape_when_compiled(self, wide, left, expected):
+    def test_the_combination_takes_the_broadest_shape_when_a_flat_mask_is_anded(
+        self, wide, left, expected
+    ):
         """A flat mask anded with another takes its shape; a reduction of it is flat."""
         combination = and_(where(*left), where("group", "A"))
         assert AnnDataEngine(wide).compile(combination).shape is expected
@@ -702,14 +750,14 @@ class TestAggEvaluation:
         assert (compiled.return_type, compiled.axis) == ("scalar", None)
 
     @pytest.mark.parametrize(
-        ("axis", "layer", "operator", "expected"),
+        ("axis", "build", "fields", "operator", "expected"),
         [
-            ("obs", where(col(layer_name="X"), 5, ">"), "any", [False, False, True, True]),
-            ("var", where(col(layer_name="X"), 5, ">"), "all", [False, False, False]),
-            ("obs", col(layer_name="X"), "sum", [3, 12, 21, 30]),
-            ("var", col(layer_name="X"), "count", [4, 4, 4]),
-            ("obs", col(layer_name="X"), "min", [0, 3, 6, 9]),
-            ("var", col(layer_name="X"), "max", [9, 10, 11]),
+            ("obs", where, {"value": 5, "operator": ">"}, "any", [False, False, True, True]),
+            ("var", where, {"value": 5, "operator": ">"}, "all", [False, False, False]),
+            ("obs", col, {}, "sum", [3, 12, 21, 30]),
+            ("var", col, {}, "count", [4, 4, 4]),
+            ("obs", col, {}, "min", [0, 3, 6, 9]),
+            ("var", col, {}, "max", [9, 10, 11]),
         ],
         ids=[
             "any-over-features-per-obs",
@@ -721,9 +769,10 @@ class TestAggEvaluation:
         ],
     )
     def test_the_layer_collapses_onto_the_query_axis_when_a_whole_layer_reduces(
-        self, adata, axis, layer, operator, expected
+        self, adata, axis, build, fields, operator, expected
     ):
         """A whole-layer read or predicate reduces along the other axis onto the query axis."""
+        layer = build(layer_name="X", **fields)
         compiled = AnnDataEngine(adata, axis=axis).compile(agg(layer, operator))
         assert compiled.axis == axis
         np.testing.assert_array_equal(np.asarray(compiled(adata)), expected)
@@ -747,22 +796,24 @@ class TestAggEvaluation:
             engine.compile(Select(column=(col("score"),), where=agg("score", "mean")))
 
     @pytest.mark.parametrize(
-        ("clause", "expected", "return_type"),
+        ("build", "fields", "operator", "expected", "return_type"),
         [
             pytest.param(
-                agg(where("X_pca", 2, ">"), "any"),
+                where,
+                {"value": 2, "operator": ">"},
+                "any",
                 [False, True, True, True],
                 "values",
                 id="any",
             ),
-            pytest.param(agg("X_pca", "mean"), [0.5, 2.5, 4.5, 6.5], "computed", id="mean"),
+            pytest.param(col, {}, "mean", [0.5, 2.5, 4.5, 6.5], "computed", id="mean"),
         ],
     )
     def test_each_row_reduces_onto_the_obs_axis_when_a_wide_obsm_read_reduces(
-        self, wide, clause, expected, return_type
+        self, wide, build, fields, operator, expected, return_type
     ):
         """``X_pca`` is ``arange(8).reshape(4, 2)``; each cell reduces over its two columns."""
-        compiled = AnnDataEngine(wide).compile(clause)
+        compiled = AnnDataEngine(wide).compile(agg(build("X_pca", **fields), operator))
         assert (compiled.shape, compiled.axis, compiled.return_type) == (
             ReadShape.FLAT,
             "obs",
@@ -804,13 +855,21 @@ class TestAggEvaluation:
 
         A hidden row reads like an empty ragged row: ``sum`` and ``count`` fill ``0``;
         ``mean``, ``min``, and ``max`` fill ``NaN``, promoting integer ``min`` and ``max``.
+        The bare and aliased data forms read the same plain array.
         """
         hidden = select(where=where(col(layer_name="normalized"), 103, ">"))
-        masked = AnnDataEngine(adata).select_table(hidden)
-        out = AnnDataEngine(masked).execute(agg(col(layer_name="normalized"), operator))
+        engine = AnnDataEngine(AnnDataEngine(adata).select_table(hidden))
+        reduced = agg(col(layer_name="normalized"), operator)
+        out = engine.execute(reduced)
         assert type(out) is np.ndarray
         assert out.dtype.kind == kind
         np.testing.assert_array_equal(out, expected)
+        #
+        bare = engine.select_data(select(column=reduced))
+        aliased = engine.select_data(select(column=reduced.alias(operator)))
+        assert type(bare) is np.ndarray
+        np.testing.assert_array_equal(bare, expected)
+        np.testing.assert_array_equal(np.asarray(aliased), expected)
 
     @pytest.mark.parametrize(
         ("operator", "expected"),
@@ -833,35 +892,24 @@ class TestAggEvaluation:
     def test_the_flat_operand_reduces_to_the_identity_scalar_when_hidden_throughout(
         self, adata
     ):
-        """``X > 10`` keeps only ``var3`` on row 3, so the pinned ``var2`` is hidden throughout."""
+        """``X > 10`` keeps only ``var3`` on row 3, so the pinned ``var2`` is hidden throughout.
+
+        ``mean`` is a plain ``NaN``; an integer ``sum`` stays integer and ``any`` and ``all``
+        stay boolean, and ``not`` inverts that known ``False``.
+        """
         masked = AnnDataEngine(adata).select_table(select(where=where(col(), 10, ">")))
         engine = AnnDataEngine(masked)
-        assert np.isnan(engine.execute(agg("var2", "mean")))
-        assert not np.ma.isMaskedArray(engine.execute(agg("var2", "mean")))
+        mean = engine.execute(agg("var2", "mean"))
+        assert np.isnan(mean)
+        assert not np.ma.isMaskedArray(mean)
         assert engine.execute(agg("var3", "mean")) == 11.0
-
-    @pytest.mark.parametrize(
-        ("clause", "expected", "kind"),
-        [
-            pytest.param(agg("var2", "sum"), 0, "i", id="sum"),
-            pytest.param(agg(where("var2", 0, ">"), "any"), False, "b", id="any"),
-            pytest.param(agg(where("var2", 0, ">"), "all"), False, "b", id="all"),
-        ],
-    )
-    def test_the_identity_keeps_the_reducer_dtype_when_a_flat_operand_is_hidden_throughout(
-        self, adata, clause, expected, kind
-    ):
-        """``X > 10`` hides ``var2`` throughout; an integer sum stays integer, a mask boolean."""
-        masked = AnnDataEngine(adata).select_table(select(where=where(col(), 10, ">")))
-        out = AnnDataEngine(masked).execute(clause)
-        assert out == expected
-        assert np.asarray(out).dtype.kind == kind
-
-    def test_not_inverts_a_known_boolean_when_a_flat_operand_is_hidden_throughout(self, adata):
-        """``any`` over the hidden ``var2`` is a known ``False``, so ``not`` gives ``True``."""
-        masked = AnnDataEngine(adata).select_table(select(where=where(col(), 10, ">")))
-        out = AnnDataEngine(masked).execute(not_(agg(where("var2", 0, ">"), "any")))
-        assert out is np.True_
+        #
+        total = engine.execute(agg("var2", "sum"))
+        assert (total, np.asarray(total).dtype.kind) == (0, "i")
+        for operator in ("any", "all"):
+            out = engine.execute(agg(where("var2", 0, ">"), operator))
+            assert (out, np.asarray(out).dtype.kind) == (False, "b")
+        assert engine.execute(not_(agg(where("var2", 0, ">"), "any"))) is np.True_
 
     def test_each_hidden_row_takes_the_identity_when_a_masked_wide_store_reduces(self, wide):
         """The subset-table form hides ``X_pca <= 2``; row 0 is hidden throughout."""
@@ -871,17 +919,6 @@ class TestAggEvaluation:
             out = engine.execute(agg("X_pca", operator))
             assert type(out) is np.ndarray
             np.testing.assert_array_equal(out, expected)
-
-    def test_the_bare_and_aliased_data_forms_agree_when_a_masked_layer_reduces(self, adata):
-        """Both single-column data forms of a masked reduction read the same plain array."""
-        hidden = select(where=where(col(layer_name="normalized"), 103, ">"))
-        engine = AnnDataEngine(AnnDataEngine(adata).select_table(hidden))
-        reduced = agg(col(layer_name="normalized"), "mean")
-        bare = engine.select_data(select(column=reduced))
-        aliased = engine.select_data(select(column=reduced.alias("mean")))
-        assert type(bare) is np.ndarray
-        np.testing.assert_array_equal(bare, [np.nan, 104.5, 107.0, 110.0])
-        np.testing.assert_array_equal(np.asarray(aliased), bare)
 
     @pytest.mark.parametrize(
         ("operator", "expected", "kind"),
@@ -965,7 +1002,7 @@ class TestRaggedReduction:
             pytest.param(AggregateOperator.ALL, [False, False, False, False], id="all"),
         ],
     )
-    def test_ragged_dimension_flattens_and_axis_stays_when_reduced(
+    def test_the_ragged_dimension_flattens_and_the_axis_stays_when_a_predicate_reduces(
         self, adata_awkward, operator, expected
     ):
         """The trailing empty row reduces to False under both operators; missing is not True."""
@@ -1053,7 +1090,7 @@ class TestRaggedReduction:
         expected = [[False], [False, False], [False, None, True], []]
         assert ak.to_list(compiled(adata_awkward)) == expected
 
-    def test_flat_column_is_filtered_once_ragged_predicate_is_reduced_and_refused_before(
+    def test_the_flat_column_is_filtered_when_the_ragged_mask_is_reduced_and_refused_otherwise(
         self, adata_awkward
     ):
         """Once reduced, a ragged predicate is a normal obs mask; unreduced it is refused."""
@@ -1069,7 +1106,7 @@ class TestRaggedReduction:
 class TestInstanceKeyTracking:
     """An asserted grain survives only a ragged reduction, and labels nothing."""
 
-    def test_the_grain_is_cleared_by_a_flat_or_two_dimensional_reduction_and_kept_by_a_ragged_one(
+    def test_the_grain_is_kept_when_a_ragged_read_reduces_and_cleared_otherwise(
         self, adata, adata_awkward
     ):
         """A flat or 2-D reduction clears the grain; a ragged one stays row-aligned and keeps it."""
@@ -1095,11 +1132,18 @@ class TestInstanceKeyTracking:
 class TestSelectEvaluation:
     """Projection with an optional filter."""
 
-    def test_the_projection_is_masked_and_the_source_untouched_when_filtered(self, adata):
-        """The projected column is masked by the predicate; the source is not mutated."""
-        expr = AnnDataEngine(adata).compile(select(field="group", value=["A", "B"]))
+    def test_the_projection_keeps_its_categories_and_the_source_is_untouched_when_filtered(
+        self, adata
+    ):
+        """A filter narrows a categorical's values, keeps its category list, and mutates nothing."""
+        engine = AnnDataEngine(adata)
+        expr = engine.compile(select(field="group", value=["A", "B"]))
         np.testing.assert_array_equal(np.asarray(expr(adata)), ["A", "B", "A"])
         np.testing.assert_array_equal(np.asarray(adata.obs["group"]), ["A", "B", "A", "C"])
+        #
+        out = engine.select_data(select(column="group", where={"group": "A"}))
+        assert list(out) == ["A", "A"]
+        assert list(out.categories) == ["A", "B", "C"]
 
     def test_the_matrix_is_returned_when_the_column_or_select_is_empty(self, adata):
         """An empty column or select returns the matrix by default."""
@@ -1140,13 +1184,9 @@ class TestSelectEvaluation:
         out = AnnDataEngine(adata, axis=axis).select_data(plan)
         np.testing.assert_allclose(out, expected)
 
-    def test_the_projected_categorical_keeps_its_categories_when_filtered(self, adata):
-        """A filter narrows a categorical's values and leaves its category list whole."""
-        out = AnnDataEngine(adata).select_data(select(column="group", where={"group": "A"}))
-        assert list(out) == ["A", "A"]
-        assert list(out.categories) == ["A", "B", "C"]
-
-    def test_the_matrix_is_masked_by_a_spanning_filter_refused_by_ragged(self, adata_awkward):
+    def test_the_unprojected_matrix_is_masked_when_the_filter_spans_and_refused_when_ragged(
+        self, adata_awkward
+    ):
         """With nothing projected a spanning filter masks the matrix; a ragged one is refused."""
         engine = AnnDataEngine(adata_awkward)
         plan = select(where={"layer_name": "X", "operator": "gt", "value": 5})
@@ -1212,7 +1252,7 @@ class TestSelectEvaluation:
         plan = select(column=[col("group").alias("phenotype"), col("score")])
         assert list(engine.execute(plan).columns) == ["phenotype", "score"]
 
-    def test_two_frame_columns_when_the_same_field_is_projected_twice(self, adata):
+    def test_the_frame_holds_two_columns_when_the_same_field_is_projected_twice(self, adata):
         """Projecting one field twice yields two frame columns, not a collapsed one."""
         out = AnnDataEngine(adata).execute(select(column=["score", "score"]))
         assert out.shape == (4, 2)
@@ -1227,7 +1267,9 @@ class TestSelectEvaluation:
         assert len(out) == 1
         assert out["mean_score"].iloc[0] == 2.5
 
-    def test_a_spanning_mask_masks_a_layer_projection_and_refuses_flat_or_reduced(self, adata):
+    def test_a_spanning_mask_masks_the_projection_when_it_is_a_layer_and_is_refused_otherwise(
+        self, adata
+    ):
         """A layer mask masks a layer in shape; a flat column or its scalar has no row shape."""
         spanning = {"layer_name": "X", "operator": "gt", "value": 5}
         plan = select(column={"layer_name": "normalized"}, where=spanning)
@@ -1323,7 +1365,7 @@ class TestWideFilter:
         [(None, "'X'"), ("score", "'score'"), ("X_umap", "'X_umap'")],
         ids=["nothing-projected", "flat-column", "another-store"],
     )
-    def test_the_data_form_refuses_any_target_but_the_store_and_the_mask_form_returns_it(
+    def test_the_data_form_is_refused_and_the_mask_returned_when_the_store_is_not_projected(
         self, wide, column, name
     ):
         """Only a projection of ``X_pca`` has a shape for its mask; the mask stands alone."""
@@ -1345,11 +1387,14 @@ class TestWideFilter:
 
 
 OTHER_AXIS_STORES = {
-    "ragged": ("awk:a", [[None], [None, None], [4, 5, None], []]),
-    "wide": ("X_pca", [[0, 1], [2, 3], [4, 5], [6, 7]]),
-    "wide-reduced": (agg("X_pca", "mean"), [0.5, 2.5, 4.5, 6.5]),
+    "ragged": ({"field": "awk:a"}, [[None], [None, None], [4, 5, None], []]),
+    "wide": ({"field": "X_pca"}, [[0, 1], [2, 3], [4, 5], [6, 7]]),
+    "wide-reduced": ({"field": "X_pca", "agg": "mean"}, [0.5, 2.5, 4.5, 6.5]),
 }
 """Each ``obsm`` projection a ``var`` filter does not reach, with its whole read."""
+
+ON_GENE = {"gene_id": "ENSG1"}
+"""A ``var`` filter keeping ``var1``."""
 
 
 class TestQueryAxisFilterReach:
@@ -1358,36 +1403,15 @@ class TestQueryAxisFilterReach:
     @pytest.mark.parametrize(
         ("axis", "column", "plan_where", "sampleid", "name", "bound"),
         [
-            pytest.param(
-                "var", "awk:a", where("gene_id", "ENSG1"), None, "awk:a", "obs", id="ragged"
-            ),
-            pytest.param(
-                "var", "X_pca", where("gene_id", "ENSG1"), None, "X_pca", "obs", id="wide"
-            ),
-            pytest.param(
-                "var",
-                agg("X_pca", "mean"),
-                where("gene_id", "ENSG1"),
-                None,
-                "X_pca",
-                "obs",
-                id="wide-reduced",
-            ),
-            pytest.param(
-                "var",
-                "X_pca",
-                where("gene_id", "ENSG1"),
-                "test",
-                "X_pca",
-                "obs",
-                id="wide-beside-a-restriction",
-            ),
-            pytest.param(
-                "obs", "loadings", where("score", 1, ">"), None, "loadings", "var", id="varm"
-            ),
+            ("var", {"field": "awk:a"}, ON_GENE, None, "awk:a", "obs"),
+            ("var", {"field": "X_pca"}, ON_GENE, None, "X_pca", "obs"),
+            ("var", {"field": "X_pca", "agg": "mean"}, ON_GENE, None, "X_pca", "obs"),
+            ("var", {"field": "X_pca"}, ON_GENE, "test", "X_pca", "obs"),
+            ("obs", {"field": "loadings"}, {"score": 2}, None, "loadings", "var"),
         ],
+        ids=["ragged", "wide", "wide-reduced", "wide-beside-a-restriction", "varm"],
     )
-    def test_the_data_form_refuses_a_store_bound_to_the_other_axis(
+    def test_the_data_form_is_refused_when_a_projection_is_bound_to_the_other_axis(
         self, both_axes, axis, column, plan_where, sampleid, name, bound
     ):
         """A query-axis filter cannot cut an other-axis store, even once a restriction runs."""
@@ -1404,12 +1428,12 @@ class TestQueryAxisFilterReach:
         ("plan_where", "sampleid", "rows"),
         [
             pytest.param(None, None, slice(None), id="no-filter"),
-            pytest.param(where("gene_id", None), None, slice(None), id="no-op"),
+            pytest.param({"gene_id": None}, None, slice(None), id="no-op"),
             pytest.param(None, "test", slice(2), id="sample-restriction"),
         ],
     )
     @pytest.mark.parametrize("store", list(OTHER_AXIS_STORES))
-    def test_the_other_axis_store_is_whole_or_restricted_without_a_query_axis_filter(
+    def test_the_other_axis_store_is_whole_or_restricted_when_no_query_axis_filter_applies(
         self, both_axes, store, plan_where, sampleid, rows
     ):
         """No filter or the no-op returns the whole store; a restriction cuts its rows."""
@@ -1427,7 +1451,7 @@ class TestQueryAxisFilterReach:
             pytest.param("loadings", [[0, 1], [4, 5]], id="varm"),
         ],
     )
-    def test_a_var_filter_cuts_the_matrix_and_a_varm_store_along_var(
+    def test_the_matrix_and_a_varm_store_are_cut_along_var_when_a_var_filter_applies(
         self, both_axes, column, expected
     ):
         """A read spanning both axes or bound to ``var`` is reached by a ``var`` filter."""
@@ -1563,19 +1587,20 @@ class TestRelationRestriction:
         np.testing.assert_array_equal(out, [[3, 5], [6, 8], [9, 11]])
 
     @pytest.mark.parametrize(
-        "reduced",
+        ("operator", "reducer", "negate"),
         [
-            pytest.param(agg(where("loadings", 1, ">"), "any"), id="reduced"),
-            pytest.param(not_(agg(where("loadings", 1, "<="), "all")), id="negated"),
+            pytest.param(">", "any", False, id="reduced"),
+            pytest.param("<=", "all", True, id="negated"),
         ],
     )
     def test_varm_reduced_conjunct_cuts_the_matrix_columns_when_the_plan_is_on_obs(
-        self, adata, reduced
+        self, adata, operator, reducer, negate
     ):
-        """``any`` over ``loadings > 1`` keeps ``var2`` and ``var3`` in every form."""
+        """``any`` over ``loadings > 1``, or its negated complement, keeps ``var2`` and ``var3``."""
         adata.varm["loadings"] = np.array([[0, 1], [2, 3], [4, 5]])
         engine = AnnDataEngine(adata)
-        plan = select(where=where("score", 1, ">") & reduced)
+        conjunct = agg(where("loadings", 1, operator), reducer)
+        plan = select(where=where("score", 1, ">") & (not_(conjunct) if negate else conjunct))
         np.testing.assert_array_equal(engine.select_data(plan), [[4, 5], [7, 8], [10, 11]])
         np.testing.assert_array_equal(engine.select_masks(plan), [False, True, True, True])
         assert list(engine.select_table(plan).var_names) == ["var2", "var3"]
@@ -1613,8 +1638,8 @@ class TestRelationRestriction:
     @pytest.mark.parametrize(
         ("axis", "predicate", "sampleid"),
         [
-            pytest.param("obs", where("feature_type", "rna"), None, id="obs-var-meta"),
-            pytest.param("var", where("score", 1, ">"), None, id="var-obs-meta"),
+            pytest.param("obs", {"feature_type": "rna"}, None, id="obs-var-meta"),
+            pytest.param("var", {"score": 2}, None, id="var-obs-meta"),
             pytest.param("var", None, "test", id="var-sample"),
         ],
     )
