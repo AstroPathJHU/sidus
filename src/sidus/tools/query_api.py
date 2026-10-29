@@ -53,10 +53,8 @@ def query_mask(
     sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
     *,
     tables: str | list | Mapping[str, Any] | AnnData | None = None,
-    where: (  # pylint: disable=redefined-outer-name
-        str | Predicate | Mapping[str, Any] | list | tuple | None
-    ) = None,
-    select: Select | None = None,  # pylint: disable=redefined-outer-name
+    where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
+    select: Select | None = None,
     axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     **kwargs,
 ) -> np.ndarray | ak.Array | dict[str, np.ndarray | ak.Array | None] | None:
@@ -128,13 +126,11 @@ def query(  # noqa: PLR0913
     tables: str | list | Mapping[str, Any] | AnnData | None = None,
     element_type: str | Sequence[str] | None = None,
     column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = None,
-    where: (  # pylint: disable=redefined-outer-name
-        str | Predicate | Mapping[str, Any] | list | tuple | None
-    ) = None,
+    where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
     groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
     how: str | JoinType | None = None,
-    join: Join | Mapping[str, Any] | None = None,  # pylint: disable=redefined-outer-name
-    select: Select | None = None,  # pylint: disable=redefined-outer-name
+    join: Join | Mapping[str, Any] | None = None,
+    select: Select | None = None,
     coordinate_system: str | None = None,
     bbox: BBoxInputType | None = None,
     scale: str | int | None = None,
