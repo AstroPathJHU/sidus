@@ -19,7 +19,6 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData, settings
 from anndata import acc as ad
-from spatialdata.models import TableModel
 
 from sidus.logging.exceptions import (
     CompileError,
@@ -56,7 +55,12 @@ from sidus.tools._query.backends._anndata_store import (
     mask_missing,
 )
 from sidus.tools._query.backends._base import QueryEngine
-from sidus.utils._tables import _check_awkward_compatibility, get_sampleid, get_sidus_keys
+from sidus.utils._tables import (
+    _check_awkward_compatibility,
+    _get_table_keys,
+    get_sampleid,
+    get_sidus_keys,
+)
 from sidus.utils._utils import _as_list
 
 
@@ -762,14 +766,13 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def on_region(self, expr: Select, region: str | None = None) -> Select:
         """Return ``expr`` constrained to the element ``region`` through the region key."""
         selectable = self._as_select(expr)
-        attrs = self.data.uns.get(TableModel.ATTRS_KEY) or {}
-        region_key = attrs.get(TableModel.REGION_KEY_KEY)
+        regions, region_key, _ = _get_table_keys(self.data)
         #
         if (
             region is None
             or region_key is None
             or self._filters(selectable, region_key)
-            or region not in _as_list(attrs.get(TableModel.REGION_KEY))
+            or region not in regions
         ):
             return selectable
         return self._append_filter(selectable, region_key, region)

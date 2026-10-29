@@ -743,6 +743,24 @@ def concat_tables(
     return None if inplace else table
 
 
+def _get_table_keys(table: AnnData) -> tuple[list[str] | None, str | None, str | None]:
+    """Get the spatialdata attrs from a table without raising an error if not present.
+
+    Convience function to model spatialdata's own without raising.
+
+    Returns:
+        A tuple of the region, region_key, and instance_key from the table's uns attributes.
+    """
+    attrs = table.uns.get(TableModel.ATTRS_KEY) or {}
+    regions = attrs.get(TableModel.REGION_KEY)
+    #
+    return (
+        [regions] if isinstance(regions, str) else list(regions or []),
+        attrs.get(TableModel.REGION_KEY_KEY),
+        attrs.get(TableModel.INSTANCE_KEY),
+    )
+
+
 def _get_regions_in_table(
     table: AnnData, ganno: GeoDataFrame, instance_key: str | None = None
 ) -> GeoDataFrame:

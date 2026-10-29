@@ -9,7 +9,6 @@ import pandas as pd
 from anndata import AnnData
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData, get_pyramid_levels
-from spatialdata.models import TableModel
 from xarray import DataArray, DataTree
 
 from sidus.logging.warnings import _suppress_spatialdata_warnings
@@ -23,6 +22,7 @@ from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._tables import TablesHandler
 from sidus.utils._spatial import BBox
+from sidus.utils._tables import _get_table_keys
 from sidus.utils.sdata_utils import lookup_element
 
 
@@ -55,60 +55,6 @@ class ElementHandler:
         """Build a local-scope handler by normalizing and resolving inputs."""
         sdata, elements, context = resolve_elements(*args, **kwargs)
         return cls(sdata, elements, context)
-
-    @staticmethod
-    def _instance_ids(
-        result: GeoDataFrame | dd.DataFrame | DataArray | DataTree, instance_key: str
-    ) -> pd.Index | pd.Series | np.ndarray:
-        """Return the instance ids held in one element's queried result.
-
-        A frame is read on its ``instance_key`` column, or on its index when it has no
-        such column; of a points frame only that column is computed. A raster is read
-        at the scale read, the finest scale of a multiscale result, which computes the
-        raster.
-        """
-        if isinstance(result, DataTree):
-            result = get_pyramid_levels(result, n=0)
-        if isinstance(result, DataArray):
-            return np.unique(result.values)
-        #
-        values = result[instance_key] if instance_key in result.columns else result.index
-        return values.compute() if isinstance(values, dd.Series) else values
-
-    @classmethod
-    def _restrict_to_surviving_instances(
-        cls,
-        table: AnnData,
-        results: Mapping[str, GeoDataFrame | dd.DataFrame | DataArray | DataTree],
-    ) -> AnnData:
-        """Drop the rows of ``table`` whose instances did not survive in their element.
-
-        ``results`` maps element ids to the queried results, assembled alongside
-        ``table``, of the elements that may hold fewer instances than their source.
-        For each region ``table`` annotates that is among them, a row of that region is
-        kept only when its instance key is among the result's instance ids, see
-        :meth:`~.ElementHandler._instance_ids`. Rows of regions absent from ``results``
-        keep the table query's own subset.
-        """
-        attrs = table.uns.get(TableModel.ATTRS_KEY) or {}
-        region_key = attrs.get(TableModel.REGION_KEY_KEY)
-        instance_key = attrs.get(TableModel.INSTANCE_KEY)
-        regions = attrs.get(TableModel.REGION_KEY)
-        regions = [regions] if isinstance(regions, str) else list(regions or [])
-        present = [region for region in regions if region in results]
-        if not present or instance_key not in table.obs:
-            return table
-        #
-        keep = np.ones(table.n_obs, dtype=bool)
-        for region in present:
-            ids = cls._instance_ids(results[region], instance_key)
-            in_region = (
-                table.obs[region_key].to_numpy() == region
-                if region_key in table.obs
-                else np.ones(table.n_obs, dtype=bool)
-            )
-            keep &= ~in_region | table.obs[instance_key].isin(ids).to_numpy()
-        return table if keep.all() else table[keep].copy()
 
     @property
     def samples(self) -> list[str | None]:
@@ -301,6 +247,56 @@ class ElementHandler:
             element_handler = self.handler_for_element_type(element.element_type)
             element_handler.add_element(element)
         self.context.bounds = None
+
+    @staticmethod
+    def _instance_ids(
+        result: GeoDataFrame | dd.DataFrame | DataArray | DataTree, instance_key: str
+    ) -> pd.Index | pd.Series | np.ndarray:
+        """Return the instance ids held in one element's queried result.
+
+        A frame is read on its ``instance_key`` column, or on its index when it has no
+        such column; of a points frame only that column is computed. A raster is read
+        at the scale read, the finest scale of a multiscale result, which computes the
+        raster.
+        """
+        if isinstance(result, DataTree):
+            result = get_pyramid_levels(result, n=0)
+        if isinstance(result, DataArray):
+            return np.unique(result.values)
+        #
+        values = result[instance_key] if instance_key in result.columns else result.index
+        return values.compute() if isinstance(values, dd.Series) else values
+
+    @classmethod
+    def _restrict_to_surviving_instances(
+        cls,
+        table: AnnData,
+        results: Mapping[str, GeoDataFrame | dd.DataFrame | DataArray | DataTree],
+    ) -> AnnData:
+        """Drop the rows of ``table`` whose instances did not survive in their element.
+
+        ``results`` maps element ids to the queried results, assembled alongside
+        ``table``, of the elements that may hold fewer instances than their source.
+        For each region ``table`` annotates that is among them, a row of that region is
+        kept only when its instance key is among the result's instance ids, see
+        :meth:`~.ElementHandler._instance_ids`. Rows of regions absent from ``results``
+        keep the table query's own subset.
+        """
+        regions, region_key, instance_key = _get_table_keys(table)
+        present = [region for region in regions if region in results]
+        if not present or instance_key not in table.obs:
+            return table
+        #
+        keep = np.ones(table.n_obs, dtype=bool)
+        for region in present:
+            ids = cls._instance_ids(results[region], instance_key)
+            in_region = (
+                table.obs[region_key].to_numpy() == region
+                if region_key in table.obs
+                else np.ones(table.n_obs, dtype=bool)
+            )
+            keep &= ~in_region | table.obs[instance_key].isin(ids).to_numpy()
+        return table if keep.all() else table[keep].copy()
 
     def _query_element(
         self,
