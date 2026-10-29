@@ -8,7 +8,13 @@ import pandas as pd
 import pytest
 
 from sidus.logging.exceptions import CompileError, CompileLookUpError, QueryCoordinationError
-from sidus.testing import AnnDataConfig, create_anndata, label_values, refuse_compute
+from sidus.testing import (
+    AnnDataConfig,
+    create_anndata,
+    key_values,
+    label_values,
+    refuse_compute,
+)
 from sidus.tools._query import (
     agg,
     alias,
@@ -84,9 +90,7 @@ class TestJoinedEntry:
         out = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table)).execute(plan)
         assert isinstance(out, type(frame))
         computed = _safe_compute(out)
-        assert {*frame.columns} <= {*computed.columns}
-        assert {*computed.columns} - {*frame.columns, "cell_id"} == {"cluster"}
-        assert list(computed.columns).count("cell_id") == 1
+        assert list(computed.columns) == [*frame.columns, "cluster"]
         assert computed["score"].tolist() == scores
         assert label_values(computed["cluster"]) == clusters
 
@@ -113,13 +117,14 @@ class TestBindingKeyProjection:
     def setup(self, frame, table):
         """A coordinator over either frame and the three-cell table."""
         # pylint: disable=attribute-defined-outside-init
+        self.frame = frame
         self.coordinator = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table))
 
     def test_the_key_is_not_projected_twice_when_the_plan_already_projects_it(self, cell_join):
         """A projected key is the key: the relation carries it once beside the labels."""
         columns = [col("cell_id", table_name="t"), col("cluster", table_name="t")]
         out = _safe_compute(self.coordinator.execute(select(column=columns, join=cell_join)))
-        assert list(out.columns).count("cell_id") == 1
+        assert list(out.columns) == [*self.frame.columns, "cluster"]
         assert label_values(out["cluster"]) == ["a", "b", "c"]
 
     def test_the_key_is_projected_beside_its_alias_when_the_plan_aliases_it(self, cell_join):
@@ -127,7 +132,7 @@ class TestBindingKeyProjection:
         plan = select(column=alias(col("cell_id", table_name="t"), "cid"), join=cell_join)
         out = _safe_compute(self.coordinator.execute(plan))
         assert label_values(out["cid"]) == ["test_cell_1", "test_cell_2", "test_cell_3"]
-        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
+        assert key_values(out, "cell_id") == ["test_cell_1", "test_cell_2", "test_cell_3"]
 
     def test_every_key_is_projected_when_the_binding_is_compound(self):
         """A compound binding projects one column per name and matches on the pair."""
@@ -135,7 +140,7 @@ class TestBindingKeyProjection:
         compound = join(col("cell_id"), keys, col("cell_id", table_name="t"), keys)
         plan = select(column=col("cluster", table_name="t"), join=compound)
         out = _safe_compute(self.coordinator.execute(plan))
-        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
+        assert key_values(out, "cell_id") == ["test_cell_1", "test_cell_2"]
         assert label_values(out["cluster"]) == ["a", "b"]
 
 
@@ -157,7 +162,7 @@ class TestWhereSplitting:
         out = _safe_compute(
             QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table)).execute(plan)
         )
-        assert out["cell_id"].tolist() == ["test_cell_1"]
+        assert key_values(out, "cell_id") == ["test_cell_1"]
         assert label_values(out["cluster"]) == ["a"]
 
     @pytest.mark.parametrize(
@@ -392,7 +397,7 @@ class TestGrainRule:
         with pytest.raises(QueryCoordinationError, match="2 value\\(s\\) repeat"):
             coordinator.execute(plan)
         out = _safe_compute(coordinator.execute(plan, region="test_shapes"))
-        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
+        assert key_values(out, "cell_id") == ["test_cell_1", "test_cell_2"]
         assert label_values(out["cluster"]) == ["a", "b"]
 
     def test_the_declared_grain_is_reported_violated_when_the_compound_binding_is_the_pair(
@@ -425,7 +430,7 @@ class TestGrainRule:
         out = _safe_compute(
             QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table)).execute(plan)
         )
-        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
+        assert key_values(out, "cell_id") == ["test_cell_1", "test_cell_2"]
         assert label_values(out["cluster"]) == ["a", "c"]
 
     def test_the_plan_is_refused_when_a_compound_binding_tuple_repeats(self, gdf):
@@ -459,7 +464,7 @@ class TestGrainRule:
         )
         coordinator = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(spot_table))
         out = _safe_compute(coordinator.execute(plan))
-        assert out["cell_id"].tolist() == ["test_cell_2", "test_cell_3"]
+        assert key_values(out, "cell_id") == ["test_cell_2", "test_cell_3"]
         assert label_values(out["spot_id"]) == ["test_spot_3", "test_spot_5"]
 
     @pytest.mark.parametrize(

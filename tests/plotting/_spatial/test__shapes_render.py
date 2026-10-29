@@ -162,6 +162,22 @@ class TestGeometryRenderer:
         #
         assert not plot_context.ax.collections
 
+    def test_colours_by_the_index_and_keeps_the_stored_frame_when_column_names_it(
+        self, cell_shapes, plot_context
+    ):
+        """A colour column held in the index is read on the resolved copy, not the stored frame."""
+        style = GeomStyle(column="cell_id", categorical=True, alpha=0.6, edgealpha=0.6)
+        style.categories = cell_shapes.index.tolist()
+        renderer = GeometryRenderer(cell_shapes, style, plot_context)
+        #
+        resolved = renderer.resolve_data_values()
+        renderer.render()
+        #
+        assert resolved["cell_id"].tolist() == cell_shapes.index.tolist()
+        assert renderer.data is cell_shapes
+        assert "cell_id" not in renderer.data.columns
+        assert_fills_match_outlines(plot_context.ax, n_outlines=6)
+
     @pytest.mark.parametrize(
         ("scheme_labels", "expected_labels"),
         [
@@ -247,6 +263,19 @@ class TestDatashaderRendererShapes:
         #
         assert (out.geometry.geom_type == "Point").all()
         assert (renderer.data.geometry.geom_type == "Polygon").all()
+
+    def test_colours_by_the_index_and_keeps_the_stored_frame_when_column_names_it(self):
+        """A colour column held in the index is reset on the resolved copy, not the stored frame."""
+        style = DiscreteDatashaderStyle(column="spot_id", categorical=True)
+        style.categories = self.shapes.index.tolist()
+        renderer = DatashaderRenderer(self.shapes, style, self.plot_context)
+        #
+        renderer.render()
+        #
+        assert len(self.plot_context.ax.images) == 1
+        assert renderer.resolve_data_values()["spot_id"].tolist() == self.shapes.index.tolist()
+        assert renderer.data is self.shapes
+        assert "spot_id" not in renderer.data.columns
 
     def test_draws_at_the_element_extent_and_reports_its_canvas_size(self):
         """The image spans the element's bounds and the repr reads the drawn size after."""
@@ -352,6 +381,21 @@ class TestDatashaderRendererPoints:
         assert len(plot_context.ax.images) == 1
         assert (plot_context.ax.images[0].get_array()[..., 3] > 0).any()
         assert str(renderer.data[column].dtype) == expected_dtype
+
+    def test_colours_by_the_named_index_and_keeps_the_stored_frame(self, points, plot_context):
+        """A dask frame keyed by its colour column is reset on the resolved copy, lazily."""
+        keyed = points.map_partitions(pd.DataFrame.rename_axis, "point_id")
+        style = DatashaderStyle(column="point_id", categorical=False)
+        renderer = DatashaderRenderer(keyed, style, plot_context)
+        #
+        renderer.render()
+        #
+        assert len(plot_context.ax.images) == 1
+        assert (plot_context.ax.images[0].get_array()[..., 3] > 0).any()
+        ids = renderer.resolve_data_values()["point_id"].compute().tolist()
+        assert ids == list(range(100))
+        assert renderer.data is keyed
+        assert "point_id" not in renderer.data.columns
 
     def test_draws_and_counts_only_the_rows_whose_colour_value_is_present(self, plot_context):
         """Null colour rows are dropped before aggregation and left out of the cached count."""
@@ -558,6 +602,21 @@ class TestShapesRendererFactory:
         )
         #
         assert renderer.style.resolved_column == "lname"
+
+    def test_colours_by_the_index_when_annotations_are_keyed_by_their_layer_name(self):
+        """Annotation shapes keyed by ``lname`` in the index colour by it, read off the index."""
+        shapes = gpd.GeoDataFrame(
+            {"geometry": [Point(0.0, 0.0)], "lname": ["thing"]}, geometry="geometry"
+        ).set_index("lname")
+        #
+        renderer = self.factory(style=ShapeStyle(column=None)).resolve_renderer(
+            "test_shapes", shapes
+        )
+        #
+        assert renderer.style.resolved_column == "lname"
+        assert renderer.style.categorical is True
+        assert renderer.style.categories == ["thing"]
+        assert renderer.data is shapes
 
     @pytest.mark.parametrize(
         ("backend", "threshold", "expected_renderer"),

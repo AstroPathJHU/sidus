@@ -18,6 +18,7 @@ from sidus.testing import (
     copy_and_update_anndata,
     create_polygons,
     create_sdata,
+    key_values,
     label_values,
     refuse_compute,
 )
@@ -43,14 +44,15 @@ class TestShapesHandler:
             assert column in shape.columns
         #
         r, c = sdata["test_shapes"].shape
-        # index column should always be added
+        # the source index is kept, never promoted to a column
+        assert shape.index.name == "cell_id"
         if column == "total_counts":
             # also add the column input from table to the shape
             # only instance keys in the updated joined table
             # should be added as rows in the shape
-            assert shape.shape == (4, c + 2)
+            assert shape.shape == (4, c + 1)
         else:
-            assert shape.shape == (r, c + 1)
+            assert shape.shape == (r, c)
 
     def test_should_return_shape_outputs_when_multiple_shapes_are_selected(self, sdata):
         """`query` returns each selected shape by id, smallest first, as one id returns it."""
@@ -135,7 +137,7 @@ class TestShapesHandler:
         bbox_out = tuple(a for a in tuple(bbox_out) if a is not None)
         assert bbox_out == bbox
         #
-        assert shape.shape == (3, 7)
+        assert shape.shape == (3, 6)
         bounds = shape_handler.get_attr("bounds", element_id="test_shapes")
         bounds = tuple(a for a in tuple(bounds) if a is not None)
         assert bounds == bbox
@@ -205,7 +207,7 @@ class TestShapesAnnotatedFrame:
         handler = ShapesHandler.from_inputs(sdata, "test", column="lab")
         #
         out = handler.query("test_shapes")
-        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert key_values(out, "cell_id") == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
         assert label_values(out["lab"]) == [1.5, None, 3.5, 4.5]
 
     def test_labels_keep_their_dtypes_when_the_join_is_inner(self, sdata, obs):
@@ -230,7 +232,12 @@ class TestShapesAnnotatedFrame:
     ):
         """``left`` leaves unmatched rows with missing labels, which only a float column holds."""
         obs["cell_id"] = pd.Categorical(
-            ["test_cell_1", "test_cell_2", "test_cell_99", "test_cell_4"]
+            [
+                "test_cell_1",
+                "test_cell_2",
+                "test_cell_99",
+                "test_cell_4",
+            ]
         )
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how="left")
         #
@@ -282,24 +289,16 @@ class TestShapesAnnotatedFrame:
         with pytest.raises(MergeKeyTypeError, match="num"):
             handler.query("test_shapes")
 
-    def test_one_key_column_is_returned_when_the_binding_names_match(self, sdata):
-        """The frame keeps its columns, the key once, then the requested labels."""
+    def test_the_index_key_stays_the_index_when_the_binding_names_match(self, sdata):
+        """The frame keeps its index and columns, then the requested labels; no key column."""
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
         #
         out = handler.query("test_shapes")
-        assert out.columns.tolist() == [
-            "cell_id",
-            "geometry",
-            "sampleid",
-            "phenotype",
-            "immune",
-            "score",
-            "region",
-            "total_counts",
-        ]
+        assert out.index.name == "cell_id"
+        assert out.columns.tolist() == [*sdata["test_shapes"].columns, "total_counts"]
 
-    def test_both_key_columns_are_returned_when_the_binding_names_differ(self, sdata, obs):
-        """An explicit join across differing key names keeps the frame key and the table key."""
+    def test_the_table_key_is_a_column_when_the_binding_names_differ(self, sdata, obs):
+        """An explicit join across differing key names keeps the index key and adds the key."""
         obs["spot_id"] = obs["cell_id"].astype(str).to_numpy()
         handler = ShapesHandler.from_inputs(
             sdata,
@@ -309,18 +308,10 @@ class TestShapesAnnotatedFrame:
         )
         #
         out = handler.query("test_shapes")
-        assert out.columns.tolist() == [
-            "cell_id",
-            "geometry",
-            "sampleid",
-            "phenotype",
-            "immune",
-            "score",
-            "region",
-            "spot_id",
-            "total_counts",
-        ]
-        assert out["spot_id"].tolist() == out["cell_id"].tolist()
+        assert out.index.name == "cell_id"
+        expected = [*sdata["test_shapes"].columns, "spot_id", "total_counts"]
+        assert out.columns.tolist() == expected
+        assert out["spot_id"].tolist() == out.index.tolist()
 
     def test_frame_row_order_is_kept_when_the_table_is_ordered_differently(self, sdata, obs):
         """Rows follow the frame, whatever order the table lists the instances in."""
@@ -329,7 +320,7 @@ class TestShapesAnnotatedFrame:
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
         #
         out = handler.query("test_shapes")
-        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert key_values(out, "cell_id") == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
         assert out["total_counts"].tolist() == [5, 10, 15, 20]
 
     @pytest.mark.parametrize(
@@ -377,7 +368,12 @@ class TestShapesAnnotatedFrame:
     ):
         """``left`` keeps every spatial row, with missing labels; ``inner`` keeps the matched."""
         obs["cell_id"] = pd.Categorical(
-            ["test_cell_1", "test_cell_2", "test_cell_99", "test_cell_4"]
+            [
+                "test_cell_1",
+                "test_cell_2",
+                "test_cell_99",
+                "test_cell_4",
+            ]
         )
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how=how)
         #
@@ -410,13 +406,18 @@ class TestShapesAnnotatedFrame:
         )
         #
         out = handler.query("test_shapes")
-        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        assert key_values(out, "cell_id") == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
         assert out["total_counts"].tolist() == [50, 60, 70, 80]
 
     def test_the_grain_rule_raises_when_the_table_repeats_an_instance(self, sdata, obs):
         """A table with two rows for one instance refuses to annotate through the handler."""
         obs["cell_id"] = pd.Categorical(
-            ["test_cell_1", "test_cell_1", "test_cell_3", "test_cell_4"]
+            [
+                "test_cell_1",
+                "test_cell_1",
+                "test_cell_3",
+                "test_cell_4",
+            ]
         )
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
         #
@@ -464,7 +465,7 @@ class TestShapesAnnotatedFrame:
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how=how)
         #
         out = handler.query("test_shapes")
-        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in cells]
+        assert key_values(out, "cell_id") == [f"test_cell_{i}" for i in cells]
         assert label_values(out["total_counts"]) == counts
 
     def test_labels_come_from_the_element_region_when_ids_are_reused_across_regions(
@@ -482,7 +483,7 @@ class TestShapesAnnotatedFrame:
         handler = ShapesHandler.from_inputs(sdata, "test", where=where("score", 0.5, ">"))
         #
         out = handler.query("test_shapes")
-        assert out["cell_id"].tolist() == ["test_cell_2", "test_cell_3", "test_cell_4"]
+        assert key_values(out, "cell_id") == ["test_cell_2", "test_cell_3", "test_cell_4"]
 
 
 class TestPointsAnnotatedFrame:

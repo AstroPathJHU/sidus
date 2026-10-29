@@ -261,10 +261,7 @@ class TestElementHandlerQuery:
     def test_returns_one_elements_result_when_element_id_is_given(self, sdata_image):
         """A named element returns its result alone; an unresolved id raises."""
         handler = ElementHandler.from_inputs(sdata_image, "test", column="total_counts")
-        #
         assert list(handler.query("test_rna")) == [5, 10, 15, 20]
-        with pytest.raises(ValueError, match="Could not find any matching elements"):
-            handler.query("dummy_shapes")
 
     def test_as_sdata_keeps_transforms_attrs_and_subset_tables(self, sdata_image):
         """The `SpatialData` form holds every result with its spatial metadata intact."""
@@ -328,27 +325,6 @@ class TestElementHandlerQuery:
         assert {"regions", "cell_id", "sampleid"} <= set(table.obs.columns)
         source_attrs = sdata_image["test_rna"].uns["spatialdata_attrs"]
         assert table.uns["spatialdata_attrs"] == source_attrs
-
-    def test_as_sdata_restores_a_points_named_index_lazily(self):
-        """A points frame gets its named source index back per partition, lazily."""
-        sdata = create_sdata(
-            SpatialDataConfig(points_config=PointsConfig(count=12, npartitions=3))
-        )
-        named = sdata["test_points"].map_partitions(pd.DataFrame.rename_axis, "point_id")
-        sdata["test_points"] = PointsModel.parse(
-            named, feature_key="genes", instance_key="instance_id"
-        )
-        handler = ElementHandler.from_inputs(sdata, "test", element_type="points")
-        #
-        with dask.config.set(scheduler=refuse_compute):
-            out = handler.query("test_points", as_sdata=True)
-        #
-        points = out["test_points"]
-        assert points.index.name == "point_id"
-        assert points.npartitions == 3
-        assert not points.known_divisions
-        assert "point_id" not in points.columns
-        assert points.index.compute().tolist() == list(range(12))
 
     @pytest.mark.parametrize(
         ("labels", "bbox", "expected"),

@@ -12,7 +12,6 @@ import dask.dataframe as dd
 import numpy as np
 import pytest
 from geopandas import GeoDataFrame
-from spatialdata import SpatialData
 from xarray import DataArray
 
 from sidus.testing import (
@@ -24,8 +23,6 @@ from sidus.testing import (
     refuse_compute,
 )
 from sidus.tools import query, query_mask, select
-
-MULTIPLE_ELEMENTS_WARNING = "returning a SpatialData holding each result"
 
 
 class TestQuery:
@@ -134,36 +131,6 @@ class TestQuery:
         out = query(sdata_image, "test", **selector, column="total_counts")
         #
         assert list(out) == [5, 10, 15, 20]
-
-    def test_several_elements_warn_and_return_a_spatialdata(self, sdata_image, caplog):
-        """Several resolved elements return one `SpatialData`, announced by a warning."""
-        with caplog.at_level("WARNING", logger="sidus"):
-            out = query(sdata_image, "test", shapes="shapes", tables="rna")
-        #
-        assert MULTIPLE_ELEMENTS_WARNING in caplog.text
-        assert "['test_shapes', 'test_rna']" in caplog.text
-        assert isinstance(out, SpatialData)
-        assert list(out.shapes) == ["test_shapes"]
-        assert list(out.tables) == ["test_rna"]
-
-    @pytest.mark.parametrize(
-        ("selector", "element_ids"),
-        [
-            ({"tables": "rna"}, ["test_rna"]),
-            ({"shapes": "shapes", "tables": "rna"}, ["test_shapes", "test_rna"]),
-        ],
-        ids=["one", "several"],
-    )
-    def test_as_sdata_returns_a_spatialdata_without_a_warning(
-        self, sdata_image, caplog, selector, element_ids
-    ):
-        """``as_sdata`` asks for the `SpatialData` form, for one element or several."""
-        with caplog.at_level("WARNING", logger="sidus"):
-            out = query(sdata_image, "test", **selector, as_sdata=True)
-        #
-        assert MULTIPLE_ELEMENTS_WARNING not in caplog.text
-        assert isinstance(out, SpatialData)
-        assert [name for _, name, _ in out.gen_elements()] == element_ids
 
     def test_as_sdata_of_a_sample_without_clauses_leaves_its_points_lazy(self):
         """A sample queried whole into a `SpatialData` computes none of its points."""

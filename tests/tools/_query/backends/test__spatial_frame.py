@@ -382,52 +382,43 @@ class TestMergeSemantics:
     """Annotation labels merge onto the frame column-to-column."""
 
     def test_the_keys_merge_into_one_column_when_their_names_match(self, frame):
-        """An inner merge keeps matched rows in frame order, one key column, and the labels last."""
+        """An inner merge keeps matched rows in frame order, the frame's columns, labels last."""
         cells = SpatialFrameTestData.CELL_IDS[:3]
         other = pd.DataFrame({"cell_id": cells, "label": ["a", "b", "c"]})
         out = SpatialFrameEngine(frame).merge(other, "cell_id", "cell_id", "inner")
         assert type(out) is type(frame)
-        assert list(out.columns).count("cell_id") == 1
-        assert list(out.columns)[-1] == "label"
+        assert list(out.columns) == [*frame.columns, "label"]
         assert computed_values(out["label"]) == ["a", "b", "c"]
         assert computed_values(out["score"]) == [0.1, 0.5, 0.9]
 
-    def test_the_index_is_promoted_and_attrs_survive_when_a_geodataframe_is_merged(self, gdf):
-        """The named index becomes the first column, the result is re-indexed, ``attrs`` stay."""
+    def test_the_index_is_kept_and_attrs_survive_when_a_geodataframe_is_merged(self, gdf):
+        """A named index binds and stays the index, the labels follow the columns."""
         gdf.attrs = {"transform": {"global": "marker"}}
         other = pd.DataFrame(
-            {"cell_id": SpatialFrameTestData.CELL_IDS[:3], "label": [1, 2, 3]}
+            {
+                "cell_id": SpatialFrameTestData.CELL_IDS[:3],
+                "label": [1, 2, 3],
+            }
         )
         out = SpatialFrameEngine(gdf).merge(other, "cell_id", "cell_id", "inner")
         assert isinstance(out, gpd.GeoDataFrame)
-        assert list(out.columns) == [
-            "cell_id",
-            "geometry",
-            "sampleid",
-            "phenotype",
-            "immune",
-            "score",
-            "region",
-            "count",
-            "label",
-        ]
-        assert out.index.tolist() == [0, 1, 2]
-        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
+        assert list(out.columns) == [*gdf.columns, "label"]
+        assert out.index.name == "cell_id"
+        assert out.index.tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
         assert out.attrs == {"transform": {"global": "marker"}}
 
-    def test_a_named_index_comes_back_as_a_column_when_it_is_not_the_binding_key(self, gdf):
-        """Every named index level survives the merge as data, whatever ``left_on`` names."""
+    def test_a_named_index_is_kept_when_it_is_not_the_binding_key(self, gdf):
+        """Every named index level survives the merge as the index, whatever ``left_on`` names."""
         cells = SpatialFrameTestData.CELL_IDS
         gdf = gdf.rename_axis("cell_name").assign(instance_id=cells)
         other = pd.DataFrame({"instance_id": cells[:3], "label": ["a", "b", "c"]})
         out = SpatialFrameEngine(gdf).merge(other, "instance_id", "instance_id", "inner")
-        assert out["cell_name"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
+        assert out.index.name == "cell_name"
+        assert out.index.tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
         assert out["instance_id"].tolist() == ["test_cell_1", "test_cell_2", "test_cell_3"]
 
-    def test_both_levels_come_back_as_columns_when_a_compound_key_names_a_multi_index(
-        self, gdf
-    ):
-        """A MultiIndex's levels are promoted together, so a pair of levels can bind."""
+    def test_both_levels_are_kept_when_a_compound_key_names_a_multi_index(self, gdf):
+        """A MultiIndex's levels bind together and come back as the index."""
         gdf = gdf.reset_index().set_index(["cell_id", "phenotype"])
         other = pd.DataFrame(
             {
@@ -438,8 +429,8 @@ class TestMergeSemantics:
         )
         keys = ("cell_id", "phenotype")
         out = SpatialFrameEngine(gdf).merge(other, keys, keys, "inner")
-        assert out["cell_id"].tolist() == ["test_cell_1", "test_cell_2"]
-        assert out["phenotype"].tolist() == ["CD8", "Tumor"]
+        assert out.index.names == ["cell_id", "phenotype"]
+        assert out.index.tolist() == [("test_cell_1", "CD8"), ("test_cell_2", "Tumor")]
         assert out["label"].tolist() == [1, 2]
 
     def test_both_keys_are_kept_when_their_names_differ(self, frame):
@@ -447,9 +438,8 @@ class TestMergeSemantics:
         cells = SpatialFrameTestData.CELL_IDS[:3]
         other = pd.DataFrame({"cid": cells, "label": ["a", "b", "c"]})
         out = SpatialFrameEngine(frame).merge(other, "cell_id", "cid", "inner")
-        assert list(out.columns)[-2:] == ["cid", "label"]
+        assert list(out.columns) == [*frame.columns, "cid", "label"]
         assert computed_values(out["cid"]) == ["test_cell_1", "test_cell_2", "test_cell_3"]
-        assert computed_values(out["cell_id"]) == ["test_cell_1", "test_cell_2", "test_cell_3"]
 
     def test_the_annotation_wins_when_a_label_collides_with_a_frame_column(self, frame):
         """A frame column the relation also carries is replaced, never suffixed."""
@@ -494,7 +484,10 @@ class TestMergeSemantics:
         engine = SpatialFrameEngine(frame)
         filtered = engine.select_data(select(where=where("phenotype", "CD8")))
         other = pd.DataFrame(
-            {"cell_id": SpatialFrameTestData.CELL_IDS, "label": [1, 2, 3, 4, 5, 6]}
+            {
+                "cell_id": SpatialFrameTestData.CELL_IDS,
+                "label": [1, 2, 3, 4, 5, 6],
+            }
         )
         out = engine.merge(other, "cell_id", "cell_id", "inner", data=filtered)
         assert computed_values(out["label"]) == [1, 3, 6]
@@ -627,16 +620,21 @@ class TestDaskExecution:
     """On a dask frame nothing computes, nothing shuffles, and partitions are preserved."""
 
     def test_the_merge_is_lazy_and_shuffle_free_when_the_frame_is_dask(self, ddf):
-        """The merged graph has no shuffle, keeps the partition count, and clears divisions."""
+        """The merged graph has no shuffle, keeps the partitions and the named index."""
         cells = SpatialFrameTestData.CELL_IDS[:3]
         other = pd.DataFrame({"cell_id": cells, "label": ["a", "b", "c"]})
+        ddf = ddf.map_partitions(pd.DataFrame.rename_axis, "point_id")
         with dask.config.set(scheduler=refuse_compute):
             out = SpatialFrameEngine(ddf).merge(other, "cell_id", "cell_id", "inner")
         assert isinstance(out, dd.DataFrame)
         assert out.npartitions == ddf.npartitions == 2
         assert not out.known_divisions
         assert not list(out.optimize().expr.find_operations(Shuffle))
-        assert out.compute()["label"].tolist() == ["a", "b", "c"]
+        assert out.index.name == "point_id"
+        assert "point_id" not in out.columns
+        computed = out.compute()
+        assert computed.index.tolist() == [0, 1, 2]
+        assert computed["label"].tolist() == ["a", "b", "c"]
 
     @pytest.mark.parametrize(
         ("how", "expected"), [("inner", "int64"), ("left", "float64")], ids=["inner", "left"]
@@ -646,7 +644,10 @@ class TestDaskExecution:
     ):
         """Unmatched ``left`` rows make an integer label float; the meta says so up front."""
         other = pd.DataFrame(
-            {"cell_id": SpatialFrameTestData.CELL_IDS[:3], "label": [1, 2, 3]}
+            {
+                "cell_id": SpatialFrameTestData.CELL_IDS[:3],
+                "label": [1, 2, 3],
+            }
         )
         out = SpatialFrameEngine(ddf).merge(other, "cell_id", "cell_id", how)
         assert out.dtypes["label"] == expected

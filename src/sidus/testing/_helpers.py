@@ -1,8 +1,9 @@
 """Reusable assertion helpers and coordinate-system setup for tests.
 
 Contains functions that attach a transform for a named coordinate system
-(`translated_cs`, `scaled_cs`), the `refuse_compute` dask scheduler, the `label_values`
-and `computed_values` readers, and the `assert_fills_match_outlines` plotting assertion.
+(`translated_cs`, `scaled_cs`), the `refuse_compute` dask scheduler, the `label_values`,
+`computed_values`, and `key_values` readers, and the `assert_fills_match_outlines`
+plotting assertion.
 """
 
 from typing import Any
@@ -72,3 +73,10 @@ def computed_values(out: Any) -> Any:
     """A result's computed values, as a list for a series, whichever frame type produced it."""
     out = _safe_compute(out)
     return out.tolist() if isinstance(out, pd.Series) else out
+
+
+def key_values(out: Any, key: str) -> list:
+    """The values of ``key`` in a computed frame, read from its column or its index level."""
+    out = _safe_compute(out)
+    values = out[key] if key in out.columns else out.index.get_level_values(key)
+    return values.tolist()

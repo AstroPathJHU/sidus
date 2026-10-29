@@ -59,14 +59,15 @@ def _merge_chunk(
 ) -> pd.DataFrame:
     """Merge the annotation relation ``other`` onto one in-memory frame, column-to-column.
 
-    Every named index level of the frame is promoted to a column (unless a column of
-    that name exists), so ``left_on`` may name one and the index survives the merge as
-    data; frame columns the relation also carries are dropped so the annotation wins;
-    each frame key is cast to its annotation key's dtype, which the engine has already
-    promoted; and ``merge`` runs in method form so a GeoDataFrame keeps its class. The
-    frame's ``attrs`` (a GeoDataFrame's ``transform``) are carried onto the result,
-    which ``merge`` would drop. Frame-side duplicate keys are allowed (many-to-one).
-    The result carries a fresh ``RangeIndex``, so a dask partition carries no divisions.
+    Every named index level of the frame is promoted to a column for the merge (unless
+    a column of that name exists), so ``left_on`` may name one, and set back as the
+    index afterwards; frame columns the relation also carries are dropped so the
+    annotation wins; each frame key is cast to its annotation key's dtype, which the
+    engine has already promoted; and ``merge`` runs in method form so a GeoDataFrame
+    keeps its class. The frame's ``attrs`` (a GeoDataFrame's ``transform``) are carried
+    onto the result, which ``merge`` would drop. Frame-side duplicate keys are allowed
+    (many-to-one). An unnamed index is not kept: the result carries a fresh
+    ``RangeIndex``, and a dask partition carries no divisions either way.
     """
     attrs = dict(frame.attrs)
     levels = [name for name in frame.index.names if name and name not in frame.columns]
@@ -82,6 +83,8 @@ def _merge_chunk(
     }
     frame = frame.drop(columns=collisions).astype(casts)
     merged = frame.merge(other, left_on=left_on, right_on=right_on, how=how)
+    if levels:
+        merged = merged.set_index(levels)
     merged.attrs.update(attrs)
     return merged
 
@@ -499,11 +502,12 @@ class SpatialFrameEngine(
         """Merge the annotation relation ``other`` onto the frame, column-to-column.
 
         Both keys are columns at merge time: the frame's index is promoted when
-        ``left_on`` names it, never set as an index. Frame columns the relation also
-        carries are dropped so the annotation wins, frame-side duplicate keys are kept
-        (many-to-one), and a GeoDataFrame keeps its class. The output holds the frame's
-        columns, then the annotation key when its name differs from the frame's, then
-        the labels; one key column when the names match.
+        ``left_on`` names it, and a named index is set back afterwards, so the output
+        keeps the frame's index. Frame columns the relation also carries are dropped so
+        the annotation wins, frame-side duplicate keys are kept (many-to-one), and a
+        GeoDataFrame keeps its class. The output holds the frame's columns, then the
+        annotation key when its name differs from the frame's, then the labels; one key
+        column when the names match.
 
         Key dtypes are promoted to a common dtype first (see
         :meth:`~.SpatialFrameEngine._common_key_dtype`): the annotation side is cast

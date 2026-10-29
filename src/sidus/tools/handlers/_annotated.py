@@ -34,12 +34,6 @@ class AnnotatedHandler(DataHandlerBase):
         DataElementType.POINTS: bbox_from_points_model,
     }
 
-    def _reset_index(self, anno: GeoDataFrame | dd.DataFrame) -> GeoDataFrame | dd.DataFrame:
-        """Reset the index if the index name is not in the columns."""
-        if anno.index.name and anno.index.name not in anno.columns:
-            return anno.reset_index(drop=False)
-        return anno
-
     def _set_default_bounds(self, element_id: str | None = None) -> None:
         #
         if element_id is None:
@@ -93,10 +87,9 @@ class AnnotatedHandler(DataHandlerBase):
             None if table_name is None else AnnDataEngine(self.sdata.tables[table_name])
         )
         #
-        out = QueryCoordinator(SpatialFrameEngine(frame), table_engine).execute(
+        return QueryCoordinator(SpatialFrameEngine(frame), table_engine).execute(
             element.query.map, sampleid=element.sampleid, region=element.element_id
         )
-        return self._reset_index(out)
 
     def query(
         self, element_id: str | None = None
@@ -114,7 +107,7 @@ class AnnotatedHandler(DataHandlerBase):
         refuses to reduce one implicitly. The result carries every frame column followed
         by the labels, one key column when the binding's names match and both when they
         differ. Labels keep their table dtypes, and a matched row whose label is missing
-        is kept. A named index that is not already a column becomes one.
+        is kept. The frame keeps its source index, which may be the binding key.
 
         Args:
             element_id: The element to select. When omitted, every element the handler

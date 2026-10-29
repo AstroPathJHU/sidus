@@ -23,7 +23,6 @@ Examples:
         query(sdata, "pt15", shapes="spots", select=plan)
 """
 
-import warnings
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
@@ -35,8 +34,6 @@ from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
-from sidus.logging._log_constants import WARN
-from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, ElementType, QueryResultType
@@ -212,16 +209,15 @@ def query(  # noqa: PLR0913
             sample = query(sdata, "pt15", where={"leiden": "0"}, as_sdata=True)
     """
     if element_type is None:
-        selectors = {
-            DataElementType.IMAGES: images,
-            DataElementType.LABELS: labels,
-            DataElementType.SHAPES: shapes,
-            DataElementType.POINTS: points,
-            DataElementType.TABLES: tables,
-        }
-        element_type = [kind for kind, selector in selectors.items() if selector is not None]
+        element_type = [
+            kind
+            for kind, selector in zip(
+                DataElementType, [images, labels, shapes, points, tables], strict=True
+            )
+            if selector is not None
+        ] or None
     #
-    handler = get_element_handler(
+    return get_element_handler(
         data,
         sampleid,
         images=images,
@@ -229,7 +225,7 @@ def query(  # noqa: PLR0913
         shapes=shapes,
         points=points,
         tables=tables,
-        element_type=element_type or None,
+        element_type=element_type,
         column=column,
         where=where,
         groupby=groupby,
@@ -240,18 +236,4 @@ def query(  # noqa: PLR0913
         bbox=bbox,
         scale=scale,
         **kwargs,
-    )
-    #
-    element_ids = handler.element_ids
-    if len(element_ids) == 1 and not as_sdata:
-        return handler.query(element_ids[0], axis=axis)
-    #
-    out = handler.query(axis=axis, as_sdata=True)
-    if not as_sdata:
-        with sidus_warning():
-            warnings.warn(
-                WARN.QUERY_MULTIPLE_ELEMENTS % (len(element_ids), element_ids),
-                UserWarning,
-                stacklevel=2,
-            )
-    return out
+    ).query(axis=axis, as_sdata=as_sdata)

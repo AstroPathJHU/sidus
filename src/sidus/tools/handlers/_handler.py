@@ -1,7 +1,8 @@
 """Holds the ElementHandler class for resolved access."""
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from typing import Any, Literal, Self
+from typing import Literal, Self
 
 import dask.dataframe as dd
 import numpy as np
@@ -23,6 +24,7 @@ from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._tables import TablesHandler
 from sidus.utils._spatial import BBox
 from sidus.utils._tables import _get_table_keys
+from sidus.utils._utils import _as_list
 from sidus.utils.sdata_utils import lookup_element
 
 
@@ -248,6 +250,32 @@ class ElementHandler:
             element_handler.add_element(element)
         self.context.bounds = None
 
+    def _query_element(
+        self, element: ElementObjectType, axis: Literal["obs", "var"], *, as_table: bool
+    ) -> QueryResultType:
+        """Run one element's query through its typed handler."""
+        handler = self.handler_for_element_type(element.element_type)
+        if element.element_type == DataElementType.TABLES:
+            return handler.query(
+                element.element_id, element.sampleid, axis=axis, as_table=as_table
+            )
+        return handler.query(element.element_id)
+
+    def _selects_instances(self, element: ElementObjectType) -> bool:
+        """Whether ``element``'s queried result may hold fewer instances than its source.
+
+        A labels raster drops instances only when a bounding box crops it; a shapes or
+        points frame also when its query has a clause. Images and tables annotate
+        nothing. The box is the one configured at element or context scope.
+        """
+        if element.element_type in (DataElementType.IMAGES, DataElementType.TABLES):
+            return False
+        if self.handler_for_element_type(element.element_type).get_bbox(
+            element.element_id, scope=UpdateScope.BOTH
+        ):
+            return True
+        return element.element_type != DataElementType.LABELS and bool(element.query)
+
     @staticmethod
     def _instance_ids(
         result: GeoDataFrame | dd.DataFrame | DataArray | DataTree, instance_key: str
@@ -267,89 +295,40 @@ class ElementHandler:
         values = result[instance_key] if instance_key in result.columns else result.index
         return values.compute() if isinstance(values, dd.Series) else values
 
-    @classmethod
-    def _restrict_to_surviving_instances(
-        cls,
-        table: AnnData,
-        results: Mapping[str, GeoDataFrame | dd.DataFrame | DataArray | DataTree],
-    ) -> AnnData:
-        """Drop the rows of ``table`` whose instances did not survive in their element.
-
-        ``results`` maps element ids to the queried results, assembled alongside
-        ``table``, of the elements that may hold fewer instances than their source.
-        For each region ``table`` annotates that is among them, a row of that region is
-        kept only when its instance key is among the result's instance ids, see
-        :meth:`~.ElementHandler._instance_ids`. Rows of regions absent from ``results``
-        keep the table query's own subset.
-        """
+    def _select_remaining_instances(
+        self,
+        element: ElementObjectType,
+        out: Mapping[str, GeoDataFrame | dd.DataFrame | DataArray | DataTree],
+        instance_filtered: list[str],
+        locs: dict[tuple[str, str], pd.Index | pd.Series | np.ndarray | None],
+    ) -> AnnData | GeoDataFrame | dd.DataFrame | DataArray | DataTree:
+        """Drop the rows of ``table`` which were subsetted in an annotating element."""
+        if element.element_type != DataElementType.TABLES:
+            return out[element.element_id]
+        #
+        table = out[element.element_id]
         regions, region_key, instance_key = _get_table_keys(table)
-        present = [region for region in regions if region in results]
-        if not present or instance_key not in table.obs:
+        table_regions = [region for region in regions if region in instance_filtered]
+        #
+        if not table_regions or instance_key not in table.obs:
             return table
         #
         keep = np.ones(table.n_obs, dtype=bool)
-        for region in present:
-            ids = cls._instance_ids(results[region], instance_key)
+        for region in table_regions:
+            #
+            if locs.get((instance_key, region)) is None:
+                locs[(instance_key, region)] = self._instance_ids(out[region], instance_key)
+            ids = locs[(instance_key, region)]
+            #
             in_region = (
                 table.obs[region_key].to_numpy() == region
                 if region_key in table.obs
                 else np.ones(table.n_obs, dtype=bool)
             )
+            #
             keep &= ~in_region | table.obs[instance_key].isin(ids).to_numpy()
-        return table if keep.all() else table[keep].copy()
-
-    def _query_element(
-        self,
-        element: ElementObjectType,
-        axis: Literal["obs", "var"],
-        *,
-        as_table: bool,
-    ) -> QueryResultType:
-        """Run one element's query through the typed handler that owns its type.
-
-        Tables pass ``axis`` and ``as_table`` through. When ``as_table``
-        marks a :class:`~spatialdata.SpatialData` being assembled, a frame gets its
-        source element's named index back, since the annotated frame moves a named index
-        into a column. A points frame sets it per partition, which stays lazy and leaves
-        the divisions unknown, and gets its source element's attrs re-attached, since
-        dask expressions on the annotated frame drop them.
-        """
-        element_id = element.element_id
-        handler = self.handler_for_element_type(element.element_type)
-        if element.element_type == DataElementType.TABLES:
-            return handler.query(element_id, element.sampleid, axis=axis, as_table=as_table)
         #
-        out = handler.query(element_id)
-        if not as_table or element.element_type not in (
-            DataElementType.SHAPES,
-            DataElementType.POINTS,
-        ):
-            return out
-        #
-        source = self.sdata[element_id]
-        index_name = source.index.name
-        restore_index = index_name is not None and out.index.name != index_name
-        if element.element_type == DataElementType.SHAPES:
-            return out.set_index(index_name) if restore_index else out
-        #
-        if restore_index:
-            out = out.map_partitions(pd.DataFrame.set_index, index_name)
-        out.attrs.update(source.attrs)
-        return out
-
-    def _restricts_instances(self, element: ElementObjectType) -> bool:
-        """Whether ``element``'s queried result may hold fewer instances than its source.
-
-        A labels raster drops instances only when a bounding box crops it; a shapes or
-        points frame also when its query has a clause. Images and tables annotate
-        nothing. The box is the one configured at element or context scope.
-        """
-        if element.element_type in (DataElementType.IMAGES, DataElementType.TABLES):
-            return False
-        handler = self.handler_for_element_type(element.element_type)
-        if handler.get_bbox(element.element_id, scope=UpdateScope.BOTH):
-            return True
-        return element.element_type != DataElementType.LABELS and bool(element.query)
+        return table if keep.all() else table[keep]
 
     @_docstring.interpd
     def query(
@@ -395,32 +374,25 @@ class ElementHandler:
             ValueError: If ``element_id`` matches none, or several, of the resolved
                 elements.
         """
-        elements = self.elements
-        if element_id is not None:
-            [element_id] = self.lookup_element(label=element_id, expected=1)
-            elements = [element for element in elements if element.element_id == element_id]
+        elements = (
+            self.elements
+            if element_id is None
+            else [e for e in self.elements if e.element_id in _as_list(element_id)]
+        )
         #
-        results = {
-            element.element_id: self._query_element(element, axis, as_table=as_sdata)
-            for element in elements
-        }
-        if as_sdata:
-            restricting = {
-                element.element_id: results[element.element_id]
-                for element in elements
-                if self._restricts_instances(element)
-            }
-            grouped: dict[str, dict[str, Any]] = {}
-            for element in elements:
-                result = results[element.element_id]
-                if element.element_type == DataElementType.TABLES:
-                    result = self._restrict_to_surviving_instances(result, restricting)
-                grouped.setdefault(element.element_type.value, {})[element.element_id] = result
-            with _suppress_spatialdata_warnings():
-                return SpatialData(**grouped)
-        if element_id is not None:
-            return results[element_id]
-        return results
+        out = {e.element_id: self._query_element(e, axis, as_table=as_sdata) for e in elements}
+        if not as_sdata:
+            return out[elements[0].element_id] if len(elements) == 1 else out
+        #
+        instance_filtered = [e.element_id for e in elements if self._selects_instances(e)]
+        grouped = defaultdict(dict)
+        locs = {}
+        for element in elements:
+            grouped[element.element_type][element.element_id] = (
+                self._select_remaining_instances(element, out, instance_filtered, locs=locs)
+            )
+        with _suppress_spatialdata_warnings():
+            return SpatialData(**grouped)
 
 
 def get_element_handler(*args, **kwargs) -> ElementHandler:
