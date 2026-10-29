@@ -1,6 +1,7 @@
 """Backend specific fixtures."""
 
 import anndata as ad
+import awkward as ak
 import numpy as np
 import pandas as pd
 import pytest
@@ -60,3 +61,37 @@ def both_axes(wide) -> ad.AnnData:
     wide.varm["loadings"] = np.arange(6).reshape(3, 2)
     wide.obs["sampleid"] = pd.Categorical(["test"] * 2 + ["other"] * 2)
     return wide
+
+
+@pytest.fixture(
+    params=[
+        ([1, None, 3, 1], "Int64"),
+        (["A", None, "B", "A"], "string"),
+        (["A", None, "B", "A"], "category"),
+        ([1.0, None, 3.0, 1.0], "float"),
+    ],
+    ids=["nullable-integer", "nullable-string", "categorical", "float"],
+)
+def adata_missing(request: pytest.FixtureRequest, adata: ad.AnnData) -> ad.AnnData:
+    """``adata`` with ``obs["m"]`` holding the low value on rows 0 and 3, missing on row 1."""
+    values, dtype = request.param
+    adata.obs["m"] = pd.array(values, dtype=dtype)
+    return adata
+
+
+@pytest.fixture
+def nan_layer(adata: ad.AnnData) -> ad.AnnData:
+    """``adata`` with ``normalized`` as float, ``NaN`` on row 0 throughout and at ``103``."""
+    layer = adata.layers["normalized"].astype(float)
+    layer[0] = np.nan
+    layer[1, 0] = np.nan
+    adata.layers["normalized"] = layer
+    return adata
+
+
+@pytest.fixture
+def nan_ragged(adata_awkward: ad.AnnData) -> ad.AnnData:
+    """``adata_awkward`` with a float field ``f:v`` of ``[[1.0, NaN], [NaN], [2.0], []]``."""
+    rows = [[1.0, np.nan], [np.nan], [2.0], []]
+    adata_awkward.obsm["f"] = ak.Array([[{"v": v} for v in row] for row in rows])
+    return adata_awkward

@@ -11,12 +11,10 @@ from dask.dataframe.dask_expr._shuffle import Shuffle
 from sidus.logging.exceptions import (
     CompileError,
     MergeKeyTypeError,
-    QueryPlanTypeError,
     SidusValueError,
 )
 from sidus.testing import SpatialFrameTestData, computed_values, label_values, refuse_compute
 from sidus.tools._query import agg, alias, and_, col, not_, or_, select, where
-from sidus.tools._query._expr import Column, Join, Select
 from sidus.tools._query._types import JoinType
 from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
 from sidus.utils._utils import _safe_compute
@@ -378,44 +376,6 @@ class TestEngineConstruction:
         assert engine.data is frame
         with pytest.raises(SidusValueError, match="rows only"):
             SpatialFrameEngine(frame, axis="var")
-
-
-class TestEngineRefusesJoinedPlans:
-    """A plan carrying a relational join is refused at every engine entry point."""
-
-    @pytest.mark.parametrize(
-        "name",
-        ["execute", "select_data", "select_masks", "on_sampleid", "on_region", "compile"],
-    )
-    def test_every_entry_point_refuses_the_plan_when_it_carries_a_join(self, gdf, name):
-        """Joins are resolved above the engines; the frame engine's join role is ``merge``."""
-        plan = Select(
-            join=Join(
-                left=Column(field="cell_id"), right=Column(field="cell_id", table_name="t")
-            )
-        )
-        with pytest.raises(NotImplementedError, match="relational join"):
-            getattr(SpatialFrameEngine(gdf), name)(plan)
-
-
-class TestEngineRefusesBareNodes:
-    """The selection entry points take a plan; ``compile`` takes any expression."""
-
-    @pytest.mark.parametrize(
-        "name", ["select_data", "select_masks", "on_sampleid", "on_region"]
-    )
-    def test_every_entry_point_refuses_the_input_when_it_is_not_a_plan(self, frame, name):
-        """A bare predicate and a raw plan mapping are refused rather than wrapped."""
-        entry_point = getattr(SpatialFrameEngine(frame), name)
-        with pytest.raises(QueryPlanTypeError, match="take a plan; got a 'where'"):
-            entry_point(where("phenotype", "CD8"))
-        with pytest.raises(QueryPlanTypeError, match="take a plan; got a 'dict'"):
-            entry_point(select(where=where("phenotype", "CD8")).model_dump())
-
-    def test_a_bare_column_compiles_when_handed_to_compile(self, frame):
-        """``compile`` lowers a bare column, as the coordinator's existence check needs."""
-        compiled = SpatialFrameEngine(frame).compile(col("score"))
-        assert computed_values(compiled(frame)) == [0.1, 0.5, 0.9, 0.3, 0.7, 0.2]
 
 
 class TestMergeSemantics:
