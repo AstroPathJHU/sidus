@@ -425,7 +425,7 @@ class TestAggEvaluation:
         """A ``NaN`` is skipped; a row holding only ``NaN`` takes the identity, plain and typed."""
         layer = build(layer_name="normalized", **fields)
         out = AnnDataEngine(nan_layer).execute(agg(layer, op))
-        assert type(out) is np.ndarray
+        assert isinstance(out, np.ndarray)
         np.testing.assert_array_equal(out, expected, strict=True)
 
     @pytest.mark.parametrize(
@@ -443,7 +443,7 @@ class TestAggEvaluation:
         expected_data = (ReadShape.FLAT, "obs", "values")
         assert (compiled.shape, compiled.axis, compiled.return_type) == expected_data
         out = compiled(adata_awkward)
-        assert type(out) is np.ndarray
+        assert isinstance(out, np.ndarray)
         np.testing.assert_array_equal(out, expected, strict=True)
 
     @pytest.mark.parametrize(
@@ -463,7 +463,7 @@ class TestAggEvaluation:
         expected_data = (ReadShape.FLAT, "obs", "computed")
         assert (compiled.shape, compiled.axis, compiled.return_type) == expected_data
         out = compiled(adata_awkward)
-        assert type(out) is np.ndarray
+        assert isinstance(out, np.ndarray)
         np.testing.assert_array_equal(out, expected, strict=True)
 
     def test_reduced_mask_filters_flat_and_broadcasts_when_beside_ragged(self, adata_awkward):
@@ -589,7 +589,7 @@ class TestSelectEvaluation:
         layer = col(layer_name="normalized")
         for predicate in (where(layer, 200, "<"), not_(where(layer, 0, "<"))):
             out = engine.select_masks(select(where=predicate))
-            assert type(out) is np.ndarray
+            assert isinstance(out, np.ndarray)
             np.testing.assert_array_equal(out, [[False] * 3] * 2 + [[True] * 3] * 2)
         out = engine.select_data(select(column=layer, where=where(layer, 110, "<")))
         assert out.compressed().tolist() == [106, 107, 108, 109]

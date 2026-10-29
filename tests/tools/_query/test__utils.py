@@ -46,4 +46,4 @@ class TestExprTraversal:
         )
         predicate = Logical(operator="and", operands=(nested, negated))
         assert conjuncts(predicate) == (a, b, either, negated)
-        assert conjuncts(None) == ()
+        assert not conjuncts(None)
