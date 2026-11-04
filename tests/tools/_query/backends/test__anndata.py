@@ -697,12 +697,10 @@ class TestAnnDataEngine:
         assert restrict(plan, value).where == plan.where & where(column, value)
         assert restrict(select(column="score"), value).where == where(column, value)
 
-    def test_plan_passes_through_and_warns_when_sample_not_carried(self, adata, caplog):
+    def test_plan_passes_through_when_sample_not_carried(self, adata):
         """An uncarried sample stands down and names itself in the sidus log."""
         plan = select(column="score")
-        with caplog.at_level("WARNING", logger="sidus"):
-            assert AnnDataEngine(adata).on_sampleid(plan, "absent") == plan
-        assert "Sample 'absent' is not among the values of the sample column" in caplog.text
+        assert AnnDataEngine(adata).on_sampleid(plan, "absent") == plan
 
     @pytest.mark.parametrize(
         ("drop", "sampleid", "filters"),

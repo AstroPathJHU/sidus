@@ -81,6 +81,24 @@ aligned on the binding; what the shapes and points handlers return and what a la
 draws from.
 _Avoid_: annotated table, table annotation
 
+**Grouped relation**:
+The relation a grouped plan returns: one row per group, the grouping keys leading as
+columns and the reduced values after. Its grain is the key, so it is neither an
+annotated frame nor a spatial relation, and it carries no geometry or position.
+_Avoid_: aggregated table, grouped dataframe, pseudobulk (when the relation is meant)
+
+**Grouping key**:
+A column a grouped plan groups on. It is one value per row of the plan's axis (a
+metadata column, a pinned feature, or a ragged field at record grain), never a block,
+a whole layer, or a column of the opposite axis, and never floating-point.
+_Avoid_: group column, by column
+
+**Record grain**:
+The per-record granularity inside a ragged field, finer than the instance grain. A
+plan keyed on a ragged field groups at record grain; a query-axis column keyed beside
+it is broadcast to that grain by repeating each row's value over its records.
+_Avoid_: list grain, nested grain
+
 **Instance grain**:
 The per-instance granularity intrinsic to an annotation relation, named by its
 `instance_key`. Never "the right side of a particular join": a row-preserving

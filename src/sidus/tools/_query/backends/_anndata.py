@@ -7,7 +7,6 @@ runs plans.
 """
 
 import operator
-import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import reduce
@@ -26,7 +25,6 @@ from sidus.logging.exceptions import (
     CompileIncompatibleFilterError,
     CompileKindMismatchError,
 )
-from sidus.logging.warnings import WARN, sidus_warning
 from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools._query._compiler import BaseQueryCompiler
 from sidus.tools._query._expr import (
@@ -686,15 +684,15 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         self._compiler = AnnDataCompiler(data, axis=axis)
 
     @staticmethod
-    def _filters(selectable: Select, column: str) -> bool:
-        """Return whether the filter of ``selectable`` reads ``column``."""
-        return selectable.where is not None and any(
+    def _append_filter(
+        selectable: Select, column: str, value: str, value_set: list[str] | None
+    ) -> Select:
+        """Return ``selectable`` with ``column`` equal to ``value`` anded onto its filter."""
+        has_filter = selectable.where is not None and any(
             col.field == column for col in walk_filtered(selectable.where, Column)
         )
-
-    @staticmethod
-    def _append_filter(selectable: Select, column: str, value: str) -> Select:
-        """Return ``selectable`` with ``column`` equal to ``value`` anded onto its filter."""
+        if value is None or value_set is None or has_filter or value not in value_set:
+            return selectable
         _filter = Where(column=column, value=value)
         filters = _filter if selectable.where is None else selectable.where & _filter
         return selectable.model_copy(update={"where": filters})
@@ -750,32 +748,18 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def on_sampleid(self, expr: Select, sampleid: str | None = None) -> Select:
         """Return ``expr`` constrained to ``sampleid`` by the sample column, when it can."""
         selectable = self._as_select(expr)
-        sample_key = get_sidus_keys(self.data)[2]
-        samples = get_sampleid(self.data)
-        #
-        if sampleid is None or samples is None or self._filters(selectable, sample_key):
-            return selectable
-        if sampleid not in samples:
-            with sidus_warning():
-                warnings.warn(
-                    WARN.QUERY_SAMPLE_NOT_CARRIED % (sampleid,), UserWarning, stacklevel=2
-                )
-            return selectable
-        return self._append_filter(selectable, sample_key, sampleid)
+        # selection occurs earlier, a missing sampleid is a no-op, and
+        # a filter already on the sample column is respected
+        return self._append_filter(
+            selectable, get_sidus_keys(self.data)[2], sampleid, get_sampleid(self.data)
+        )
 
     def on_region(self, expr: Select, region: str | None = None) -> Select:
         """Return ``expr`` constrained to the element ``region`` through the region key."""
         selectable = self._as_select(expr)
         regions, region_key, _ = _get_table_keys(self.data)
         #
-        if (
-            region is None
-            or region_key is None
-            or self._filters(selectable, region_key)
-            or region not in regions
-        ):
-            return selectable
-        return self._append_filter(selectable, region_key, region)
+        return self._append_filter(selectable, region_key, region, regions)
 
     def compile(self, expr: Expr) -> _AnnDataExpr:
         """Lower ``expr`` against this engine's table into a reusable artifact."""
