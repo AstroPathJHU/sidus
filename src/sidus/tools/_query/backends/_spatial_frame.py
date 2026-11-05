@@ -1,17 +1,14 @@
-"""The spatial frame backend: evaluates the query IR against a GeoDataFrame or a dask frame.
+"""Spatial frame backend, evaluating the query IR against a GeoDataFrame or a dask frame.
 
-One engine spans both frame types through the pandas API they share, so every
-compiled closure is single-path and stays lazy on dask input: a mask, a projection,
-and a merged frame come back as dask collections for a dask frame, and materializing
-them is the caller's choice. The engine touches no geometry; the geometry column
-passes through a projection as data, and a filter addressing it is refused because
-bounding-box filtering is handler-side.
+One engine spans both frame types through their shared pandas API, so every compiled
+closure is single-path and stays lazy on dask input; materializing is the caller's
+choice. The geometry column passes through a projection as data, and a filter on it is
+refused because bounding-box filtering is handler-side.
 
-Join execution is the engine's second role (:class:`~.SupportsMerge`). The
-coordinator hands it the annotation relation and the binding keys, and the frame is
-merged column-to-column: in memory for a GeoDataFrame, per partition for a dask frame
-with the relation broadcast as one graph key, so the frame is never shuffled,
-re-indexed, or computed (ADR 0008).
+The engine also implements :class:`~.SupportsMerge`. The annotation relation is merged
+column-to-column, in memory for a GeoDataFrame and per partition for a dask frame with
+the relation broadcast as one graph key, so the frame is never shuffled, re-indexed, or
+computed (ADR 0008).
 """
 
 import operator
@@ -44,9 +41,9 @@ from sidus.utils._utils import _as_list
 class _SpatialFrameExpr(CompiledExpr):
     """A compiled closure over a spatial frame.
 
-    ``axis`` and ``query_axis`` are the row axis. ``return_type`` denotes a scalar
-    reduction from a per-row result, which broadcasts in a comparison or may serve as a mask
-    respectively.
+    ``axis`` and ``query_axis`` are the row axis. ``return_type`` separates a per-row
+    result, which may serve as a mask, from a scalar reduction, which broadcasts in a
+    comparison.
     """
 
 
@@ -59,15 +56,12 @@ def _merge_chunk(
 ) -> pd.DataFrame:
     """Merge the annotation relation ``other`` onto one in-memory frame, column-to-column.
 
-    Every named index level of the frame is promoted to a column for the merge (unless
-    a column of that name exists), so ``left_on`` may name one, and set back as the
-    index afterwards; frame columns the relation also carries are dropped so the
-    annotation wins; each frame key is cast to its annotation key's dtype, which the
-    engine has already promoted; and ``merge`` runs in method form so a GeoDataFrame
-    keeps its class. The frame's ``attrs`` (a GeoDataFrame's ``transform``) are carried
-    onto the result, which ``merge`` would drop. Frame-side duplicate keys are allowed
-    (many-to-one). An unnamed index is not kept: the result carries a fresh
-    ``RangeIndex``, and a dask partition carries no divisions either way.
+    Named index levels are promoted to columns so ``left_on`` may name one, then set back
+    as the index. Frame columns the relation also carries are dropped so the annotation
+    wins, and each frame key is cast to its annotation key's dtype, already promoted by
+    the engine. The method form of ``merge`` keeps a GeoDataFrame's class, and the
+    frame's ``attrs`` (a GeoDataFrame's ``transform``) are restored on the result. An
+    unnamed index is replaced by a fresh ``RangeIndex``.
     """
     attrs = dict(frame.attrs)
     levels = [name for name in frame.index.names if name and name not in frame.columns]
@@ -92,14 +86,13 @@ def _merge_chunk(
 class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     """Lowers the query IR into closures over a spatial frame.
 
-    Columns are resolved against ``frame``'s schema -- its columns and the name of its
-    index -- when the plan is compiled, and the frozen closures run against any frame
-    sharing that schema. Every closure uses only pandas API that dask evaluates lazily.
+    Columns resolve against the schema of ``frame`` (its columns and index name) at
+    compile time, and the closures run against any frame sharing that schema. Every
+    closure uses only pandas API that dask evaluates lazily.
 
-    Supported nodes are :class:`~.Column`, :class:`~.Alias`, :class:`~.Where` with every
-    operator, :class:`~.Logical`, :class:`~.Agg`, and :class:`~.Select`; a ``groupby``
-    and a :class:`~.Join` are refused. The error posture is strict: anything the frame
-    cannot resolve raises rather than being skipped.
+    Supported nodes are :class:`~.Column`, :class:`~.Alias`, :class:`~.Where`,
+    :class:`~.Logical`, :class:`~.Agg`, and :class:`~.Select`; a ``groupby`` and a
+    :class:`~.Join` are refused. Anything the frame cannot resolve raises.
 
     Args:
         frame: A representative frame used to resolve columns.
@@ -120,8 +113,8 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     }
     """Comparison callables over a column and a literal or an evaluated expression.
 
-    The raw result is pandas' per-dtype answer at a missing value; :meth:`~.compile_where`
-    replaces the raw result with a missing value.
+    A raw result at a missing value is pandas' per-dtype answer;
+    :meth:`~.SpatialFrameCompiler.compile_where` masks it to missing.
     """
 
     CONNECTIVES: ClassVar[dict[LogicalOperator, Callable[[Any, Any], Any]]] = {
@@ -141,7 +134,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     }
     """Reductions over the row axis; each yields a scalar, lazy on dask.
 
-    ``any`` and ``all`` read a missing entry as ``False``, similar to the AnnData engine.
+    ``any`` and ``all`` read a missing entry as ``False``, as the AnnData engine does.
     """
 
     def __init__(self, frame: pd.DataFrame | dd.DataFrame) -> None:
@@ -164,10 +157,10 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     def _project(cls, columns: tuple[_SpatialFrameExpr, ...]) -> Callable[[Any], Any]:
         """Return the closure producing the projection.
 
-        Nothing projected is the frame itself. One column is the bare read, renamed by
-        its alias when it carries one. Several are a frame of the reads, built on the
-        source frame so a scalar broadcasts and the geometry column keeps its frame's
-        class; when every column reduces to a scalar the frame has one row.
+        Nothing projected is the frame itself. One column is its read, renamed by its alias
+        when it has one. Several are a frame of the reads, built on the source frame so a
+        scalar broadcasts and a GeoDataFrame keeps its class; all-scalar columns give one
+        row.
         """
         if not columns:
             return lambda data: data
@@ -185,14 +178,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         ]
 
     def compile_column(self, expr: Column) -> _SpatialFrameExpr:
-        """Read a frame column, or the index when ``field`` names it and no column does.
-
-        Raises:
-            CompileError: If the column is addressed at a table (``table_name``) or
-                carries an AnnData-only facet: ``layer_name``, ``id_column``, or a
-                ``table_key`` other than the row axis.
-            CompileLookUpError: If ``field`` names neither a column nor the index.
-        """
+        """Read a frame column, or the index when ``field`` names it and no column does."""
         if expr.table_name is not None:
             raise CompileError(CompileError.TABLE_ADDRESSED, (expr.field, expr.table_name))
         facets = {
@@ -229,13 +215,10 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     def compile_where(self, expr: Where) -> _SpatialFrameExpr:
         """Apply a comparison, or an all-True mask when the value is a no-op.
 
-        A literal value is wrapped as a scalar artifact so both sides evaluate alike; an
-        expression value is compiled, and a scalar reduction broadcasts against the column.
-        A per-row comparison is a nullable boolean mask, missing wherever a per-row side
-        is missing, so no operator matches a missing value and ``not`` keeps it missing.
-
-        Raises:
-            CompileError: If the column is the geometry column.
+        A literal value is wrapped as a scalar artifact so both sides evaluate alike; a
+        scalar reduction broadcasts against the column. A per-row comparison is a nullable
+        boolean mask, missing wherever a per-row side is missing, so no operator matches a
+        missing value and ``not`` keeps it missing.
         """
         column = self.compile(expr.column)
         if column.column_key == getattr(self.frame, "active_geometry_name", None):
@@ -293,9 +276,8 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     def compile_agg(self, expr: Agg) -> _SpatialFrameExpr:
         """Reduce a column over the row axis to a scalar.
 
-        Frame columns are never ragged, so every reduction collapses the one axis there
-        is: the result is a scalar, lazy on dask, that broadcasts in comparisons and
-        mixed projections. The reduction clears the operand's ``instance_key``.
+        The result is a scalar, lazy on dask, that broadcasts in comparisons and mixed
+        projections. The reduction clears the operand's ``instance_key``.
         """
         operand = self.compile(expr.column)
         reduce_ = self.REDUCERS[expr.operator]
@@ -312,9 +294,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         The filter is a plain boolean mask, lazy on dask; missing entries are ``False``
         so they are never selected.
-
-        Raises:
-            CompileError: If ``expr`` produces a scalar rather than a row mask.
         """
         mask = self.compile(expr)
         if mask.return_type != QueryCONST.VALUES:
@@ -350,17 +329,14 @@ class SpatialFrameEngine(
     """Executes query plans against one spatial frame and merges annotations onto it.
 
     Owns a :class:`~.SpatialFrameCompiler` for lowering and the frame for execution.
-    The :meth:`~.merge` method implements the :class:`~.SupportsMerge` capability.
-    Results are lazy for a dask frame: a mask is a dask Series, a projection a dask
-    collection, and a merge a dask frame with its partitions preserved.
+    :meth:`~.SpatialFrameEngine.merge` implements :class:`~.SupportsMerge`. Results are
+    lazy for a dask frame, where a mask is a dask Series, a projection a dask collection,
+    and a merge a dask frame with its partitions preserved.
 
     Args:
-        data: The frame queries run against, a GeoDataFrame or a dask frame; needed to
-            resolve columns at compile time.
-        axis: The axis queries join on. This must be ``"obs"``.
-
-    Raises:
-        SidusValueError: If ``axis`` is not the row axis.
+        data: The frame queries run against, a GeoDataFrame or a dask frame; also resolves
+            columns at compile time.
+        axis: The axis queries join on, which must be ``"obs"``.
     """
 
     AXIS_PINNED: ClassVar[str] = (
@@ -380,7 +356,7 @@ class SpatialFrameEngine(
     def _key_kind(cls, dtype: Any) -> str | None:
         """The promotion family of a key dtype; a categorical answers for its categories.
 
-        Unsigned 64-bit integers are their own family: they have no common signed dtype.
+        Unsigned 64-bit integers are their own family, having no common signed dtype.
         """
         plain = dtype.categories.dtype if isinstance(dtype, pd.CategoricalDtype) else dtype
         if plain in (np.dtype(np.uint64), pd.UInt64Dtype()):
@@ -395,13 +371,12 @@ class SpatialFrameEngine(
     def _common_key_dtype(cls, frame_dtype: Any, other_dtype: Any) -> Any | None:
         """The dtype both sides of a key pair are promoted to, or ``None`` when none exists.
 
-        Equal dtypes stand. Otherwise the frame's dtype is the common one -- a known
+        Equal dtypes stand. Otherwise the frame's dtype is the common one, so a known
         categorical absorbs a plain key of its categories' kind, and one string variant
-        absorbs another -- except that integers widen to ``int64`` (nullable when either
-        side is), and a dask categorical with unknown categories takes a string annotation
-        key's dtype -- its categories' dtype for a categorical key -- since its own kind
-        cannot be checked without a compute; any other key against unknown categories has
-        no promotion.
+        absorbs another. Integers widen to ``int64``, nullable when either side is. A dask
+        categorical with unknown categories takes a string annotation key's dtype (its
+        categories' dtype for a categorical key), since its own kind cannot be checked
+        without a compute; any other key against unknown categories has no promotion.
         """
         if frame_dtype == other_dtype:
             return frame_dtype
@@ -422,11 +397,11 @@ class SpatialFrameEngine(
         return frame_dtype
 
     def on_sampleid(self, expr: Select, sampleid: str | None = None) -> Select:  # noqa: ARG002
-        """Return the plan ``expr`` unchanged (sampleid lives on the annotation side)."""
+        """Return ``expr`` unchanged, since sampleid lives on the annotation side."""
         return self._as_select(expr)
 
     def on_region(self, expr: Select, region: str | None = None) -> Select:  # noqa: ARG002
-        """Return the plan ``expr`` unchanged (region lives on the annotation side)."""
+        """Return ``expr`` unchanged, since region lives on the annotation side."""
         return self._as_select(expr)
 
     def select_masks(self, expr: Select) -> pd.Series | None:
@@ -445,16 +420,8 @@ class SpatialFrameEngine(
     def select_data(self, expr: Select) -> pd.Series | pd.DataFrame:
         """Return the data ``expr`` projects from the rows its filter selects.
 
-        Args:
-            expr: The plan to evaluate. Nothing projected returns the whole filtered frame.
-
-        Returns:
-            The projected values, lazy for a dask frame. One projection returns the
-            bare read; several return a frame of the reads; nothing projected returns
-            the frame itself, filtered.
-
-        Raises:
-            NotImplementedError: If the plan carries a ``groupby``, raised while compiling.
+        One projection returns its read; several return a frame of the reads; nothing
+        projected returns the filtered frame. The result is lazy for a dask frame.
         """
         return self.compile(self._as_select(expr))(self.data)
 
@@ -479,24 +446,21 @@ class SpatialFrameEngine(
     ) -> pd.DataFrame | dd.DataFrame:
         """Merge the annotation relation ``other`` onto the frame, column-to-column.
 
-        Both keys are columns at merge time: the frame's index is promoted when
-        ``left_on`` names it, and a named index is set back afterwards, so the output
-        keeps the frame's index. Frame columns the relation also carries are dropped so
-        the annotation wins, frame-side duplicate keys are kept (many-to-one), and a
-        GeoDataFrame keeps its class. The output holds the frame's columns, then the
-        annotation key when its name differs from the frame's, then the labels; one key
-        column when the names match.
+        The frame's index is promoted to a column when ``left_on`` names it and set back
+        afterwards. Frame columns the relation also carries are dropped so the annotation
+        wins, frame-side duplicate keys are kept (many-to-one), and a GeoDataFrame keeps
+        its class. The output holds the frame's columns, then the annotation key when its
+        name differs from the frame's, then the labels.
 
         Key dtypes are promoted to a common dtype first (see
-        :meth:`~.SpatialFrameEngine._common_key_dtype`): the annotation side is cast
-        here, the frame side inside the per-chunk merge. An annotation key outside a
+        :meth:`~.SpatialFrameEngine._common_key_dtype`), with the annotation side cast
+        here and the frame side inside the per-chunk merge. An annotation key outside a
         categorical frame key's categories can match nothing and is dropped before the
         cast, so no null key is manufactured. A dask frame is merged per partition with
         ``other`` carried as one delayed graph key and explicit meta, so its partition
-        count is preserved, its divisions are cleared, and nothing on the frame side is
-        shuffled or computed. The meta is built by running the chunk on a non-empty
-        stand-in for the frame's meta, so under ``left`` it reports the dtypes unmatched
-        rows give the labels.
+        count is preserved, its divisions are cleared, and nothing is shuffled or
+        computed. The meta comes from running the chunk on a non-empty stand-in, so under
+        ``left`` it reports the dtypes unmatched rows give the labels.
 
         Args:
             other: The annotation relation, carrying ``right_on`` as column(s).
@@ -507,9 +471,6 @@ class SpatialFrameEngine(
 
         Returns:
             The annotated frame, of ``data``'s type and lazy when ``data`` is.
-
-        Raises:
-            MergeKeyTypeError: If a key pair has no common dtype to promote to.
         """
         frame = self.data if data is None else data
         left_keys, right_keys = _as_list(left_on), _as_list(right_on)
