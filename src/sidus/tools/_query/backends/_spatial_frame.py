@@ -8,7 +8,7 @@ refused because bounding-box filtering is handler-side.
 The engine also implements :class:`~.SupportsMerge`. The annotation relation is merged
 column-to-column, in memory for a GeoDataFrame and per partition for a dask frame with
 the relation broadcast as one graph key, so the frame is never shuffled, re-indexed, or
-computed (ADR 0008).
+computed.
 """
 
 import operator

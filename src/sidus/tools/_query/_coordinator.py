@@ -2,9 +2,9 @@
 
 Engines only ever see join-free sub-plans. The coordinator is the one layer holding both
 relations, so it splits a joined plan by side, runs each sub-plan on its own engine, and has
-the spatial frame engine merge the annotation relation onto the filtered frame (ADR 0009).
+the spatial frame engine merge the annotation relation onto the filtered frame.
 A join is accepted on its structure alone, whoever built it, and checked against the live
-relations at execution (ADR 0007), where the grain rule holds (ADR 0010).
+relations at execution, where the grain rule holds.
 """
 
 from typing import Any

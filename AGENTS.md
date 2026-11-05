@@ -37,4 +37,6 @@ Before completing a code change, verify that naming conventions, sidus table att
 - **Triage labels**: default vocabulary is `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `.agents/docs/triage-labels.md`.
 - **Domain docs**: `.agents/CONTEXT.md` holds the canonical vocabulary — terms to use in code and discussion. ADRs in `.agents/docs/adr/`. See `.agents/docs/domain.md`.
 
+Documents within .agents/ (ADRs, issues, specifications, tickets, etc.) are strictly for internal package development. Referencing these documents from outside the `.agents` directory may inadvertently expose internal development materials as public-facing resources.
+
 Issues and specs are only created upon request. Review the referenced markdown files before editing or creating.
