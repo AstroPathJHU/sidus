@@ -83,8 +83,12 @@ _Avoid_: annotated table, table annotation
 
 **Grouped relation**:
 The relation a grouped plan returns: one row per group, the grouping keys leading as
-columns and the reduced values after. Its grain is the key, so it is neither an
-annotated frame nor a spatial relation, and it carries no geometry or position.
+columns and the reduced values after. A reduced spanning or wide read contributes a
+**block** of columns named for its features or store columns, one block per grouped
+relation. Its grain is the key, so it is neither an annotated frame nor a spatial
+relation, and it carries no geometry or position. Across a join it forms at instance
+grain over flat columns of either side. Several elements' or tables' grouped relations
+concatenate into one, led by a column naming the element or table.
 _Avoid_: aggregated table, grouped dataframe, pseudobulk (when the relation is meant)
 
 **Grouping key**:
@@ -95,8 +99,10 @@ _Avoid_: group column, by column
 
 **Record grain**:
 The per-record granularity inside a ragged field, finer than the instance grain. A
-plan keyed on a ragged field groups at record grain; a query-axis column keyed beside
-it is broadcast to that grain by repeating each row's value over its records.
+plan groups at record grain when a bare ragged field is a key or is reduced once
+(the reduction pools every record of the group); a query-axis column keyed or reduced
+beside it is broadcast to that grain by repeating each row's value over its records. A
+ragged field already reduced to a per-row value takes part at instance grain.
 _Avoid_: list grain, nested grain
 
 **Instance grain**:
@@ -132,11 +138,21 @@ side's relation. Distinct from instance grain.
 _Avoid_: join key (when the grain is meant), key mapping
 
 **Restriction**:
-A filter conjunct whose mask aligns to the axis opposite the plan's. It cuts the
-relation the plan runs on and vanishes from the plan, so every form reads the cut
-relation; the plan's remaining filter cuts the output along the plan's axis. The sample
-and region restrictions are the common case.
-_Avoid_: other-axis filter, pre-filter, subset (when the conjunct is meant)
+A cut applied to the relation a plan runs on before its filter, projection, and grouping
+read it, so every form reads the cut relation. Two sources: a filter conjunct whose mask
+aligns to the axis opposite the plan's, which vanishes from the plan; and the sample and
+region the element resolved to, which stand down when the plan already filters that
+column. On a spatial relation the element is already one sample and one region, and a
+joined plan's sample and region cut the annotation relation before the join. A
+restriction never adds an implicit grouping key: a merged table grouped without the
+sample keyed or restricted pools its samples.
+_Avoid_: other-axis filter, pre-filter, scope, subset (when the conjunct is meant)
+
+**Filter**:
+The plan's row predicate, evaluated on the restricted relation before any grouping. A
+reduction inside it ranges over that whole relation and broadcasts per row, so a filter
+never cuts groups.
+_Avoid_: having, group filter, where (when the clause rather than the node is meant)
 
 **Grain rule**:
 The requirement that an annotation relation carry at most one row per binding after
@@ -149,8 +165,9 @@ _Avoid_: uniqueness check, many-to-one validation
 **Coordinator**:
 The single entry above the query engines for executing any resolved plan over a
 spatial frame. A joined plan it splits into per-engine sub-plans and recombines by
-asking the frame engine to merge; a join-free plan runs on the frame engine alone.
-Engines only ever see join-free sub-plans.
+asking the frame engine to merge; a join-free plan runs on the frame engine alone. A
+joined grouped plan groups the annotated frame after the merge, so the group step sees
+one relation. Engines only ever see join-free sub-plans.
 _Avoid_: orchestrator, executor
 
 **Spatial frame engine**:
@@ -160,5 +177,5 @@ _Avoid_: dataframe backend, frame engine
 **Missing**:
 A value a relation does not carry at a position: a nullable `NA`, a float `NaN`, a
 category with no code, a ragged `None`, or an entry an earlier subset masked. A predicate
-never matches it, and `not` of missing is missing.
+never matches it, `not` of missing is missing, and as a grouping key it names no group.
 _Avoid_: null, NaN (when the general case is meant), hidden (except for a masked read)

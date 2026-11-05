@@ -148,3 +148,8 @@ other layers. Selecting labels alone, or together with images, shapes, and point
   `ready-for-agent`.
 
 ## Comments
+
+- 2026-11-04: a wayfinder map now charts the decisions this spec waits on; see
+  [map.md](map.md). The implementation section is stale against the current handler
+  and query code and is rewritten by `to-spec` from the resolved map; the user stories
+  and test seams stand.

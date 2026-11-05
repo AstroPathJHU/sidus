@@ -27,3 +27,14 @@ disagreeing; pushing negation into the comparison at compile instead of carrying
 missingness, which has no single complement for `between` or the bitwise operators and
 does nothing for `not` over a masked read. Consequence: no comparison selects a missing
 row, and an explicit `is_missing` spelling is a separate effort (Ben, 2026-10-28).
+
+**Amended 2026-11-04: a missing value names no group.** Grouping by a key is an
+equality test per group, so the rule above binds a grouping key as it binds a
+predicate: a row whose key is missing (nullable `NA`, float `NaN`, a category with no
+code, a ragged `None` at record grain) drops before grouping, a composite key with one
+missing component drops as a whole, and there is no opt-in for a missing group, since
+that is the `is_missing` spelling this ADR already names as a separate effort. The rule
+binds both query engines and every key dtype, enforced by rule rather than by each
+library's `dropna` default, which pandas and dask share today and awkward does not
+offer. It matches the coordinator, which already drops a null binding before a join
+because a null names no instance (Ben, 2026-11-04).
