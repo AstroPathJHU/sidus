@@ -1,11 +1,10 @@
-"""The query coordinator: executes a resolved plan across the spatial and annotation engines.
+"""Execute a resolved plan across the spatial and annotation engines.
 
-Engines only ever see join-free sub-plans; the coordinator is the one layer that holds
-both relations. It splits a joined plan by side, runs each sub-plan on its own engine,
-and has the spatial frame engine merge the annotation relation onto the filtered frame
-(ADR 0009). A join reaching it is accepted on its structure alone, whoever built it, and
-is checked against the live relations at execution (ADR 0007), where the grain rule holds:
-the annotation relation it merges carries one row per binding (ADR 0010).
+Engines only ever see join-free sub-plans. The coordinator is the one layer holding both
+relations, so it splits a joined plan by side, runs each sub-plan on its own engine, and has
+the spatial frame engine merge the annotation relation onto the filtered frame (ADR 0009).
+A join is accepted on its structure alone, whoever built it, and checked against the live
+relations at execution (ADR 0007), where the grain rule holds (ADR 0010).
 """
 
 from typing import Any
@@ -23,76 +22,28 @@ from sidus.utils._utils import _as_list
 
 
 class QueryCoordinator:
-    """Executes a resolved plan against a spatial frame, annotated from a table when joined.
+    """Execute a resolved plan against a spatial frame, annotated from a table when joined.
 
-    The frame side is filter-only: the output is the whole filtered frame -- geometry,
-    coordinates, and every column -- plus the labels the plan projects from the table. A
-    projection of frame columns is checked to exist but never narrows the frame. A table
-    label sharing a frame column's name replaces that column.
+    The frame side is filter-only. The output is the whole filtered frame plus the labels
+    the plan projects from the table; a frame-side projection is checked to exist and never
+    narrows the frame, and a table label sharing a frame column's name replaces that column.
+    A plan without a :class:`~.Join` runs on the frame engine alone. A joined plan must be
+    resolved, with ``left`` reading the frame and ``right`` a column pinned to the table by
+    ``table_name``. Its filter is split on top-level ``and`` so each engine filters its own
+    relation, the annotation side projects ``right_on`` ahead of its labels, and the frame
+    engine merges the two under the join's ``how``.
 
-    A plan without a :class:`~.Join` runs on the frame engine alone, which refuses any
-    column addressed at a table. A joined plan must
-    be resolved: ``left`` reads the frame, ``right`` reads a column pinned to the
-    annotation table by ``table_name``, as must every table-side column of the plan, and
-    all four slots are given. Its filter is split
-    on top-level ``and``, each conjunct going to the relation it reads, and each engine
-    filters its own relation. The annotation side always projects the binding key
-    ``right_on`` ahead of its labels, unless a label already is the key: a projection
-    labeled ``right_on`` is the key by declaration, while an alias of the key under another
-    label is a label, not the key. A plan that only filters on the table attaches the key
-    alone. The relations are then merged on the binding under the join's ``how``:
-    ``inner`` keeps the frame rows with a match and ``left`` keeps every row. A table-side
-    filter restricts the annotation before the merge, so under ``left`` a row whose
-    annotation it excludes keeps missing labels, like a row with no annotation.
-
-    The grain rule (ADR 0010): annotating never multiplies the frame's rows, so a labeled
-    annotation relation must carry one row per binding -- the ``right_on`` column(s), as a
-    tuple for a compound binding -- after the sample and region restrictions and the
-    table-side filter, under ``inner`` and ``left`` alike. The table engine restricts the
-    relation to ``sampleid`` when the table carries that sample, and to ``region`` when
-    the table declares it as a region, so a table annotating several regions contributes
-    the element's rows alone; either stands down when the plan already filters that
-    column. A repeat raises before the merge, naming the table's declared grain against
-    the binding, the restrictions the engine applied (sample, region, both, or none), the
-    repeated-key count, an example key, and the remedies. Rows with a null in any binding
-    component are dropped first, since a null names no instance; frame-side null keys are
-    left to the merge, where they drop under ``inner`` and keep missing labels under
-    ``left``. A where-only annotation side is deduplicated: a semi-join attaches no labels,
-    so a frame row matches when any of its sub-instances does. A table-side column
-    asserting an ``instance_key`` is verified against the table's declared keys at entry:
-    a ``str`` must be the declared instance key and a pair the declared
-    ``(region_key, instance_key)``.
-
-    A dask frame stays lazy: nothing on the frame side is computed, and binding keys are
-    checked against the frame's metadata only. A dask annotation relation is computed
-    once, so the merge receives a pandas relation.
+    The grain rule (ADR 0010) is checked on the annotation relation alone. After the sample
+    and region restrictions and the table-side filter, a labeled relation carries one row
+    per binding, or the plan is refused before the merge. A where-only relation is
+    deduplicated instead, since a semi-join attaches no labels. A dask frame stays lazy
+    throughout; a dask annotation relation is computed once, so the merge receives pandas.
 
     Args:
         frame_engine: The engine owning the spatial frame. A joined plan needs one that
             can merge (:class:`~.SupportsMerge`).
         table_engine: The engine owning the annotation table, or ``None`` when plans
             read the frame alone.
-
-    Examples:
-        >>> import anndata as ad
-        >>> from sidus.tools._query import col, join, select
-        >>> from sidus.tools._query.backends._anndata import AnnDataEngine
-        >>> from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
-        >>> frame = pd.DataFrame({"cell_id": ["c1", "c2", "c3"], "x": [0.0, 1.0, 2.0]})
-        >>> obs = pd.DataFrame(
-        ...     {"cell_id": ["c1", "c3"], "cluster": ["a", "b"]}, index=["0", "1"]
-        ... )
-        >>> plan = select(
-        ...     column=col("cluster", table_name="t"),
-        ...     join=join(
-        ...         col("cell_id"), "cell_id", col("cell_id", table_name="t"), "cell_id"
-        ...     ),
-        ... )
-        >>> engines = SpatialFrameEngine(frame), AnnDataEngine(ad.AnnData(obs=obs))
-        >>> QueryCoordinator(*engines).execute(plan)
-          cell_id    x cluster
-        0      c1  0.0       a
-        1      c3  2.0       b
     """
 
     def __init__(
@@ -103,11 +54,7 @@ class QueryCoordinator:
 
     @classmethod
     def _is_table_side(cls, expr: Expr) -> bool:
-        """Whether ``expr`` reads the annotation table, refusing one that reads both sides.
-
-        Raises:
-            QueryCoordinationError: If ``expr`` reads frame and table columns together.
-        """
+        """Whether ``expr`` reads the annotation table, refusing one that reads both sides."""
         columns = tuple(walk_filtered(expr, Column))
         table = [column.field for column in columns if column.table_name is not None]
         frame = [column.field for column in columns if column.table_name is None]
@@ -127,30 +74,21 @@ class QueryCoordinator:
 
     @staticmethod
     def _output_label(expr: Expr) -> str | None:
-        """The name a projection is read under: its alias label, or its column's name."""
+        """The name a projection is read under, its alias label or its column's name."""
         if not isinstance(expr, (Column, Alias)):
             return None
         return expr.label if isinstance(expr, Alias) else expr.field or expr.column_key
 
     @classmethod
     def _require_keys(cls, keys: list[str], present: list[Any]) -> None:
-        """Check every frame-side binding key is among the frame's ``present`` names.
-
-        Raises:
-            QueryCoordinationError: If a key is missing.
-        """
+        """Check every frame-side binding key is among the frame's ``present`` names."""
         if key := [k for k in keys if k not in present]:
             raise QueryCoordinationError(
                 QueryCoordinationError.KEY_MISSING, (key if len(key) > 1 else key[0], present)
             )
 
     def _validate_join(self, join: Join) -> str:
-        """Check a joined plan can be executed, returning the annotation table's name.
-
-        Raises:
-            QueryCoordinationError: If a slot is missing, a side reads the wrong relation,
-                there is no table engine, or the frame engine cannot merge.
-        """
+        """Check the join is resolved and the engines can run it, and return the table name."""
         slots = (join.left, join.left_on, join.right, join.right_on)
         if None in slots:
             raise QueryCoordinationError(QueryCoordinationError.UNRESOLVED_JOIN, slots)
@@ -174,11 +112,7 @@ class QueryCoordinator:
 
     @classmethod
     def _require_table(cls, table_name: str, exprs: tuple[Expr, ...]) -> None:
-        """Check every table-side column in ``exprs`` reads the join's table.
-
-        Raises:
-            QueryCoordinationError: If a column names another table.
-        """
+        """Check every table-side column in ``exprs`` reads the join's table."""
         named = {
             column.table_name
             for expr in exprs
@@ -197,12 +131,7 @@ class QueryCoordinator:
         return region_key, instance_key
 
     def _verify_grain_assertions(self, table_name: str, exprs: tuple[Expr, ...]) -> None:
-        """Verify the table-side ``instance_key`` assertions against the declared keys.
-
-        Raises:
-            QueryCoordinationError: If a ``str`` assertion is not the declared instance key,
-                or a pair is not the declared ``(region_key, instance_key)``.
-        """
+        """Verify the table-side ``instance_key`` assertions against the declared keys."""
         asserting = [
             column for expr in exprs for column in walk_filtered(expr, Column, "instance_key")
         ]
@@ -239,14 +168,8 @@ class QueryCoordinator:
     ) -> None:
         """Check the labeled relation carries one row per binding (the grain rule).
 
-        ``sample`` and ``region`` are the sample and region the table engine restricted
-        the relation to, each ``None`` when it applied no such restriction.
-
-        Raises:
-            QueryCoordinationError: If a binding value repeats -- ``GRAIN_VIOLATED`` when
-                the binding is the table's declared grain, ``GRAIN_FINER_THAN_BINDING``
-                otherwise -- naming the table, its declared keys, the binding, the
-                restrictions applied, the repeated-key count, and one example key.
+        ``sample`` and ``region`` are the restrictions the table engine applied, each
+        ``None`` when it applied none; the message names them beside the declared grain.
         """
         binding = _as_list(right_on)
         repeated = relation.loc[relation.duplicated(subset=binding), binding].drop_duplicates()
@@ -293,12 +216,10 @@ class QueryCoordinator:
     ) -> pd.DataFrame:
         """Run the annotation sub-plan, binding key first, and return a relation unique on it.
 
-        A dask relation is computed once here, so the null drop, the check, and the frame
-        engine's ``merge`` all read pandas. Rows with a null in any binding component are
-        dropped: a null names no instance. A where-only relation is then deduplicated, since
-        a semi-join attaches no labels, and a labeled relation is checked for one row per
-        binding; its message names the sample and the region only when ``on_sampleid``
-        and ``on_region`` restricted the relation to them.
+        A dask relation is computed once here so the check and the frame engine's merge read
+        pandas. Rows with a null in any binding component are dropped, since a null names no
+        instance. A where-only relation is deduplicated, since a semi-join attaches no
+        labels; a labeled one is checked for one row per binding.
         """
         labels = [self._output_label(column) for column in columns]
         keys = [key for key in _as_list(join.right_on) if key not in labels]
@@ -335,20 +256,8 @@ class QueryCoordinator:
                 the element as a region.
 
         Returns:
-            The whole filtered frame -- a GeoDataFrame or a lazy dask frame, matching the
-            frame engine's -- with the table-side labels merged on when the plan joins.
-
-        Raises:
-            NotImplementedError: If the plan carries a ``groupby``, joined or not; the
-                sub-plans are rebuilt without the clause, so it is refused at entry
-                (:meth:`~.BaseQueryCompiler.refuse_groupby`).
-            CompileError: If a frame-side column cannot be resolved against the frame,
-                including a column addressed at a table in a plan without a join.
-            QueryCoordinationError: If the join is partial or breaks the side contract, a
-                predicate or projection reads both relations, the engines cannot execute
-                a join, a frame-side binding key is missing from the frame, an asserted
-                ``instance_key`` is not the table's declared grain, or a labeled
-                annotation relation repeats a binding value (the grain rule).
+            The whole filtered frame, of the frame engine's type and lazy when its frame
+            is, with the table-side labels merged on when the plan joins.
         """
         BaseQueryCompiler.refuse_groupby(plan)
         if plan.join is None:
