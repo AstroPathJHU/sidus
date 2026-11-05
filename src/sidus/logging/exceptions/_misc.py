@@ -77,3 +77,12 @@ class ImageDimensionalityError(SidusValueError):
 
     def __init__(self, ndim: Any) -> None:
         super().__init__(self.UNSUPPORTED_NDIM, ndim)
+
+
+class ChunkBatchSizeError(SidusValueError):
+    """Raised when a chunked raster pass is asked to compute a non-positive batch of chunks."""
+
+    NON_POSITIVE_BATCH_SIZE = "`batch_size` must be positive, got %r."
+
+    def __init__(self, batch_size: Any) -> None:
+        super().__init__(self.NON_POSITIVE_BATCH_SIZE, batch_size)

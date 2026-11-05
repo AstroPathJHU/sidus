@@ -15,6 +15,7 @@ import pandas as pd
 from spatialdata.models import get_table_keys
 
 from sidus.logging.exceptions import QueryCoordinationError
+from sidus.tools._query._compiler import BaseQueryCompiler
 from sidus.tools._query._expr import Alias, Column, Expr, Join, Logical, Predicate, Select
 from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._base import QueryEngine, SupportsMerge
@@ -338,6 +339,9 @@ class QueryCoordinator:
             frame engine's -- with the table-side labels merged on when the plan joins.
 
         Raises:
+            NotImplementedError: If the plan carries a ``groupby``, joined or not; the
+                sub-plans are rebuilt without the clause, so it is refused at entry
+                (:meth:`~.BaseQueryCompiler.refuse_groupby`).
             CompileError: If a frame-side column cannot be resolved against the frame,
                 including a column addressed at a table in a plan without a join.
             QueryCoordinationError: If the join is partial or breaks the side contract, a
@@ -346,6 +350,7 @@ class QueryCoordinator:
                 ``instance_key`` is not the table's declared grain, or a labeled
                 annotation relation repeats a binding value (the grain rule).
         """
+        BaseQueryCompiler.refuse_groupby(plan)
         if plan.join is None:
             return self._filtered_frame(plan.column, plan.where, sampleid, region)
         #

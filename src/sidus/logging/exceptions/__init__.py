@@ -17,6 +17,7 @@ from sidus.logging.exceptions._element_lookup import (
     JoinResolutionError,
 )
 from sidus.logging.exceptions._misc import (
+    ChunkBatchSizeError,
     ColumnInputError,
     CoordinateSystemError,
     ImageDimensionalityError,
@@ -54,6 +55,7 @@ __all__ = [
     "AlphaRangeError",
     "AnnotationTableLookupError",
     "AxesInputError",
+    "ChunkBatchSizeError",
     "ColumnInputError",
     "CompileError",
     "CompileIncompatibleComparisonError",

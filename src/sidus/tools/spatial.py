@@ -14,6 +14,7 @@ import shapely
 from shapely.affinity import translate
 from xarray import DataArray
 
+from sidus.logging.exceptions import ChunkBatchSizeError
 from sidus.shared._constants import SpatialCONST
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
 from sidus.tools.handlers._annotated import ShapesHandler, add_shape
@@ -282,22 +283,15 @@ def label_matrix_from_geometries(
     #
     if coordinate_system is not None:
         apply_transforms_to_geodataframe(
-            gdf,
-            coordinate_system=coordinate_system,
-            inverse=inverse,
-            copy=False,
+            gdf, coordinate_system=coordinate_system, inverse=inverse, copy=False
         )
 
     shape = shape if shape is not None else _infer_size_from_gdf(gdf)
     labels = _label_values(gdf, label_col=label_col, dtype=dtype)
     out = _render_shapes_to_mask(gdf, labels, dtype, shape, gdf.total_bounds)
-
-    return DataArray(
-        out,
-        dims=("y", "x"),
-        coords={"y": np.arange(shape[0]), "x": np.arange(shape[1])},
-        name="image",
-    )
+    coords = {"y": np.arange(shape[0]), "x": np.arange(shape[1])}
+    #
+    return DataArray(out, dims=("y", "x"), coords=coords, name="image")
 
 
 def mask_to_geom(input_mask: np.ndarray) -> gpd.GeoDataFrame:
@@ -320,22 +314,23 @@ def mask_to_geom(input_mask: np.ndarray) -> gpd.GeoDataFrame:
 
 def _iter_chunks(
     labels: da.Array, batch_size: int = 8
-) -> Generator[tuple[da.Array, int, int]]:
-    """Iterate over Dask chunks with their global pixel offsets."""
+) -> Generator[tuple[np.ndarray, int, int]]:
+    """Yield each computed chunk with its ``(y0, x0)`` pixel offset in the whole raster.
+
+    Chunks are computed ``batch_size`` at a time in one dask call, in row-major order.
+    """
+    labels = da.asarray(labels.data if isinstance(labels, DataArray) else labels)
+    #
     if batch_size < 1:
-        msg = f"batch_size must be positive, got {batch_size}"
-        raise ValueError(msg)
-
+        raise ChunkBatchSizeError(batch_size)
+    #
     blocks = labels.to_delayed()
-
     ys = np.cumsum((0, *labels.chunks[0]))
     xs = np.cumsum((0, *labels.chunks[1]))
-
     tiles = ((blocks[i, j], int(ys[i]), int(xs[j])) for i, j in np.ndindex(blocks.shape))
-
+    #
     while batch := list(islice(tiles, batch_size)):
         arrays = dask.compute(*(tile[0] for tile in batch))
-
         for array, (_, y0, x0) in zip(arrays, batch, strict=True):
             yield array, y0, x0
 
@@ -343,30 +338,27 @@ def _iter_chunks(
 def _chunk_bounds(
     chunk: np.ndarray, background: int = 0
 ) -> dict[int, tuple[int, int, int, int, int]]:
-    """Calculate pixel counts and bounding boxes for labels in a chunk."""
+    """Map each non-background label in a chunk to ``(count, y0, x0, y1, x1)``.
+
+    The box is in chunk-local pixel indices with exclusive maxima.
+    """
     ys, xs = np.nonzero(chunk != background)
-
-    if not len(ys):
+    if not ys.size:
         return {}
-
-    labels, inverse, counts = np.unique(
-        chunk[ys, xs],
-        return_inverse=True,
-        return_counts=True,
-    )
-
+    #
+    labels, inverse, counts = np.unique(chunk[ys, xs], return_inverse=True, return_counts=True)
+    #
     n = len(labels)
-
     ymin = np.full(n, chunk.shape[0], dtype=np.int64)
     xmin = np.full(n, chunk.shape[1], dtype=np.int64)
     ymax = np.zeros(n, dtype=np.int64)
     xmax = np.zeros(n, dtype=np.int64)
-
+    #
     np.minimum.at(ymin, inverse, ys)
     np.minimum.at(xmin, inverse, xs)
     np.maximum.at(ymax, inverse, ys + 1)
     np.maximum.at(xmax, inverse, xs + 1)
-
+    #
     return {
         int(lab): (int(count), int(y0), int(x0), int(y1), int(x1))
         for lab, count, y0, x0, y1, x1 in zip(
@@ -376,54 +368,70 @@ def _chunk_bounds(
 
 
 def label_bounds(
-    labels: da.Array, background: int = 0, batch_size: int = 8
+    labels: DataArray | da.Array, background: int = 0, batch_size: int = 8
 ) -> dict[int, tuple[int, int, int, int, int]]:
-    """Compute global label counts and bounding boxes chunk by chunk."""
+    """Compute the pixel count and bounding box of every label in a raster.
+
+    The raster is visited one batch of chunks at a time, so a labels element larger than
+    memory is measured without being loaded whole.
+
+    Args:
+        labels: A 2-D integer raster, as a labels element or a dask array.
+        background: The label value that is not a region and is left out.
+        batch_size: The number of chunks computed together in one dask call.
+
+    Raises:
+        ChunkBatchSizeError: If ``batch_size`` is less than one.
+
+    Returns:
+        A mapping from label to ``(count, y0, x0, y1, x1)``: the number of pixels holding
+        the label and its bounding box in pixel indices, with exclusive maxima.
+    """
     bounds = {}
     for chunk, y0, x0 in _iter_chunks(labels, batch_size):
-        local = _chunk_bounds(chunk, background)
-        for lab, (count, r0, c0, r1, c1) in local.items():
-            if lab not in bounds:
-                bounds[lab] = [count, r0 + y0, c0 + x0, r1 + y0, c1 + x0]
-            else:
-                bounds[lab][0] += count
-                bounds[lab][1] = min(bounds[lab][1], r0 + y0)
-                bounds[lab][2] = min(bounds[lab][2], c0 + x0)
-                bounds[lab][3] = max(bounds[lab][3], r1 + y0)
-                bounds[lab][4] = max(bounds[lab][4], c1 + x0)
-
+        for lab, (count, r0, c0, r1, c1) in _chunk_bounds(chunk, background).items():
+            bounds[lab] = (
+                (
+                    bounds[lab][0] + count,
+                    min(bounds[lab][1], r0 + y0),
+                    min(bounds[lab][2], c0 + x0),
+                    max(bounds[lab][3], r1 + y0),
+                    max(bounds[lab][4], c1 + x0),
+                )
+                if lab in bounds
+                else (count, r0 + y0, c0 + x0, r1 + y0, c1 + x0)
+            )
+    #
     return bounds
-
-
-# ---------------------------------------------------------------------
-# Mask -> exact pixel-footprint geometry
-# ---------------------------------------------------------------------
 
 
 def _mask_to_geometry(
     mask: np.ndarray, xoff: float = 0, yoff: float = 0
 ) -> shapely.Geometry | None:
-    """Convert a binary mask into exact pixel-footprint geometry."""
-    mask = np.asarray(mask, dtype=bool)
-    # Identify horizontal foreground runs.
-    padded = np.pad(mask, ((0, 0), (1, 1)))
-    changes = np.diff(padded.astype(np.int8), axis=1)
-    rows, starts = np.nonzero(changes == 1)
-    _, stops = np.nonzero(changes == -1)
+    """Union the pixel footprints of a boolean mask, or ``None`` when it has no foreground.
 
-    if not len(rows):
-        return None
-
-    # Pixel centers are at integer coordinates.
-    # Footprints extend 0.5 units around each center.
-    rectangles = shapely.box(
-        xoff + starts - 0.5, yoff + rows - 0.5, xoff + stops - 0.5, yoff + rows + 0.5
+    Each horizontal run of foreground pixels becomes one rectangle. Pixel ``(row, col)`` is
+    centered at ``(xoff + col, yoff + row)`` and extends half a pixel to either side.
+    """
+    changes = np.diff(
+        np.pad(np.asarray(mask, dtype=bool), ((0, 0), (1, 1))).astype(np.int8), axis=1
     )
-    return shapely.union_all(rectangles)
+    rows, starts = np.nonzero(changes == 1)
+    #
+    if not rows.size:
+        return None
+    #
+    _, stops = np.nonzero(changes == -1)
+    #
+    return shapely.union_all(
+        shapely.box(
+            xoff + starts - 0.5, yoff + rows - 0.5, xoff + stops - 0.5, yoff + rows + 0.5
+        )
+    )
 
 
 def labels_to_gdf(
-    labels: DataArray,
+    labels: DataArray | da.Array | np.ndarray,
     *,
     background: int = 0,
     min_pixels: int = 1,
@@ -431,55 +439,49 @@ def labels_to_gdf(
     crs: str | None = None,
     batch_size: int = 8,
 ) -> gpd.GeoDataFrame:
-    """Convert a labeled image into exact pixel-footprint geometries."""
-    labels = labels.data if isinstance(labels, DataArray) else labels
-    bounds = label_bounds(labels, background=background, batch_size=batch_size)
+    """Convert a labels raster into one exact pixel-footprint geometry per label.
 
-    row_edges = np.cumsum((0, *labels.chunks[0]))
-    col_edges = np.cumsum((0, *labels.chunks[1]))
+    Geometries are built in pixel index space: pixel ``(row, col)`` is centered at
+    ``(x=col, y=row)`` and spans half a pixel to either side, so the area of a geometry
+    equals its pixel count. The raster's own coordinates and transforms are not read. The
+    raster is visited one batch of chunks at a time, so a labels element larger than
+    memory converts without being loaded whole.
 
-    retained = set()
-    finish_at = defaultdict(list)
+    Args:
+        labels: A 2-D integer raster, as a labels element, a dask array, or a numpy array.
+        background: The label value that is not a region and gets no geometry.
+        min_pixels: The smallest pixel count a label must reach to be kept.
+        min_area: The smallest footprint area a label must reach to be kept; one pixel
+            has unit area.
+        crs: The coordinate reference system to set on the returned frame.
+        batch_size: The number of chunks computed together in one dask call.
 
-    for lab, (count, _, _, r1, c1) in bounds.items():
-        # Pixel-footprint area equals the number of pixels.
-        if count < min_pixels or count < min_area:
-            continue
-        retained.add(lab)
+    Raises:
+        ChunkBatchSizeError: If ``batch_size`` is less than one.
 
-        # Last chunk that could contain this label.
-        i = np.searchsorted(row_edges, r1 - 1, side="right") - 1
-        j = np.searchsorted(col_edges, c1 - 1, side="right") - 1
-        finish_at[(int(i), int(j))].append(lab)
+    Returns:
+        A frame with a ``label`` column and a ``geometry`` column holding a polygon, or a
+        multipolygon for a label whose pixels touch only at corners.
 
-    # Second pass: process each chunk once.
-    blocks = labels.to_delayed()
-    tiles = ((i, j, blocks[i, j]) for i, j in np.ndindex(blocks.shape))
-    pending = defaultdict(list)
-    rows = []
-
-    while batch := list(islice(tiles, batch_size)):
-        arrays = dask.compute(*(task for _, _, task in batch))
-
-        for (i, j, _), tile in zip(batch, arrays, strict=True):
-            yoff = int(row_edges[i])
-            xoff = int(col_edges[j])
-            local = _chunk_bounds(tile, background)
-
-            for lab, (_, r0, c0, r1, c1) in local.items():
-                if lab not in retained:
-                    continue
-                mask = tile[r0:r1, c0:c1] == lab
-                geometry = _mask_to_geometry(mask, xoff=xoff + c0, yoff=yoff + r0)
-                if geometry is not None:
-                    pending[lab].append(geometry)
-
-            # All chunks intersecting these labels' bounding
-            # boxes have now been processed.
-            for lab in finish_at.get((i, j), ()):
-                pieces = pending.pop(lab)
-                geometry = pieces[0] if len(pieces) == 1 else shapely.union_all(pieces)
-                if not geometry.is_empty:
-                    rows.append({"label": lab, "geometry": geometry})
-
+    Example:
+        >>> import numpy as np
+        >>> from sidus.tools.spatial import labels_to_gdf
+        >>> gdf = labels_to_gdf(np.array([[0, 1, 1], [0, 0, 2]]))
+        >>> gdf["label"].tolist(), gdf.geometry.area.tolist()
+        ([1, 2], [2.0, 1.0])
+    """
+    counts = defaultdict(int)
+    pieces = defaultdict(list)
+    #
+    for chunk, y0, x0 in _iter_chunks(labels, batch_size):
+        for lab, (count, r0, c0, r1, c1) in _chunk_bounds(chunk, background).items():
+            counts[lab] += count
+            mask = chunk[r0:r1, c0:c1] == lab
+            pieces[lab].append(_mask_to_geometry(mask, xoff=x0 + c0, yoff=y0 + r0))
+    #
+    rows = [
+        {"label": lab, "geometry": shapely.union_all(parts)}
+        for lab, parts in pieces.items()
+        if counts[lab] >= max(min_pixels, min_area)
+    ]
     return gpd.GeoDataFrame(rows, columns=["label", "geometry"], geometry="geometry", crs=crs)

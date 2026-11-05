@@ -69,6 +69,16 @@ class TestJoinFreeEntry:
         with pytest.raises(CompileLookUpError, match="could not be found"):
             QueryCoordinator(SpatialFrameEngine(frame)).execute(plan)
 
+    def test_the_plan_is_refused_at_entry_when_it_groups(self, gdf, table, cell_join):
+        """A grouped plan is refused joined or not, never run ungrouped by the sub-plans."""
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
+        plan = select(column="score", where=where("phenotype", "CD8"), groupby="phenotype")
+        label = col("cluster", table_name="t")
+        joined = select(column=label, join=cell_join, groupby="phenotype")
+        for grouped in (plan, joined):
+            with pytest.raises(NotImplementedError, match=r"'groupby'.*phenotype"):
+                coordinator.execute(grouped)
+
 
 class TestJoinedEntry:
     """A joined plan splits by side and merges the annotation relation onto the frame."""

@@ -97,6 +97,14 @@ metadata column, a pinned feature, or a ragged field at record grain), never a b
 a whole layer, or a column of the opposite axis, and never floating-point.
 _Avoid_: group column, by column
 
+**Group step**:
+The engine-owned operation that forms a grouped plan's groups from its key reads after the
+restriction and the filter, reduces each group's operand reads by storage shape, and
+returns the grouped relation. It is the last step of the select node's lowering, so the
+engines agree on the plan's unwrapping, identities, and order by sharing them and differ
+only in the reduction routes.
+_Avoid_: aggregation layer, grouped return kind
+
 **Record grain**:
 The per-record granularity inside a ragged field, finer than the instance grain. A
 plan groups at record grain when a bare ragged field is a key or is reduced once
@@ -179,3 +187,17 @@ A value a relation does not carry at a position: a nullable `NA`, a float `NaN`,
 category with no code, a ragged `None`, or an entry an earlier subset masked. A predicate
 never matches it, `not` of missing is missing, and as a grouping key it names no group.
 _Avoid_: null, NaN (when the general case is meant), hidden (except for a masked read)
+
+### Loading
+
+**XOA output**:
+The folder of files Xenium Onboard Analysis (or a xeniumranger rerun) writes for one
+sample, identified by its `experiment.xenium` manifest. "Dataset" is acceptable for
+the same thing in prose.
+_Avoid_: bundle, outs folder, output folder
+
+**XOA version**:
+The version of the analysis software that produced an XOA output, read from its
+manifest with a xeniumranger rerun's version taking precedence over the original
+run's. The loader's supported range is stated in these terms.
+_Avoid_: xenium version, format version, bundle version

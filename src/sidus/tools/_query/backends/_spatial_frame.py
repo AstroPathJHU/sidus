@@ -144,11 +144,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     ``any`` and ``all`` read a missing entry as ``False``, similar to the AnnData engine.
     """
 
-    REFUSE_GROUPBY: ClassVar[str] = (
-        "'groupby' expressions are not yet supported (grouping on %s). "
-        "Reduce with an aggregation instead, or group the projected data beforehand."
-    )
-
     def __init__(self, frame: pd.DataFrame | dd.DataFrame) -> None:
         self.frame = frame
         self.axis: Literal["obs"] = AnnDataCONST.OBS
@@ -188,17 +183,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         return lambda data: data.assign(**{name: read(data) for name, read in reads.items()})[
             names
         ]
-
-    def refuse_groupby(self, plan: Select) -> None:
-        """Reject a plan that groups, which no frame lowering implements.
-
-        Raises:
-            NotImplementedError: If ``plan`` carries a ``groupby``. The IR accepts
-                the clause but this backend has no reduction for it.
-        """
-        if plan.groupby:
-            fields = tuple(column.field for column in plan.groupby)
-            raise NotImplementedError(self.REFUSE_GROUPBY % (fields,))
 
     def compile_column(self, expr: Column) -> _SpatialFrameExpr:
         """Read a frame column, or the index when ``field`` names it and no column does.
@@ -347,10 +331,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         The filter applies to the frame first, so a projected reduction summarizes the
         selected rows; nothing projected returns the whole filtered frame.
-
-        Raises:
-            NotImplementedError: If the plan carries a ``groupby``.
-            CompileError: If the filter reduces to a scalar rather than a mask.
         """
         self.refuse_groupby(expr)
         columns = tuple(self.compile(column) for column in expr.column)
@@ -455,11 +435,9 @@ class SpatialFrameEngine(
         Returns:
             A boolean Series aligned to the frame's rows, lazy for a dask frame, or
             ``None`` when the plan carries no filter.
-
-        Raises:
-            CompileError: If the filter reduces to a scalar rather than a mask.
         """
         selectable = self._as_select(expr)
+        self._compiler.refuse_groupby(selectable)
         if selectable.where is None:
             return None
         return self._compiler.compile_filter(selectable.where)(self.data)

@@ -348,9 +348,13 @@ class TestSelectEvaluation:
         assert out["geometry"].tolist() == gdf["geometry"].tolist()
 
     def test_the_select_is_refused_when_it_groups(self, frame):
-        """``groupby`` is accepted by the IR but has no frame lowering."""
+        """``groupby`` is accepted by the IR but has no frame lowering, on either form."""
+        engine = SpatialFrameEngine(frame)
+        plan = select(column="score", where=where("phenotype", "CD8"), groupby="phenotype")
         with pytest.raises(NotImplementedError, match=r"'groupby'.*phenotype"):
-            SpatialFrameEngine(frame).compile(select(column="score", groupby="phenotype"))
+            engine.compile(plan)
+        with pytest.raises(NotImplementedError, match=r"'groupby'.*phenotype"):
+            engine.select_masks(plan)
 
     def test_the_mask_is_returned_when_the_plan_filters_and_none_otherwise(self, frame):
         """``select_masks`` is the filter alone, ``None`` without one."""

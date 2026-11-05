@@ -156,6 +156,15 @@ class TestCompilerContract:
         with pytest.raises(NotImplementedError, match="'join'"):
             NullCompiler().compile(Join())
 
+    def test_the_groupby_guard_names_every_key_when_the_plan_groups(self):
+        """A grouped ``Select`` is refused naming its keys, one or several; ungrouped passes."""
+        compiler = NullCompiler()
+        compiler.refuse_groupby(Select(column=(col("x"),)))
+        with pytest.raises(NotImplementedError, match=r"grouping on \('g',\)"):
+            compiler.refuse_groupby(Select(groupby=(col("g"),)))
+        with pytest.raises(NotImplementedError, match=r"grouping on \('g', 'h'\)"):
+            compiler.refuse_groupby(Select(groupby=(col("g"), col("h"))))
+
     def test_compile_rejects_by_name_when_the_kind_is_unregistered(self):
         """A node with no ``compile_<kind>`` method still fails with the named message.
 

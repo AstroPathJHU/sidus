@@ -464,19 +464,6 @@ class _AggEvaluator:
 class _SelectEvaluator:
     """Validates a plan's filter against its projections and builds the projection."""
 
-    REFUSE_GROUPBY: ClassVar[str] = (
-        "'groupby' expressions are not yet supported (grouping on %s). "
-        "Reduce with an aggregation instead, or group the projected data beforehand."
-    )
-
-    @staticmethod
-    def refuse_groupby(plan: Select | None) -> None:
-        """Reject a plan that groups, which no AnnData lowering implements."""
-        if plan is None or not plan.groupby:
-            return
-        fields = tuple(column.field for column in plan.groupby)
-        raise NotImplementedError(_SelectEvaluator.REFUSE_GROUPBY % fields)
-
     @staticmethod
     def validate_mask_query(
         plan: Select,
@@ -645,7 +632,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
 
         ``applying`` means the filter will restrict the projections, so it must reach them.
         """
-        _SelectEvaluator.refuse_groupby(expr)
+        self.refuse_groupby(expr)
         columns = tuple(self.compile(column) for column in expr.column)
         if expr.where is None:
             return columns, None
