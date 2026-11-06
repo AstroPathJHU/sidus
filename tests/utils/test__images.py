@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from xarray import DataArray, Variable
 
-from sidus.logging.exceptions import ImageDimensionalityError
+from sidus.logging.exceptions import ChunkBatchSizeError, ImageDimensionalityError
 from sidus.testing import ImageConfig, create_image
 from sidus.utils import _images as iu
 
@@ -341,33 +341,49 @@ class TestImageHelpers:
 
 
 class TestMaskBbox:
-    """Tests for `iu.mask_bbox`."""
+    """Per-label pixel counts and bounding boxes within one raster chunk."""
 
-    def test_mask_bbox(self):
-        """Test mask_bbox with various mask scenarios."""
-        mask = np.zeros((10, 10), dtype=bool)
-        mask[2:8, 3:9] = True
-        bbox = iu.mask_bbox(mask)
-        assert bbox == (2, 3, 8, 9)
+    def test_boxes_are_chunk_local_when_labels_are_present(self):
+        """Each label maps to its count and (y0, x0, y1, x1) box with exclusive maxima."""
+        chunk = np.array([[0, 1, 1], [0, 0, 1], [2, 0, 0]], dtype=np.int32)
 
-    def test_mask_bbox_empty(self):
-        """Test mask_bbox with an empty mask."""
-        mask = np.zeros((5, 5), dtype=bool)
-        bbox = iu.mask_bbox(mask)
-        assert bbox is None
+        assert iu.mask_bbox(chunk) == {1: (3, 0, 1, 2, 3), 2: (1, 2, 0, 3, 1)}
 
-    def test_mask_bbox_single_pixel(self):
-        """Test mask_bbox with one pixel mask."""
-        mask = np.zeros((5, 5), dtype=bool)
-        mask[3, 4] = True
-        bbox = iu.mask_bbox(mask)
-        assert bbox == (3, 4, 4, 5)
+    def test_returns_empty_when_chunk_is_all_background(self):
+        """A chunk holding only the chosen background has no labels."""
+        assert not iu.mask_bbox(np.full((2, 2), 5, dtype=np.int32), background=5)
 
-    def test_mask_bbox_full(self):
-        """Test mask_bbox with a full mask."""
-        mask = np.ones((4, 6), dtype=bool)
-        bbox = iu.mask_bbox(mask)
-        assert bbox == (0, 0, 4, 6)
+
+class TestLabelBounds:
+    """Per-label pixel counts and bounding boxes are global across chunks."""
+
+    @pytest.mark.parametrize("batch_size", [1, 8], ids=["one-chunk-per-batch", "all-chunks"])
+    def test_bounds_are_global_when_labels_span_chunks(self, labels, batch_size):
+        """Counts and (y0, x0, y1, x1) boxes match the whole raster for every batch size."""
+        expected = {
+            1: (8, 1, 0, 4, 3),
+            2: (4, 3, 3, 5, 5),
+            3: (1, 5, 2, 6, 3),
+            4: (1, 5, 7, 6, 8),
+        }
+
+        assert iu.label_bounds(labels, batch_size=batch_size) == expected
+
+    def test_background_is_excluded_when_given(self, labels):
+        """The background label is skipped and zero is counted like any other label."""
+        bounds = iu.label_bounds(labels, background=2)
+
+        assert 2 not in bounds
+        assert bounds[0] == (34, 0, 0, 6, 8)
+
+    def test_returns_empty_when_raster_is_all_background(self):
+        """A raster holding only the background label has no bounds."""
+        assert not iu.label_bounds(da.zeros((4, 4), dtype=np.int32, chunks=2))
+
+    def test_raises_when_batch_size_is_not_positive(self, labels):
+        """A batch of zero chunks would silently visit nothing, so it is refused."""
+        with pytest.raises(ChunkBatchSizeError, match="must be positive"):
+            iu.label_bounds(labels, batch_size=0)
 
 
 class TestColorConversion:

@@ -28,6 +28,8 @@ class SpatialCONST:
     SPATIAL_AXES: ClassVar[tuple[str, str, str]] = (Z, Y, X)
     SPATIAL_NDIMS_ALLOW: ClassVar[tuple[int, int]] = (LABEL_NDIMS_2D, LABEL_NDIMS_3D)
     """Spatial dimensionality supported for an image, excluding the channel dimension."""
+    LABEL_TILE_SIZE: ClassVar[int] = 4096
+    """Pixels per tile side when rasterizing labels; a 4096² int32 tile is 64 MiB per task."""
     #
     IMAGE_DIMS_2D: ClassVar[tuple[str, str]] = (C, Y, X)
     NDIMS_2D: ClassVar[int] = 3
@@ -38,7 +40,6 @@ class SpatialCONST:
     TREE_SEP: ClassVar[str] = "/"
     DATATREE_SEPARATOR: ClassVar[str] = TREE_SEP
     #
-    MIN_POINTS_IN_POLYGON: ClassVar[int] = 4
     MASK: ClassVar[str] = "mask"
 
 

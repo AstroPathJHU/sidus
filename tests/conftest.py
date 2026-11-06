@@ -14,13 +14,16 @@ from pathlib import Path
 
 import awkward as ak
 import dask
+import dask.array as da
 import dask.dataframe as dd
 import geopandas as gpd
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
 from spatialdata import SpatialData
+from spatialdata.models import Labels2DModel
 from spatialdata.transformations.transformations import DataArray
 from xarray import DataTree
 
@@ -221,6 +224,25 @@ def image() -> DataArray:
             shape=(64, 128), n_channels=3, ndim=3, channel_names=["DAPI", "CD3", "CD8"]
         )
     )
+
+
+@pytest.fixture(
+    params=[(6, 8), (4, 4), (2, 3)], ids=["one-chunk", "four-chunks", "ragged-chunks"]
+)
+def labels(request: pytest.FixtureRequest) -> DataArray:
+    """A 6x8 labels raster: a ring (1), a square across chunk edges (2), two pixels (3, 4)."""
+    raster = np.array(
+        [
+            [0, 0, 0, 0, 0, 0, 0, 0],
+            [1, 1, 1, 0, 0, 0, 0, 0],
+            [1, 0, 1, 0, 0, 0, 0, 0],
+            [1, 1, 1, 2, 2, 0, 0, 0],
+            [0, 0, 0, 2, 2, 0, 0, 0],
+            [0, 0, 3, 0, 0, 0, 0, 4],
+        ],
+        dtype=np.int32,
+    )
+    return Labels2DModel.parse(da.from_array(raster, chunks=request.param))
 
 
 @pytest.fixture(

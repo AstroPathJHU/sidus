@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from typing import Any
 
+import numpy as np
+
 from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.logging.sidus_logging import sidus_logger
 
@@ -86,3 +88,24 @@ class ChunkBatchSizeError(SidusValueError):
 
     def __init__(self, batch_size: Any) -> None:
         super().__init__(self.NON_POSITIVE_BATCH_SIZE, batch_size)
+
+
+class LabelDtypeRangeError(SidusValueError):
+    """Raised when label values do not fit the integer data type of a labels raster."""
+
+    LABEL_OUT_OF_RANGE = (
+        "Labels span %r to %r, which does not fit %s, whose range is %r to %r."
+    )
+
+    def __init__(self, low: Any, high: Any, dtype: Any) -> None:
+        info = np.iinfo(dtype)
+        super().__init__(self.LABEL_OUT_OF_RANGE, (low, high, info.dtype, info.min, info.max))
+
+
+class RasterShapeUndefinedError(SidusValueError):
+    """Raised when a raster shape must be inferred from geometries that have no extent."""
+
+    NO_EXTENT = "The geometries have no extent to infer a raster shape from; give `shape`."
+
+    def __init__(self) -> None:
+        super().__init__(self.NO_EXTENT)

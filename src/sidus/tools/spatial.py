@@ -1,23 +1,24 @@
-"""For spatial tools and stuff."""
+"""Geometry joins, rasterizing geometries to labels, and vectorizing labels to geometries."""
 
 from collections import defaultdict
-from collections.abc import Generator
-from itertools import islice
+from itertools import pairwise
 
-import cv2
 import dask
 import dask.array as da
 import geopandas as gpd
-import imantics
 import numpy as np
 import shapely
 from shapely.affinity import translate
+from spatialdata.models import Labels2DModel
+from spatialdata.transformations import Identity
+from spatialdata.transformations._utils import _get_transformations
 from xarray import DataArray
 
-from sidus.logging.exceptions import ChunkBatchSizeError
+from sidus.logging.exceptions import LabelDtypeRangeError, RasterShapeUndefinedError
 from sidus.shared._constants import SpatialCONST
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
 from sidus.tools.handlers._annotated import ShapesHandler, add_shape
+from sidus.utils._images import ImageProperties, _map_chunks
 
 
 def join_geoms_on_category(
@@ -122,61 +123,25 @@ def _geom_to_point(geom_data: gpd.GeoDataFrame, *, inplace: bool = False) -> gpd
     return geom_data
 
 
-def _as_polygon_parts(
-    geom: shapely.Polygon | shapely.MultiPolygon | shapely.GeometryCollection,
-) -> Generator[shapely.Polygon]:
-    """Yield Polygon parts from Polygon, MultiPolygon, or GeometryCollection."""
-    if geom is None or geom.is_empty:
-        return
-
-    if geom.geom_type == "Polygon":
-        yield geom
-
-    elif geom.geom_type == "MultiPolygon":
-        yield from geom.geoms
-
-    elif geom.geom_type == "GeometryCollection":
-        for part in geom.geoms:
-            if part.geom_type == "Polygon":
-                yield part
-            elif part.geom_type == "MultiPolygon":
-                yield from part.geoms
-
-
-def _polygon_to_contours(
-    poly: shapely.Polygon, xoff: float = 0, yoff: float = 0
-) -> tuple[np.ndarray, list[np.ndarray]]:
-    """Convert a shapely Polygon to contours in local pixel coordinates."""
-    exterior = np.asarray(poly.exterior.coords, dtype=np.float64)
-    exterior[:, 0] -= xoff
-    exterior[:, 1] -= yoff
-
-    exterior = np.round(exterior).astype(np.int32).reshape(-1, 1, 2)
-
-    interiors = []
-    for ring in poly.interiors:
-        hole = np.asarray(ring.coords, dtype=np.float64)
-        hole[:, 0] -= xoff
-        hole[:, 1] -= yoff
-        interiors.append(np.round(hole).astype(np.int32).reshape(-1, 1, 2))
-
-    return exterior, interiors
-
-
 def _infer_size_from_gdf(gdf: gpd.GeoDataFrame) -> tuple[int, int]:
-    """Infer size of output label matrix from the bounds of the geometries."""
+    """Infer the label matrix shape covering the origin to the geometries' maximum bounds."""
     _, _, maxx, maxy = gdf.total_bounds
-    return int(np.ceil(maxy)) + 1, int(np.ceil(maxx)) + 1
+    if np.isnan(maxx):
+        raise RasterShapeUndefinedError
+    return int(np.ceil(maxy)), int(np.ceil(maxx))
 
 
 def _label_values(
     gdf: gpd.GeoDataFrame, label_col: str | None = None, dtype: type[np.generic] = np.int32
 ) -> np.ndarray:
     """Get labels from GeoDataFrame or generate if no column specified."""
-    if label_col is None:
-        return np.arange(1, len(gdf) + 1, dtype=dtype)
-
-    return gdf[label_col].to_numpy().astype(dtype)
+    values = np.arange(1, len(gdf) + 1) if label_col is None else gdf[label_col].to_numpy()
+    if values.size and (
+        values.min() < np.iinfo(dtype).min or values.max() > np.iinfo(dtype).max
+    ):
+        raise LabelDtypeRangeError(values.min(), values.max(), dtype)
+    #
+    return values.astype(dtype)
 
 
 def _points_to_polygons(
@@ -194,49 +159,81 @@ def _points_to_polygons(
     return gdf
 
 
-def _render_shapes_to_mask(
-    gdf: gpd.GeoDataFrame,
+def _fill_by_pixel_center(
+    geometries: np.ndarray,
     labels: np.ndarray,
+    extent: tuple[int, int, int, int],
     dtype: type[np.generic],
-    shape: tuple[int, int],
-    bounds: tuple[float, float, float, float],
-    *,
-    clip: bool = False,
 ) -> np.ndarray:
-    """Render geometries to a mask using OpenCV."""
-    out = np.zeros(shape, dtype=dtype)
+    """Fill each geometry's label into the tile pixels whose centers it contains, in row order.
+
+    ``extent`` is the tile as ``(row_start, row_stop, col_start, col_stop)`` in grid
+    indices. Pixel ``(row, col)`` has its center at ``(col + 0.5, row + 0.5)``. Only the
+    pixels whose centers fall within both a geometry's bounds and the tile are tested, and a
+    later geometry overwrites an earlier one where they overlap.
+    """
+    out = np.zeros((extent[1] - extent[0], extent[3] - extent[2]), dtype=dtype)
     #
-    draw_window = shapely.geometry.box(*bounds) if clip else None
-    #
-    for geom, lab in zip(gdf.geometry.values, labels, strict=True):
-        if geom is None or geom.is_empty:
+    for geom, lab in zip(geometries, labels, strict=True):
+        minx, miny, maxx, maxy = geom.bounds
+        xs = (
+            max(int(np.ceil(minx - 0.5)), extent[2]),
+            min(int(np.floor(maxx - 0.5)) + 1, extent[3]),
+        )
+        ys = (
+            max(int(np.ceil(miny - 0.5)), extent[0]),
+            min(int(np.floor(maxy - 0.5)) + 1, extent[1]),
+        )
+        if xs[0] >= xs[1] or ys[0] >= ys[1]:
             continue
-
-        polys = geom if not clip else geom.intersection(draw_window)
-
-        for poly in _as_polygon_parts(polys):
-            minx, miny, maxx, maxy = poly.bounds
-
-            xs = (max(int(np.floor(minx)), 0), min(int(np.ceil(maxx)) + 1, shape[1]))
-            ys = (max(int(np.floor(miny)), 0), min(int(np.ceil(maxy)) + 1, shape[0]))
-
-            if xs[0] >= xs[1] or ys[0] >= ys[1]:
-                continue
-
-            view = out[ys[0] : ys[1], xs[0] : xs[1]]
-            if clip:
-                contours = _polygon_to_contours(
-                    poly, xoff=xs[0] + bounds[0], yoff=ys[0] + bounds[1]
-                )
-            else:
-                contours = _polygon_to_contours(poly, xoff=xs[0], yoff=ys[0])
-
-            cv2.fillPoly(view, [contours[0]], color=int(lab))
-
-            if contours[1]:
-                cv2.fillPoly(view, contours[1], color=0)
+        #
+        window = out[
+            ys[0] - extent[0] : ys[1] - extent[0], xs[0] - extent[2] : xs[1] - extent[2]
+        ]
+        xs1 = np.arange(xs[0], xs[1]) + 0.5
+        ys1 = np.arange(ys[0], ys[1]) + 0.5
+        window[shapely.contains_xy(geom, xs1[None, :], ys1[:, None])] = lab
     #
     return out
+
+
+def _tiled_fill(
+    geometries: np.ndarray, labels: np.ndarray, shape: tuple[int, int], dtype: type[np.generic]
+) -> da.Array:
+    """Assemble the pixel-center fill as a dask array with one block per square tile.
+
+    One :class:`shapely.STRtree` query pairs every tile with the geometries intersecting it.
+    A tile with such geometries becomes one delayed :func:`_fill_by_pixel_center` task over
+    them in row order; any other tile is background zeros. Null and empty geometries are
+    never indexed, so they fill nothing.
+    """
+    row_edges = [*range(0, shape[0], SpatialCONST.LABEL_TILE_SIZE), shape[0]]
+    col_edges = [*range(0, shape[1], SpatialCONST.LABEL_TILE_SIZE), shape[1]]
+    extents = [
+        (r0, r1, c0, c1) for r0, r1 in pairwise(row_edges) for c0, c1 in pairwise(col_edges)
+    ]
+    #
+    # pair tiles with geometries, ordered by tile and then by row within each tile
+    #
+    tiles = shapely.box(*np.array([(c0, r0, c1, r1) for r0, r1, c0, c1 in extents]).T)
+    tile_idx, geom_idx = shapely.STRtree(geometries).query(tiles, predicate="intersects")
+    order = np.lexsort((geom_idx, tile_idx))
+    tile_idx, geom_idx = tile_idx[order], geom_idx[order]
+    bounds = np.searchsorted(tile_idx, np.arange(len(extents) + 1))
+    #
+    blocks = []
+    for i, (r0, r1, c0, c1) in enumerate(extents):
+        hits = geom_idx[bounds[i] : bounds[i + 1]]
+        if not hits.size:
+            blocks.append(da.zeros((r1 - r0, c1 - c0), dtype=dtype))
+            continue
+        task = dask.delayed(_fill_by_pixel_center)(
+            geometries[hits], labels[hits], (r0, r1, c0, c1), dtype
+        )
+        blocks.append(da.from_delayed(task, shape=(r1 - r0, c1 - c0), dtype=dtype))
+    #
+    n_cols = len(col_edges) - 1
+    return da.block([blocks[i : i + n_cols] for i in range(0, len(blocks), n_cols)])
 
 
 def label_matrix_from_geometries(
@@ -250,12 +247,18 @@ def label_matrix_from_geometries(
     dtype: type[np.generic] = np.int32,
     copy: bool = True,
 ) -> DataArray:
-    """Convert a GeoDataFrame of geometries to a label matrix.
+    """Rasterize geometries to a labels spatial image.
 
-    Converts the geometries to polygons if they are points, applies an optional
-    transformation, and rasterizes the geometries to a label matrix of the
-    given size and dtype. The label values are taken from the specified column
-    or generated as a sequence if no column is specified.
+    Pixel edges lie on integers, and a pixel takes a geometry's label when its center, at
+    index plus one half on each axis, lies inside the geometry; a center exactly on the
+    boundary is outside. Holes stay background, and where geometries overlap the later row
+    wins. The grid starts at the origin, and geometry outside ``shape`` is clipped. The
+    output carries the transformations of ``gdf``, so it sits beside the shapes it came from
+    in a :class:`~spatialdata.SpatialData` object. When ``coordinate_system`` is given, the
+    raster is already in that system and carries an identity transformation to it instead.
+
+    The image is computed lazily in fixed-size square tiles, one dask chunk per tile, with
+    smaller tiles along the bottom and right edges. Each tile is an independent task.
 
     Args:
         gdf: The GeoDataFrame containing the geometries to convert.
@@ -273,9 +276,13 @@ def label_matrix_from_geometries(
         copy: Whether to copy the input GeoDataFrame or modify in place.
 
     Returns:
-        An xarray DataArray containing the label matrix with dimensions (y, x)
-        and coordinates corresponding to pixel indices.
+        A dask-backed labels spatial image with dimensions ``(y, x)``.
     """
+    transformations = (
+        _get_transformations(gdf)
+        if coordinate_system is None
+        else {coordinate_system: Identity()}
+    )
     if copy:
         gdf = gdf.copy()
     #
@@ -288,200 +295,144 @@ def label_matrix_from_geometries(
 
     shape = shape if shape is not None else _infer_size_from_gdf(gdf)
     labels = _label_values(gdf, label_col=label_col, dtype=dtype)
-    out = _render_shapes_to_mask(gdf, labels, dtype, shape, gdf.total_bounds)
-    coords = {"y": np.arange(shape[0]), "x": np.arange(shape[1])}
+    out = _tiled_fill(gdf.geometry.to_numpy(), labels, shape, dtype)
     #
-    return DataArray(out, dims=("y", "x"), coords=coords, name="image")
+    return Labels2DModel.parse(out, dims=("y", "x"), transformations=transformations)
 
 
-def mask_to_geom(input_mask: np.ndarray) -> gpd.GeoDataFrame:
-    """Convert an image mask (0s, and 1s) to a geopandas dataframe."""
-    #
-    polygons = imantics.Mask(input_mask).polygons()
-    #
-    points = []
-    for poly_set in polygons.points:
-        if np.shape(poly_set)[0] > SpatialCONST.MIN_POINTS_IN_POLYGON:
-            #
-            poly = {"type": "Polygon", "coordinates": [poly_set.tolist()]}
-            #
-            points.append(shapely.geometry.shape(poly))
-    #
-    geo = shapely.unary_union(shapely.buffer(points, 0))
-    #
-    return gpd.GeoDataFrame(index=[0], geometry=[geo])
+def _chunk_footprints(
+    chunk: np.ndarray, y0: int, x0: int, background: int
+) -> dict[int, tuple[int, shapely.Geometry]]:
+    """Map every label in one raster chunk to its pixel count and exact footprint piece.
 
-
-def _iter_chunks(
-    labels: da.Array, batch_size: int = 8
-) -> Generator[tuple[np.ndarray, int, int]]:
-    """Yield each computed chunk with its ``(y0, x0)`` pixel offset in the whole raster.
-
-    Chunks are computed ``batch_size`` at a time in one dask call, in row-major order.
+    Footprints are in whole-raster pixel-edge space: pixel ``(row, col)`` spans
+    ``x0 + col`` to ``x0 + col + 1`` and ``y0 + row`` to ``y0 + row + 1``. The boundary
+    between two horizontally or vertically adjacent pixels of different values is one unit
+    edge, owned by each non-background side. Unit edges meet only at lattice points, so each
+    label's edges are noded linework that GEOS polygonizes into faces. A face lies wholly
+    inside or outside its label, so one pixel per face decides whether it is kept; this
+    also drops an enclosed hole whose ring touches the shell, which build-area's even-odd
+    nesting would fill. Kept faces share no edge, so a label with several is a valid
+    multipolygon whose parts touch only at corners.
     """
-    labels = da.asarray(labels.data if isinstance(labels, DataArray) else labels)
+    chunk = np.asarray(chunk)
+    values, codes, counts = np.unique(chunk, return_inverse=True, return_counts=True)
+    keep = values != background
+    values, counts = values[keep], counts[keep]
     #
-    if batch_size < 1:
-        raise ChunkBatchSizeError(batch_size)
-    #
-    blocks = labels.to_delayed()
-    ys = np.cumsum((0, *labels.chunks[0]))
-    xs = np.cumsum((0, *labels.chunks[1]))
-    tiles = ((blocks[i, j], int(ys[i]), int(xs[j])) for i, j in np.ndindex(blocks.shape))
-    #
-    while batch := list(islice(tiles, batch_size)):
-        arrays = dask.compute(*(tile[0] for tile in batch))
-        for array, (_, y0, x0) in zip(arrays, batch, strict=True):
-            yield array, y0, x0
-
-
-def _chunk_bounds(
-    chunk: np.ndarray, background: int = 0
-) -> dict[int, tuple[int, int, int, int, int]]:
-    """Map each non-background label in a chunk to ``(count, y0, x0, y1, x1)``.
-
-    The box is in chunk-local pixel indices with exclusive maxima.
-    """
-    ys, xs = np.nonzero(chunk != background)
-    if not ys.size:
+    if not values.size:
         return {}
     #
-    labels, inverse, counts = np.unique(chunk[ys, xs], return_inverse=True, return_counts=True)
+    # codes index the kept labels; background and padding take -1, which no label holds
+    codes = np.where(keep, np.cumsum(keep) - 1, -1)[codes.reshape(chunk.shape)]
     #
-    n = len(labels)
-    ymin = np.full(n, chunk.shape[0], dtype=np.int64)
-    xmin = np.full(n, chunk.shape[1], dtype=np.int64)
-    ymax = np.zeros(n, dtype=np.int64)
-    xmax = np.zeros(n, dtype=np.int64)
+    # vertical edges sit between horizontal neighbours: x is the edge column, y the row
+    padded = np.pad(codes, ((0, 0), (1, 1)), constant_values=-1)
+    rows, cols = np.nonzero(padded[:, 1:] != padded[:, :-1])
+    vertical = np.stack([cols, rows, cols, rows + 1], axis=-1).reshape(-1, 2, 2)
+    vertical_owners = (padded[rows, cols], padded[rows, cols + 1])
     #
-    np.minimum.at(ymin, inverse, ys)
-    np.minimum.at(xmin, inverse, xs)
-    np.maximum.at(ymax, inverse, ys + 1)
-    np.maximum.at(xmax, inverse, xs + 1)
+    # horizontal edges sit between vertical neighbours: y is the edge row, x the column
+    padded = np.pad(codes, ((1, 1), (0, 0)), constant_values=-1)
+    rows, cols = np.nonzero(padded[1:] != padded[:-1])
+    horizontal = np.stack([cols, rows, cols + 1, rows], axis=-1).reshape(-1, 2, 2)
+    horizontal_owners = (padded[rows, cols], padded[rows + 1, cols])
+    #
+    # every edge once per side; background sides own nothing
+    edges = np.concatenate([vertical, vertical, horizontal, horizontal]) + np.array([x0, y0])
+    owners = np.concatenate([*vertical_owners, *horizontal_owners])
+    owned = owners >= 0
+    edges, owners = edges[owned], owners[owned]
+    #
+    order = np.argsort(owners, kind="stable")
+    lines = shapely.multilinestrings(shapely.linestrings(edges[order]), indices=owners[order])
+    #
+    faces, index = shapely.get_parts(shapely.polygonize(lines[:, None]), return_index=True)
+    x, y = shapely.get_coordinates(shapely.point_on_surface(faces)).T
+    rows, cols = np.floor(y).astype(int) - y0, np.floor(x).astype(int) - x0
+    inside = codes[rows, cols] == index
+    faces, index = faces[inside], index[inside]
+    #
+    pieces = shapely.multipolygons(faces, indices=index)
+    single = np.flatnonzero(np.bincount(index, minlength=values.size) == 1)
+    pieces[single] = faces[np.searchsorted(index, single)]
     #
     return {
-        int(lab): (int(count), int(y0), int(x0), int(y1), int(x1))
-        for lab, count, y0, x0, y1, x1 in zip(
-            labels, counts, ymin, xmin, ymax, xmax, strict=True
-        )
+        int(lab): (int(count), piece)
+        for lab, count, piece in zip(values, counts, pieces, strict=True)
     }
 
 
-def label_bounds(
-    labels: DataArray | da.Array, background: int = 0, batch_size: int = 8
-) -> dict[int, tuple[int, int, int, int, int]]:
-    """Compute the pixel count and bounding box of every label in a raster.
-
-    The raster is visited one batch of chunks at a time, so a labels element larger than
-    memory is measured without being loaded whole.
-
-    Args:
-        labels: A 2-D integer raster, as a labels element or a dask array.
-        background: The label value that is not a region and is left out.
-        batch_size: The number of chunks computed together in one dask call.
-
-    Raises:
-        ChunkBatchSizeError: If ``batch_size`` is less than one.
-
-    Returns:
-        A mapping from label to ``(count, y0, x0, y1, x1)``: the number of pixels holding
-        the label and its bounding box in pixel indices, with exclusive maxima.
-    """
-    bounds = {}
-    for chunk, y0, x0 in _iter_chunks(labels, batch_size):
-        for lab, (count, r0, c0, r1, c1) in _chunk_bounds(chunk, background).items():
-            bounds[lab] = (
-                (
-                    bounds[lab][0] + count,
-                    min(bounds[lab][1], r0 + y0),
-                    min(bounds[lab][2], c0 + x0),
-                    max(bounds[lab][3], r1 + y0),
-                    max(bounds[lab][4], c1 + x0),
-                )
-                if lab in bounds
-                else (count, r0 + y0, c0 + x0, r1 + y0, c1 + x0)
-            )
-    #
-    return bounds
-
-
-def _mask_to_geometry(
-    mask: np.ndarray, xoff: float = 0, yoff: float = 0
-) -> shapely.Geometry | None:
-    """Union the pixel footprints of a boolean mask, or ``None`` when it has no foreground.
-
-    Each horizontal run of foreground pixels becomes one rectangle. Pixel ``(row, col)`` is
-    centered at ``(xoff + col, yoff + row)`` and extends half a pixel to either side.
-    """
-    changes = np.diff(
-        np.pad(np.asarray(mask, dtype=bool), ((0, 0), (1, 1))).astype(np.int8), axis=1
-    )
-    rows, starts = np.nonzero(changes == 1)
-    #
-    if not rows.size:
-        return None
-    #
-    _, stops = np.nonzero(changes == -1)
-    #
-    return shapely.union_all(
-        shapely.box(
-            xoff + starts - 0.5, yoff + rows - 0.5, xoff + stops - 0.5, yoff + rows + 0.5
-        )
-    )
-
-
-def labels_to_gdf(
-    labels: DataArray | da.Array | np.ndarray,
+def mask_to_geom(
+    labels: DataArray,
     *,
     background: int = 0,
     min_pixels: int = 1,
-    min_area: float = 0.0,
     crs: str | None = None,
     batch_size: int = 8,
 ) -> gpd.GeoDataFrame:
-    """Convert a labels raster into one exact pixel-footprint geometry per label.
+    """Convert a labels element into one exact pixel-footprint geometry per label.
 
-    Geometries are built in pixel index space: pixel ``(row, col)`` is centered at
-    ``(x=col, y=row)`` and spans half a pixel to either side, so the area of a geometry
-    equals its pixel count. The raster's own coordinates and transforms are not read. The
-    raster is visited one batch of chunks at a time, so a labels element larger than
-    memory converts without being loaded whole.
+    Each geometry covers exactly the pixels holding its label, in the raster's own pixel
+    coordinates: a pixel spans half a spacing to either side of its center, so for a labels
+    element parsed by the SpatialData labels model pixel edges fall on integers and centers
+    at index plus one half. Each chunk converts as its own dask task on the active
+    scheduler's workers, and the results of ``batch_size`` chunks are gathered per dask call,
+    so a labels element larger than memory converts without being loaded whole.
 
     Args:
-        labels: A 2-D integer raster, as a labels element, a dask array, or a numpy array.
+        labels: A 2-D labels element, backed by a dask or a numpy array.
         background: The label value that is not a region and gets no geometry.
         min_pixels: The smallest pixel count a label must reach to be kept.
-        min_area: The smallest footprint area a label must reach to be kept; one pixel
-            has unit area.
         crs: The coordinate reference system to set on the returned frame.
-        batch_size: The number of chunks computed together in one dask call.
+        batch_size: The number of chunks converted together in one dask call.
 
     Raises:
-        ChunkBatchSizeError: If ``batch_size`` is less than one.
+        :class:`~.ChunkBatchSizeError`: If ``batch_size`` is less than one.
 
     Returns:
-        A frame with a ``label`` column and a ``geometry`` column holding a polygon, or a
-        multipolygon for a label whose pixels touch only at corners.
+        A frame with a ``label`` column and a ``geometry`` column, sorted by label. Each
+        geometry is a polygon with interiors for holes, or a multipolygon for a label whose
+        pixels touch only at corners. A raster holding only the background gives an empty
+        frame with both columns.
 
     Example:
         >>> import numpy as np
-        >>> from sidus.tools.spatial import labels_to_gdf
-        >>> gdf = labels_to_gdf(np.array([[0, 1, 1], [0, 0, 2]]))
-        >>> gdf["label"].tolist(), gdf.geometry.area.tolist()
-        ([1, 2], [2.0, 1.0])
+        >>> from spatialdata.models import Labels2DModel
+        >>> from sidus.tools.spatial import mask_to_geom
+        >>> labels = Labels2DModel.parse(np.array([[0, 2, 2], [0, 0, 1]]))
+        >>> gdf = mask_to_geom(labels)
+        >>> gdf["label"].tolist()
+        [1, 2]
+        >>> gdf.geometry.bounds.to_numpy().tolist()
+        [[2.0, 1.0, 3.0, 2.0], [1.0, 0.0, 3.0, 1.0]]
     """
     counts = defaultdict(int)
     pieces = defaultdict(list)
     #
-    for chunk, y0, x0 in _iter_chunks(labels, batch_size):
-        for lab, (count, r0, c0, r1, c1) in _chunk_bounds(chunk, background).items():
+    for footprints in _map_chunks(
+        labels, _chunk_footprints, background, batch_size=batch_size
+    ):
+        for lab, (count, piece) in footprints.items():
             counts[lab] += count
-            mask = chunk[r0:r1, c0:c1] == lab
-            pieces[lab].append(_mask_to_geometry(mask, xoff=x0 + c0, yoff=y0 + r0))
+            pieces[lab].append(piece)
     #
-    rows = [
-        {"label": lab, "geometry": shapely.union_all(parts)}
-        for lab, parts in pieces.items()
-        if counts[lab] >= max(min_pixels, min_area)
+    # only labels crossing chunk edges have several pieces to dissolve
+    kept = sorted(lab for lab, count in counts.items() if count >= min_pixels)
+    geometries = [
+        shapely.union_all(pieces[lab]) if len(pieces[lab]) > 1 else pieces[lab][0]
+        for lab in kept
     ]
-    return gpd.GeoDataFrame(rows, columns=["label", "geometry"], geometry="geometry", crs=crs)
+    #
+    # pixel edges to the raster's coordinates; origin and spacing are in (y, x) order
+    props = ImageProperties.from_spatial_image(labels)
+    (sy, sx), (oy, ox) = props.spacing, props.origin
+    geometries = shapely.transform(
+        geometries, lambda xy: xy * (sx, sy) + (ox - sx / 2, oy - sy / 2)
+    )
+    #
+    return gpd.GeoDataFrame(
+        {"label": np.array(kept, dtype=labels.dtype), "geometry": geometries},
+        geometry="geometry",
+        crs=crs,
+    )

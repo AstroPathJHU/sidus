@@ -190,7 +190,7 @@ class ClusterSpatialSpaGCN:
             anno,
             coordinate_system=sample_context.context.coordinate_system,
             shape=image.shape[-2:],
-        )
+        ).to_numpy()
         #
         gdf = apply_transforms_to_geodataframe(
             anno,

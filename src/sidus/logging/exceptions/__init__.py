@@ -21,7 +21,9 @@ from sidus.logging.exceptions._misc import (
     ColumnInputError,
     CoordinateSystemError,
     ImageDimensionalityError,
+    LabelDtypeRangeError,
     MalformedDocstringSubstitutionError,
+    RasterShapeUndefinedError,
 )
 from sidus.logging.exceptions._paths import (
     InvalidAstroPathSampleIDError,
@@ -75,6 +77,7 @@ __all__ = [
     "InvalidInputPathError",
     "InvalidTableNameConsistencyError",
     "JoinResolutionError",
+    "LabelDtypeRangeError",
     "MalformedDocstringSubstitutionError",
     "MergeKeyTypeError",
     "MissingHighResImageError",
@@ -85,6 +88,7 @@ __all__ = [
     "QueryMaskShapeError",
     "QueryPlanTypeError",
     "RNAAnalysisInputError",
+    "RasterShapeUndefinedError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",
