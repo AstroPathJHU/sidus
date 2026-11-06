@@ -50,7 +50,7 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.spatial import _geom_to_point, _is_point
+from sidus.tools.spatial import _is_point, _polygons_to_points
 from sidus.utils._math import estimate_2d_grid_size
 from sidus.utils._spatial import (
     BBox,
@@ -247,7 +247,11 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
 
     def resolve_data_values(self) -> dd.DataFrame | GeoDataFrame:
         """Apply coordinate transformation to data values for datashader."""
-        data = _geom_to_point(self.data) if isinstance(self.data, GeoDataFrame) else self.data
+        data = (
+            _polygons_to_points(self.data)
+            if isinstance(self.data, GeoDataFrame)
+            else self.data
+        )
         #
         if self.style.resolved_column:
             attrs = data.attrs

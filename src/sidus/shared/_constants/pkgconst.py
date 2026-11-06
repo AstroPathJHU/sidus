@@ -8,7 +8,7 @@ from spatialdata.transformations.transformations import Identity
 from sidus.shared._constants.dataconst import DCONST
 
 
-@dataclass
+@dataclass(frozen=True)
 class SIDUSCONST:
     """constants for the SpatialData sidus system alignment."""
 
@@ -101,7 +101,7 @@ class SIDUSCONST:
     """Used when a sampleid is not provided in an element."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class MODALITYCONST:
     """A list of accepted data modalities."""
 
@@ -124,6 +124,7 @@ class MODALITYCONST:
     )
 
 
+@dataclass(frozen=True)
 class SpatialImageCONST:
     """Constants for spatial image package."""
 
@@ -132,7 +133,7 @@ class SpatialImageCONST:
     IMAGE_KEY: ClassVar[str] = "image"
 
 
-@dataclass
+@dataclass(frozen=True)
 class AnnDataCONST:
     """constants for working with AnnData elements."""
 
@@ -154,7 +155,7 @@ class AnnDataCONST:
     AWKWARD_ARRAY_ID_SEP: ClassVar[str] = ":"
 
 
-@dataclass
+@dataclass(frozen=True)
 class SpatialDataCONST:
     """constants for variables the SpatialData package uses to label things."""
 
@@ -170,3 +171,12 @@ class SpatialDataCONST:
     SHAPES: ClassVar[str] = "shapes"
     POINTS: ClassVar[str] = "points"
     TABLES: ClassVar[str] = "tables"
+
+
+@dataclass(frozen=True)
+class GeoPandasCONST:
+    """constants for variables the GeoPandas package uses to label things."""
+
+    GEOMETRY: ClassVar[str] = "geometry"
+    RADIUS: ClassVar[str] = "radius"
+    LABEL: ClassVar[str] = "label"

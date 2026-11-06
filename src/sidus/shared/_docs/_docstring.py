@@ -29,6 +29,8 @@ NON_WRITABLE_TYPES = (
 SIDUS_BASE_CLASSES = [
     "sidus.io._utils.PathUtils",
     "sidus.tools.apply_transforms.ApplyTransforms",
+    "sidus.tools.spatial.RasterizeGeometries",
+    "sidus.tools.spatial.VectorizeLabels",
     "sidus.tools.handlers._tables.TablesAnalyzer",
     "sidus.plotting._hvplots.hv_base.HVSDataPlotBase",
 ]

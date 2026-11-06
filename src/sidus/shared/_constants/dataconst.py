@@ -189,7 +189,7 @@ class DEFCONST:
     """Default size for small images, in pixels."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class MIFDEFCONST:
     """Default constants for multiplex immunofluorescence data."""
 
@@ -248,7 +248,7 @@ class MIFDEFCONST:
     )
 
 
-@dataclass
+@dataclass(frozen=True)
 class MIFCONST:
     """Constants for multiplex immunofluorescence data."""
 
@@ -258,14 +258,14 @@ class MIFCONST:
     AF: ClassVar[str] = "AF"
 
 
-@dataclass
+@dataclass(frozen=True)
 class RNADCONST:
     """constants used throughout the package for rna data methods."""
 
     GENE_SET_COUNTS: ClassVar[str] = "gene_set_counts"
 
 
-@dataclass
+@dataclass(frozen=True)
 class GENESETCONST:
     """Gene sets to use.
 
