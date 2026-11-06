@@ -159,6 +159,167 @@ def _points_to_polygons(
     return gdf
 
 
+def _polygon_parts(geometries: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Expand geometries to their non-empty polygon parts and the index of each part's source.
+
+    Multipart geometries and collections, nested to any depth, contribute their polygon
+    parts; points, lines, and empty geometries contribute nothing.
+    """
+    parts, index = geometries, np.arange(len(geometries))
+    while (shapely.get_type_id(parts) >= shapely.GeometryType.MULTIPOINT).any():
+        parts, part_index = shapely.get_parts(parts, return_index=True)
+        index = index[part_index]
+    #
+    keep = (shapely.get_type_id(parts) == shapely.GeometryType.POLYGON) & ~shapely.is_empty(
+        parts
+    )
+    return parts[keep], index[keep]
+
+
+def _expand_ranges(first: np.ndarray, counts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Expand integer ranges to their values and the index of the range each value came from.
+
+    Range ``i`` holds the ``counts[i]`` consecutive integers starting at ``first[i]``.
+    """
+    owner = np.repeat(np.arange(len(counts)), counts)
+    return owner, first[owner] + np.arange(owner.size) - np.repeat(
+        np.cumsum(counts) - counts, counts
+    )
+
+
+def _ring_edges(polygons: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return every ring edge of ``polygons`` with the edge that follows it around its ring.
+
+    Returns the start and end coordinates of each edge, the index of its polygon, and the
+    index of its successor, whose start is the edge's end.
+    """
+    rings, ring_polygon = shapely.get_rings(polygons, return_index=True)
+    coords, coord_ring = shapely.get_coordinates(rings, return_index=True)
+    #
+    # consecutive coordinates of one ring form an edge; a ring's last edge closes onto its first
+    #
+    same_ring = coord_ring[1:] == coord_ring[:-1]
+    edge_ring = coord_ring[:-1][same_ring]
+    successor = np.arange(1, edge_ring.size + 1)
+    successor[np.diff(edge_ring, append=-1) != 0] = np.flatnonzero(
+        np.diff(edge_ring, prepend=-1) != 0
+    )
+    return coords[:-1][same_ring], coords[1:][same_ring], ring_polygon[edge_ring], successor
+
+
+def _tied_rows(
+    start: np.ndarray,
+    end: np.ndarray,
+    edge_polygon: np.ndarray,
+    successor: np.ndarray,
+    extent: tuple[int, int, int, int],
+) -> np.ndarray:
+    """Find the tile rows whose center line meets a polygon's boundary without crossing it.
+
+    That happens along a horizontal edge on the center line, or at a vertex on it that is
+    the upper end of both of its edges. Returns the sorted keys ``polygon * height + row``,
+    with ``row`` tile-local. Edges with integer coordinates never produce one.
+    """
+    y = end[:, 1]
+    row = y - 0.5
+    tied = ((row == np.floor(row)) & (row >= extent[0]) & (row < extent[1])) & (
+        (start[:, 1] == y) | ((start[:, 1] < y) & (end[successor, 1] < y))
+    )
+    return np.unique(
+        edge_polygon[tied] * (extent[1] - extent[0]) + row[tied].astype(np.intp) - extent[0]
+    )
+
+
+def _crossing_spans(
+    start: np.ndarray,
+    end: np.ndarray,
+    edge_polygon: np.ndarray,
+    extent: tuple[int, int, int, int],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Pair each polygon's crossings of every tile row's center line into inside spans.
+
+    An edge crosses the rows whose centers lie in ``[lower y, upper y)``. Returns each
+    non-empty span's key ``polygon * height + row`` and its first and stop columns, in grid
+    columns, covering the centers strictly between two consecutive crossings.
+    """
+    lower_y = np.minimum(start[:, 1], end[:, 1])
+    upper_y = np.maximum(start[:, 1], end[:, 1])
+    first_row = np.maximum(np.ceil(lower_y - 0.5), extent[0]).astype(np.intp)
+    n_rows = np.minimum(np.ceil(upper_y - 0.5), extent[1]).astype(np.intp) - first_row
+    crossed = n_rows > 0
+    #
+    # measure from the lower endpoint and divide last, so a crossing that lands on a vertex
+    # or on a center of half-integer geometry is exact
+    #
+    (x0, y0), (x1, y1) = start[crossed].T, end[crossed].T
+    lower_x, lower_y = np.where(y0 < y1, x0, x1), lower_y[crossed]
+    run, rise = x1 - x0, y1 - y0
+    edge, rows = _expand_ranges(first_row[crossed], n_rows[crossed])
+    xs = lower_x[edge] + (rows + 0.5 - lower_y[edge]) * run[edge] / rise[edge]
+    key = edge_polygon[crossed][edge] * (extent[1] - extent[0]) + rows - extent[0]
+    #
+    # every closed ring crosses a row an even number of times, so sorted crossings pair up
+    #
+    order = np.lexsort((xs, key))
+    xs, key = xs[order], key[order]
+    col_start = np.maximum(np.floor(xs[0::2] - 0.5) + 1, extent[2]).astype(np.intp)
+    col_stop = np.minimum(np.ceil(xs[1::2] - 0.5), extent[3]).astype(np.intp)
+    keep = col_start < col_stop
+    return key[0::2][keep], col_start[keep], col_stop[keep]
+
+
+def _contained_spans(
+    polygons: np.ndarray, keys: np.ndarray, extent: tuple[int, int, int, int]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return a one-pixel span for every center a keyed polygon contains in its keyed row.
+
+    ``keys`` are ``polygon * height + row`` with ``row`` tile-local; the spans carry the
+    same keys and grid columns. :func:`shapely.contains_xy` decides each center within the
+    polygon's bounds.
+    """
+    height = extent[1] - extent[0]
+    polygon, row = keys // height, keys % height
+    xmin, _, xmax, _ = shapely.bounds(polygons[polygon]).T
+    first_col = np.maximum(np.floor(xmin - 0.5) + 1, extent[2]).astype(np.intp)
+    n_cols = np.maximum(np.minimum(np.ceil(xmax - 0.5), extent[3]) - first_col, 0)
+    owner, cols = _expand_ranges(first_col, n_cols.astype(np.intp))
+    inside = shapely.contains_xy(
+        polygons[polygon[owner]], cols + 0.5, row[owner] + extent[0] + 0.5
+    )
+    return keys[owner][inside], cols[inside], cols[inside] + 1
+
+
+def _scanline_spans(
+    geometries: np.ndarray, extent: tuple[int, int, int, int]
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Find the tile-local column spans each geometry covers in each tile row.
+
+    Returns the geometry index, row, first column, and stop column of every non-empty span,
+    in tile-local indices. Each polygon part of a geometry contributes spans covering exactly
+    the pixels whose centers lie inside it, so holes and boundary centers stay outside and
+    the parts of one geometry may overlap. Rows where a part's boundary runs along or turns
+    back on the center line are decided by :func:`shapely.contains_xy` at each center.
+    """
+    polygons, polygon_geometry = _polygon_parts(geometries)
+    start, end, edge_polygon, successor = _ring_edges(polygons)
+    tied = _tied_rows(start, end, edge_polygon, successor, extent)
+    key, col_start, col_stop = _crossing_spans(start, end, edge_polygon, extent)
+    if tied.size:
+        untied = ~np.isin(key, tied)
+        tied_key, tied_start, tied_stop = _contained_spans(polygons, tied, extent)
+        key = np.r_[key[untied], tied_key]
+        col_start = np.r_[col_start[untied], tied_start]
+        col_stop = np.r_[col_stop[untied], tied_stop]
+    #
+    height = extent[1] - extent[0]
+    return (
+        polygon_geometry[key // height],
+        key % height,
+        col_start - extent[2],
+        col_stop - extent[2],
+    )
+
+
 def _fill_by_pixel_center(
     geometries: np.ndarray,
     labels: np.ndarray,
@@ -168,31 +329,42 @@ def _fill_by_pixel_center(
     """Fill each geometry's label into the tile pixels whose centers it contains, in row order.
 
     ``extent`` is the tile as ``(row_start, row_stop, col_start, col_stop)`` in grid
-    indices. Pixel ``(row, col)`` has its center at ``(col + 0.5, row + 0.5)``. Only the
-    pixels whose centers fall within both a geometry's bounds and the tile are tested, and a
-    later geometry overwrites an earlier one where they overlap.
+    indices. Pixel ``(row, col)`` has its center at ``(col + 0.5, row + 0.5)``. Each geometry
+    fills, tile row by tile row, the runs of pixels whose centers lie inside it, and a later
+    geometry overwrites an earlier one where they overlap.
     """
-    out = np.zeros((extent[1] - extent[0], extent[3] - extent[2]), dtype=dtype)
+    width = extent[3] - extent[2]
+    out = np.zeros((extent[1] - extent[0], width), dtype=dtype)
+    geom, rows, col_start, col_stop = _scanline_spans(geometries, extent)
+    if not geom.size:
+        return out
     #
-    for geom, lab in zip(geometries, labels, strict=True):
-        minx, miny, maxx, maxy = geom.bounds
-        xs = (
-            max(int(np.ceil(minx - 0.5)), extent[2]),
-            min(int(np.floor(maxx - 0.5)) + 1, extent[3]),
+    # order spans by row and start column; a span overlaps an earlier one in its row when
+    # it starts before the furthest stop so far, and rows never compare across one another
+    #
+    starts = rows * width + col_start
+    order = np.argsort(starts)
+    geom, rows, col_start, col_stop = (a[order] for a in (geom, rows, col_start, col_stop))
+    furthest = np.maximum.accumulate(rows * width + col_stop)
+    overlaps = np.r_[False, starts[order][1:] < furthest[:-1]]
+    bounds = np.flatnonzero(np.r_[True, rows[1:] != rows[:-1], True])
+    #
+    # a row holds few spans, so its columns are expanded inline; calling _expand_ranges per
+    # row costs about half the fill of a large region in call overhead
+    #
+    for lo, hi in pairwise(bounds):
+        lengths = col_stop[lo:hi] - col_start[lo:hi]
+        cols = np.arange(lengths.sum()) + np.repeat(
+            col_start[lo:hi] - (np.cumsum(lengths) - lengths), lengths
         )
-        ys = (
-            max(int(np.ceil(miny - 0.5)), extent[0]),
-            min(int(np.floor(maxy - 0.5)) + 1, extent[1]),
-        )
-        if xs[0] >= xs[1] or ys[0] >= ys[1]:
+        if not overlaps[lo:hi].any():
+            out[rows[lo], cols] = np.repeat(labels[geom[lo:hi]], lengths)
             continue
-        #
-        window = out[
-            ys[0] - extent[0] : ys[1] - extent[0], xs[0] - extent[2] : xs[1] - extent[2]
-        ]
-        xs1 = np.arange(xs[0], xs[1]) + 0.5
-        ys1 = np.arange(ys[0], ys[1]) + 0.5
-        window[shapely.contains_xy(geom, xs1[None, :], ys1[:, None])] = lab
+        # where spans overlap the later geometry wins; ufunc.at keeps the maximum per pixel
+        winner = np.full(width, -1, dtype=np.intp)
+        np.maximum.at(winner, cols, np.repeat(geom[lo:hi], lengths))
+        filled = winner >= 0
+        out[rows[lo], filled] = labels[winner[filled]]
     #
     return out
 
@@ -252,10 +424,12 @@ def label_matrix_from_geometries(
     Pixel edges lie on integers, and a pixel takes a geometry's label when its center, at
     index plus one half on each axis, lies inside the geometry; a center exactly on the
     boundary is outside. Holes stay background, and where geometries overlap the later row
-    wins. The grid starts at the origin, and geometry outside ``shape`` is clipped. The
-    output carries the transformations of ``gdf``, so it sits beside the shapes it came from
-    in a :class:`~spatialdata.SpatialData` object. When ``coordinate_system`` is given, the
-    raster is already in that system and carries an identity transformation to it instead.
+    wins. Only polygon parts fill, so multipart geometries and collections fill through their
+    polygons, and lines and unbuffered points fill nothing. The grid starts at the origin, and
+    geometry outside ``shape`` is clipped. The output carries the transformations of ``gdf``,
+    so it sits beside the shapes it came from in a :class:`~spatialdata.SpatialData` object.
+    When ``coordinate_system`` is given, the raster is already in that system and carries an
+    identity transformation to it instead.
 
     The image is computed lazily in fixed-size square tiles, one dask chunk per tile, with
     smaller tiles along the bottom and right edges. Each tile is an independent task.

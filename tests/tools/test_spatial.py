@@ -155,6 +155,106 @@ class TestLabelMatrixFromGeometries:
 
         np.testing.assert_array_equal(out.values, expected)
 
+    def test_half_integer_box_fills_only_centers_strictly_inside(self):
+        """Centers on all four edges of a half-integer box stay background; four pixels fill."""
+        gdf = gpd.GeoDataFrame(geometry=[shapely.box(10.5, 10.5, 13.5, 13.5)])
+        expected = np.zeros((15, 15), dtype=np.int32)
+        expected[11:13, 11:13] = 1
+
+        out = label_matrix_from_geometries(gdf, shape=(15, 15))
+
+        np.testing.assert_array_equal(out.values, expected)
+
+    def test_diamond_vertices_on_pixel_centers_stay_background(self):
+        """Turning and pass-through vertices on centers stay background on both axes."""
+        diamond = shapely.Polygon([(2.5, 0.5), (4.5, 2.5), (2.5, 4.5), (0.5, 2.5)])
+        expected = np.zeros((5, 5), dtype=np.int32)
+        expected[1:4, 2] = expected[2, 1:4] = 1
+
+        out = label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[diamond]), shape=(5, 5))
+
+        np.testing.assert_array_equal(out.values, expected)
+
+    def test_reflex_vertex_on_a_pixel_center_stays_background(self):
+        """The tip of a notch rising into the polygon lies on a center, which stays background."""
+        notched = shapely.Polygon([(0, 0), (2, 0), (2.5, 2.5), (3, 0), (5, 0), (5, 4), (0, 4)])
+        expected = np.array(
+            [[1, 1, 0, 1, 1], [1, 1, 0, 1, 1], [1, 1, 0, 1, 1], [1, 1, 1, 1, 1]],
+            dtype=np.int32,
+        )
+
+        out = label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[notched]), shape=(4, 5))
+
+        np.testing.assert_array_equal(out.values, expected)
+
+    def test_only_polygon_parts_fill(self):
+        """Lines and a point through pixel centers fill nothing; a collection fills its polygon."""
+        gdf = gpd.GeoDataFrame(
+            geometry=[
+                shapely.LineString([(0.5, 0.5), (4.5, 4.5)]),
+                shapely.LineString([(0.5, 3.5), (4.5, 3.5)]),
+                shapely.Point(2.5, 2.5),
+                shapely.GeometryCollection(
+                    [shapely.box(1, 1, 3, 3), shapely.LineString([(0.5, 4.5), (4.5, 4.5)])]
+                ),
+            ]
+        )
+        expected = np.zeros((5, 5), dtype=np.int32)
+        expected[1:3, 1:3] = 4
+
+        out = label_matrix_from_geometries(gdf, shape=(5, 5))
+
+        np.testing.assert_array_equal(out.values, expected)
+
+    @pytest.mark.parametrize("nested", [False, True], ids=["multipolygon", "in-collection"])
+    def test_multipolygon_fills_both_parts(self, nested):
+        """Both parts fill, whether the multipolygon stands alone or sits inside a collection."""
+        geom = shapely.MultiPolygon([shapely.box(0, 0, 2, 1), shapely.box(3, 2, 4, 4)])
+        if nested:
+            geom = shapely.GeometryCollection([geom])
+        expected = np.zeros((4, 5), dtype=np.int32)
+        expected[0, :2] = expected[2:4, 3] = 1
+
+        out = label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[geom]), shape=(4, 5))
+
+        np.testing.assert_array_equal(out.values, expected)
+
+    @pytest.mark.parametrize(
+        ("second", "expected"),
+        [
+            (
+                shapely.box(2, 2, 5, 5),
+                [
+                    [0, 0, 0, 0, 0, 0, 0],
+                    [0, 1, 1, 1, 0, 0, 0],
+                    [0, 1, 1, 1, 1, 0, 0],
+                    [0, 1, 1, 1, 1, 0, 0],
+                    [0, 0, 1, 1, 1, 0, 0],
+                    [0, 0, 0, 0, 0, 0, 0],
+                ],
+            ),
+            (
+                shapely.Polygon([(2, 2), (5, 2), (5, 3.5), (6, 3.5), (6, 5), (2, 5)]),
+                [
+                    [0, 0, 0, 0, 0, 0, 0],
+                    [0, 1, 1, 1, 0, 0, 0],
+                    [0, 1, 1, 1, 1, 0, 0],
+                    [0, 1, 1, 1, 1, 0, 0],
+                    [0, 0, 1, 1, 1, 1, 0],
+                    [0, 0, 0, 0, 0, 0, 0],
+                ],
+            ),
+        ],
+        ids=["boxes", "horizontal-edge-through-overlap"],
+    )
+    def test_collection_of_overlapping_polygons_fills_their_union(self, second, expected):
+        """Where a collection's polygons overlap, every pixel fills, on a center-line edge too."""
+        geom = shapely.GeometryCollection([shapely.box(1, 1, 4, 4), second])
+
+        out = label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[geom]), shape=(6, 7))
+
+        np.testing.assert_array_equal(out.values, np.array(expected, dtype=np.int32))
+
     def test_later_row_wins_where_geometries_overlap(self):
         """Overlapping pixels take the label of the later row."""
         gdf = gpd.GeoDataFrame(
@@ -164,6 +264,56 @@ class TestLabelMatrixFromGeometries:
         out = label_matrix_from_geometries(gdf, label_col="cell", shape=(1, 3))
 
         np.testing.assert_array_equal(out.values, [[7, 9, 9]])
+
+    def test_later_row_wins_across_three_overlapping_rows(self):
+        """Each pixel of a raster row covered by several rows takes the label of the latest."""
+        gdf = gpd.GeoDataFrame(
+            {"cell": [7, 8, 9]},
+            geometry=[
+                shapely.box(2, 0, 6, 1),
+                shapely.box(0, 0, 4, 1),
+                shapely.box(3, 0, 5, 1),
+            ],
+        )
+
+        out = label_matrix_from_geometries(gdf, label_col="cell", shape=(1, 7))
+
+        np.testing.assert_array_equal(out.values, [[8, 8, 8, 9, 9, 7, 0]])
+
+    def test_later_row_wins_along_a_horizontal_edge_through_centers(self):
+        """In the raster row on a horizontal edge, edge centers stay free and the later row wins."""
+        notched = shapely.Polygon([(0, 1.5), (3, 1.5), (3, 0), (6, 0), (6, 3), (0, 3)])
+        gdf = gpd.GeoDataFrame(
+            {"cell": [5, 7, 9]},
+            geometry=[shapely.box(0, 1, 2, 2), notched, shapely.box(2, 1, 5, 2)],
+        )
+        expected = np.array(
+            [[0, 0, 0, 7, 7, 7], [5, 5, 9, 9, 9, 7], [7, 7, 7, 7, 7, 7]], dtype=np.int32
+        )
+
+        out = label_matrix_from_geometries(gdf, label_col="cell", shape=(3, 6))
+
+        np.testing.assert_array_equal(out.values, expected)
+
+    def test_rows_that_do_not_overlap_fill_as_they_do_alone(self):
+        """A frame of touching, non-overlapping rows fills each row's pixels as it does alone."""
+        gdf = gpd.GeoDataFrame(
+            {"cell": [3, 5, 6, 8]},
+            geometry=[
+                shapely.Polygon([(0, 0), (4, 0), (0, 4)]),
+                shapely.Polygon([(4, 0), (4, 4), (0, 4)]),
+                shapely.box(4, 0, 8, 4).difference(shapely.box(5, 1, 7, 3)),
+                shapely.Polygon([(6, 1.2), (6.8, 2), (6, 2.8), (5.2, 2)]),
+            ],
+        )
+        expected = sum(
+            label_matrix_from_geometries(gdf.iloc[[i]], label_col="cell", shape=(5, 9)).values
+            for i in range(len(gdf))
+        )
+
+        out = label_matrix_from_geometries(gdf, label_col="cell", shape=(5, 9))
+
+        np.testing.assert_array_equal(out.values, expected)
 
     def test_geometry_outside_shape_is_clipped(self):
         """Geometry past every grid edge fills only the pixels inside the requested shape."""
@@ -269,21 +419,3 @@ class TestLabelMatrixFromGeometries:
         out = label_matrix_from_geometries(gdf, label_col="cell", shape=(8, 8))
 
         np.testing.assert_array_equal(out.values, expected)
-
-    def test_point_tests_cover_only_bounding_box_pixels_in_reached_tiles(
-        self, monkeypatch, mocker
-    ):
-        """A box in two of four tiles tests its two pixels per tile; empty tiles test none.
-
-        Pins the work bound of ticket 05: only bounding-box pixels in reached tiles are tested.
-        """
-        monkeypatch.setattr(SpatialCONST, "LABEL_TILE_SIZE", 4)
-        spy = mocker.spy(shapely, "contains_xy")
-        gdf = gpd.GeoDataFrame(geometry=[shapely.box(2, 2, 6, 3)])
-        expected = np.zeros((8, 8), dtype=np.int32)
-        expected[2, 2:6] = 1
-
-        out = label_matrix_from_geometries(gdf, shape=(8, 8))
-
-        np.testing.assert_array_equal(out.values, expected)
-        assert [call.args[1].size for call in spy.call_args_list] == [2, 2]
