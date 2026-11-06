@@ -18,88 +18,54 @@ from sidus.tools.spatial import label_matrix_from_geometries, mask_to_geom
 class TestMaskToGeom:
     """A labels element becomes one exact pixel-footprint geometry per label in its frame."""
 
-    @pytest.mark.parametrize("in_memory", [False, True], ids=["dask", "in-memory"])
-    def test_footprints_are_exact_whichever_way_raster_is_held(self, labels, in_memory):
-        """Every chunking and the in-memory raster give the same sorted, integer-edged frame."""
-        out = mask_to_geom(labels.compute() if in_memory else labels)
+    def test_footprints_are_exact_when_chunked_or_in_memory(self, labels):
+        """Labels split across chunks stay whole in geometry and pixel count, as in memory."""
+        out = mask_to_geom(labels)
+        in_memory = mask_to_geom(labels.compute())
         geometry = out.set_index("label").geometry
 
-        assert out["label"].tolist() == [1, 2, 3, 4]
+        assert out["label"].tolist() == in_memory["label"].tolist() == [1, 2, 3, 4]
+        assert out.geometry.geom_equals(in_memory.geometry).all()
+        assert shapely.is_valid(out.geometry).all()
         assert (out.geom_type == "Polygon").all()
-        assert len(geometry[1].interiors) == 1
-        assert geometry[1].area == 8.0
         assert geometry[1].equals(shapely.box(0, 1, 3, 4).difference(shapely.box(1, 2, 2, 3)))
         assert geometry[2].equals(shapely.box(3, 3, 5, 5))
+        assert not geometry[2].interiors
         assert geometry[3].equals(shapely.box(2, 5, 3, 6))
         assert geometry[4].equals(shapely.box(7, 5, 8, 6))
-
-    def test_label_is_multipart_when_pixels_touch_only_at_corners(self):
-        """Diagonal pixels share a vertex, never an edge, so they stay separate parts."""
-        out = mask_to_geom(Labels2DModel.parse(np.array([[1, 0, 2], [0, 1, 2]])))
-        geometry = out.set_index("label").geometry
-
-        assert geometry[1].geom_type == "MultiPolygon"
-        assert len(geometry[1].geoms) == 2
-        assert geometry[2].equals(shapely.box(2, 0, 3, 2))
+        assert mask_to_geom(labels, min_pixels=2)["label"].tolist() == [1, 2]
 
     @pytest.mark.parametrize("chunks", [(3, 7), (2, 2)], ids=["one-chunk", "ragged-chunks"])
-    def test_footprints_are_valid_when_holes_touch_the_shell_at_corners(self, chunks):
-        """A hole open at one corner stays a hole and a hole closed by corners splits parts."""
-        raster = np.array(
-            [[1, 1, 1, 0, 2, 2, 0], [1, 0, 1, 0, 2, 0, 2], [1, 1, 0, 0, 0, 2, 2]]
-        )
+    def test_footprints_are_valid_when_holes_touch_shell_at_corners(self, chunks):
+        """A hole open at one corner stays a hole; pixels meeting at corners split parts."""
+        rows = ["1110220", "1010202", "1100022"]
+        raster = np.array([list(map(int, row)) for row in rows])
+        ring = shapely.box(0, 0, 3, 3).difference(shapely.box(1, 1, 2, 2))
+        boxes = [(4, 0, 6, 1), (4, 1, 5, 2), (6, 1, 7, 3), (5, 2, 6, 3)]
+
         out = mask_to_geom(Labels2DModel.parse(da.from_array(raster, chunks=chunks)))
         geometry = out.set_index("label").geometry
 
         assert shapely.is_valid(out.geometry).all()
         assert geometry[1].geom_type == "Polygon"
-        assert geometry[1].equals(
-            shapely.box(0, 0, 3, 3)
-            .difference(shapely.box(1, 1, 2, 2))
-            .difference(shapely.box(2, 2, 3, 3))
-        )
+        assert geometry[1].equals(ring.difference(shapely.box(2, 2, 3, 3)))
         assert geometry[2].geom_type == "MultiPolygon"
-        assert len(geometry[2].geoms) == 2
-        assert geometry[2].area == 6.0
-        assert geometry[2].equals(
-            shapely.union_all(
-                [
-                    shapely.box(4, 0, 6, 1),
-                    shapely.box(4, 1, 5, 2),
-                    shapely.box(6, 1, 7, 3),
-                    shapely.box(5, 2, 6, 3),
-                ]
-            )
-        )
-
-    def test_label_crossing_chunk_edges_is_one_valid_polygon_without_seam(self, labels):
-        """Pieces from every chunk dissolve into one valid polygon with only its outer edge."""
-        out = mask_to_geom(labels)
-        square = out.set_index("label").geometry[2]
-
-        assert shapely.is_valid(out.geometry).all()
-        assert square.geom_type == "Polygon"
-        assert not square.interiors
-        assert square.boundary.length == 8.0
+        assert geometry[2].equals(shapely.union_all([shapely.box(*b) for b in boxes]))
 
     @pytest.mark.parametrize("labels", [(2, 3)], ids=["ragged-chunks"], indirect=True)
     @pytest.mark.parametrize(
-        ("batch_size", "n_computes"), [(1, 9), (2, 5), (4, 3), (9, 1), (20, 1)]
+        ("batch_size", "calls"),
+        [(1, 9), (2, 5), (20, 1)],
+        ids=["one-chunk-per-batch", "partial-last-batch", "all-chunks"],
     )
-    def test_chunk_results_are_gathered_batch_size_at_a_time(
-        self, labels, mocker, batch_size, n_computes
-    ):
-        """Nine chunks take one dask call per batch."""
+    def test_one_dask_call_per_batch_when_batched(self, labels, mocker, batch_size, calls):
+        """Nine chunks take one dask call per batch, the last batch partial or whole."""
         spy = mocker.spy(dask, "compute")
 
         out = mask_to_geom(labels, batch_size=batch_size)
 
         assert out["label"].tolist() == [1, 2, 3, 4]
-        assert spy.call_count == n_computes
-
-    def test_small_labels_are_dropped_when_below_min_pixels(self, labels):
-        """Labels holding fewer pixels than ``min_pixels`` are left out."""
-        assert mask_to_geom(labels, min_pixels=2)["label"].tolist() == [1, 2]
+        assert spy.call_count == calls
 
     def test_zero_is_a_label_when_background_is_non_zero(self):
         """The chosen background gets no geometry and zero converts like any other label."""
@@ -108,8 +74,8 @@ class TestMaskToGeom:
         assert out["label"].tolist() == [0]
         assert out.geometry.iloc[0].equals(shapely.box(1, 0, 2, 1))
 
-    def test_background_outside_raster_dtype_leaves_every_pixel_a_label(self):
-        """A background no ``uint16`` pixel can hold excludes nothing and the boxes stay exact."""
+    def test_every_pixel_is_a_label_when_background_is_outside_dtype(self):
+        """A background no ``uint16`` pixel can hold excludes nothing; the boxes stay exact."""
         raster = np.array([[0, 65535], [0, 0]], dtype=np.uint16)
 
         out = mask_to_geom(Labels2DModel.parse(raster), background=-1)
@@ -119,8 +85,8 @@ class TestMaskToGeom:
         assert geometry[0].equals(shapely.box(0, 0, 2, 2).difference(shapely.box(1, 0, 2, 1)))
         assert geometry[65535].equals(shapely.box(1, 0, 2, 1))
 
-    def test_returns_an_empty_frame_when_raster_is_all_background(self):
-        """A background-only raster gives an empty frame that still carries its columns and crs."""
+    def test_empty_frame_keeps_columns_when_raster_is_all_background(self):
+        """A background-only raster gives an empty frame that keeps its columns and crs."""
         labels = Labels2DModel.parse(da.zeros((4, 4), dtype=np.int32, chunks=2))
 
         out = mask_to_geom(labels, crs="EPSG:3857")
@@ -134,8 +100,8 @@ class TestMaskToGeom:
 class TestLabelMatrixFromGeometries:
     """A pixel takes a geometry's label exactly when its center lies inside the geometry."""
 
-    def test_integer_edged_box_fills_exactly_its_pixels(self):
-        """A three-by-three footprint fills nine pixels, and the inferred shape ends at its edge."""
+    def test_box_fills_exactly_its_pixels_when_edges_are_integer(self):
+        """A three-by-three box fills nine pixels; the inferred shape ends at its edge."""
         gdf = gpd.GeoDataFrame(geometry=[shapely.box(1, 1, 4, 4)])
         expected = np.zeros((5, 5), dtype=np.int32)
         expected[1:4, 1:4] = 1
@@ -145,7 +111,7 @@ class TestLabelMatrixFromGeometries:
         np.testing.assert_array_equal(out.values, expected)
         assert label_matrix_from_geometries(gdf).shape == (4, 4)
 
-    def test_hole_pixels_stay_background(self):
+    def test_hole_stays_background_when_center_lies_in_it(self):
         """The pixel whose center lies in the hole keeps the background value."""
         ring = shapely.box(0, 0, 3, 3).difference(shapely.box(1, 1, 2, 2))
         expected = np.ones((3, 3), dtype=np.int32)
@@ -155,8 +121,8 @@ class TestLabelMatrixFromGeometries:
 
         np.testing.assert_array_equal(out.values, expected)
 
-    def test_half_integer_box_fills_only_centers_strictly_inside(self):
-        """Centers on all four edges of a half-integer box stay background; four pixels fill."""
+    def test_only_strictly_inside_centers_fill_when_edges_are_half_integer(self):
+        """Centers on the edges of a half-integer box stay background; four pixels fill."""
         gdf = gpd.GeoDataFrame(geometry=[shapely.box(10.5, 10.5, 13.5, 13.5)])
         expected = np.zeros((15, 15), dtype=np.int32)
         expected[11:13, 11:13] = 1
@@ -165,31 +131,32 @@ class TestLabelMatrixFromGeometries:
 
         np.testing.assert_array_equal(out.values, expected)
 
-    def test_diamond_vertices_on_pixel_centers_stay_background(self):
-        """Turning and pass-through vertices on centers stay background on both axes."""
-        diamond = shapely.Polygon([(2.5, 0.5), (4.5, 2.5), (2.5, 4.5), (0.5, 2.5)])
-        expected = np.zeros((5, 5), dtype=np.int32)
-        expected[1:4, 2] = expected[2, 1:4] = 1
+    @pytest.mark.parametrize(
+        ("shell", "grid"),
+        [
+            (
+                [(2.5, 0.5), (4.5, 2.5), (2.5, 4.5), (0.5, 2.5)],
+                "00000 00100 01110 00100 00000",
+            ),
+            (
+                [(0, 0), (2, 0), (2.5, 2.5), (3, 0), (5, 0), (5, 4), (0, 4)],
+                "11011 11011 11011 11111",
+            ),
+        ],
+        ids=["diamond-turning-and-pass-through", "reflex-notch-tip"],
+    )
+    def test_vertex_stays_background_when_it_lies_on_a_center(self, shell, grid):
+        """Turning, pass-through, and reflex vertices on a pixel center leave it background."""
+        expected = np.array([list(map(int, row)) for row in grid.split()])
+        gdf = gpd.GeoDataFrame(geometry=[shapely.Polygon(shell)])
 
-        out = label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[diamond]), shape=(5, 5))
+        out = label_matrix_from_geometries(gdf, shape=expected.shape)
 
         np.testing.assert_array_equal(out.values, expected)
 
-    def test_reflex_vertex_on_a_pixel_center_stays_background(self):
-        """The tip of a notch rising into the polygon lies on a center, which stays background."""
-        notched = shapely.Polygon([(0, 0), (2, 0), (2.5, 2.5), (3, 0), (5, 0), (5, 4), (0, 4)])
-        expected = np.array(
-            [[1, 1, 0, 1, 1], [1, 1, 0, 1, 1], [1, 1, 0, 1, 1], [1, 1, 1, 1, 1]],
-            dtype=np.int32,
-        )
-
-        out = label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[notched]), shape=(4, 5))
-
-        np.testing.assert_array_equal(out.values, expected)
-
-    def test_fill_matches_geos_at_every_center_when_vertices_lie_on_centers(self, monkeypatch):
+    def test_fill_matches_geos_when_vertices_lie_on_centers(self, mocker):
         """Random half-integer polygons fill exactly the centers GEOS puts inside a part."""
-        monkeypatch.setattr(SpatialCONST, "LABEL_TILE_SIZE", 6)
+        mocker.patch.object(SpatialCONST, "LABEL_TILE_SIZE", 6)
         rng = np.random.default_rng(0)
         yy, xx = np.mgrid[0:14, 0:14]
         hole = shapely.box(5.5, 5.5, 6.5, 6.5)
@@ -219,16 +186,15 @@ class TestLabelMatrixFromGeometries:
 
             np.testing.assert_array_equal(out.values, expected)
 
-    def test_only_polygon_parts_fill(self):
-        """Lines and a point through pixel centers fill nothing; a collection fills its polygon."""
+    def test_only_polygon_parts_fill_when_geometries_are_mixed(self):
+        """Lines and a point through centers fill nothing; a collection fills its polygon."""
+        line = shapely.LineString([(0.5, 4.5), (4.5, 4.5)])
         gdf = gpd.GeoDataFrame(
             geometry=[
                 shapely.LineString([(0.5, 0.5), (4.5, 4.5)]),
                 shapely.LineString([(0.5, 3.5), (4.5, 3.5)]),
                 shapely.Point(2.5, 2.5),
-                shapely.GeometryCollection(
-                    [shapely.box(1, 1, 3, 3), shapely.LineString([(0.5, 4.5), (4.5, 4.5)])]
-                ),
+                shapely.GeometryCollection([shapely.box(1, 1, 3, 3), line]),
             ]
         )
         expected = np.zeros((5, 5), dtype=np.int32)
@@ -239,8 +205,8 @@ class TestLabelMatrixFromGeometries:
         np.testing.assert_array_equal(out.values, expected)
 
     @pytest.mark.parametrize("nested", [False, True], ids=["multipolygon", "in-collection"])
-    def test_multipolygon_fills_both_parts(self, nested):
-        """Both parts fill, whether the multipolygon stands alone or sits inside a collection."""
+    def test_both_parts_fill_when_multipolygon_is_nested_or_not(self, nested):
+        """Both parts fill, whether the multipolygon stands alone or sits in a collection."""
         geom = shapely.MultiPolygon([shapely.box(0, 0, 2, 1), shapely.box(3, 2, 4, 4)])
         if nested:
             geom = shapely.GeometryCollection([geom])
@@ -252,106 +218,63 @@ class TestLabelMatrixFromGeometries:
         np.testing.assert_array_equal(out.values, expected)
 
     @pytest.mark.parametrize(
-        ("second", "expected"),
+        ("second", "row_4"),
         [
-            (
-                shapely.box(2, 2, 5, 5),
-                [
-                    [0, 0, 0, 0, 0, 0, 0],
-                    [0, 1, 1, 1, 0, 0, 0],
-                    [0, 1, 1, 1, 1, 0, 0],
-                    [0, 1, 1, 1, 1, 0, 0],
-                    [0, 0, 1, 1, 1, 0, 0],
-                    [0, 0, 0, 0, 0, 0, 0],
-                ],
-            ),
-            (
-                shapely.Polygon([(2, 2), (5, 2), (5, 3.5), (6, 3.5), (6, 5), (2, 5)]),
-                [
-                    [0, 0, 0, 0, 0, 0, 0],
-                    [0, 1, 1, 1, 0, 0, 0],
-                    [0, 1, 1, 1, 1, 0, 0],
-                    [0, 1, 1, 1, 1, 0, 0],
-                    [0, 0, 1, 1, 1, 1, 0],
-                    [0, 0, 0, 0, 0, 0, 0],
-                ],
-            ),
+            ([(2, 2), (5, 2), (5, 5), (2, 5)], "0011100"),
+            ([(2, 2), (5, 2), (5, 3.5), (6, 3.5), (6, 5), (2, 5)], "0011110"),
         ],
         ids=["boxes", "horizontal-edge-through-overlap"],
     )
-    def test_collection_of_overlapping_polygons_fills_their_union(self, second, expected):
-        """Where a collection's polygons overlap, every pixel fills, on a center-line edge too."""
-        geom = shapely.GeometryCollection([shapely.box(1, 1, 4, 4), second])
+    def test_collection_fills_union_when_its_polygons_overlap(self, second, row_4):
+        """Overlapping polygons of one collection fill their union, center-line edge too."""
+        grid = f"0000000 0111000 0111100 0111100 {row_4} 0000000"
+        expected = np.array([list(map(int, row)) for row in grid.split()])
+        geom = shapely.GeometryCollection([shapely.box(1, 1, 4, 4), shapely.Polygon(second)])
 
         out = label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[geom]), shape=(6, 7))
 
-        np.testing.assert_array_equal(out.values, np.array(expected, dtype=np.int32))
+        np.testing.assert_array_equal(out.values, expected)
 
-    def test_later_row_wins_where_geometries_overlap(self):
-        """Overlapping pixels take the label of the later row."""
-        gdf = gpd.GeoDataFrame(
-            {"cell": [7, 9]}, geometry=[shapely.box(0, 0, 2, 1), shapely.box(1, 0, 3, 1)]
-        )
-
-        out = label_matrix_from_geometries(gdf, label_col="cell", shape=(1, 3))
-
-        np.testing.assert_array_equal(out.values, [[7, 9, 9]])
-
-    def test_later_row_wins_across_three_overlapping_rows(self):
+    def test_later_row_wins_when_several_rows_overlap(self):
         """Each pixel of a raster row covered by several rows takes the label of the latest."""
-        gdf = gpd.GeoDataFrame(
-            {"cell": [7, 8, 9]},
-            geometry=[
-                shapely.box(2, 0, 6, 1),
-                shapely.box(0, 0, 4, 1),
-                shapely.box(3, 0, 5, 1),
-            ],
-        )
+        boxes = [(2, 0, 6, 1), (0, 0, 4, 1), (3, 0, 5, 1)]
+        gdf = gpd.GeoDataFrame({"cell": [7, 8, 9]}, geometry=[shapely.box(*b) for b in boxes])
 
         out = label_matrix_from_geometries(gdf, label_col="cell", shape=(1, 7))
 
         np.testing.assert_array_equal(out.values, [[8, 8, 8, 9, 9, 7, 0]])
 
-    def test_later_row_wins_along_a_horizontal_edge_through_centers(self):
-        """In the raster row on a horizontal edge, edge centers stay free and the later row wins."""
+    def test_later_row_wins_when_edge_runs_through_centers(self):
+        """Centers on a horizontal edge stay free, and the later row wins beside them."""
         notched = shapely.Polygon([(0, 1.5), (3, 1.5), (3, 0), (6, 0), (6, 3), (0, 3)])
-        gdf = gpd.GeoDataFrame(
-            {"cell": [5, 7, 9]},
-            geometry=[shapely.box(0, 1, 2, 2), notched, shapely.box(2, 1, 5, 2)],
-        )
-        expected = np.array(
-            [[0, 0, 0, 7, 7, 7], [5, 5, 9, 9, 9, 7], [7, 7, 7, 7, 7, 7]], dtype=np.int32
-        )
+        geometry = [shapely.box(0, 1, 2, 2), notched, shapely.box(2, 1, 5, 2)]
+        gdf = gpd.GeoDataFrame({"cell": [5, 7, 9]}, geometry=geometry)
+        expected = [[0, 0, 0, 7, 7, 7], [5, 5, 9, 9, 9, 7], [7, 7, 7, 7, 7, 7]]
 
         out = label_matrix_from_geometries(gdf, label_col="cell", shape=(3, 6))
 
         np.testing.assert_array_equal(out.values, expected)
 
-    def test_rows_that_do_not_overlap_fill_as_they_do_alone(self):
-        """A frame of touching, non-overlapping rows fills each row's pixels as it does alone."""
-        gdf = gpd.GeoDataFrame(
-            {"cell": [3, 5, 6, 8]},
-            geometry=[
-                shapely.Polygon([(0, 0), (4, 0), (0, 4)]),
-                shapely.Polygon([(4, 0), (4, 4), (0, 4)]),
-                shapely.box(4, 0, 8, 4).difference(shapely.box(5, 1, 7, 3)),
-                shapely.Polygon([(6, 1.2), (6.8, 2), (6, 2.8), (5.2, 2)]),
-            ],
-        )
-        expected = sum(
-            label_matrix_from_geometries(gdf.iloc[[i]], label_col="cell", shape=(5, 9)).values
-            for i in range(len(gdf))
-        )
+    def test_touching_rows_fill_as_alone_when_none_overlap(self):
+        """Touching, non-overlapping rows leave a shared edge's centers to neither row."""
+        geometry = [
+            shapely.Polygon([(0, 0), (4, 0), (0, 4)]),
+            shapely.Polygon([(4, 0), (4, 4), (0, 4)]),
+            shapely.box(4, 0, 8, 4).difference(shapely.box(5, 1, 7, 3)),
+            shapely.Polygon([(6, 1.2), (6.8, 2), (6, 2.8), (5.2, 2)]),
+        ]
+        gdf = gpd.GeoDataFrame({"cell": [3, 5, 6, 8]}, geometry=geometry)
+        grid = "333066660 330560060 305560060 055566660 000000000"
+        expected = np.array([list(map(int, row)) for row in grid.split()])
 
         out = label_matrix_from_geometries(gdf, label_col="cell", shape=(5, 9))
 
         np.testing.assert_array_equal(out.values, expected)
 
-    def test_geometry_outside_shape_is_clipped(self):
+    def test_fill_is_clipped_when_geometry_leaves_shape(self):
         """Geometry past every grid edge fills only the pixels inside the requested shape."""
-        gdf = gpd.GeoDataFrame(
-            geometry=[shapely.box(-2, -2, 2, 10), shapely.box(20, 20, 21, 21)]
-        )
+        boxes = [(-2, -2, 2, 10), (20, 20, 21, 21)]
+        gdf = gpd.GeoDataFrame(geometry=[shapely.box(*b) for b in boxes])
         expected = np.zeros((3, 4), dtype=np.int32)
         expected[:, :2] = 1
 
@@ -364,7 +287,7 @@ class TestLabelMatrixFromGeometries:
         [(1.2, 0.4), (None, 1.2)],
         ids=["buffer-size-over-radius", "radius-column"],
     )
-    def test_points_are_buffered_before_filling(self, buffer_size, radius):
+    def test_point_fills_its_buffer_when_size_or_radius_given(self, buffer_size, radius):
         """A point grows by ``buffer_size``, or by its ``radius`` column when none is given."""
         gdf = gpd.GeoDataFrame({"radius": [radius]}, geometry=[shapely.Point(2.5, 2.5)])
         expected = np.zeros((5, 5), dtype=np.int32)
@@ -374,80 +297,57 @@ class TestLabelMatrixFromGeometries:
 
         np.testing.assert_array_equal(out.values, expected)
 
-    def test_output_is_a_labels_image_carrying_the_frame_transformations(self):
-        """The output has pixel-center coordinates and the shapes element's transformations."""
+    def test_output_carries_frame_or_identity_when_coordinate_system_given(self):
+        """The labels image keeps the frame's transformations, or maps into a given system."""
         scale = Scale([2.0, 2.0], axes=("x", "y"))
-        shapes = ShapesModel.parse(
-            gpd.GeoDataFrame(geometry=[shapely.box(0, 0, 1, 1)]),
-            transformations={"global": scale},
-        )
+        gdf = gpd.GeoDataFrame(geometry=[shapely.box(0, 0, 1, 1)])
+        shapes = ShapesModel.parse(gdf, transformations={"global": scale})
+        expected = np.zeros((3, 3), dtype=np.int32)
+        expected[:2, :2] = 1
 
         out = label_matrix_from_geometries(shapes, shape=(2, 3), dtype=np.uint16)
+        mapped = label_matrix_from_geometries(shapes, coordinate_system="global", shape=(3, 3))
 
         Labels2DModel.validate(out)
         assert out.dtype == np.uint16
         np.testing.assert_array_equal(out.y, [0.5, 1.5])
         np.testing.assert_array_equal(out.x, [0.5, 1.5, 2.5])
         assert get_transformation(out, get_all=True) == {"global": scale}
+        np.testing.assert_array_equal(mapped.values, expected)
+        assert get_transformation(mapped, get_all=True) == {"global": Identity()}
 
-    def test_output_in_a_coordinate_system_carries_an_identity_to_it(self):
-        """Geometries mapped into ``global`` fill the scaled pixels; the output is an identity."""
-        shapes = ShapesModel.parse(
-            gpd.GeoDataFrame(geometry=[shapely.box(0, 0, 1, 1)]),
-            transformations={"global": Scale([2.0, 2.0], axes=("x", "y"))},
-        )
-        expected = np.zeros((3, 3), dtype=np.int32)
-        expected[:2, :2] = 1
-
-        out = label_matrix_from_geometries(shapes, coordinate_system="global", shape=(3, 3))
-
-        np.testing.assert_array_equal(out.values, expected)
-        assert get_transformation(out, get_all=True) == {"global": Identity()}
-
-    def test_rejects_labels_that_do_not_fit_dtype(self):
+    def test_raises_when_label_does_not_fit_dtype(self):
         """A label past the ``dtype`` range raises rather than wrapping."""
         gdf = gpd.GeoDataFrame({"cell": [300]}, geometry=[shapely.box(0, 0, 1, 1)])
 
         with pytest.raises(LabelDtypeRangeError, match="does not fit"):
             label_matrix_from_geometries(gdf, label_col="cell", dtype=np.uint8)
 
-    def test_rejects_an_empty_frame_without_shape(self):
+    def test_raises_when_frame_is_empty_without_shape(self):
         """An empty frame has no extent, so the output shape must be given."""
         with pytest.raises(RasterShapeUndefinedError, match="give `shape`"):
             label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[]))
 
-    def test_round_trip_through_mask_to_geom_returns_the_source_raster(self, labels):
-        """Vectorizing a labels element and rasterizing it at its shape gives it back exactly."""
-        out = label_matrix_from_geometries(
-            mask_to_geom(labels), label_col="label", shape=labels.shape
-        )
+    def test_source_raster_returns_when_round_tripped_through_mask_to_geom(self, labels):
+        """Vectorizing a labels element and rasterizing it at its shape gives it back."""
+        gdf = mask_to_geom(labels)
+
+        out = label_matrix_from_geometries(gdf, label_col="label", shape=labels.shape)
 
         np.testing.assert_array_equal(out.values, labels.values)
 
-    def test_geometry_spanning_tile_edges_fills_one_lazy_block_per_tile(self, monkeypatch):
-        """A box across tile edges fills its pixels, and nothing computes before ``.values``."""
-        monkeypatch.setattr(SpatialCONST, "LABEL_TILE_SIZE", 4)
-        gdf = gpd.GeoDataFrame(geometry=[shapely.box(1, 1, 7, 9)])
-        expected = np.zeros((10, 5), dtype=np.int32)
-        expected[1:9, 1:5] = 1
+    def test_later_row_wins_lazily_when_rows_span_tile_edges(self, mocker):
+        """Overlapping rows across ragged tiles resolve to the later row, without computing."""
+        mocker.patch.object(SpatialCONST, "LABEL_TILE_SIZE", 4)
+        boxes = [(0, 0, 6, 6), (2, 2, 8, 8)]
+        gdf = gpd.GeoDataFrame({"cell": [7, 9]}, geometry=[shapely.box(*b) for b in boxes])
+        expected = np.zeros((10, 9), dtype=np.int32)
+        expected[:6, :6] = 7
+        expected[2:8, 2:8] = 9
 
         with dask.config.set(scheduler=refuse_compute):
-            out = label_matrix_from_geometries(gdf, shape=(10, 5))
+            out = label_matrix_from_geometries(gdf, label_col="cell", shape=(10, 9))
 
         assert isinstance(out.data, da.Array)
-        assert out.data.chunks == ((4, 4, 2), (4, 1))
-        np.testing.assert_array_equal(out.values, expected)
-
-    def test_later_row_wins_on_both_sides_of_a_tile_edge(self, monkeypatch):
-        """Two overlapping rows spanning both tile edges resolve to the later row in every tile."""
-        monkeypatch.setattr(SpatialCONST, "LABEL_TILE_SIZE", 4)
-        gdf = gpd.GeoDataFrame(
-            {"cell": [7, 9]}, geometry=[shapely.box(0, 0, 6, 6), shapely.box(2, 2, 8, 8)]
-        )
-        expected = np.zeros((8, 8), dtype=np.int32)
-        expected[:6, :6] = 7
-        expected[2:, 2:] = 9
-
-        out = label_matrix_from_geometries(gdf, label_col="cell", shape=(8, 8))
-
+        assert out.data.chunks == ((4, 4, 2), (4, 4, 1))
         np.testing.assert_array_equal(out.values, expected)
