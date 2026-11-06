@@ -149,7 +149,7 @@ class _GeomUtils:
         return (
             self._gdf
             if self.is_point()
-            else self._wrap_return(self._gdf[GeoPandasCONST.GEOMETRY])
+            else self._wrap_return(self._gdf[GeoPandasCONST.GEOMETRY].centroid)
         )
 
     def points_to_polygons(self, buffer_size: float | None) -> gpd.GeoDataFrame:
@@ -258,10 +258,10 @@ class _ScanlineFill:
         #
         same_ring = coord_ring[1:] == coord_ring[:-1]
         edge_ring = coord_ring[:-1][same_ring]
+        ring_first = np.flatnonzero(np.r_[True, edge_ring[1:] != edge_ring[:-1]])
+        ring_last = np.r_[ring_first[1:], edge_ring.size] - 1
         successor = np.arange(1, edge_ring.size + 1)
-        successor[np.diff(edge_ring, append=-1) != 0] = np.flatnonzero(
-            np.diff(edge_ring, prepend=-1) != 0
-        )
+        successor[ring_last] = ring_first
         return (
             coords[:-1][same_ring],
             coords[1:][same_ring],
@@ -269,54 +269,74 @@ class _ScanlineFill:
             successor,
         )
 
-    def _tied_rows(self) -> np.ndarray:
-        """Find the tile rows whose center line meets a polygon's boundary without crossing it.
+    def _boundary_centers(self) -> tuple[np.ndarray, np.ndarray]:
+        """Find the centers where a boundary meets a row's center line without crossing it.
 
         That happens along a horizontal edge on the center line, or at a vertex on it that is
-        the upper end of both of its edges. Returns the sorted keys ``polygon * height + row``,
-        with ``row`` tile-local. Edges with integer coordinates never produce one.
+        the upper end of both of its edges. Returns the key ``polygon * height + row``, with
+        ``row`` tile-local, and the x coordinate of each such center, each twice: a zero-width
+        crossing pair that keeps the row's crossing count even and splits any span around the
+        center. Edges with integer coordinates never produce one.
         """
-        y = self._end[:, 1]
-        row = y - 0.5
-        tied = (
-            (row == np.floor(row)) & (row >= self._extent[0]) & (row < self._extent[1])
-        ) & (
-            (self._start[:, 1] == y)
-            | ((self._start[:, 1] < y) & (self._end[self._successor, 1] < y))
+        x, y = self._end.T
+        row, col = y - 0.5, x - 0.5
+        on_line = (row == np.floor(row)) & (row >= self._extent[0]) & (row < self._extent[1])
+        #
+        peak = (
+            on_line
+            & (self._start[:, 1] < y)
+            & (self._end[self._successor, 1] < y)
+            & (col == np.floor(col))
+            & (col >= self._extent[2])
+            & (col < self._extent[3])
         )
-        return np.unique(
-            self._edge_polygon[tied] * self._height
-            + row[tied].astype(np.intp)
-            - self._extent[0]
-        )
+        #
+        # a horizontal edge covers every center from one end to the other, inclusive
+        #
+        flat = on_line & (self._start[:, 1] == y)
+        a = np.maximum(np.ceil(np.minimum(self._start[:, 0], x) - 0.5), self._extent[2])
+        a = a[flat]
+        #
+        b = np.minimum(np.floor(np.maximum(self._start[:, 0], x) - 0.5), self._extent[3] - 1)
+        b = b[flat]
+        #
+        out = self._expand_ranges(a.astype(np.intp), np.maximum(b - a + 1, 0).astype(np.intp))
+        #
+        polygon = np.r_[self._edge_polygon[peak], self._edge_polygon[flat][out[0]]]
+        rows = np.r_[row[peak], row[flat][out[0]]].astype(np.intp) - self._extent[0]
+        xs = np.r_[x[peak], out[1] + 0.5]
+        return np.repeat(polygon * self._height + rows, 2), np.repeat(xs, 2)
 
     def _crossing_spans(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Pair each polygon's crossings of every tile row's center line into inside spans.
 
-        An edge crosses the rows whose centers lie in ``[lower y, upper y)``. Returns each
+        An edge crosses the rows whose centers lie in ``[lower y, upper y)``, so a vertex on a
+        center line counts once when the ring passes through it and twice when it is the lower
+        end of both edges; :meth:`_boundary_centers` supplies the other ties. Returns each
         non-empty span's key ``polygon * height + row`` and its first and stop columns, in grid
         columns, covering the centers strictly between two consecutive crossings.
         """
         lower_y = np.minimum(self._start[:, 1], self._end[:, 1])
         upper_y = np.maximum(self._start[:, 1], self._end[:, 1])
-        first_row = np.maximum(np.ceil(lower_y - 0.5), self._extent[0]).astype(np.intp)
-        n_rows = (
-            np.minimum(np.ceil(upper_y - 0.5), self._extent[1]).astype(np.intp) - first_row
-        )
+        row_one = np.maximum(np.ceil(lower_y - 0.5), self._extent[0]).astype(np.intp)
+        n_rows = np.minimum(np.ceil(upper_y - 0.5), self._extent[1]).astype(np.intp) - row_one
         crossed = n_rows > 0
         #
         # measure from the lower endpoint and divide last, so a crossing that lands on a vertex
         # or on a center of half-integer geometry is exact
         #
-        (x0, y0), (x1, y1) = self._start[crossed].T, self._end[crossed].T
-        lower_x, lower_y = np.where(y0 < y1, x0, x1), lower_y[crossed]
-        run, rise = x1 - x0, y1 - y0
-        edge, rows = self._expand_ranges(first_row[crossed], n_rows[crossed])
+        run, rise = (self._end[crossed] - self._start[crossed]).T
+        lower_x = np.where(rise > 0, self._start[crossed, 0], self._end[crossed, 0])
+        lower_y = lower_y[crossed]
+        edge, rows = self._expand_ranges(row_one[crossed], n_rows[crossed])
         xs = lower_x[edge] + (rows + 0.5 - lower_y[edge]) * run[edge] / rise[edge]
         key = self._edge_polygon[crossed][edge] * self._height + rows - self._extent[0]
         #
-        # every closed ring crosses a row an even number of times, so sorted crossings pair up
+        # every closed ring crosses a row an even number of times, and a boundary center adds
+        # a pair, so sorted crossings pair up and no span holds a center on the boundary
         #
+        pair_key, pair_xs = self._boundary_centers()
+        key, xs = np.r_[key, pair_key], np.r_[xs, pair_xs]
         order = np.lexsort((xs, key))
         xs, key = xs[order], key[order]
         col_start = np.maximum(np.floor(xs[0::2] - 0.5) + 1, self._extent[2]).astype(np.intp)
@@ -324,41 +344,13 @@ class _ScanlineFill:
         keep = col_start < col_stop
         return key[0::2][keep], col_start[keep], col_stop[keep]
 
-    def _contained_spans(self, keys: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Return a one-pixel span for every center a keyed polygon contains in its keyed row.
-
-        ``keys`` are ``polygon * height + row`` with ``row`` tile-local; the spans carry the
-        same keys and grid columns. :func:`shapely.contains_xy` decides each center within the
-        polygon's bounds.
-        """
-        polygon, row = keys // self._height, keys % self._height
-        xmin, _, xmax, _ = shapely.bounds(self._polygons[polygon]).T
-        #
-        first_col = np.maximum(np.floor(xmin - 0.5) + 1, self._extent[2]).astype(np.intp)
-        #
-        n_cols = np.maximum(np.minimum(np.ceil(xmax - 0.5), self._extent[3]) - first_col, 0)
-        owner, cols = self._expand_ranges(first_col, n_cols.astype(np.intp))
-        inside = shapely.contains_xy(
-            self._polygons[polygon[owner]], cols + 0.5, row[owner] + self._extent[0] + 0.5
-        )
-        return keys[owner][inside], cols[inside], cols[inside] + 1
-
     def _spans(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Find the tile-local column spans each geometry covers in each tile row.
 
         Returns the geometry index, row, first column, and stop column of every non-empty span,
-        in tile-local indices. Rows where a part's boundary runs along or turns back on the
-        center line are decided by :func:`shapely.contains_xy` at each center.
+        in tile-local indices.
         """
-        tied = self._tied_rows()
         key, col_start, col_stop = self._crossing_spans()
-        if tied.size:
-            untied = ~np.isin(key, tied)
-            tied_key, tied_start, tied_stop = self._contained_spans(tied)
-            key = np.r_[key[untied], tied_key]
-            col_start = np.r_[col_start[untied], tied_start]
-            col_stop = np.r_[col_stop[untied], tied_stop]
-        #
         return (
             self._polygon_geometry[key // self._height],
             key % self._height,
@@ -684,22 +676,17 @@ class VectorizeLabels:
         # vertical edges sit between horizontal neighbours: x is the edge column, y the row
         padded = np.pad(codes, ((0, 0), (1, 1)), constant_values=-1)
         rows, cols = np.nonzero(padded[:, 1:] != padded[:, :-1])
-        vertical = np.stack([cols, rows, cols, rows + 1], axis=-1).reshape(-1, 2, 2)
+        vert = np.stack([cols, rows, cols, rows + 1], axis=-1).reshape(-1, 2, 2)
         vertical_owners = (padded[rows, cols], padded[rows, cols + 1])
         #
         # horizontal edges sit between vertical neighbours: y is the edge row, x the column
         padded = np.pad(codes, ((1, 1), (0, 0)), constant_values=-1)
         rows, cols = np.nonzero(padded[1:] != padded[:-1])
-        horizontal = np.stack([cols, rows, cols + 1, rows], axis=-1).reshape(-1, 2, 2)
+        horiz = np.stack([cols, rows, cols + 1, rows], axis=-1).reshape(-1, 2, 2)
         horizontal_owners = (padded[rows, cols], padded[rows + 1, cols])
         #
         # every edge once per side; background sides own nothing
-        edges = np.concatenate([vertical, vertical, horizontal, horizontal]) + np.array(
-            [
-                x0,
-                y0,
-            ]
-        )
+        edges = np.concatenate([vert, vert, horiz, horiz]) + np.array([x0, y0])
         owners = np.concatenate([*vertical_owners, *horizontal_owners])
         owned = owners >= 0
         return edges[owned], owners[owned]

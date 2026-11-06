@@ -187,6 +187,38 @@ class TestLabelMatrixFromGeometries:
 
         np.testing.assert_array_equal(out.values, expected)
 
+    def test_fill_matches_geos_at_every_center_when_vertices_lie_on_centers(self, monkeypatch):
+        """Random half-integer polygons fill exactly the centers GEOS puts inside a part."""
+        monkeypatch.setattr(SpatialCONST, "LABEL_TILE_SIZE", 6)
+        rng = np.random.default_rng(0)
+        yy, xx = np.mgrid[0:14, 0:14]
+        hole = shapely.box(5.5, 5.5, 6.5, 6.5)
+        for _ in range(60):
+            geoms = []
+            for _ in range(3):
+                angles = np.sort(rng.uniform(0, 2 * np.pi, rng.integers(3, 12)))
+                unit = np.c_[np.cos(angles), np.sin(angles)]
+                rays = rng.uniform(1, 7, angles.size)[:, None] * unit
+                geom = shapely.Polygon(np.round(2 * (6 + rays)) / 2)
+                if not geom.is_valid:
+                    continue
+                if geom.contains(hole):
+                    geom = geom.difference(hole)
+                if rng.random() < 0.3:
+                    corner = np.round(2 * rng.uniform(1, 9, 2)) / 2
+                    box = shapely.box(*corner, *corner + 2)
+                    geom = shapely.GeometryCollection([geom, box])
+                geoms.append(geom)
+            expected = np.zeros((14, 14), dtype=np.int32)
+            for label, geom in enumerate(geoms, start=1):
+                for part in shapely.get_parts(shapely.get_parts(geom)):
+                    expected[shapely.contains_xy(part, xx + 0.5, yy + 0.5)] = label
+
+            gdf = gpd.GeoDataFrame(geometry=geoms)
+            out = label_matrix_from_geometries(gdf, shape=(14, 14))
+
+            np.testing.assert_array_equal(out.values, expected)
+
     def test_only_polygon_parts_fill(self):
         """Lines and a point through pixel centers fill nothing; a collection fills its polygon."""
         gdf = gpd.GeoDataFrame(
