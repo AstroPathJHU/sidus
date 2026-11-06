@@ -9,6 +9,7 @@ import geopandas as gpd
 import numpy as np
 import shapely
 from shapely.affinity import translate
+from spatialdata import SpatialData
 from spatialdata.models import Labels2DModel
 from spatialdata.transformations import Identity
 from spatialdata.transformations._utils import _get_transformations
@@ -23,7 +24,7 @@ from sidus.utils._images import ImageProperties, _map_chunks
 
 
 def join_geoms_on_category(
-    sdata: gpd.GeoDataFrame,
+    sdata: SpatialData,
     sampleid: str | None = None,
     element_id: str | None = None,
     column: str | None = None,
@@ -31,17 +32,19 @@ def join_geoms_on_category(
     *,
     filter_islands: bool = False,
 ) -> None:
-    """Joins multiple geometeries from a spatialdata object into one.
+    """Join the spots of a shapes element into one region per category.
+
+    Spots that share a ``column`` value and lie next to one another merge into a region,
+    and the regions are added to ``sdata`` as a new shapes element.
 
     Args:
-        sdata: the spatial data
-        sampleid: a sampleid for the plots (will try to look up element and
-            table_name)
-        element_id: The shape to start with
-        column: A column to group the join on from the table
-        label: A new label for the shape.
-        filter_islands: Whether to filter out small islands of geometry that
-            are less than 2 spots in size.
+        sdata: The :class:`~spatialdata.SpatialData` object to read the shapes from and
+            add the regions to.
+        sampleid: The sample whose shapes element and table are used.
+        element_id: The shapes element to join.
+        column: The table column whose categories define the regions.
+        label: The label of the new shapes element. Defaults to ``<sampleid>_regions``.
+        filter_islands: Whether to drop islands of spots smaller than two spots in area.
     """
     shape_data = ShapesHandler.from_inputs(
         sdata, sampleid=sampleid, shapes=element_id, column=column
@@ -60,7 +63,7 @@ def join_geoms_on_category(
         .reset_index()
     )
     #
-    # grow and shrink each group again by 4 spots to fill holes
+    # grow and shrink each group by one spot radius to fill holes
     #
     merged_gdf[GeoPandasCONST.GEOMETRY] = (
         merged_gdf.set_geometry(GeoPandasCONST.GEOMETRY).buffer(radius).buffer(-radius)
@@ -92,11 +95,7 @@ def join_geoms_on_category(
 def _translate_geoms(
     geom_data: gpd.GeoDataFrame, bb: tuple[float, float] | None = None, *, inplace: bool = True
 ) -> gpd.GeoDataFrame:
-    """Applies an affine transformation from the :class:`.ShapesHandler`.
-
-    The affine transformations should usually be applied after updating
-    the bounds.
-    """
+    """Shift the geometries by ``-bb``; ``bb=None`` leaves them unchanged."""
     if bb is not None:
         if not inplace:
             geom_data = geom_data.copy()
@@ -107,7 +106,11 @@ def _translate_geoms(
 
 
 class _GeomUtils:
-    """Utility functions for geometry operations."""
+    """Convert a frame's geometry column between points and polygons.
+
+    The result lands on a full copy when ``copy`` is set, on a shallow copy when
+    ``inplace`` is false, and on the input frame otherwise.
+    """
 
     def __init__(
         self, gdf: gpd.GeoDataFrame, *, inplace: bool = True, copy: bool = False
@@ -117,7 +120,7 @@ class _GeomUtils:
         self._copy = copy
 
     def is_point(self) -> bool:
-        """Checks if the geometry column is "Point" or not."""
+        """Return whether the first geometry is a point; an empty frame gives ``False``."""
         return (
             False
             if self._gdf.empty
@@ -137,7 +140,7 @@ class _GeomUtils:
         return self._gdf
 
     def _wrap_return(self, geometry: gpd.GeoSeries) -> gpd.GeoDataFrame:
-        """If ``copy`` the geometry lands on a copy of the input otherwise use ``inplace``."""
+        """Place ``geometry`` on a full copy when ``copy`` is set, else as ``inplace`` says."""
         return (
             self._gdf.copy().set_geometry(geometry)
             if self._copy
@@ -145,7 +148,7 @@ class _GeomUtils:
         )
 
     def polygons_to_points(self) -> gpd.GeoDataFrame:
-        """Converts the geometry column to points."""
+        """Replace polygons with their centroids; points are returned as they are."""
         return (
             self._gdf
             if self.is_point()
@@ -153,7 +156,10 @@ class _GeomUtils:
         )
 
     def points_to_polygons(self, buffer_size: float | None) -> gpd.GeoDataFrame:
-        """Buffer point geometries into polygons in place."""
+        """Buffer points into polygons by ``buffer_size``, or by the ``radius`` column if None.
+
+        Other geometries, and points with neither a size nor a column, are returned as they are.
+        """
         if not self.is_point():
             return self._gdf
         #
@@ -167,7 +173,7 @@ class _GeomUtils:
 
 
 def _is_point(geom_data: gpd.GeoDataFrame) -> bool:
-    """Checks if the geometry column is "Point" or not."""
+    """Return whether the first geometry is a point; an empty frame gives ``False``."""
     return _GeomUtils(geom_data).is_point()
 
 
@@ -184,11 +190,12 @@ def _polygons_to_points(
 
 def _points_to_polygons(
     gdf: gpd.GeoDataFrame, buffer_size: float | None, *, inplace: bool = False
-) -> None:
-    """Buffer point geometries into polygons in place.
+) -> gpd.GeoDataFrame:
+    """Buffer point geometries into polygons.
 
     Points grow by ``buffer_size``, or by their ``radius`` column when none is given;
-    other geometries and points with neither are left as they are.
+    other geometries and points with neither are left as they are. With ``inplace=False``
+    the polygons land on a returned shallow copy.
     """
     return _GeomUtils(gdf, inplace=inplace).points_to_polygons(buffer_size)
 
@@ -408,10 +415,9 @@ class RasterizeGeometries:
     boundary is outside. Holes stay background, and where geometries overlap the later row
     wins. Only polygon parts fill, so multipart geometries and collections fill through their
     polygons, and lines and unbuffered points fill nothing. The grid starts at the origin, and
-    geometry outside ``shape`` is clipped. The output carries the transformations of ``gdf``,
-    so it sits beside the shapes it came from in a :class:`~spatialdata.SpatialData` object.
-    When ``coordinate_system`` is given, the raster is already in that system and carries an
-    identity transformation to it instead.
+    geometry outside the output shape is clipped. The output carries the transformations of
+    ``gdf``, so it sits beside the shapes it came from in a
+    :class:`~spatialdata.SpatialData` object.
 
     The image is computed lazily in fixed-size square tiles, one dask chunk per tile, with
     smaller tiles along the bottom and right edges. Each tile is an independent task.
@@ -422,8 +428,10 @@ class RasterizeGeometries:
             apply to convert them to polygons. If None, it will look for a
             "radius" column in the GeoDataFrame to use as the buffer size. If
             the geometries are not points, this parameter is ignored.
-        coordinate_system: The coordinate system to use for the transformation.
-        inverse: Whether to apply the inverse of the transformation.
+        coordinate_system: The coordinate system to rasterize in. The geometries are
+            transformed into it, and the output carries an identity transformation to it.
+        inverse: Whether to apply the inverse of the transformation to
+            ``coordinate_system``. Used only when ``coordinate_system`` is given.
         label_col: The name of the column to use for label values. If None,
             labels will be generated as a sequence starting from 1.
         copy: Whether to copy the input GeoDataFrame or modify in place.
@@ -496,7 +504,10 @@ class RasterizeGeometries:
 
     @staticmethod
     def _tile_extents(shape: tuple[int, int]) -> tuple[list[tuple[int, int, int, int]], int]:
-        """Return the extents of square tiles covering the grid of ``shape`` in row-major order."""
+        """Return the extents of square tiles covering ``shape`` in row-major order.
+
+        Also returns the number of tiles in a tile row.
+        """
         r_edges = [*range(0, shape[0], SpatialCONST.LABEL_TILE_SIZE), shape[0]]
         c_edges = [*range(0, shape[1], SpatialCONST.LABEL_TILE_SIZE), shape[1]]
         return [
@@ -507,7 +518,11 @@ class RasterizeGeometries:
     def _pair_tiles(
         geometries: np.ndarray, extents: list[tuple[int, int, int, int]]
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Pair each tile with the geometries intersecting it, ordered by tile and then by row."""
+        """Pair each tile with the geometries intersecting it.
+
+        Returns the geometry indices of all tiles, ordered by tile and then by geometry, and
+        the offsets that split them per tile.
+        """
         tiles = shapely.box(*np.array([(c0, r0, c1, r1) for r0, r1, c0, c1 in extents]).T)
         tile_idx, geom_idx = shapely.STRtree(geometries).query(tiles, predicate="intersects")
         order = np.lexsort((geom_idx, tile_idx))
@@ -533,7 +548,7 @@ class RasterizeGeometries:
     ) -> da.Array:
         """Assemble the pixel-center fill as a dask array with one block per square tile.
 
-        One :class:`shapely.STRtree` query pairs every tile with the geometries intersecting it.
+        One :class:`~shapely.STRtree` query pairs every tile with the geometries intersecting it.
         A tile with such geometries becomes one delayed :meth:`_fill_tile` task over them in
         row order; any other tile is background zeros. Null and empty geometries are never
         indexed, so they fill nothing.
@@ -557,10 +572,20 @@ class RasterizeGeometries:
     def label_matrix_from_geometries(
         self, shape: tuple[int, int] | None = None, dtype: type[np.generic] = np.int32
     ) -> DataArray:
-        """Rasterize the geometries.
+        """Rasterize the geometries to a labels spatial image.
+
+        Args:
+            shape: The size of the output label matrix as (height, width). If None,
+                the size will be inferred from the bounds of the geometries.
+            dtype: The data type of the output label matrix.
 
         Returns:
             A dask-backed labels spatial image with dimensions ``(y, x)``.
+
+        Raises:
+            :class:`~.LabelDtypeRangeError`: If a label value does not fit ``dtype``.
+            :class:`~.RasterShapeUndefinedError`: If ``shape`` is not given and ``gdf`` holds
+                no geometry to infer it from.
         """
         shape = shape or self._infer_shape()
         raster = self._fill_tiles(
@@ -782,7 +807,7 @@ class VectorizeLabels:
         )
 
     def mask_to_geom(self) -> gpd.GeoDataFrame:
-        """Convert the labels element.
+        """Convert the labels element into one pixel-footprint geometry per label.
 
         Returns:
             A frame with a ``label`` column and a ``geometry`` column, sorted by label. Each
