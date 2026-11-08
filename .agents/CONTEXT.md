@@ -188,6 +188,19 @@ category with no code, a ragged `None`, or an entry an earlier subset masked. A 
 never matches it, `not` of missing is missing, and as a grouping key it names no group.
 _Avoid_: null, NaN (when the general case is meant), hidden (except for a masked read)
 
+### Rasters
+
+**Label image**:
+An integer raster element whose pixel values are instance ids, one id per segmented
+object. Segmentation mask is acceptable in prose.
+_Avoid_: labels raster, label map, label layer
+
+**Unlabeled**:
+The pixels of a label image holding id `0`, which belong to no instance. Not the
+background: that word names an image's signal floor, dark in fluorescence and bright in
+brightfield, and means something else.
+_Avoid_: background (for a label image), null label, label zero
+
 ### Loading
 
 **XOA output**:
@@ -201,3 +214,11 @@ The version of the analysis software that produced an XOA output, read from its
 manifest with a xeniumranger rerun's version taking precedence over the original
 run's. The loader's supported range is stated in these terms.
 _Avoid_: xenium version, format version, bundle version
+
+**Element label**:
+The name an element or table carries inside a `SpatialData`: `sampleid_<id>_<label>`,
+where `<label>` is the shared sidus vocabulary for what the element holds (`image`,
+`cells_boundaries`, `cells_labels`, `nucleus_boundaries`, `nucleus_labels`,
+`transcripts`, or a datatype such as `rna` for a table). Lookups match on the label
+suffix, so one label addresses the same kind of element across modalities.
+_Avoid_: element name, element id (for the full key), key

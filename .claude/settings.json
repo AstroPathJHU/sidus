@@ -7,7 +7,9 @@
         "Bash(uv remove:*)",
         "Bash(uv sync:*)",
         "Bash(uv lock:*)",
-        "Bash(uvx:*)"
+        "Bash(uvx:*)",
+        "EnterWorktree",
+        "ExitWorktree"
       ],
       "deny": [
         "Bash(pip install:*)",
