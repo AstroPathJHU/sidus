@@ -222,3 +222,9 @@ where `<label>` is the shared sidus vocabulary for what the element holds (`imag
 `transcripts`, or a datatype such as `rna` for a table). Lookups match on the label
 suffix, so one label addresses the same kind of element across modalities.
 _Avoid_: element name, element id (for the full key), key
+
+**Annotation target**:
+The element whose instances a table's rows describe, named by the table's region. A
+table with no annotation target is *unannotated*: it carries no region and no instance
+key, and its rows are addressed by their own columns only.
+_Avoid_: target element, region element, annotated element
