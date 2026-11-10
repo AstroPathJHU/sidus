@@ -179,7 +179,7 @@ class ElementResolver:
                 "Cannot add request without an element type to resolver with "
                 "element type '%s'. Please specify a single element type for the request."
             )
-            raise SidusValueError(msg, (self.element_type,))
+            raise SidusValueError(msg, self.element_type)
         if direct is not None:
             direct.register(self.sdata, coordinate_system=self.context.coordinate_system)
         #

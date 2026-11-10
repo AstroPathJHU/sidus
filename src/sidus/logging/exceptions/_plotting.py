@@ -14,7 +14,7 @@ class AxesInputError(SidusValueError):
     )
 
     def __init__(self, base: tuple) -> None:
-        super().__init__(self.AXES_KWARG, base)
+        super().__init__(self.AXES_KWARG, *base)
 
 
 class AlphaRangeError(SidusValueError):
@@ -26,7 +26,7 @@ class AlphaRangeError(SidusValueError):
     )
 
     def __init__(self, name: str, value: float) -> None:
-        super().__init__(self.ALPHA_RANGE, (name, value))
+        super().__init__(self.ALPHA_RANGE, name, value)
 
 
 class AlphaOrderError(SidusValueError):
@@ -39,7 +39,7 @@ class AlphaOrderError(SidusValueError):
     )
 
     def __init__(self, min_alpha: int, alpha: int) -> None:
-        super().__init__(self.ALPHA_ORDER, (min_alpha, alpha))
+        super().__init__(self.ALPHA_ORDER, min_alpha, alpha)
 
 
 class SchemeNonNumericColumnError(SidusValueError):
@@ -50,7 +50,7 @@ class SchemeNonNumericColumnError(SidusValueError):
     )
 
     def __init__(self, column: str, scheme: str) -> None:
-        super().__init__(self.SCHEME_NON_NUMERIC_COLUMN, (column, scheme))
+        super().__init__(self.SCHEME_NON_NUMERIC_COLUMN, column, scheme)
 
 
 class ImageCropTooSmallError(SidusValueError):
@@ -62,4 +62,4 @@ class ImageCropTooSmallError(SidusValueError):
     )
 
     def __init__(self, x_len: int, y_len: int) -> None:
-        super().__init__(self.IMAGE_CROP_TOO_SMALL, (x_len, y_len))
+        super().__init__(self.IMAGE_CROP_TOO_SMALL, x_len, y_len)

@@ -69,7 +69,7 @@ def _validate_lookup_elements(
     #
     if not output:
         msg = "Could not find any matching elements for 'label': %r, 'sampleid': %r in %r"
-        raise SidusValueError(msg, (label, sampleid, element_name))
+        raise SidusValueError(msg, label, sampleid, element_name)
     #
     if expected is True:
         return output
@@ -84,7 +84,7 @@ def _validate_lookup_elements(
             "Expected %r elements, but found %r elements: %r 'label': %r, 'sampleid': %r in %r"
         )
         raise SidusValueError(
-            msg, (expected, len(output), output, label, sampleid, element_name)
+            msg, expected, len(output), output, label, sampleid, element_name
         )
     #
     return output

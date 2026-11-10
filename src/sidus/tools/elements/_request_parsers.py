@@ -117,7 +117,7 @@ class _ElementSelector:
         #
         if strict and self.element_type is not None and element_type in self.element_type:
             msg = "Could not find any '%s' elements in the SpatialData input."
-            raise SidusValueError(msg, (element_type,))
+            raise SidusValueError(msg, element_type)
         #
         return []
 
@@ -176,12 +176,11 @@ class _ElementSelector:
             out.extend(self._safe_lookup_element(request, element_type=et, strict=False))
         #
         if self.strict and not out:
-            base = (request.element_id, request.sampleid)
             msg = (
                 "Could not find any matching elements for 'label': %r, "
                 "sampleid: %r in any element types."
             )
-            raise SidusValueError(msg, base)
+            raise SidusValueError(msg, request.element_id, request.sampleid)
         #
         return out
 
@@ -449,8 +448,8 @@ class _AnnotationParser:
     ) -> JoinResolutionError:
         """Build a ``JoinResolutionError`` naming the element, table, frame, and grain."""
         frame = self.sdata[element.element_id]
-        _, _, instance_key = get_table_keys(self.sdata[table_name])
         names = (_get_index_name(frame), list(frame.columns))
+        _, _, instance_key = get_table_keys(self.sdata[table_name])
         return JoinResolutionError(
             message, element.element_id, table_name, instance_key, names, detail
         )

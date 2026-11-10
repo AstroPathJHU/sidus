@@ -83,7 +83,7 @@ class DisplacementFieldReadError(SidusValueError):
     )
 
     def __init__(self, mode: str, entries: str, path: str) -> None:
-        super().__init__(self.INVALID_DISPLACEMENT_ENTRIES, (mode, entries, path))
+        super().__init__(self.INVALID_DISPLACEMENT_ENTRIES, mode, entries, path)
 
 
 class UnsupportedAstroPathImageVersionError(SidusValueError):

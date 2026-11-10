@@ -42,7 +42,7 @@ class CoordinateSystemError(SidusValueError):
     )
 
     def __init__(self, msg: str, cs: str, element: str | list[str]) -> None:
-        super().__init__(msg, (cs, element))
+        super().__init__(msg, cs, element)
 
 
 class DeprecatedAndReplacementArgumentError(SidusValueError):
@@ -52,9 +52,8 @@ class DeprecatedAndReplacementArgumentError(SidusValueError):
         "Received both deprecated argument %r and new replacement argument %r."
     )
 
-    def __init__(self, deprecated_arg: str, replacement_arg: str) -> None:
-        base = (deprecated_arg, replacement_arg)
-        super().__init__(self.DEPRCATED_AND_REPLACEMENT_ARGUMENT, base)
+    def __init__(self, deprecated: str, replacement: str) -> None:
+        super().__init__(self.DEPRCATED_AND_REPLACEMENT_ARGUMENT, deprecated, replacement)
 
 
 class MalformedDocstringSubstitutionError(SidusValueError):
@@ -66,8 +65,7 @@ class MalformedDocstringSubstitutionError(SidusValueError):
 
     def __init__(self, obj: object, fragments: Sequence[str]) -> None:
         name = getattr(obj, "__qualname__", None) or repr(obj)
-        base = (name, ", ".join(fragments))
-        super().__init__(self.MALFORMED_SUBSTITUTION, base)
+        super().__init__(self.MALFORMED_SUBSTITUTION, name, ", ".join(fragments))
 
 
 class ImageDimensionalityError(SidusValueError):
@@ -99,7 +97,7 @@ class LabelDtypeRangeError(SidusValueError):
 
     def __init__(self, low: Any, high: Any, dtype: Any) -> None:
         info = np.iinfo(dtype)
-        super().__init__(self.LABEL_OUT_OF_RANGE, (low, high, info.dtype, info.min, info.max))
+        super().__init__(self.LABEL_OUT_OF_RANGE, low, high, info.dtype, info.min, info.max)
 
 
 class RasterShapeUndefinedError(SidusValueError):

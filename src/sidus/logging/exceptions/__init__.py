@@ -47,8 +47,10 @@ from sidus.logging.exceptions._query import (
     InvalidDtypeError,
     MergeKeyTypeError,
     QueryCoordinationError,
+    QueryFormRefusalError,
     QueryMaskError,
     QueryMaskShapeError,
+    QueryPlanShapeError,
     QueryPlanTypeError,
 )
 
@@ -84,8 +86,10 @@ __all__ = [
     "MissingLowResImageError",
     "OperationInputError",
     "QueryCoordinationError",
+    "QueryFormRefusalError",
     "QueryMaskError",
     "QueryMaskShapeError",
+    "QueryPlanShapeError",
     "QueryPlanTypeError",
     "RNAAnalysisInputError",
     "RasterShapeUndefinedError",
