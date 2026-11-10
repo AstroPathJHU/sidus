@@ -104,7 +104,7 @@ def datafiles(tmp_path_factory):
 
 
 @pytest.fixture
-def adata() -> AnnData:
+def adata(request: pytest.FixtureRequest) -> AnnData:
     """Create a labeled AnnData table for query behavior tests.
 
     Alongside the columns declared below, ``AnnDataConfig`` supplies defaults
@@ -116,10 +116,13 @@ def adata() -> AnnData:
       ``["obs1" ... "obs4"]``.
     - ``uns["sidus_attrs"]["sampleid_key"]`` is ``"sampleid"``, and the sample
       is ``"test"``.
+
+    Indirect parametrization with ``True`` stores ``X`` as a CSR matrix.
     """
     return create_anndata(
         AnnDataConfig(
             count=4,
+            as_csr_matrix=getattr(request, "param", False),
             obs_cols={
                 "group": ["A", "B", "A", "C"],
                 "score": [1, 2, 3, 4],

@@ -99,6 +99,8 @@ SUB_QUERY_ELEMENT_KINDS = """
 - Points: the lazy frame annotated the same way, see :meth:`~.PointsHandler.query`.
 - Tables: the projected values aligned to ``axis``; with nothing projected, the table's
   ``X`` matrix restricted to the rows ``where`` keeps. See :meth:`~.TablesHandler.query`.
+- Shapes, points, and tables whose query groups: the computed grouped relation, one row
+  per group, see the Grouped plans section of :mod:`~sidus.tools.query_api`.
 """
 # fmt: off
 PARAM_SUBSTITUTIONS = {
@@ -195,9 +197,16 @@ PARAM_SUBSTITUTIONS = {
         ":func:`~sidus.tools.where` or :func:`~sidus.tools.and_`."
     ),
     "groupby": (
-        "groupby: The fields that group rows before an aggregated column is reduced. "
-        "Accepts a field name, a mapping that locates the field, a list of those forms, "
-        "or a built column expression."
+        "groupby: The keys that group the rows left after restriction and filter; every "
+        "projection beside them is a key or a reduction. Accepts a key name, a mapping "
+        "that locates the key, a list of those forms, or a built column expression. The "
+        "result holds one row per observed group in ``sorted`` order, the key columns "
+        "leading and each reduction after, named for its field; with nothing projected, "
+        "the key columns alone. A row whose key is missing names no group, and a merged "
+        "table pools its samples unless the sample column is keyed or restricted. Build "
+        "the grouping with :func:`~sidus.tools.groupby` to list the groups returned or to "
+        "order them ``first_seen``. See the Grouped plans section of "
+        ":mod:`~sidus.tools.query_api`."
     ),
     "how": (
         "how: The join policy between a spatial element and its annotating table: "

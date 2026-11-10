@@ -27,6 +27,7 @@ from sidus.shared._constants import QueryCONST
 from sidus.tools._query._expr import (
     Column,
     Expr,
+    GroupBy,
     Join,
     Logical,
     Predicate,
@@ -34,7 +35,7 @@ from sidus.tools._query._expr import (
     Select,
     Where,
 )
-from sidus.tools._query._types import JoinType, LogicalOperator, _SelectClauseT
+from sidus.tools._query._types import GroupOrder, JoinType, LogicalOperator, _SelectClauseT
 from sidus.utils._utils import _is_seq
 
 
@@ -82,6 +83,24 @@ class _ParseQueryInput:
     )
     """Message raised when both plans in a merge carry a relational join."""
 
+    GROUPING_CONFLICT: ClassVar[str] = (
+        "A plan cannot merge two groupings that both set a group sequence or order; got %s "
+        "and %s. Give the sequence and order once."
+    )
+    """Message raised when both plans in a merge carry non-default grouping order inputs."""
+
+    @classmethod
+    def _merge_groupby(cls, left: GroupBy | None, right: GroupBy | None) -> GroupBy | None:
+        """Append the keys, keeping the order inputs of whichever side sets non-default ones."""
+        if left is None or right is None:
+            return left or right
+        default = (None, GroupOrder.SORTED)
+        inputs = [(g.groups, g.order) for g in (left, right) if (g.groups, g.order) != default]
+        if len(inputs) > 1:
+            raise SidusValueError(cls.GROUPING_CONFLICT, (left, right))
+        groups, order = inputs[0] if inputs else default
+        return GroupBy(keys=left.keys + right.keys, groups=groups, order=order)
+
     @classmethod
     def _clause_from_expr(
         cls, clause: _SelectClauseT, obj: Expr
@@ -102,6 +121,22 @@ class _ParseQueryInput:
         if isinstance(obj, Select):
             return getattr(obj, clause.value)
         return obj
+
+    @classmethod
+    def _parse_groupby(
+        cls, groupby: str | Projection | GroupBy | Mapping[str, Any] | list | tuple | None
+    ) -> GroupBy | None:
+        """Normalize the grouping inputs into one :class:`~.GroupBy`, or ``None``.
+
+        A built grouping passes through whole, its sequence and order intact. Raw keys -- a
+        name, a locator mapping, a built key, or a list of those -- are walked into their
+        nodes and become the keys of a grouping taking the defaults; the node reduces an
+        alias or a no-op comparison to its column and refuses a constrained key.
+        """
+        keys = cls._walk(_SelectClauseT.GROUPBY, groupby)
+        if keys is None or isinstance(keys, GroupBy):
+            return keys
+        return GroupBy(keys=keys)
 
     @classmethod
     def _parse_join(
@@ -198,8 +233,8 @@ class _ParseQueryInput:
         Otherwise every key is walked by
         :meth:`~._ParseQueryInput._walk_mapping`; a WHERE clause AND-joins the
         results, and any other clause keeps them as a tuple, each still a
-        :class:`~.Where` naming one column -- :class:`~.Select` unwraps those
-        into plain columns afterward.
+        :class:`~.Where` naming one column, which :class:`~.Select` splits into
+        a column and a filter and :class:`~.GroupBy` reduces to a key.
 
         Args:
             clause: The clause type to fill.
@@ -264,18 +299,19 @@ class _ParseQueryInput:
         cls,
         column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = None,
         where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
-        groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
+        groupby: str | Projection | GroupBy | Mapping[str, Any] | list | tuple | None = None,
         column_fields: str | Projection | Mapping[str, Any] | list | tuple | None = None,
         join: Join | Mapping[str, Any] | None = None,
         how: str | JoinType | None = None,
     ) -> Select:
         """Build a whole plan from raw input.
 
-        ``where``, ``groupby``, and ``column`` are each walked into their own clause.
-        ``column_fields`` is walked as one more COLUMN entry and appended to whatever
-        ``column`` produced -- :func:`~.select` and :class:`~.Query`'s keyword form both
-        accept one column as flattened field inputs alongside an explicit ``column=``, and
-        this is where the two rejoin into one tuple.
+        ``where`` and ``column`` are each walked into their own clause. ``column_fields``
+        is walked as one more COLUMN entry and appended to whatever ``column`` produced --
+        :func:`~.select` and :class:`~.Query`'s keyword form both accept one column as
+        flattened field inputs alongside an explicit ``column=``, and this is where the two
+        rejoin into one tuple. ``groupby`` is walked the same way and then wrapped as the
+        keys of the plan's :class:`~.GroupBy` by :meth:`~._ParseQueryInput._parse_groupby`.
 
         ``join`` and ``how`` configure the plan's relational join instead, normalized by
         :meth:`~._ParseQueryInput._parse_join`. They never pass through the clause walk
@@ -284,7 +320,7 @@ class _ParseQueryInput:
         Args:
             column: The column(s) to select.
             where: The filter(s) to apply.
-            groupby: The column(s) to group by.
+            groupby: The grouping key(s), or a built :class:`~.GroupBy`.
             column_fields: Additional column field inputs, merged into ``column``.
             join: An explicit relational join, built or as raw join grammar.
             how: The join policy for the common annotation case, normalized to a
@@ -296,8 +332,8 @@ class _ParseQueryInput:
         data = {}
         #
         for input_, clause in zip(
-            (where, groupby, column, column_fields),
-            (_SelectClauseT.WHERE, _SelectClauseT.GROUPBY, _SelectClauseT.COLUMN, None),
+            (where, column, column_fields),
+            (_SelectClauseT.WHERE, _SelectClauseT.COLUMN, None),
             strict=True,
         ):
             #
@@ -314,6 +350,8 @@ class _ParseQueryInput:
                 o.extend(list(out) if isinstance(out, tuple) else [out])
                 data[clause_.value] = tuple(o)
         #
+        if (grouping := cls._parse_groupby(groupby)) is not None:
+            data[_SelectClauseT.GROUPBY.value] = grouping
         if (relation := cls._parse_join(join, how)) is not None:
             data[_SelectClauseT.JOIN.value] = relation
         return Select(**data)
@@ -322,9 +360,9 @@ class _ParseQueryInput:
     def merge(cls, left: Select, right: Select) -> Select:
         """Combine two plans, the left plan's clauses first.
 
-        Projections and grouping columns append in order, the filters are AND-joined,
-        and a join carried by one plan is kept. The merge is additive, so merging an
-        empty plan returns an equal plan.
+        Projections and grouping keys append in order, the filters are AND-joined, and a
+        join carried by one plan is kept, as are the group sequence and order set by one
+        plan. The merge is additive, so merging an empty plan returns an equal plan.
 
         Args:
             left: The plan whose clauses come first.
@@ -334,13 +372,14 @@ class _ParseQueryInput:
             A new plan holding both plans' clauses.
 
         Raises:
-            SidusValueError: If both plans carry a join.
+            SidusValueError: If both plans carry a join, or both set a group sequence or
+                a non-default order.
         """
         if left.join is not None and right.join is not None:
             raise SidusValueError(cls.JOIN_CONFLICT, (left.join, right.join))
         return Select(
             column=left.column + right.column,
             where=Logical.safe_join((left.where, right.where)),
-            groupby=left.groupby + right.groupby,
+            groupby=cls._merge_groupby(left.groupby, right.groupby),
             join=left.join or right.join,
         )

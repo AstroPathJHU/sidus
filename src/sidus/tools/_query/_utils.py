@@ -6,7 +6,16 @@ than on them so the IR carries only structure and validation.
 
 from collections.abc import Iterator
 
-from sidus.tools._query._expr import Agg, Alias, Column, Expr, Logical, Predicate, Where
+from sidus.tools._query._expr import (
+    Agg,
+    Alias,
+    Column,
+    Expr,
+    Logical,
+    Predicate,
+    Select,
+    Where,
+)
 from sidus.tools._query._types import LogicalOperator
 
 
@@ -57,3 +66,12 @@ def conjuncts(predicate: Predicate | None) -> tuple[Predicate, ...]:
     if isinstance(predicate, Logical) and predicate.operator == LogicalOperator.AND:
         return tuple(c for operand in predicate.operands for c in conjuncts(operand))
     return (predicate,)
+
+
+def grouped_projections(plan: Select) -> dict[str | None, Column]:
+    """Return a grouped plan's keys by output label, in key order, and its reductions.
+
+    A key projected under an alias takes the alias label and any other key its field.
+    """
+    relabel = {p.bare: p.output_label for p in plan.column if isinstance(p.bare, Column)}
+    return {relabel.get(key, key.output_label): key for key in plan.groupby.keys}

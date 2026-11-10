@@ -33,6 +33,7 @@ from sidus.tools._query._expr import (
     Alias,
     Column,
     Expr,
+    GroupBy,
     Join,
     Logical,
     Projection,
@@ -191,7 +192,7 @@ class Query(RootModel[Select]):
         return (
             bool(self.root.column)
             or self.root.where is not None
-            or bool(self.root.groupby)
+            or self.root.groupby is not None
             or self.root.join is not None
         )
 
@@ -219,14 +220,17 @@ class Query(RootModel[Select]):
     def _clause_labels(cls, expr: Expr | None) -> Iterator[str]:
         """Yield the output label of each expression under ``expr``, in order.
 
-        A logical node flattens into its operands; a where or a reduction
-        defers to the column it wraps.
+        A logical node flattens into its operands and a grouping into its keys; a where
+        or a reduction defers to the column it wraps.
         """
         if expr is None:
             return
         if isinstance(expr, Logical):
             for operand in expr.operands:
                 yield from cls._clause_labels(operand)
+        elif isinstance(expr, GroupBy):
+            for key in expr.keys:
+                yield from cls._clause_labels(key)
         elif isinstance(expr, Alias):
             yield expr.label
         elif isinstance(expr, (Where, Agg)):
@@ -458,15 +462,20 @@ class Query(RootModel[Select]):
         )
         return _engine.select_masks(input_query)
 
-    def _with_column(self, column: str | Projection | None = None, **kwargs: Any) -> Self:
-        """Return a new query that AND-joins ``other`` onto this one.
+    def _with_column(self, column: str | Projection | None = None, **kwargs: Any) -> Select:
+        """Return the plan with a call-time ``column`` projected ahead of its own projections.
 
-        The new query keeps this one's ``source_token``, because the user
-        supplied the original query and the other is a synthesized filter.
+        The plan is rebuilt, so its shape is checked again: beside a grouping the column
+        must be a key or a reduction.
         """
         if column is not None or kwargs:
             column_query = ValueExpression.as_projection(column, **kwargs)
-            return self.root.model_copy(update={"column": (column_query, *self.root.column)})
+            return Select.model_validate(
+                {
+                    **dict(self.root),
+                    "column": (column_query, *self.root.column),
+                }
+            )
         return self.root
 
     def data_from_query(

@@ -582,7 +582,7 @@ class _AnnotationParser:
     def _split_direct_element_matches(
         self, element: ShapesElement | PointsElement, query: Query
     ) -> tuple[Column, ...]:
-        """Return the query's columns the element does not itself hold.
+        """Return the query's columns the element does not itself hold, once each.
 
         Walks every column the query references, not only its projection, so a
         field reached through ``where`` is resolved the same way as one named
@@ -593,9 +593,11 @@ class _AnnotationParser:
             *self.sdata[element.element_id].columns,
         }
         return tuple(
-            column
-            for column in query.walk_query(expr_type=Column)
-            if column.field is not None and column.field not in element_columns
+            dict.fromkeys(
+                column
+                for column in query.walk_query(expr_type=Column)
+                if column.field is not None and column.field not in element_columns
+            )
         )
 
     def _parse_queries(

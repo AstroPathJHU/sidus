@@ -1,17 +1,21 @@
 """Reusable assertion helpers and coordinate-system setup for tests.
 
 Contains functions that attach a transform for a named coordinate system
-(`translated_cs`, `scaled_cs`), the `refuse_compute` dask scheduler, the `label_values`,
-`computed_values`, and `key_values` readers, and the `assert_fills_match_outlines`
-plotting assertion.
+(`translated_cs`, `scaled_cs`), the `refuse_compute` dask scheduler, the `refuse_densify`
+sparse guard, the `label_values`, `computed_values`, and `key_values` readers, and the
+`assert_fills_match_outlines` plotting assertion.
 """
 
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from typing import Any
+from unittest import mock
 
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.collections import LineCollection
+from scipy import sparse
 from spatialdata.transformations import Scale, set_transformation
 from spatialdata.transformations._utils import _set_transformations
 from spatialdata.transformations.transformations import Affine
@@ -62,6 +66,36 @@ def refuse_compute(*_: Any, **__: Any) -> None:
     """
     msg = "a dask collection was computed"
     raise AssertionError(msg)
+
+
+def _densified(*_: Any, **__: Any) -> None:
+    """Fail the test: a sparse matrix or array was densified."""
+    msg = "a scipy sparse matrix or array was densified"
+    raise AssertionError(msg)
+
+
+@contextmanager
+def refuse_densify() -> Iterator[None]:
+    """Make every scipy sparse class's ``toarray`` and ``todense`` fail the test.
+
+    Use as ``with refuse_densify():`` around code that must keep a sparse input sparse.
+    """
+    formats = [
+        cls
+        for cls in vars(sparse).values()
+        if isinstance(cls, type) and issubclass(cls, (sparse.sparray, sparse.spmatrix))
+    ]
+    owners = {
+        (owner, method)
+        for cls in formats
+        for owner in cls.__mro__
+        for method in ("toarray", "todense")
+        if method in vars(owner)
+    }
+    with ExitStack() as stack:
+        for owner, method in owners:
+            stack.enter_context(mock.patch.object(owner, method, _densified))
+        yield
 
 
 def label_values(series: pd.Series) -> list:

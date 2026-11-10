@@ -3,7 +3,8 @@
 Three enums name every operator a query expression can carry: comparisons
 (:class:`~.Operator`), boolean connectives (:class:`~.LogicalOperator`), and
 reductions (:class:`~.AggregateOperator`). A fourth, :class:`~.JoinType`,
-names the relation-policy vocabulary for a relational join. Two more name a
+names the relation-policy vocabulary for a relational join, and a fifth,
+:class:`~.GroupOrder`, the order a grouped plan's groups take. Two more name a
 plan's structure: the node discriminators (:class:`~._ClauseT`) and the
 clauses of a select statement (:class:`~._SelectClauseT`). They are kept
 apart from the expression IR in :mod:`sidus.tools._query._expr` so a parser,
@@ -200,6 +201,21 @@ class JoinType(BaseStrEnum):
     LEFT = "left"
 
 
+class GroupOrder(BaseStrEnum):
+    """The order a grouped plan's groups take when no explicit sequence fixes it.
+
+    ``SORTED`` orders by category order for a categorical key and by value otherwise;
+    ``FIRST_SEEN`` orders by each group's first row in the filtered selection.
+
+    Examples:
+        >>> GroupOrder("first_seen")
+        <GroupOrder.FIRST_SEEN: 'first_seen'>
+    """
+
+    SORTED = "sorted"
+    FIRST_SEEN = "first_seen"
+
+
 class _ClauseT(BaseStrEnum):
     """The node discriminator values every concrete :class:`~.Expr` carries.
 
@@ -214,6 +230,7 @@ class _ClauseT(BaseStrEnum):
     AGG = "agg"
     LOGICAL = "logical"
     JOIN = "join"
+    GROUPBY = "groupby"
 
 
 class _SelectClauseT(BaseStrEnum):

@@ -99,6 +99,8 @@ class SIDUSCONST:
     """
     UNKNOWN_KEY: ClassVar[str] = "unknown"
     """Used when a sampleid is not provided in an element."""
+    ELEMENT_ID: ClassVar[str] = "element_id"
+    """An identifier for a specific element in the dataset."""
 
 
 @dataclass(frozen=True)

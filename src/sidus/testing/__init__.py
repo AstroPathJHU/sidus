@@ -49,6 +49,7 @@ from sidus.testing._helpers import (
     key_values,
     label_values,
     refuse_compute,
+    refuse_densify,
     scaled_cs,
     translated_cs,
 )
@@ -90,6 +91,7 @@ __all__ = (
     "key_values",
     "label_values",
     "refuse_compute",
+    "refuse_densify",
     "scaled_cs",
     "translated_cs",
 )

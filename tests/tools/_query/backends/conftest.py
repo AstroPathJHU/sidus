@@ -5,6 +5,7 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.sparse import csr_matrix
 
 from sidus.testing import AnnDataConfig, create_anndata
 
@@ -35,10 +36,14 @@ def degenerate_adata(request: pytest.FixtureRequest):
 def wide(adata_awkward: ad.AnnData) -> ad.AnnData:
     """``adata_awkward`` with dense ``obsm`` stores ``X_pca`` (``arange(8)``) and ``X_umap``.
 
-    Both are ``(4, 2)``; ``X_umap`` holds ``arange(100, 108)``.
+    Both are ``(4, 2)``; ``X_umap`` holds ``arange(100, 108)``. ``coords`` is a frame-valued
+    store with columns ``u`` and ``v`` holding ``arange(200, 208)``.
     """
     adata_awkward.obsm["X_pca"] = np.arange(8).reshape(4, 2)
     adata_awkward.obsm["X_umap"] = np.arange(100, 108).reshape(4, 2)
+    adata_awkward.obsm["coords"] = pd.DataFrame(
+        np.arange(200, 208).reshape(4, 2), index=adata_awkward.obs_names, columns=["u", "v"]
+    )
     return adata_awkward
 
 
@@ -80,6 +85,18 @@ def adata_missing(request: pytest.FixtureRequest, adata: ad.AnnData) -> ad.AnnDa
 
 
 @pytest.fixture
+def unobserved() -> ad.AnnData:
+    """A table whose ``cell_type`` is ``[B, T, B, T]`` under categories ``[T, NK, B]``.
+
+    ``NK`` is never observed, and ``score`` is ``[1, 2, 3, 4]``.
+    """
+    cell_type = pd.Categorical(["B", "T", "B", "T"], categories=["T", "NK", "B"])
+    return create_anndata(
+        AnnDataConfig(count=4, obs_cols={"cell_type": cell_type, "score": [1, 2, 3, 4]})
+    )
+
+
+@pytest.fixture
 def nan_layer(adata: ad.AnnData) -> ad.AnnData:
     """``adata`` with ``normalized`` as float, ``NaN`` on row 0 throughout and at ``103``."""
     layer = adata.layers["normalized"].astype(float)
@@ -95,3 +112,39 @@ def nan_ragged(adata_awkward: ad.AnnData) -> ad.AnnData:
     rows = [[1.0, np.nan], [np.nan], [2.0], []]
     adata_awkward.obsm["f"] = ak.Array([[{"v": v} for v in row] for row in rows])
     return adata_awkward
+
+
+@pytest.fixture
+def nullable_float(adata: ad.AnnData) -> ad.AnnData:
+    """``adata`` with ``obs["nullable"]`` a ``Float64`` column ``[0.5, NA, 1.5, 0.5]``."""
+    adata.obs["nullable"] = pd.array([0.5, None, 1.5, 0.5], dtype="Float64")
+    return adata
+
+
+@pytest.fixture
+def float32_pair() -> ad.AnnData:
+    """Two rows of group ``A`` holding ``2**24`` and ``1`` as float32 in every storage shape.
+
+    ``obs["v"]`` is flat, ``obsm["r"]`` is ragged with field ``v``, ``X`` is dense, and the
+    ``sparse`` layer is CSR; each has one variable, ``var1``. Their sum, ``2**24 + 1``, is
+    not a float32.
+    """
+    values = np.array([2**24, 1], dtype=np.float32)
+    table = create_anndata(AnnDataConfig(count=2, n_vars=1, obs_cols={"group": ["A", "A"]}))
+    table.obs["v"] = values
+    table.obsm["r"] = ak.values_astype(ak.Array([[{"v": 2.0**24}], [{"v": 1.0}]]), np.float32)
+    table.X = values[:, None]
+    table.layers["sparse"] = csr_matrix(values[:, None])
+    return table
+
+
+@pytest.fixture
+def none_row() -> ad.AnnData:
+    """Groups ``A, A, B, B`` over a ragged ``r:v`` of ``[[1, 2], None, [None, 4], []]``.
+
+    Row 1 is missing as a whole, row 2 holds one missing record, and row 3 is empty.
+    """
+    table = create_anndata(AnnDataConfig(count=4, obs_cols={"group": ["A", "A", "B", "B"]}))
+    rows = [[{"v": 1.0}, {"v": 2.0}], None, [{"v": None}, {"v": 4.0}], []]
+    table.obsm["r"] = ak.Array(rows)
+    return table
