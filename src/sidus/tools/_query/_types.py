@@ -28,6 +28,8 @@ comparison, while ``"&"`` used as a mapping key is a boolean logical operation.
 from enum import IntEnum
 from typing import Self
 
+import numpy as np
+
 from sidus.shared._enums import BaseStrEnum, BaseStrEnumWithAlias
 
 
@@ -159,6 +161,20 @@ class AggregateOperator(BaseStrEnum):
     COUNT = "count"
     MIN = "min"
     MAX = "max"
+
+    @classmethod
+    def ident(cls, value: Self) -> Self:
+        """Return the identity operator for ``value``."""
+        identity = {
+            AggregateOperator.ANY: False,
+            AggregateOperator.ALL: False,
+            AggregateOperator.MEAN: np.nan,
+            AggregateOperator.SUM: 0,
+            AggregateOperator.COUNT: 0,
+            AggregateOperator.MIN: np.nan,
+            AggregateOperator.MAX: np.nan,
+        }
+        return identity.get(value)
 
 
 class ReadShape(IntEnum):

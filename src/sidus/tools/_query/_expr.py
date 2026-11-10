@@ -147,7 +147,7 @@ class ValueExpression(Expr):
             fields_conflict = sorted(column_fields)
             column_conflict = column.kind if isinstance(column, Expr) else column
             raise SidusValueError(
-                cls._PREBUILT_CONFLICT, (column_conflict, fields_conflict, reduction)
+                cls._PREBUILT_CONFLICT, column_conflict, fields_conflict, reduction
             )
         #
         if isinstance(column, Agg):
@@ -276,8 +276,7 @@ class Column(ValueExpression):
         #
         if field is not None and name is not None:
             if field != name:
-                base_error = (field_name, field_alias, field, name)
-                raise SidusValueError(cls.KEY_CONFLICT, base_error)
+                raise SidusValueError(cls.KEY_CONFLICT, field_name, field_alias, field, name)
             data[field_name] = field
         else:
             data[field_name] = field or name
@@ -338,7 +337,7 @@ class Column(ValueExpression):
             return self.field
         #
         err_params = (self.field, self.id_column, self.layer_name, self.table_key)
-        raise SidusValueError(self.MISSING_KEY_MSG, err_params)
+        raise SidusValueError(self.MISSING_KEY_MSG, *err_params)
 
 
 class PredicateExpression(Expr):
@@ -586,8 +585,7 @@ class Logical(PredicateExpression):
             self.operator in {LogicalOperator.AND, LogicalOperator.OR}
             and len(self.operands) < self.MIN_OR
         ):
-            msg = self.MIN_ERROR % self.operator
-            raise ValueError(msg)
+            raise ValueError(self.MIN_ERROR % self.operator)
 
         return self
 
@@ -700,7 +698,7 @@ class Join(Expr):
             and self.right_on is not None
             and isinstance(self.left_on, tuple) != isinstance(self.right_on, tuple)
         ):
-            raise SidusValueError(self.ARITY_MISMATCH, (self.left_on, self.right_on))
+            raise SidusValueError(self.ARITY_MISMATCH, self.left_on, self.right_on)
         #
         sides = (
             (QueryCONST.LEFT, self.left, self.left_on),
@@ -712,7 +710,7 @@ class Join(Expr):
             name = expr.label if isinstance(expr, Alias) else expr.column_key
             keys = on if isinstance(on, tuple) else (on,)
             if name not in keys:
-                raise SidusValueError(self.BINDING_MISMATCH, (side, name, side, on))
+                raise SidusValueError(self.BINDING_MISMATCH, side, name, side, on)
         return self
 
 
@@ -753,7 +751,7 @@ class GroupBy(Expr):
         )
         if constrained:
             base = (_ClauseT.WHERE, _SelectClauseT.GROUPBY, constrained)
-            raise SidusValueError(cls.CONSTRAINED_KEY, base)
+            raise SidusValueError(cls.CONSTRAINED_KEY, *base)
         return tuple(key.column if isinstance(key, Where) else key for key in unwrapped)
 
     @field_validator("groups", mode="before")
@@ -772,7 +770,7 @@ class GroupBy(Expr):
             values = group if composite and isinstance(group, tuple) else (group,)
             for key, value in zip(self.keys, values, strict=False):
                 if value is None:
-                    raise QueryPlanShapeError(QueryPlanShapeError.MISSING_GROUP, (key.field,))
+                    raise QueryPlanShapeError(QueryPlanShapeError.MISSING_GROUP, key.field)
         return self
 
 
@@ -871,12 +869,12 @@ class Select(Expr):
             invalid = [p.output_label for p in self.column if not self._is_valid_groupby(p)]
             if invalid:
                 base = (invalid[0], [key.field for key in self.groupby.keys])
-                raise QueryPlanShapeError(QueryPlanShapeError.GROUPED_PROJECTION, base)
+                raise QueryPlanShapeError(QueryPlanShapeError.GROUPED_PROJECTION, *base)
         counts = Counter(
             proj.output_label for proj in self.column if proj.output_label is not None
         )
         if duplicate := next((label for label, n in counts.items() if n > 1), None):
-            raise QueryPlanShapeError(QueryPlanShapeError.DUPLICATE_LABEL, (duplicate,))
+            raise QueryPlanShapeError(QueryPlanShapeError.DUPLICATE_LABEL, duplicate)
         return self
 
 

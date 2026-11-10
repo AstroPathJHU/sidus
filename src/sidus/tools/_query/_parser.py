@@ -97,7 +97,7 @@ class _ParseQueryInput:
         default = (None, GroupOrder.SORTED)
         inputs = [(g.groups, g.order) for g in (left, right) if (g.groups, g.order) != default]
         if len(inputs) > 1:
-            raise SidusValueError(cls.GROUPING_CONFLICT, (left, right))
+            raise SidusValueError(cls.GROUPING_CONFLICT, left, right)
         groups, order = inputs[0] if inputs else default
         return GroupBy(keys=left.keys + right.keys, groups=groups, order=order)
 
@@ -153,7 +153,7 @@ class _ParseQueryInput:
             SidusValueError: If ``how`` and ``join`` are both given; the policy is stated once.
         """
         if join is not None and how is not None:
-            raise SidusValueError(cls.DUPLICATE_POLICY, (how, join))
+            raise SidusValueError(cls.DUPLICATE_POLICY, how, join)
         if how is not None:
             return Join(how=how)
         if join is None or isinstance(join, Join):
@@ -376,7 +376,7 @@ class _ParseQueryInput:
                 a non-default order.
         """
         if left.join is not None and right.join is not None:
-            raise SidusValueError(cls.JOIN_CONFLICT, (left.join, right.join))
+            raise SidusValueError(cls.JOIN_CONFLICT, left.join, right.join)
         return Select(
             column=left.column + right.column,
             where=Logical.safe_join((left.where, right.where)),
