@@ -99,10 +99,11 @@ _Avoid_: group column, by column
 
 **Group step**:
 The engine-owned operation that forms a grouped plan's groups from its key reads after the
-restriction and the filter, reduces each group's operand reads by storage shape, and
-returns the grouped relation. It is the last step of the select node's lowering, so the
-engines agree on the plan's unwrapping, identities, and order by sharing them and differ
-only in the reduction routes.
+restriction and the filter, nests each operand read by group so the reducer the ungrouped
+path uses reduces it (a sparse block, never densified, reduces from its stored triplets
+instead), and returns the grouped relation. It is the last step of the select node's
+lowering, so the engines agree on the plan's unwrapping, identities, and order by sharing
+them and differ only in the reduction routes.
 _Avoid_: aggregation layer, grouped return kind
 
 **Record grain**:
@@ -223,8 +224,40 @@ where `<label>` is the shared sidus vocabulary for what the element holds (`imag
 suffix, so one label addresses the same kind of element across modalities.
 _Avoid_: element name, element id (for the full key), key
 
+**Default label**:
+The label a typed selection looks up when the caller names no element: `image` for
+images and `labels` for label images. It is matched as a suffix, so every element of
+the sample carrying it qualifies, and a sample holding several label images yields
+them all. Shapes, points, and tables have none and yield every element of the sample.
+_Avoid_: default name, default element, fallback label
+
 **Annotation target**:
 The element whose instances a table's rows describe, named by the table's region. A
 table with no annotation target is *unannotated*: it carries no region and no instance
 key, and its rows are addressed by their own columns only.
 _Avoid_: target element, region element, annotated element
+
+**Raster store**:
+A sidus-written zarr holding a sample's raster pyramids (the focus image and label
+images), read in place of the XOA rasters on later loads. The caller owns it: sidus
+writes what is missing, trusts what is present, and never evicts it.
+_Avoid_: cache, backing, image backing, backing store
+
+**Unassigned transcript**:
+A transcript whose `cell_id` is the `UNASSIGNED` marker: segmentation placed it in no
+cell. It stays in the transcripts element and matches no table row.
+_Avoid_: orphan transcript, extracellular transcript (a biological claim the marker
+does not make)
+
+**Sample tree**:
+The on-disk per-sample directory a paths class resolves: `<sampleid>/spatial_rna/`
+holding the modality's output (for xenium, the XOA output). The test builders write
+one and the paths class reads one.
+_Avoid_: sample folder, sample directory
+
+**Cells table files**:
+The XOA files the cells table is built from: the feature matrix (`cell_feature_matrix.h5`),
+the cell summary (`cells.parquet`), and the cell segmentation (`cells.zarr.zip`). Any
+subset builds a table; each file contributes its own columns, and the absence of one
+found by default search is never a refusal.
+_Avoid_: companion file, sidecar, auxiliary file, table inputs

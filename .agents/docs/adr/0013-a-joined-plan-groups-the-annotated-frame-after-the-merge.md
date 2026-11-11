@@ -23,3 +23,10 @@ annotate" on one plan shape and moves the grain check into the group step, and w
 grammar spells (out of scope, not refused); and the reverse broadcast of a frame key into
 the annotation relation to allow spanning and ragged reads across the join, which is the
 frame computation ADR 0008 rejected (Ben, 2026-11-05).
+
+Amendment (2026-11-10): the table side of a joined grouped plan is read as an ordinary
+ungrouped projection, the binding beside each key and reduced field under its label. The
+non-flat refusal holds, before any read, and is now the AnnData projection rule that a
+projection of several columns holds flat reads and scalars only, covering table-side keys
+and operands alike. The remedy its message names is the general one: project the read
+alone, or reduce it to one value per row first.
