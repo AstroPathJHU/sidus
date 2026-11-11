@@ -12,7 +12,9 @@ from spatialdata.models import Labels2DModel, PointsModel, TableModel
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import CompileError, QueryFormRefusalError
 from sidus.testing import PointsConfig, SpatialDataConfig, create_sdata, refuse_compute
+from sidus.tools import agg, groupby
 from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.elements._resolver import (
     _elements_from_requests,
@@ -407,3 +409,82 @@ class TestElementHandlerQuery:
         assert series_spy.call_args.args[0].name == "instance_id"
         assert frame_spy.call_count == 0
         assert out["test_points_table"].obs["instance_id"].tolist() == [0, 1]
+
+    @pytest.mark.parametrize(
+        ("order", "element_ids"),
+        [("sorted", ["test_rna", "test_shapes"]), ("first_seen", ["test_shapes", "test_rna"])],
+        ids=["sorted", "first_seen"],
+    )
+    def test_a_grouped_plan_returns_one_relation_led_by_the_element_id(
+        self, sdata, order, element_ids
+    ):
+        """Shapes and table relations concatenate outer; a named element's stands bare."""
+        handler = ElementHandler.from_inputs(
+            sdata,
+            "test",
+            element_type=["shapes", "tables"],
+            shapes={
+                "shapes": {
+                    "groupby": groupby("region", order=order),
+                    "column": agg("phenotype", "count"),
+                }
+            },
+            tables={
+                "rna": {
+                    "groupby": groupby("sampleid", order=order),
+                    "column": agg("var1", "sum"),
+                }
+            },
+        )
+        rows = {
+            "test_shapes": [
+                ["test_shapes", "stroma", 1, None, None],
+                ["test_shapes", "tumor", 3, None, None],
+            ],
+            "test_rna": [["test_rna", None, None, "test", 18]],
+        }
+        #
+        out = handler.query()
+        bare = handler.query("test_shapes")
+        #
+        assert list(out.columns) == ["element_id", "region", "phenotype", "sampleid", "var1"]
+        assert out["element_id"].cat.categories.tolist() == element_ids
+        assert out.astype(object).where(out.notna(), None).to_numpy().tolist() == [
+            row for element_id in element_ids for row in rows[element_id]
+        ]
+        assert list(bare.itertuples(index=False, name=None)) == [("stroma", 1), ("tumor", 3)]
+
+    def test_categorical_keys_keep_their_dtype_when_their_categories_differ(self, sdata):
+        """``sampleid`` is ``test`` on one table and ``dummy`` on the other."""
+        grouped = {"groupby": "sampleid", "column": agg("var1", "sum")}
+        handler = ElementHandler.from_inputs(
+            sdata, "test", element_type=["tables"], tables={"rna": grouped, "dummy": grouped}
+        )
+        #
+        out = handler.query()
+        #
+        assert out["sampleid"].cat.categories.tolist() == ["test", "dummy"]
+        assert list(out.itertuples(index=False, name=None)) == [
+            ("dummy", "dummy", 18),
+            ("test_rna", "test", 18),
+        ]
+
+    def test_a_grouped_selection_refuses_an_element_without_a_grouping(self, sdata_image):
+        """The image carries no plan, so it cannot join the grouped relation."""
+        handler = ElementHandler.from_inputs(
+            sdata_image,
+            "test",
+            element_type=["images", "shapes"],
+            shapes={"shapes": {"groupby": "region", "column": agg("phenotype", "count")}},
+        )
+        with pytest.raises(QueryFormRefusalError, match="cannot hold the images element"):
+            handler.query()
+
+    def test_as_sdata_refuses_a_grouped_plan_before_any_read(self, sdata):
+        """A grouped plan whose read would refuse its float key is refused for its form first."""
+        handler = ElementHandler.from_inputs(sdata, tables="dummy", groupby="another_column")
+        #
+        with pytest.raises(CompileError, match="floating-point"):
+            handler.query()
+        with pytest.raises(QueryFormRefusalError, match="The as_sdata form"):
+            handler.query(as_sdata=True)

@@ -26,9 +26,10 @@ comparison, while ``"&"`` used as a mapping key is a boolean logical operation.
 """
 
 from enum import IntEnum
-from typing import Self
+from typing import Any, Self
 
 import numpy as np
+import pandas as pd
 
 from sidus.shared._enums import BaseStrEnum, BaseStrEnumWithAlias
 
@@ -175,6 +176,24 @@ class AggregateOperator(BaseStrEnum):
             AggregateOperator.MAX: np.nan,
         }
         return identity.get(value)
+
+    @classmethod
+    def reduced_dtype(cls, value: Self, dtype: Any) -> np.dtype:
+        """Return the dtype a column reduced by ``value`` takes, one rule on every engine.
+
+        ``count`` is ``int64`` and ``any`` and ``all`` are boolean; ``sum`` keeps an integer
+        or boolean input as ``int64`` and is ``float64`` otherwise; ``mean``, ``min``, and
+        ``max`` are ``float64``, a group with no present value ``NaN``.
+        """
+        if value is cls.COUNT:
+            return np.dtype(np.int64)
+        if value in (cls.ANY, cls.ALL):
+            return np.dtype(np.bool_)
+        if value is cls.SUM and (
+            pd.api.types.is_integer_dtype(dtype) or pd.api.types.is_bool_dtype(dtype)
+        ):
+            return np.dtype(np.int64)
+        return np.dtype(np.float64)
 
 
 class ReadShape(IntEnum):

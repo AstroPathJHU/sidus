@@ -1,19 +1,23 @@
 """Tests for the executing ``query`` and ``query_mask`` in ``sidus.tools.query_api``.
 
 ``query`` is pinned for its delta over ``ElementHandler.query``: element-kind restriction,
-single-result unwrapping, and the ``SpatialData`` return with its warning. ``query_mask``
-is pinned for its delta over ``ElementHandler.query_mask``: table-only resolution, the
-built plan, and the one-table requirement.
+single-result unwrapping, a bare element, the built plan, the ``as_sdata`` laziness, and the
+grouped relation and its refusals. ``query_mask`` is pinned for its delta over
+``ElementHandler.query_mask``: table-only resolution, the built plan, the grouped-plan
+refusal, and the one-table requirement.
 """
 
 import anndata as ad
 import dask
 import dask.dataframe as dd
 import numpy as np
+import pandas as pd
 import pytest
 from geopandas import GeoDataFrame
+from pydantic import ValidationError
 from xarray import DataArray
 
+from sidus.logging.exceptions import CompileError, QueryFormRefusalError
 from sidus.testing import (
     AnnDataConfig,
     PointsConfig,
@@ -22,7 +26,7 @@ from sidus.testing import (
     create_sdata,
     refuse_compute,
 )
-from sidus.tools import query, query_mask, select
+from sidus.tools import agg, groupby, query, query_mask, select
 
 
 class TestQuery:
@@ -144,6 +148,44 @@ class TestQuery:
         assert isinstance(out["test_points"], dd.DataFrame)
         assert out["test_points"].npartitions == 3
 
+    def test_a_grouped_table_query_returns_its_grouped_relation(self, sdata_image):
+        """The element id and keys lead, each reduction named for its field, in built order."""
+        sdata_image["test_rna"].obs["leiden"] = pd.Categorical(["1", "0", "1", "0"])
+        #
+        out = query(
+            sdata_image,
+            "test",
+            tables="rna",
+            column=agg("total_counts", "mean"),
+            groupby="leiden",
+        )
+        keys = query(
+            sdata_image, "test", tables="rna", groupby=groupby("leiden", order="first_seen")
+        )
+        #
+        assert isinstance(out, pd.DataFrame)
+        assert list(out.itertuples(index=False, name=None)) == [
+            ("test_rna", "0", 15.0),
+            ("test_rna", "1", 10.0),
+        ]
+        assert keys["leiden"].tolist() == ["1", "0"]
+
+    @pytest.mark.parametrize(
+        ("clauses", "error", "match"),
+        [
+            ({"column": "total_counts", "groupby": "leiden"}, ValidationError, "grouping key"),
+            ({"groupby": "var_col"}, CompileError, "metadata column of the 'var' axis"),
+        ],
+        ids=["plan-shape", "compile"],
+    )
+    def test_a_grouped_plan_without_a_grouped_meaning_is_refused(
+        self, sdata_image, clauses, error, match
+    ):
+        """A plan-shape refusal arrives wrapped by pydantic; a compile refusal arrives bare."""
+        sdata_image["test_rna"].obs["leiden"] = pd.Categorical(["1", "0", "1", "0"])
+        with pytest.raises(error, match=match):
+            query(sdata_image, "test", tables="rna", **clauses)
+
 
 class TestQueryMask:
     """`query_mask` returns the boolean mask of the one table it resolves."""
@@ -172,6 +214,15 @@ class TestQueryMask:
         #
         assert built.tolist() == [False, True, True, False]
         assert merged.tolist() == [False, True, False, False]
+
+    def test_a_grouped_plan_is_refused_naming_the_data_form(self, sdata_image):
+        """A grouped plan has no mask; its plan-shape refusal is raised building the plan."""
+        with pytest.raises(
+            QueryFormRefusalError, match="Read a grouped plan through the data"
+        ):
+            query_mask(sdata_image, "test", tables="rna", select=select(groupby="var_col"))
+        with pytest.raises(ValidationError, match="grouping key"):
+            select(column="total_counts", groupby="var_col")
 
     def test_resolves_multiple_element_masks(self, sdata_image):
         """Multiple element masks are returned as a dictionary."""

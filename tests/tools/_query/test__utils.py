@@ -1,7 +1,7 @@
 """Tests for the expression-tree traversal helpers in ``sidus.tools._query._utils``."""
 
-from sidus.tools._query._expr import Column, Logical, Select, Where
-from sidus.tools._query._utils import conjuncts, walk, walk_filtered
+from sidus.tools._query._expr import Agg, Column, GroupBy, Logical, Select, Where
+from sidus.tools._query._utils import conjuncts, grouped_projections, walk, walk_filtered
 
 
 class TestExprTraversal:
@@ -12,9 +12,9 @@ class TestExprTraversal:
         left = Where(column=Column(field="a"), value=1)
         right = Where(column=Column(field="b"), value=2)
         plan = Select(
-            column=(Column(field="p"),),
+            column=(Column(field="g"),),
             where=Logical(operator="and", operands=(left, right)),
-            groupby=(Column(field="g"),),
+            groupby=GroupBy(keys=(Column(field="g"),)),
         )
         walked = [
             "Select",
@@ -24,6 +24,7 @@ class TestExprTraversal:
             "Column",
             "Where",
             "Column",
+            "GroupBy",
             "Column",
         ]
         assert [type(node).__name__ for node in walk(plan)] == walked
@@ -33,7 +34,7 @@ class TestExprTraversal:
     def test_walk_filtered_yields_every_reference_when_a_column_repeats(self):
         """Every reference to a column is yielded, repeats included."""
         column = Column(field="dup")
-        found = walk_filtered(Select(column=(column, column)), Column)
+        found = walk_filtered(Select(column=(column, column.alias("again"))), Column)
         assert [item.field for item in found] == ["dup", "dup"]
 
     def test_conjuncts_flattens_nested_and_when_or_and_not_stay_whole(self):
@@ -47,3 +48,17 @@ class TestExprTraversal:
         predicate = Logical(operator="and", operands=(nested, negated))
         assert conjuncts(predicate) == (a, b, either, negated)
         assert not conjuncts(None)
+
+    def test_keys_relabel_and_reductions_keep_order_when_a_grouped_plan_decomposes(self):
+        """Keys keep key order under their read label; reductions carry their projection."""
+        g, h, x, y, z = (Column(field=name) for name in "ghxyz")
+        hits = Agg(column=Where(column=z, value=1, operator="gt"), operator="any")
+        mean, count = Agg(column=x, operator="mean"), Agg(column=y, operator="count")
+        grouped = GroupBy(keys=(h, g))
+        plan = Select(
+            column=(g.alias("grp"), mean, count.alias("n"), hits, h), groupby=grouped
+        )
+        keys = grouped_projections(plan)
+        #
+        assert keys == {"h": h, "grp": g}
+        assert list(keys) == ["h", "grp"]

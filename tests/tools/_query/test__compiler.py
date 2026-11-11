@@ -11,9 +11,20 @@ import pytest
 from pydantic_core import PydanticUndefinedType
 
 from sidus.logging.exceptions import CompileError
+from sidus.tools import groupby
 from sidus.tools._query import _expr, and_, col, not_, where
 from sidus.tools._query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools._query._expr import Agg, Alias, Column, Expr, Join, Logical, Select, Where
+from sidus.tools._query._expr import (
+    Agg,
+    Alias,
+    Column,
+    Expr,
+    GroupBy,
+    Join,
+    Logical,
+    Select,
+    Where,
+)
 from sidus.tools._query._types import AggregateOperator
 
 
@@ -56,10 +67,17 @@ class NullCompiler(BaseQueryCompiler):
         self._visit(expr)
         return self.compile(expr.column) if expr.column else "agg"
 
+    def compile_groupby(self, expr: GroupBy) -> list[Any]:
+        """Record the grouping and descend into each key."""
+        self._visit(expr)
+        return [self.compile(key) for key in expr.keys]
+
     def compile_select(self, expr: Select) -> list[Any]:
-        """Record the select and descend into projection and filter."""
+        """Record the select and descend into projection, grouping, and filter."""
         self._visit(expr)
         out = [self.compile(column) for column in expr.column]
+        if expr.groupby is not None:
+            self.compile(expr.groupby)
         if expr.where is not None:
             self.compile(expr.where)
         return out
@@ -156,15 +174,6 @@ class TestCompilerContract:
         with pytest.raises(NotImplementedError, match="'join'"):
             NullCompiler().compile(Join())
 
-    def test_the_groupby_guard_names_every_key_when_the_plan_groups(self):
-        """A grouped ``Select`` is refused naming its keys, one or several; ungrouped passes."""
-        compiler = NullCompiler()
-        compiler.refuse_groupby(Select(column=(col("x"),)))
-        with pytest.raises(NotImplementedError, match=r"grouping on \('g',\)"):
-            compiler.refuse_groupby(Select(groupby=(col("g"),)))
-        with pytest.raises(NotImplementedError, match=r"grouping on \('g', 'h'\)"):
-            compiler.refuse_groupby(Select(groupby=(col("g"), col("h"))))
-
     def test_compile_rejects_by_name_when_the_kind_is_unregistered(self):
         """A node with no ``compile_<kind>`` method still fails with the named message.
 
@@ -184,19 +193,19 @@ class TestCompilerContract:
         """A backend-agnostic visitor reaches every node depth-first without a data store."""
         plan = Select(
             column=(
-                col("score").alias("s"),
+                col("group").alias("s"),
                 Agg(column=col("score"), operator=AggregateOperator.MEAN),
             ),
             where=and_(
                 where(field="group", value=["A", "B"]),
                 not_(where(field="score", value=2, operator="gt")),
             ),
-            groupby=(col("group"),),
+            groupby=groupby(col("group")),
         )
         compiler = NullCompiler()
         compiler.compile(plan)
 
-        expected = ["select", "alias", "column", "agg", "column"]
+        expected = ["select", "alias", "column", "agg", "column", "groupby", "column"]
         expected_ = ["logical", "where", "column", "logical", "where", "column"]
         assert compiler.visited == [*expected, *expected_]
 

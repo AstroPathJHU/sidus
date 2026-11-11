@@ -16,9 +16,9 @@ Test classes follow the source order of ``_parser.py``, ending with
 import pytest
 from pydantic import ValidationError
 
-from sidus.logging.exceptions import SidusValueError
-from sidus.tools._query import agg, and_, col, select, where
-from sidus.tools._query._expr import Agg, Column, Join, Logical, Select, Where
+from sidus.logging.exceptions import QueryPlanShapeError, SidusValueError
+from sidus.tools._query import agg, and_, col, groupby, select, where
+from sidus.tools._query._expr import Agg, Column, GroupBy, Join, Logical, Select, Where
 from sidus.tools._query._parser import _ParseQueryInput
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 
@@ -252,17 +252,64 @@ class TestFlatConfigDisambiguation:
         assert (out.field, out.table_key) == ("gene_id", "var")
 
 
+class TestParseGroupby:
+    """The groupby position reads keys only, and a built grouping passes through whole."""
+
+    def test_the_raw_keys_build_the_node_with_the_defaults_when_given_at_the_position(self):
+        """A name, mapping, aliased or compared key, and a list of those become bare keys."""
+        keys = (col("leiden"), col("sampleid", table_key="obs"))
+        raw = ["leiden", {"sampleid": {"table_key": "obs"}}]
+        built = [keys[0].alias("cluster"), where(keys[1])]
+        assert select(groupby="leiden").groupby == GroupBy(keys=keys[:1])
+        assert select(groupby=raw).groupby == GroupBy(keys=keys, groups=None, order="sorted")
+        assert select(groupby=built).groupby == GroupBy(keys=keys)
+
+    def test_the_built_grouping_passes_through_when_given_at_the_position(self):
+        """The factory's node reaches the plan with its sequence and order intact."""
+        built = groupby("leiden", groups=["0", "1"], order="first_seen")
+        assert _ParseQueryInput.parse_inputs(groupby=built).groupby == built
+
+    def test_the_raw_key_is_refused_when_it_pairs_a_field_with_values(self):
+        """A mapping with values at the position stays a refused constrained key."""
+        with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
+            select(groupby={"leiden": ["0", "1"]})
+
+    @pytest.mark.parametrize(
+        ("config", "fragment"),
+        [
+            pytest.param(
+                {"column": "score", "groupby": "leiden"},
+                "a grouping key or an aggregation over a non-key column",
+                id="unreduced",
+            ),
+            pytest.param(
+                {"column": ["score", {"score": {"agg": "mean"}}]},
+                "label 'score' is projected more than once",
+                id="duplicate-ungrouped",
+            ),
+        ],
+    )
+    def test_the_plan_shape_is_refused_when_spelled_in_raw_grammar(self, config, fragment):
+        """Raw grammar builds the same plan node, so it meets the same plan-shape check."""
+        with pytest.raises(ValidationError, match=fragment) as raised:
+            _ParseQueryInput.parse_inputs(**config)
+        assert isinstance(raised.value.errors()[0]["ctx"]["error"], QueryPlanShapeError)
+
+
 class TestParseInputs:
     """:meth:`~._ParseQueryInput.parse_inputs` assembles a whole plan from raw input."""
 
     def test_each_clause_is_walked_into_its_own_slot_when_a_whole_plan_is_given(self):
         """Each clause fills its own slot, and a flattened extra column appends in order."""
         plan = _ParseQueryInput.parse_inputs(
-            column="a", where={"w": 1}, groupby="g", column_fields={"field": "b"}
+            column="g",
+            where={"w": 1},
+            groupby="g",
+            column_fields={"field": "b", "agg": "mean"},
         )
-        assert plan.column == (col("a"), col("b"))
+        assert plan.column == (col("g"), agg("b", "mean"))
         assert plan.where == where(field="w", value=1)
-        assert plan.groupby == (col("g"),)
+        assert plan.groupby == GroupBy(keys=(col("g"),))
 
 
 class TestParseJoin:
@@ -300,16 +347,30 @@ class TestMerge:
         """The left plan's clauses come first and the filters AND in that order."""
         left_where = Where(column=Column(field="a"), value=1)
         right_where = Where(column=Column(field="b"), value=2)
-        left = Select(
-            column=(Column(field="a"),), where=left_where, groupby=(Column(field="g"),)
-        )
-        right = Select(
-            column=(Column(field="b"),), where=right_where, groupby=(Column(field="h"),)
-        )
+        left = Select(column=(Column(field="a"),), where=left_where)
+        right = Select(column=(Column(field="b"),), where=right_where)
         merged = _ParseQueryInput.merge(left, right)
         assert merged.column == (Column(field="a"), Column(field="b"))
         assert merged.where == Logical(operator="and", operands=(left_where, right_where))
-        assert merged.groupby == (Column(field="g"), Column(field="h"))
+
+    @pytest.mark.parametrize("ordered_side", ["left", "right"])
+    def test_the_keys_append_and_one_sides_order_inputs_are_kept_when_groupings_merge(
+        self, ordered_side
+    ):
+        """Keys append left first; the sequence and order set on either side are kept."""
+        plain, ordered = groupby("g"), groupby("h", groups=["x"], order="first_seen")
+        sides = (plain, ordered) if ordered_side == "left" else (ordered, plain)
+        merged = _ParseQueryInput.merge(*(Select(groupby=side) for side in sides)).groupby
+        assert merged.keys == tuple(side.keys[0] for side in sides)
+        assert (merged.groups, merged.order) == (("x",), "first_seen")
+        assert _ParseQueryInput.merge(Select(groupby=plain), Select()).groupby == plain
+
+    def test_the_merge_refuses_order_inputs_on_both_sides(self):
+        """Two sequences, or a sequence and a non-default order, have no additive reading."""
+        left = Select(groupby=groupby("g", groups=["x"]))
+        right = Select(groupby=groupby("h", order="first_seen"))
+        with pytest.raises(SidusValueError, match="both set a group sequence or order"):
+            _ParseQueryInput.merge(left, right)
 
     def test_a_one_sided_clause_is_kept_when_the_other_plan_lacks_it(self):
         """A filter or join on one side only is carried as is; an empty plan changes nothing."""

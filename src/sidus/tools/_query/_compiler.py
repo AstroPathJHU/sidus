@@ -20,7 +20,17 @@ from typing import Any, ClassVar, Literal, NoReturn, Protocol
 from sidus.logging.exceptions import CompileError
 from sidus.shared._constants.dataconst import QueryCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
-from sidus.tools._query._expr import Agg, Alias, Column, Expr, Join, Logical, Select, Where
+from sidus.tools._query._expr import (
+    Agg,
+    Alias,
+    Column,
+    Expr,
+    GroupBy,
+    Join,
+    Logical,
+    Select,
+    Where,
+)
 
 
 @dataclass(frozen=True)
@@ -96,7 +106,7 @@ class CompiledExpr:
             CompileError: If the artifact carries no executable ``fn``.
         """
         if self.fn is None:
-            raise CompileError(self.UNSET_FN, (self.name,))
+            raise CompileError(self.UNSET_FN, self.name)
         return self.fn(data)
 
     @property
@@ -136,12 +146,6 @@ class BaseQueryCompiler[CompiledExprGeneric: CompiledExpr | type](Protocol):
     )
     """Message raised when a plan carrying a relational join reaches an engine's compiler."""
 
-    GROUPED_PLAN: ClassVar[str] = (
-        "'groupby' expressions are not yet supported (grouping on %s). "
-        "Reduce with an aggregation instead, or group the projected data beforehand."
-    )
-    """Interim message raised when a grouped plan reaches a path with no grouped lowering."""
-
     def _unsupported(self, expr: Expr) -> NoReturn:
         kind = getattr(expr, QueryCONST.KIND, type(expr).__name__)
         raise NotImplementedError(self.UNSUPPORTED % (type(self).__name__, kind))
@@ -158,23 +162,6 @@ class BaseQueryCompiler[CompiledExprGeneric: CompiledExpr | type](Protocol):
         """
         if isinstance(expr, Select) and expr.join is not None:
             raise NotImplementedError(self.JOINED_PLAN % type(self).__name__)
-
-    @classmethod
-    def refuse_groupby(cls, expr: Expr) -> None:
-        """Reject a plan that groups, which no engine lowers yet.
-
-        One interim refusal shared by every path a grouped plan can reach: the engines'
-        compile step, and the paths that take a plan apart before compiling (the frame
-        engine's mask form and the coordinator's entry), so none returns ungrouped data
-        silently. The implementation that gives the clause meaning deletes it.
-
-        Raises:
-            NotImplementedError: If ``expr`` is a :class:`~.Select` whose ``groupby`` is
-                set, naming the grouping keys.
-        """
-        if isinstance(expr, Select) and expr.groupby:
-            fields = tuple(column.field for column in expr.groupby)
-            raise NotImplementedError(cls.GROUPED_PLAN % (fields,))
 
     def compile(self, expr: Expr) -> CompiledExprGeneric:
         """Lower ``expr`` by dispatching on its ``kind`` discriminator.
@@ -241,6 +228,14 @@ class BaseQueryCompiler[CompiledExprGeneric: CompiledExpr | type](Protocol):
         Raises:
             NotImplementedError: Always, unless a subclass overrides this. In-memory engines
                 never do: joins are resolved above the engines by the coordinator.
+        """
+        return self._unsupported(expr)
+
+    def compile_groupby(self, expr: GroupBy) -> CompiledExprGeneric:
+        """Compile a plan's grouping.
+
+        Raises:
+            NotImplementedError: Always, unless a subclass overrides this.
         """
         return self._unsupported(expr)
 

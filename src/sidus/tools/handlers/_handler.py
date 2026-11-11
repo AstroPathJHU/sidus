@@ -12,14 +12,17 @@ from geopandas import GeoDataFrame
 from spatialdata import SpatialData, get_pyramid_levels
 from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import QueryFormRefusalError
 from sidus.logging.warnings import _suppress_spatialdata_warnings
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, QueryResultType
+from sidus.tools._query._expr import GroupBy
 from sidus.tools.elements._elements import ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
+from sidus.tools.handlers._handler_base import concat_grouped
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._tables import TablesHandler
 from sidus.utils._spatial import BBox
@@ -261,6 +264,12 @@ class ElementHandler:
             )
         return handler.query(element.element_id)
 
+    @staticmethod
+    def _groupby(element: ElementObjectType) -> GroupBy | None:
+        """Return the grouping of ``element``'s plan; images and labels carry no plan."""
+        query = getattr(element, "query", None)
+        return None if query is None else query.root.groupby
+
     def _selects_instances(self, element: ElementObjectType) -> bool:
         """Whether ``element``'s queried result may hold fewer instances than its source.
 
@@ -352,8 +361,9 @@ class ElementHandler:
                 :class:`~spatialdata.SpatialData`.
 
         Returns:
-            The result for ``element_id``; a dict of results keyed by element id, in
-            element order, when no element is named; or, with ``as_sdata``, a
+            The result for ``element_id``, or for the one resolved element when none is
+            named; a dict of results keyed by element id, in element order, when no
+            element is named and several are resolved; or, with ``as_sdata``, a
             :class:`~spatialdata.SpatialData` holding each selected element's result
             under its element id. In that form shapes keep their instance index and
             transformations; points keep their attributes and their named index, and
@@ -368,9 +378,19 @@ class ElementHandler:
             box keeps every instance, so its table keeps the rows of its own query and
             nothing is computed for it. A table selected without the element it
             annotates keeps its region, instance, and sampleid keys even though that
-            element is not in the result.
+            element is not in the result. When no element is named and a selected
+            element's query groups, the result is one :class:`~pandas.DataFrame` of the
+            grouped relations led by an ``element_id`` categorical, see the Grouped plans
+            section of :mod:`~sidus.tools.query_api`.
 
         Raises:
+            QueryFormRefusalError: If ``as_sdata`` is set and a selected element's query
+                groups, since a grouped query returns its groups without ``as_sdata``; or,
+                when no element is named, a selected element's query groups and another
+                element's does not.
+            CompileError: If an element's storage cannot serve a grouping key or a
+                reduced field; the Grouped plans section of :mod:`~sidus.tools.query_api`
+                lists each refusal.
             ValueError: If ``element_id`` matches none, or several, of the resolved
                 elements.
         """
@@ -380,7 +400,18 @@ class ElementHandler:
             else [e for e in self.elements if e.element_id in _as_list(element_id)]
         )
         #
+        groupbys = [groupby for e in elements if (groupby := self._groupby(e)) is not None]
+        keys = [key.field for key in groupbys[0].keys] if groupbys else []
+        if groupbys and as_sdata:
+            raise QueryFormRefusalError(QueryFormRefusalError.GROUPED_PLAN, "as_sdata", keys)
+        ungrouped = [e for e in elements if self._groupby(e) is None]
+        if groupbys and element_id is None and ungrouped:
+            base = (keys, ungrouped[0].element_type, ungrouped[0].element_id)
+            raise QueryFormRefusalError(QueryFormRefusalError.UNGROUPED_ELEMENT, *base)
+        #
         out = {e.element_id: self._query_element(e, axis, as_table=as_sdata) for e in elements}
+        if groupbys and element_id is None:
+            return concat_grouped(out, groupbys[0].order)
         if not as_sdata:
             return out[elements[0].element_id] if len(elements) == 1 else out
         #

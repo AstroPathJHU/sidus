@@ -762,13 +762,27 @@ class GroupBy(Expr):
             return groups
         return tuple(tuple(group) if isinstance(group, list) else group for group in groups)
 
+    @property
+    def listed_groups(self) -> tuple[tuple[Any, ...], ...] | None:
+        """The explicit group sequence as one tuple per group, ``None`` when none is listed.
+
+        A single key's groups are stored as bare values and a composite key's as tuples;
+        every reader indexes a group at a key's position, so this is the one place that
+        difference is unwrapped. ``groups`` itself stays as given.
+        """
+        if self.groups is None:
+            return None
+        if len(self.keys) > 1:
+            return tuple(
+                group if isinstance(group, tuple) else (group,) for group in self.groups
+            )
+        return tuple((group,) for group in self.groups)
+
     @model_validator(mode="after")
     def _validate_groups(self) -> Self:
         """Refuse a missing key value in the explicit sequence; a missing key names no group."""
-        composite = len(self.keys) > 1
-        for group in self.groups or ():
-            values = group if composite and isinstance(group, tuple) else (group,)
-            for key, value in zip(self.keys, values, strict=False):
+        for group in self.listed_groups or ():
+            for key, value in zip(self.keys, group, strict=False):
                 if value is None:
                     raise QueryPlanShapeError(QueryPlanShapeError.MISSING_GROUP, key.field)
         return self
@@ -870,9 +884,11 @@ class Select(Expr):
             if invalid:
                 base = (invalid[0], [key.field for key in self.groupby.keys])
                 raise QueryPlanShapeError(QueryPlanShapeError.GROUPED_PROJECTION, *base)
-        counts = Counter(
-            proj.output_label for proj in self.column if proj.output_label is not None
-        )
+        labels = [proj.output_label for proj in self.column if proj.output_label is not None]
+        if self.groupby is not None:
+            projected = tuple(proj.bare for proj in self.column)
+            labels += [key.field for key in self.groupby.keys if key not in projected]
+        counts = Counter(labels)
         if duplicate := next((label for label, n in counts.items() if n > 1), None):
             raise QueryPlanShapeError(QueryPlanShapeError.DUPLICATE_LABEL, duplicate)
         return self

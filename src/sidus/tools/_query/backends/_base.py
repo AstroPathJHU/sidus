@@ -25,7 +25,7 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 
-from sidus.logging.exceptions import QueryPlanTypeError
+from sidus.logging.exceptions import QueryFormRefusalError, QueryPlanTypeError
 from sidus.shared._constants import AnnDataCONST
 from sidus.tools._query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools._query._expr import Expr, Select
@@ -64,6 +64,13 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
             raise QueryPlanTypeError(expr)
         self._compiler.refuse_join(expr)
         return expr
+
+    def _refuse_grouped(self, expr: Select, form: str) -> None:
+        """Refuse a grouped plan asked for in ``form``; only the data form returns groups."""
+        selectable = self._as_select(expr)
+        if selectable.groupby is not None:
+            keys = [key.field for key in selectable.groupby.keys]
+            raise QueryFormRefusalError(QueryFormRefusalError.GROUPED_PLAN, form, keys)
 
     def select_masks(self, expr: Select) -> pd.Series | ak.Array | np.ndarray | None:
         """Build the flat axis mask for the plan ``expr``, and the element mask when ragged."""

@@ -1,9 +1,11 @@
 """Tests for the operator vocabularies in ``sidus.tools._query._types``.
 
 Covers value/alias resolution, inherited from ``sidus.shared._enums`` and pinned
-here at its only tested seam, and ``islogical``, the one behavior this module adds.
+here at its only tested seam, and the two behaviors this module adds: ``islogical``
+and the dtype a reduced column takes.
 """
 
+import numpy as np
 import pytest
 
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
@@ -81,3 +83,29 @@ class TestIsLogical:
         checks equality against ``LogicalOperator`` members, not aliases.
         """
         assert LogicalOperator.islogical(value) is expected
+
+
+class TestReducedDtype:
+    """``reduced_dtype`` fixes a reduced column's dtype by operator."""
+
+    @pytest.mark.parametrize(
+        ("op", "dtype", "expected"),
+        [
+            pytest.param("count", np.float64, np.int64, id="count-is-integer"),
+            pytest.param("any", np.int64, np.bool_, id="any-is-boolean"),
+            pytest.param("all", np.float64, np.bool_, id="all-is-boolean"),
+            pytest.param("sum", np.int32, np.int64, id="sum-keeps-integers-integer"),
+            pytest.param("sum", np.bool_, np.int64, id="sum-counts-booleans"),
+            pytest.param("sum", np.float32, np.float64, id="sum-of-floats-is-float64"),
+            pytest.param("mean", np.int64, np.float64, id="mean-is-float64"),
+            pytest.param("min", np.int64, np.float64, id="min-is-float64"),
+            pytest.param("max", np.bool_, np.float64, id="max-is-float64"),
+        ],
+    )
+    def test_the_reduced_dtype_follows_the_operator_and_widens_a_sum(
+        self, op, dtype, expected
+    ):
+        """A ``NaN`` identity needs a float; ``sum`` alone keeps an integer input integer."""
+        assert (
+            AggregateOperator.reduced_dtype(AggregateOperator(op), np.dtype(dtype)) == expected
+        )

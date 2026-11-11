@@ -1,11 +1,22 @@
 """tests for spatial data accessor utilities."""
 
-import anndata as ad
 import numpy as np
 import pytest
+from pydantic import ValidationError
+from spatialdata import SpatialData
 
-from sidus.testing import AnnDataConfig, create_anndata
+from sidus.testing import SpatialDataConfig, create_sdata
+from sidus.tools import agg, groupby
 from sidus.tools.handlers._tables import TablesHandler
+
+
+@pytest.fixture
+def sdata_merged() -> SpatialData:
+    """The root tables beside ``merged_rna``.
+
+    Samples ``test`` and ``other``, ``X`` as ``arange(24)``.
+    """
+    return create_sdata(SpatialDataConfig(merged_samples=("test", "other")))
 
 
 class TestTablesHandler:
@@ -192,17 +203,9 @@ class TestTablesHandlerSampleRestriction:
     """The requested sample restricts every result form of a merged multi-sample table."""
 
     @pytest.fixture
-    def handler(self, sdata) -> TablesHandler:
+    def handler(self, sdata_merged) -> TablesHandler:
         """A handler over samples ``test`` and ``other``, four rows each, ``X`` ``arange(24)``."""
-        samples = [
-            create_anndata(AnnDataConfig(sampleid=sampleid, instance_prefix=f"{sampleid}_"))
-            for sampleid in ("test", "other")
-        ]
-        merged = ad.concat(samples, index_unique="-")
-        merged.uns = samples[0].uns
-        merged.X = np.arange(24).reshape(8, 3)
-        sdata["merged_rna"] = merged
-        return TablesHandler.from_inputs(sdata, tables="merged_rna")
+        return TablesHandler.from_inputs(sdata_merged, tables="merged_rna")
 
     @pytest.mark.parametrize(
         ("sampleid", "samples", "mask"),
@@ -236,3 +239,70 @@ class TestTablesHandlerSampleRestriction:
         """On ``var`` the sample restricts the rows the matrix reads."""
         matrix = handler.query("merged_rna", "other", axis="var")
         np.testing.assert_array_equal(matrix, np.arange(12, 24).reshape(4, 3))
+
+
+class TestTablesHandlerGroupedRelation:
+    """A grouped query over several tables is one relation led by ``element_id``."""
+
+    @pytest.mark.parametrize(
+        ("order", "rows"),
+        [
+            (
+                "sorted",
+                [
+                    ("dummy", "dummy", 18),
+                    ("merged_rna", "other", 66),
+                    ("merged_rna", "test", 18),
+                    ("test_rna", "test", 18),
+                ],
+            ),
+            (
+                "first_seen",
+                [
+                    ("test_rna", "test", 18),
+                    ("dummy", "dummy", 18),
+                    ("merged_rna", "test", 18),
+                    ("merged_rna", "other", 66),
+                ],
+            ),
+        ],
+        ids=["sorted", "first_seen"],
+    )
+    def test_query_leads_with_the_element_id_unless_a_table_is_named(
+        self, sdata_merged, order, rows
+    ):
+        """No table named concatenates every table's groups; a named table's stands bare."""
+        handler = TablesHandler.from_inputs(
+            sdata_merged,
+            groupby=groupby("sampleid", order=order),
+            column=agg("var1", "sum"),
+            strict=False,
+        )
+
+        every = handler.query()
+        bare = handler.query("merged_rna")
+
+        assert list(every.columns) == ["element_id", "sampleid", "var1"]
+        assert every["element_id"].cat.categories.tolist() == list(
+            dict.fromkeys(row[0] for row in rows)
+        )
+        assert list(every.itertuples(index=False, name=None)) == rows
+        assert list(bare.columns) == ["sampleid", "var1"]
+        assert list(bare.itertuples(index=False, name=None)) == [
+            row[1:] for row in rows if row[0] == "merged_rna"
+        ]
+
+    def test_a_call_time_column_merges_into_the_grouped_plan_or_is_refused(self, sdata):
+        """A reduction joins the attached plan's reductions; a bare non-key column refuses."""
+        handler = TablesHandler.from_inputs(
+            sdata, tables="test_rna", groupby="sampleid", column=agg("var1", "sum")
+        )
+        #
+        out = handler.query("test_rna", column=agg("var2", "sum"))
+        #
+        assert list(out.itertuples(index=False, name=None)) == [("test", 22, 18)]
+        assert list(out.columns) == ["sampleid", "var2", "var1"]
+        with pytest.raises(
+            ValidationError, match="a grouping key or an aggregation over a non-key column"
+        ):
+            handler.query("test_rna", column="var2")

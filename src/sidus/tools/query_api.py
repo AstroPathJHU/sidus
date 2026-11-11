@@ -37,7 +37,7 @@ from xarray import DataArray, DataTree
 from sidus.shared._constants import AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, ElementType, QueryResultType
-from sidus.tools._query._expr import Join, Predicate, Projection, Select
+from sidus.tools._query._expr import GroupBy, Join, Predicate, Projection, Select
 from sidus.tools._query._types import JoinType
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import get_element_handler
@@ -90,6 +90,9 @@ def query_mask(
 
     Raises:
         QueryMaskError: If the selection resolves to no table.
+        QueryFormRefusalError: If ``select`` groups; a grouped plan returns its groups
+            through :func:`~sidus.tools.query`, see the Grouped plans section of
+            :mod:`~sidus.tools.query_api`.
 
     %{sample_elements_support}s
 
@@ -124,7 +127,7 @@ def query(  # noqa: PLR0913
     element_type: str | Sequence[str] | None = None,
     column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None = None,
     where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
-    groupby: str | Projection | Mapping[str, Any] | list | tuple | None = None,
+    groupby: str | Projection | GroupBy | Mapping[str, Any] | list | tuple | None = None,
     how: str | JoinType | None = None,
     join: Join | Mapping[str, Any] | None = None,
     select: Select | None = None,
@@ -134,7 +137,7 @@ def query(  # noqa: PLR0913
     axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     as_sdata: bool = False,
     **kwargs,
-) -> QueryResultType | SpatialData:
+) -> QueryResultType | dict[str, QueryResultType] | SpatialData:
     """Run a query and return the selected data.
 
     The elements to query are selected the same way as across the package, by
@@ -178,9 +181,10 @@ def query(  # noqa: PLR0913
             ``channels``.
 
     Returns:
-        The selected element's result when one element is selected. When several are
-        selected, or with ``as_sdata``, a :class:`~spatialdata.SpatialData` holding each
-        element's result under its element id: shapes keep their instance index and
+        The selected element's result when one element is selected; a dict of results
+        keyed by element id when several are selected; or, with ``as_sdata``, a
+        :class:`~spatialdata.SpatialData` holding each element's result under its element
+        id. In that form shapes keep their instance index and
         transformations; points keep their attributes and their named index, and stay
         lazy; and each table is a copy subset to the rows its filter keeps, narrowed to
         the projected fields. A table whose annotated shapes or points are also
@@ -190,10 +194,18 @@ def query(  # noqa: PLR0913
         and cropped by a bounding box holds only the rows of the label ids in the crop,
         read at the finest scale returned. An element selected with no clauses and no
         bounding box keeps every instance, so its table keeps the rows its filter keeps
-        and nothing is computed for the element.
+        and nothing is computed for the element. A grouped query returns one
+        :class:`~pandas.DataFrame` of the elements' grouped relations led by an
+        ``element_id`` categorical, see the Grouped plans section of
+        :mod:`~sidus.tools.query_api`.
 
-    Warns:
-        UserWarning: When several elements are selected and ``as_sdata`` is not set.
+    Raises:
+        ValidationError: If the plan's shape gives it no single output per group or
+            label, wrapping :class:`~.QueryPlanShapeError`.
+        QueryFormRefusalError: If ``as_sdata`` is set and the query groups.
+        CompileError: If an element's storage cannot serve a grouping key or a reduced
+            field. The Grouped plans section of :mod:`~sidus.tools.query_api` lists each
+            refusal.
 
     %{sample_elements_support}s
 

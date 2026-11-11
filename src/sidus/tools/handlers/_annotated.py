@@ -60,7 +60,7 @@ class AnnotatedHandler(DataHandlerBase):
         element_id: str,
         bbox: BBoxInputType | None = None,
         scope: UpdateScope | str | None = None,
-    ) -> GeoDataFrame | dd.DataFrame:
+    ) -> GeoDataFrame | dd.DataFrame | pd.DataFrame:
         """Clip, filter, and annotate one element's frame by its query.
 
         See :meth:`~.AnnotatedHandler.query` for the frame's contract.
@@ -73,7 +73,8 @@ class AnnotatedHandler(DataHandlerBase):
             scope: The scope the bounding box is read from.
 
         Returns:
-            The annotated frame; a lazy dask frame for points.
+            The annotated frame, a lazy dask frame for points; or the computed grouped
+            relation when the query groups.
         """
         frame: GeoDataFrame | dd.DataFrame = self.get_element(element_id)
         element = self.get_element(element_id=element_id, as_object=False)
@@ -93,7 +94,12 @@ class AnnotatedHandler(DataHandlerBase):
 
     def query(
         self, element_id: str | None = None
-    ) -> GeoDataFrame | dd.DataFrame | dict[str, GeoDataFrame | dd.DataFrame]:
+    ) -> (
+        GeoDataFrame
+        | dd.DataFrame
+        | pd.DataFrame
+        | dict[str, GeoDataFrame | dd.DataFrame | pd.DataFrame]
+    ):
         """Select the elements' frames, annotated from their tables by their queries.
 
         Each frame is clipped to the bounding box configured at element or context
@@ -107,7 +113,9 @@ class AnnotatedHandler(DataHandlerBase):
         refuses to reduce one implicitly. The result carries every frame column followed
         by the labels, one key column when the binding's names match and both when they
         differ. Labels keep their table dtypes, and a matched row whose label is missing
-        is kept. The frame keeps its source index, which may be the binding key.
+        is kept. The frame keeps its source index, which may be the binding key; a
+        grouped query returns its grouped relation instead, which carries no geometry,
+        coordinates, instance index, transformations, or ``attrs``.
 
         Args:
             element_id: The element to select. When omitted, every element the handler
@@ -117,12 +125,18 @@ class AnnotatedHandler(DataHandlerBase):
             The annotated frame for ``element_id``, or a dict of annotated frames keyed by
             element id, smallest frame first, when no element is named. Shapes are
             :class:`~geopandas.GeoDataFrame` frames; points are lazy
-            :class:`~dask.dataframe.DataFrame` frames.
+            :class:`~dask.dataframe.DataFrame` frames. A grouped query returns its grouped
+            relation as a computed :class:`~pandas.DataFrame`, for points too, see the
+            Grouped plans section of :mod:`~sidus.tools.query_api`.
 
         Raises:
             ValueError: If ``element_id`` is not one of the handler's elements.
             QueryCoordinationError: If the table holds several rows per binding value, or
                 the query breaks the join contract.
+            CompileError: If the frame or its table cannot serve a grouping key or a
+                reduced field, such as a floating-point or geometry key, or a spanning,
+                multi-column, or ragged read on the table side; the Grouped plans section
+                of :mod:`~sidus.tools.query_api` lists each refusal.
         """
         #
         if element_id is None:

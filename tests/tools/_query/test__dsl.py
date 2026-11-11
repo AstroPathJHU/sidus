@@ -7,11 +7,13 @@ Node behavior is ``test__expr.py``'s; grammar parsing is ``test__parser.py``'s.
 
 import pytest
 
+from sidus.logging.exceptions import SidusValueError
 from sidus.tools._query import (
     agg,
     alias,
     and_,
     col,
+    groupby,
     join,
     logical,
     not_,
@@ -19,7 +21,7 @@ from sidus.tools._query import (
     select,
     where,
 )
-from sidus.tools._query._expr import Agg, Join, Logical, Where
+from sidus.tools._query._expr import Agg, GroupBy, Join, Logical, Where
 
 
 class TestColumnConstruction:
@@ -72,6 +74,15 @@ class TestAggConstruction:
     ):
         """`agg` builds the same node as `Agg` given the same field and operator."""
         assert agg(*build) == Agg(column=col(expected_column), operator=expected_operator)
+
+    def test_a_built_reduction_nests_once_and_refuses_a_second_nesting(self):
+        """The inner reduction is the per-row value; re-reducing a nested one raises."""
+        nested = agg(agg("c", "mean"), "max")
+        assert nested == Agg(column=Agg(column=col("c"), operator="mean"), operator="max")
+        with pytest.raises(SidusValueError, match="prebuilt"):
+            agg(nested, "mean")
+        with pytest.raises(SidusValueError, match="prebuilt"):
+            agg(agg("c", "mean"), "mean", layer_name="raw")
 
 
 class TestWhereConstruction:
@@ -131,6 +142,26 @@ class TestJoinConstruction:
         )
 
 
+class TestGroupbyConstruction:
+    """The `groupby` factory builds the grouping node from keys and the order inputs."""
+
+    def test_the_node_carries_the_keys_and_the_defaults_when_only_keys_are_given(self):
+        """Names and locator mappings become bare keys in order, under ``sorted`` and no list."""
+        built = groupby("leiden", {"sampleid": {"table_key": "obs"}})
+        keys = (col("leiden"), col("sampleid", table_key="obs"))
+        assert built == GroupBy(keys=keys, groups=None, order="sorted")
+
+    def test_the_sequence_and_order_are_carried_when_given(self):
+        """The explicit sequence and the order method ride on the node."""
+        built = groupby("leiden", groups=["0", "1"], order="first_seen")
+        assert (built.groups, built.order) == (("0", "1"), "first_seen")
+
+    def test_the_key_is_refused_when_it_pairs_a_field_with_values(self):
+        """A mapping with values is a constrained key, refused as at the plan node."""
+        with pytest.raises(ValueError, match="cannot be used as a 'groupby'"):
+            groupby({"leiden": ["0", "1"]})
+
+
 class TestSelectConstruction:
     """The plan node holds a projection, a filter, a grouping, and an optional join."""
 
@@ -146,3 +177,8 @@ class TestSelectConstruction:
         assert select("x", how="left").join == Join(how="left")
         plan = select(join={"left": {"field": "a"}, "right": {"field": "b"}})
         assert plan.join == Join(left=col("a"), right=col("b"))
+
+    def test_the_built_grouping_reaches_the_plan_when_given_to_select(self):
+        """A built grouping lands on the plan whole, its order inputs intact."""
+        built = groupby("leiden", groups=["0", "1"], order="first_seen")
+        assert select(column=agg("score", "mean"), groupby=built).groupby == built

@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.tools._query import col, select
+from sidus.tools._query import agg, col, groupby, select
 from sidus.tools._query import where as dsl_where
 from sidus.tools._query._expr import Alias, Column, Join, Logical, Select, Where
 from sidus.tools._query._query import Query, QueryNormalizer
@@ -42,8 +42,8 @@ class TestQueryConstruction:
                 (),
             ),
             (
-                {"column": "score", "groupby": "phenotype"},
-                (("score", {}),),
+                {"column": "phenotype", "groupby": "phenotype"},
+                (("phenotype", {}),),
                 None,
                 ("phenotype",),
             ),
@@ -71,7 +71,7 @@ class TestQueryConstruction:
         expected_columns = tuple(col(field, **kwargs) for field, kwargs in projected)
 
         assert out.map.column == expected_columns
-        assert tuple(column.field for column in out.map.groupby) == grouped
+        assert out.get_labels("groupby") == grouped
         assert (None if out.map.where is None else out.map.where.column.field) == filtered
 
     def test_the_root_is_taken_whole_when_a_plan_or_another_query_is_given(self):
@@ -86,7 +86,7 @@ class TestQueryConstruction:
         plan = Select(
             column=(col("a"), col("b")),
             where=dsl_where(field="w", value=1),
-            groupby=(col("g"),),
+            groupby=groupby(col("a"), col("b")),
         )
         assert Query("phenotype").map == Select(column=col(field="phenotype"))
         assert Query(where=dsl_where(field="a", value=1)).map == Select(
@@ -94,7 +94,7 @@ class TestQueryConstruction:
         )
         assert Query(column=plan).map.column == (col("a"), col("b"))
         assert Query(where=plan).map.where == dsl_where(field="w", value=1)
-        assert Query(groupby=plan).map.groupby == (col("g"),)
+        assert Query(groupby=plan).map.groupby == plan.groupby
         assert Query(root=plan).map == plan
 
     def test_a_plan_under_select_merges_with_the_clause_keys_when_both_are_given(self):
@@ -146,15 +146,15 @@ class TestQueryIntrospection:
         """
         q = Query(
             column=[
-                Column(field="gene").alias("g"),
+                agg("gene", "mean").alias("g"),
                 Column(field="other"),
                 {"score": {"agg": "mean"}},
             ],
-            groupby="grp",
+            groupby="other",
         )
         assert q.fields == ("gene", "other", "score")
         assert q.labels == ("g", "other", "score")
-        assert q.get_labels("groupby") == ("grp",)
+        assert q.get_labels("groupby") == ("other",)
         assert not q.get_labels("where")
 
     @pytest.mark.parametrize(
@@ -190,12 +190,12 @@ class TestQueryIntrospection:
             "how": "left",
         }
         out = Query(
-            column=[{"field": "a", "table_name": "t"}, "b"],
+            column=[{"field": "a", "table_name": "t", "agg": "mean"}, "b"],
             where={"c": 1},
-            groupby="d",
+            groupby="b",
             join=raw_join,
         )
-        assert [c.field for c in out.walk_query(expr_type=Column)] == ["a", "b", "c", "d"]
+        assert [c.field for c in out.walk_query(expr_type=Column)] == ["a", "b", "c", "b"]
         assert len(out) == 4
         assert out.fields == ("a", "b")
         assert [c.field for c in out.walk_query(expr_type=Column, attr="table_name")] == ["a"]
@@ -237,7 +237,7 @@ class TestQuerySerialization:
     """A configuration must survive a round-trip."""
 
     def test_the_query_reconstructs_with_its_nodes_intact_when_round_tripped(self):
-        """A query rebuilds from its dump and its JSON, operand node and resolved join intact.
+        """A query rebuilds from its dump and its JSON, operand, grouping, and join intact.
 
         Node-type preservation inside the tree is ``test__expr``'s job.
         """
@@ -251,10 +251,10 @@ class TestQuerySerialization:
         original = Query(
             column={"score": {"agg": "mean"}},
             where=Where(field="left", value=Column(field="b"), operator="gt"),
-            groupby="phenotype",
+            groupby=groupby("phenotype", "region", groups=[("CD8", "r1")], order="first_seen"),
             join=resolved_join,
         )
-        assert original.model_dump()["root"]["groupby"][0]["field"] == "phenotype"
+        assert original.model_dump()["root"]["groupby"]["keys"][0]["field"] == "phenotype"
         for rebuilt in (
             Query.model_validate(original.model_dump()),
             Query.model_validate_json(original.model_dump_json()),
@@ -262,6 +262,22 @@ class TestQuerySerialization:
             assert rebuilt == original
             assert isinstance(rebuilt.map.where.value, Column)
             assert rebuilt.join.is_resolved is True
+            assert (rebuilt.map.groupby.groups, rebuilt.map.groupby.order) == (
+                (("CD8", "r1"),),
+                "first_seen",
+            )
+
+    def test_the_grouping_order_inputs_survive_when_the_query_is_rebound(self):
+        """Binding columns to a table or setting the join keeps the sequence and the order."""
+        original = Query(
+            column=agg("score", "mean"), groupby=groupby("g", groups=["x"], order="first_seen")
+        )
+        for rebound in (original.with_columns(table_name="t"), original.with_join(None)):
+            assert (rebound.map.groupby.groups, rebound.map.groupby.order) == (
+                ("x",),
+                "first_seen",
+            )
+        assert original.with_columns(table_name="t").map.groupby.keys[0].table_name == "t"
 
 
 class TestDataFromQuery:

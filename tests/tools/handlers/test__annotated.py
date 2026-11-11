@@ -22,7 +22,7 @@ from sidus.testing import (
     label_values,
     refuse_compute,
 )
-from sidus.tools import where
+from sidus.tools import agg, where
 from sidus.tools.handlers import PointsHandler, ShapesHandler
 
 
@@ -535,3 +535,53 @@ class TestPointsAnnotatedFrame:
         ).query("test_points")
         #
         pd.testing.assert_frame_equal(whole.compute(), clipped.compute())
+
+
+class TestShapesGroupedRelation:
+    """A grouped shapes query returns its grouped relation in place of the frame."""
+
+    def test_the_relation_carries_no_geometry_or_instance_index(self, sdata):
+        """Only the key and the reduced column remain, over a positional index."""
+        shapes = sdata["test_shapes"]
+        shapes["kind"] = pd.Categorical(["b", "a", "b", "a"], categories=["a", "b", "c"])
+        shapes["size"] = [1, 2, 3, 4]
+        handler = ShapesHandler.from_inputs(
+            sdata, "test", shapes="test_shapes", column=agg("size", "sum"), groupby="kind"
+        )
+        #
+        out = handler.query("test_shapes")
+        assert type(out) is pd.DataFrame
+        assert (list(out.columns), out.index.tolist(), out.index.name, out.attrs) == (
+            ["kind", "size"],
+            [0, 1],
+            None,
+            {},
+        )
+        assert list(out.itertuples(index=False, name=None)) == [("a", 6), ("b", 4)]
+
+
+class TestPointsGroupedRelation:
+    """A grouped points query returns a computed grouped relation."""
+
+    def test_the_relation_is_computed_when_the_points_span_partitions(self):
+        """Three partitions reduce to one computed row per key."""
+        cols = {"kind": ["a"] * 30 + ["b"] * 70, "weight": list(range(100))}
+        points_sdata = create_sdata(
+            SpatialDataConfig(
+                points_table=True,
+                points_config=PointsConfig(count=100, npartitions=3, cols=cols),
+            )
+        )
+        handler = PointsHandler.from_inputs(
+            points_sdata,
+            points="test_points",
+            column=[agg("weight", "sum"), agg("x", "count")],
+            groupby="kind",
+        )
+        #
+        out = handler.query("test_points")
+        assert type(out) is pd.DataFrame
+        assert list(out.itertuples(index=False, name=None)) == [
+            ("a", 435, 30),
+            ("b", 4515, 70),
+        ]

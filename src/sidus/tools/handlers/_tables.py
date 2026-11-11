@@ -16,7 +16,7 @@ from sidus.shared._docs import _docstring
 from sidus.shared._types import QueryResultType
 from sidus.tools._query._query import Query
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers._handler_base import DataHandlerBase
+from sidus.tools.handlers._handler_base import DataHandlerBase, concat_grouped
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.utils.sdata_utils import lookup_element
 
@@ -441,6 +441,9 @@ class TablesHandler(DataHandlerBase):
             is ``None`` when nothing filters along ``axis``.
 
         Raises:
+            QueryFormRefusalError: If the query groups; a grouped query returns its groups
+                through :meth:`~.TablesHandler.query`, see the Grouped plans section of
+                :mod:`~sidus.tools.query_api`.
             ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
                 handler's tables.
         """
@@ -499,7 +502,7 @@ class TablesHandler(DataHandlerBase):
         Returns:
             The result for ``element_id``, or a dict of results keyed by table name when
             no table is named. The sample restricts every form. A result is one of
-            three forms:
+            four forms:
 
             - With a projection, the projected values aligned to ``axis``, restricted
               by the filter.
@@ -514,19 +517,36 @@ class TablesHandler(DataHandlerBase):
               projection copies the whole table. The region, instance, and sampleid
               key columns and ``uns`` are always kept, so the copy still annotates its
               element.
+            - With a grouping, the grouped relation, a :class:`~pandas.DataFrame` with
+              one row per group of the rows the filter keeps, the grouping keys leading
+              and each reduction after. With no table named, the tables' relations are one
+              frame led by an ``element_id`` categorical of the table names. See the
+              Grouped plans section of :mod:`~sidus.tools.query_api`.
 
         Raises:
             CompileError: If a ragged, spanning, or wide filter is applied to a projection
-                it does not match.
+                it does not match, or the table's storage cannot serve a grouping key or a
+                reduced field, as the Grouped plans section of
+                :mod:`~sidus.tools.query_api` lists.
+            QueryFormRefusalError: If ``as_table`` is set and the query groups.
             QueryMaskShapeError: If ``as_table`` is set and the mask was read from a
                 multi-column ``obsm`` or ``varm`` store that no projection reads.
             ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
                 handler's tables.
         """
         if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
-            return self._apply_query_to_tables(
-                "query", element_id, sampleid, column, axis, as_table=as_table, **kwargs
-            )
+            table_names = self.element_ids(element_id=element_id, sampleid=sampleid)
+            groupbys = [self._table_query(name).root.groupby for name in table_names]
+            groupby = next((groupby for groupby in groupbys if groupby is not None), None)
+            if groupby is None or as_table:
+                return self._apply_query_to_tables(
+                    "query", element_id, sampleid, column, axis, as_table=as_table, **kwargs
+                )
+            relations = {
+                name: self.query(name, sampleid, column, axis, **kwargs)
+                for name in table_names
+            }
+            return concat_grouped(relations, groupby.order)
         #
         table_name = self._resolve_table_name(element_id, sampleid)
         query = (
