@@ -155,15 +155,18 @@ class NoiseShiftBase:
                 f"{set(targets).difference(var_names.tolist())}."
             )
         #
-        target_indices = self.adata.var.index.get_indexer(
-            self.adata.var.index[var_names.isin(targets)]
-        )
-        #
-        if len(target_indices) != len(targets):
+        # indices follow the order of `targets`, so each name is paired with
+        # its own column when zipped later
+        var_list = var_names.tolist()
+        duplicated = {
+            t for t in targets if targets.count(t) > 1 or var_list.count(t) > 1
+        }
+        if duplicated:
             raise ValueError(
-                "Some targets were not found in the data or were duplicated. "
-                f"Found {len(target_indices)} out of {len(targets)} targets."
+                "Some targets were duplicated in the targets list or the data: "
+                f"{duplicated}."
             )
+        target_indices = np.array([var_list.index(t) for t in targets])
         #
         self._target_idxs = target_indices
         self._targets = targets
@@ -448,7 +451,12 @@ class MarkersStandardization(NoiseShiftBase):
         x_neg = self._x_all * is_valid_negative
         #
         mu = np.sum(x_neg, axis=0) / neg_marker_counts
-        sigma = np.sqrt(np.sum((x_neg - mu) ** 2, axis=0) / neg_marker_counts)
+        # only valid negatives contribute deviations; zeroed non-negatives
+        # would otherwise each add mu**2 and inflate the SD
+        sigma = np.sqrt(
+            np.sum(((self._x_all - mu) * is_valid_negative) ** 2, axis=0)
+            / neg_marker_counts
+        )
         #
         scale_factors = {
             "means": mu,
