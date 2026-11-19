@@ -13,7 +13,7 @@ artifact type -- the AnnData compiler is a ``BaseQueryCompiler[_AnnDataExpr]`` -
 so ``compile`` keeps its return type through the dispatch.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, NoReturn, Protocol
 
@@ -31,6 +31,7 @@ from sidus.tools._query._expr import (
     Select,
     Where,
 )
+from sidus.tools._query._types import AggregateOperator
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,8 @@ class CompiledExpr:
             default output type. An element-wise shape with one entry per position along
             ``axis``. ``"computed"`` marks a non-boolean reduction (``mean``) along an axis.
             ``"scalar"`` is a reduction down to a single value.
+        operator: The reduction a grouped plan applies to this read per group, ``None``
+            for any read that is not a grouped reduction's operand.
         field: The input :class:`~.Column` ``field`` this artifact read, carried for
             output naming.
         label: The output label from an :class:`~.Alias`, ``None`` otherwise -- see
@@ -62,6 +65,8 @@ class CompiledExpr:
             cleared by a flat or 2-D reduction and kept by a ragged one. It comes from the Column
             alone, so it is ``None`` unless asserted and is never filled from a table's declared
             keys. It is used as a record in the compiled expression but is not read.
+        reads: Each grouping key's compiled read, by key column in key order, on the
+            artifact a :class:`~.GroupBy` lowers to; ``None`` on every other artifact.
 
     .. note::
 
@@ -95,9 +100,11 @@ class CompiledExpr:
     axis: Literal["obs", "var"] | None = None
     query_axis: Literal["obs", "var"] = AnnDataCONST.OBS
     return_type: Literal["values", "computed", "scalar"] = QueryCONST.VALUES
+    operator: AggregateOperator | None = None
     field: str | None = None
     label: str | None = None
     instance_key: str | tuple[str, str] | None = None
+    reads: Mapping[Column, "CompiledExpr"] | None = None
 
     def __call__(self, data: Any) -> Any:
         """Execute against ``data``.

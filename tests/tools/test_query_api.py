@@ -174,7 +174,7 @@ class TestQuery:
         ("clauses", "error", "match"),
         [
             ({"column": "total_counts", "groupby": "leiden"}, ValidationError, "grouping key"),
-            ({"groupby": "var_col"}, CompileError, "metadata column of the 'var' axis"),
+            ({"groupby": "var_col"}, CompileError, "a grouping key is a column"),
         ],
         ids=["plan-shape", "compile"],
     )

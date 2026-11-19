@@ -484,7 +484,7 @@ class TestElementHandlerQuery:
         """A grouped plan whose read would refuse its float key is refused for its form first."""
         handler = ElementHandler.from_inputs(sdata, tables="dummy", groupby="another_column")
         #
-        with pytest.raises(CompileError, match="floating-point"):
+        with pytest.raises(CompileError, match="a grouping key is a column"):
             handler.query()
         with pytest.raises(QueryFormRefusalError, match="The as_sdata form"):
             handler.query(as_sdata=True)

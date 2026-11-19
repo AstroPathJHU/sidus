@@ -14,9 +14,17 @@ import pandas as pd
 from spatialdata.models import get_table_keys
 
 from sidus.logging.exceptions import QueryCoordinationError
-from sidus.tools._query._compiler import BaseQueryCompiler
-from sidus.tools._query._expr import Alias, Column, Expr, Join, Logical, Predicate, Select
-from sidus.tools._query._utils import conjuncts, walk_filtered
+from sidus.tools._query._expr import (
+    Agg,
+    Column,
+    Expr,
+    Join,
+    Logical,
+    Predicate,
+    Select,
+)
+from sidus.tools._query._types import JoinType
+from sidus.tools._query._utils import conjuncts, grouped_projections, walk_filtered
 from sidus.tools._query.backends._base import QueryEngine, SupportsMerge
 from sidus.utils._utils import _as_list
 
@@ -27,7 +35,8 @@ class QueryCoordinator:
     The frame side is filter-only. The output is the whole filtered frame plus the labels
     the plan projects from the table; a frame-side projection is checked to exist and never
     narrows the frame, and a table label sharing a frame column's name replaces that column.
-    A plan without a :class:`~.Join` runs on the frame engine alone. A joined plan must be
+    A plan without a :class:`~.Join` runs on the frame engine alone, and when it groups
+    returns the frame engine's grouped relation instead. A joined plan must be
     resolved, with ``left`` reading the frame and ``right`` a column pinned to the table by
     ``table_name``. Its filter is split on top-level ``and`` so each engine filters its own
     relation, the annotation side projects ``right_on`` ahead of its labels, and the frame
@@ -38,6 +47,11 @@ class QueryCoordinator:
     per binding, or the plan is refused before the merge. A where-only relation is
     deduplicated instead, since a semi-join attaches no labels. A dask frame stays lazy
     throughout; a dask annotation relation is computed once, so the merge receives pandas.
+
+    A joined plan that groups is split the same way, its keys too. The annotation side
+    projects the table-side keys and reduced fields ungrouped, each under its output label,
+    and after the merge the frame engine groups the annotated frame, where each of them is a
+    plain column. The output is the grouped relation.
 
     Args:
         frame_engine: The engine owning the spatial frame. A joined plan needs one that
@@ -60,7 +74,7 @@ class QueryCoordinator:
         frame = [column.field for column in columns if column.table_name is None]
         if table and frame:
             raise QueryCoordinationError(
-                QueryCoordinationError.CROSS_RELATION_PREDICATE, (expr.kind, frame, table)
+                QueryCoordinationError.CROSS_RELATION_PREDICATE, expr.kind, frame, table
             )
         return bool(table)
 
@@ -72,42 +86,110 @@ class QueryCoordinator:
             sides[cls._is_table_side(expr)].append(expr)
         return tuple(sides[0]), tuple(sides[1])
 
-    @staticmethod
-    def _output_label(expr: Expr) -> str | None:
-        """The name a projection is read under, its alias label or its column's name."""
-        if not isinstance(expr, (Column, Alias)):
-            return None
-        return expr.label if isinstance(expr, Alias) else expr.field or expr.column_key
-
     @classmethod
     def _require_keys(cls, keys: list[str], present: list[Any]) -> None:
         """Check every frame-side binding key is among the frame's ``present`` names."""
         if key := [k for k in keys if k not in present]:
             raise QueryCoordinationError(
-                QueryCoordinationError.KEY_MISSING, (key if len(key) > 1 else key[0], present)
+                QueryCoordinationError.KEY_MISSING, key if len(key) > 1 else key[0], present
             )
+
+    @classmethod
+    def _ungrouped_table_side(cls, plan: Select, table_name: str) -> tuple[Expr, ...]:
+        """Return a joined grouped plan's table-side reads, ungrouped, binding key first.
+
+        The binding key columns lead, then each table-side key under its output label, then
+        each table-side reduction's operand under the reduction's label, so a key or
+        reduction labeled like a binding component is a duplicate label. A plan reading
+        neither from the table returns no reads, its relation the where-only one.
+        """
+        bound = tuple(
+            Column(field=key, table_name=table_name) for key in _as_list(plan.join.right_on)
+        )
+        keys = [
+            key if label == key.output_label else key.alias(label)
+            for label, key in grouped_projections(plan).items()
+            if cls._is_table_side(key)
+        ]
+        operands = [
+            c.bare.column.alias(c.output_label)
+            for c in plan.column
+            if isinstance(c.bare, Agg) and cls._is_table_side(c)
+        ]
+        if not (keys or operands):
+            return ()
+        return (*bound, *(key for key in keys if key not in bound), *operands)
+
+    @classmethod
+    def _grouped_after_merge(cls, plan: Select) -> Select:
+        """Rebuild a joined grouped plan to group the annotated frame, without join or filter.
+
+        A table-side key or reduction is rewritten over the merged column named by its
+        label; a frame-side one is kept, an aliased frame-side key re-projected under its alias.
+        """
+        keys = grouped_projections(plan)
+        columns = [
+            key.alias(label)
+            for label, key in keys.items()
+            if key.table_name is None and label != key.field
+        ] + [
+            (
+                Agg(operator=c.bare.operator, column=Column(field=c.output_label))
+                if cls._is_table_side(c)
+                else c
+            )
+            for c in plan.column
+            if isinstance(c.bare, Agg)
+        ]
+        groupby = plan.groupby.model_copy(
+            update={
+                "keys": tuple(
+                    [
+                        key if key.table_name is None else Column(field=label)
+                        for label, key in keys.items()
+                    ]
+                )
+            }
+        )
+        return Select(column=columns, groupby=groupby)
+
+    @staticmethod
+    def _nullable_kinds(relation: pd.DataFrame, labels: list[str]) -> pd.DataFrame:
+        """Return ``relation`` with each integer or boolean ``labels`` column made nullable.
+
+        A ``left`` merge fills an unmatched row with a missing value, which would promote an
+        integer column to float, rounding a value above 2**53, and a boolean one to object.
+        """
+        casts = {}
+        for label in labels:
+            dtype = relation[label].dtype
+            if pd.api.types.is_bool_dtype(dtype):
+                casts[label] = pd.BooleanDtype()
+            elif pd.api.types.is_integer_dtype(dtype):
+                casts[label] = pd.Int64Dtype()
+        return relation.astype(casts) if casts else relation
 
     def _validate_join(self, join: Join) -> str:
         """Check the join is resolved and the engines can run it, and return the table name."""
         slots = (join.left, join.left_on, join.right, join.right_on)
         if None in slots:
-            raise QueryCoordinationError(QueryCoordinationError.UNRESOLVED_JOIN, slots)
+            raise QueryCoordinationError(QueryCoordinationError.UNRESOLVED_JOIN, *slots)
         if any(True for _ in walk_filtered(join.left, Column, "table_name")):
             raise QueryCoordinationError(
-                QueryCoordinationError.SIDE_CONTRACT, ("'left' addresses a table",)
+                QueryCoordinationError.SIDE_CONTRACT, "'left' addresses a table"
             )
         if not join.is_resolved:
             raise QueryCoordinationError(
-                QueryCoordinationError.SIDE_CONTRACT, ("'right' is not table-pinned",)
+                QueryCoordinationError.SIDE_CONTRACT, "'right' is not table-pinned"
             )
         table_name = next(walk_filtered(join.right, Column, "table_name")).table_name
         if self.table_engine is None:
             raise QueryCoordinationError(
-                QueryCoordinationError.TABLE_ENGINE_MISSING, (table_name,)
+                QueryCoordinationError.TABLE_ENGINE_MISSING, table_name
             )
         if not isinstance(self.frame_engine, SupportsMerge):
             engine = type(self.frame_engine).__name__
-            raise QueryCoordinationError(QueryCoordinationError.MERGE_UNSUPPORTED, (engine,))
+            raise QueryCoordinationError(QueryCoordinationError.MERGE_UNSUPPORTED, engine)
         return table_name
 
     @classmethod
@@ -123,7 +205,7 @@ class QueryCoordinator:
             reason = (
                 f"table-side columns address {others}, not the join's table {table_name!r}"
             )
-            raise QueryCoordinationError(QueryCoordinationError.SIDE_CONTRACT, (reason,))
+            raise QueryCoordinationError(QueryCoordinationError.SIDE_CONTRACT, reason)
 
     def _declared_keys(self) -> tuple[str, str]:
         """The annotation table's declared region key and instance key, read live."""
@@ -142,7 +224,11 @@ class QueryCoordinator:
             if column.instance_key not in (instance_key, (region_key, instance_key)):
                 raise QueryCoordinationError(
                     QueryCoordinationError.INSTANCE_KEY_MISMATCH,
-                    (column.field, column.instance_key, table_name, instance_key, region_key),
+                    column.field,
+                    column.instance_key,
+                    table_name,
+                    instance_key,
+                    region_key,
                 )
 
     def _filtered_frame(
@@ -194,15 +280,13 @@ class QueryCoordinator:
         )
         raise QueryCoordinationError(
             case,
-            (
-                table_name,
-                instance_key,
-                region_key,
-                right_on,
-                restriction,
-                len(repeated),
-                example,
-            ),
+            table_name,
+            instance_key,
+            region_key,
+            right_on,
+            restriction,
+            len(repeated),
+            example,
         )
 
     def _annotation_relation(
@@ -221,12 +305,10 @@ class QueryCoordinator:
         instance. A where-only relation is deduplicated, since a semi-join attaches no
         labels; a labeled one is checked for one row per binding.
         """
-        labels = [self._output_label(column) for column in columns]
-        keys = [key for key in _as_list(join.right_on) if key not in labels]
-        subplan = Select(
-            column=(*(Column(field=key, table_name=table_name) for key in keys), *columns),
-            where=where,
-        )
+        labels = [column.output_label for column in columns]
+        unprojected = [key for key in _as_list(join.right_on) if key not in labels]
+        bound = tuple(Column(field=key, table_name=table_name) for key in unprojected)
+        subplan = Select(column=(*bound, *columns), where=where)
         sampled = self.table_engine.on_sampleid(subplan, sampleid)
         restricted = self.table_engine.on_region(sampled, region)
         values = self.table_engine.select_data(restricted)
@@ -257,20 +339,26 @@ class QueryCoordinator:
 
         Returns:
             The whole filtered frame, of the frame engine's type and lazy when its frame
-            is, with the table-side labels merged on when the plan joins.
+            is, with the table-side labels merged on when the plan joins. A grouped plan
+            returns the frame engine's computed grouped relation.
         """
-        BaseQueryCompiler.refuse_groupby(plan)
         if plan.join is None:
+            if plan.groupby is not None:
+                sampled = self.frame_engine.on_sampleid(plan, sampleid)
+                return self.frame_engine.select_data(
+                    self.frame_engine.on_region(sampled, region)
+                )
             return self._filtered_frame(plan.column, plan.where, sampleid, region)
         #
         table_name = self._validate_join(plan.join)
         #
+        grouped = plan.groupby is not None
         frame_columns, table_columns = self._split(plan.column)
         frame_conjuncts, table_conjuncts = self._split(conjuncts(plan.where))
-        self._require_table(table_name, (*table_columns, *table_conjuncts))
-        self._verify_grain_assertions(
-            table_name, (*table_columns, *table_conjuncts, plan.join.right)
-        )
+        table_keys = self._split(plan.groupby.keys)[1] if grouped else ()
+        table_side = (*table_columns, *table_conjuncts, *table_keys)
+        self._require_table(table_name, table_side)
+        self._verify_grain_assertions(table_name, (*table_side, plan.join.right))
         #
         frame_where, table_where = map(Logical.safe_join, (frame_conjuncts, table_conjuncts))
         frame = self._filtered_frame(
@@ -279,9 +367,19 @@ class QueryCoordinator:
         present = [*frame.columns, frame.index.name]
         self._require_keys(_as_list(plan.join.left_on), present)
         #
-        relation = self._annotation_relation(
-            plan.join, table_name, table_columns, table_where, sampleid, region
+        table_reads = (
+            self._ungrouped_table_side(plan, table_name) if grouped else table_columns
         )
-        return self.frame_engine.merge(
+        relation = self._annotation_relation(
+            plan.join, table_name, table_reads, table_where, sampleid, region
+        )
+        if grouped and JoinType(plan.join.how) is JoinType.LEFT:
+            binding = _as_list(plan.join.right_on)
+            labels = [label for label in relation.columns if label not in binding]
+            relation = self._nullable_kinds(relation, labels)
+        annotated = self.frame_engine.merge(
             relation, plan.join.left_on, plan.join.right_on, plan.join.how, data=frame
         )
+        if not grouped:
+            return annotated
+        return type(self.frame_engine)(annotated).select_data(self._grouped_after_merge(plan))

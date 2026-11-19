@@ -13,12 +13,13 @@ import pytest
 from pydantic import ValidationError
 from pydantic_core import PydanticUndefined
 
-from sidus.logging.exceptions import SidusValueError
+from sidus.logging.exceptions import QueryPlanShapeError, SidusValueError
 from sidus.tools._query._expr import (
     Agg,
     Alias,
     Column,
     Expr,
+    GroupBy,
     Join,
     Logical,
     Select,
@@ -37,6 +38,29 @@ class TestExprAlias:
         predicate = Where(column=Column(field="a"), value=1)
         assert column.alias("s") == Alias(expression=column, label="s")
         assert predicate.alias("x") == Alias(expression=predicate, label="x")
+
+
+class TestExprOutput:
+    """Every node names what it is read under and the column it reads."""
+
+    def test_label_and_base_column_reach_the_column_when_wrapped(self):
+        """An alias labels, a column returns its key, wrappers delegate, logical has none."""
+        score, layer = Column(field="score"), Column(layer_name="raw", table_key="layers")
+        hits = Where(column=score, value=1)
+        nested = Agg(column=hits, operator="any").alias("h")
+        wrapped = (score, score.alias("s"), Agg(column=score, operator="mean"), hits, nested)
+        assert [node.output_label for node in wrapped] == ["score", "s", "score", "score", "h"]
+        assert [node.base_column for node in wrapped] == [score] * 5
+        assert (layer.output_label, layer.base_column) == ("raw", layer)
+        assert ((~hits).output_label, (~hits).base_column) == (None, None)
+
+    def test_bare_strips_every_alias_when_nested_and_is_the_node_otherwise(self):
+        """``bare`` stops at the first non-alias node, keeping a reduction whole."""
+        score = Column(field="score")
+        reduction = Agg(column=score, operator="mean")
+        assert score.bare is score
+        assert score.alias("a").alias("b").bare is score
+        assert reduction.alias("h").bare == reduction
 
 
 class TestAsProjection:
@@ -110,11 +134,7 @@ class TestColumnConstruction:
     def test_column_key_resolves_the_lookup_when_field_inputs_are_derived(
         self, field, id_column, layer_name, table_key, expected
     ):
-        """The key identifying a column is derived from its field inputs.
-
-        An ``id_column`` wins while the column is addressed at an axis-bearing
-        container or at no container, and the primary layer resolves to ``None``.
-        """
+        """The key identifying a column is derived from its field inputs."""
         column = Column(
             field=field, id_column=id_column, layer_name=layer_name, table_key=table_key
         )
@@ -226,11 +246,7 @@ class TestWhereConstruction:
         assert clause.value == value
 
     def test_is_noop_is_false_when_the_value_constrains(self):
-        """A falsy value constrains, and so does a nested array, which has no truth value.
-
-        The nested-array case is why the wildcard test is a string comparison:
-        an array operand compares element-wise and has no truth value.
-        """
+        """A falsy value constrains, and so does a nested array, which has no truth value."""
         assert Where(value=0).is_noop() is False
         assert Where(value=[[np.array([1, 2])]]).is_noop() is False
 
@@ -529,6 +545,40 @@ class TestJoinConstruction:
         )
 
 
+class TestGroupByKeys:
+    """The grouping holds bare columns as keys and never filters."""
+
+    def test_keys_reduce_to_columns_when_unconstrained_and_are_refused_otherwise(self):
+        """A bare key, a no-op comparison, or an alias is its column; a filter is refused."""
+        key = Column(field="g")
+        assert GroupBy(keys=key).keys == (key,)
+        assert GroupBy(keys=[Where(column=key), key.alias("k")]).keys == (key, key)
+        with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
+            GroupBy(keys=(Where(column=key, value=1),))
+
+    def test_each_listed_group_is_a_tuple_when_keys_are_single_or_composite(self):
+        """A single key's bare values wrap, a composite key's tuples pass, ``groups`` stays."""
+        g, h = Column(field="g"), Column(field="h")
+        single = GroupBy(keys=g, groups=["a", "b"])
+        composite = GroupBy(keys=(g, h), groups=[["a", 1], ("b", 2)])
+        assert (single.listed_groups, single.groups) == ((("a",), ("b",)), ("a", "b"))
+        assert composite.listed_groups == (("a", 1), ("b", 2))
+        assert GroupBy(keys=g).listed_groups is None
+
+    @pytest.mark.parametrize(
+        ("fields", "groups", "named"),
+        [(("g",), ["0", None], "g"), (("g", "h"), [["0", None]], "h")],
+        ids=["single-key", "composite-key"],
+    )
+    def test_listed_group_is_refused_when_it_holds_none(self, fields, groups, named):
+        """A missing key names no group, so listing one is a plan-shape error naming it."""
+        keys = tuple(Column(field=field) for field in fields)
+        match = f"holds None for the grouping key '{named}'"
+        with pytest.raises(ValidationError, match=match) as raised:
+            GroupBy(keys=keys, groups=groups)
+        assert isinstance(raised.value.errors()[0]["ctx"]["error"], QueryPlanShapeError)
+
+
 class TestSelectProjection:
     """A projection names the columns to select."""
 
@@ -544,6 +594,11 @@ class TestSelectProjection:
         assert Select(column=column).column == (column,)
         assert Select(column=reduction).column == (reduction,)
         assert Select(column=reduction.alias("s")).column == (reduction.alias("s"),)
+
+    def test_the_plan_is_refused_when_a_projected_column_addresses_nothing(self):
+        """A column whose field inputs resolve no key has no label, so the plan is refused."""
+        with pytest.raises(ValidationError, match="Malformed lookup"):
+            Select(column=Column(table_key="A.obs"))
 
 
 class TestSelectClauseSplit:
@@ -577,22 +632,62 @@ class TestSelectClauseSplit:
         assert plan.where == Logical(operator="and", operands=(existing, clause))
 
     def test_the_container_is_processed_like_a_tuple_when_given_as_a_list(self):
-        """A list gets the same clause split and grouping refusal as a tuple."""
+        """A list gets the same clause split as a tuple."""
         condition = Where(column=Column(field="c"), value=1)
         plan = Select(column=[condition])
         assert plan.column == (Column(field="c"),)
         assert plan.where == condition
-        with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
-            Select(groupby=[condition])
 
-    def test_the_grouping_keeps_the_bare_column_and_refuses_a_constrained_one(self):
-        """A grouping reduces a bare comparison to its column and cannot carry a constraint."""
-        assert Select(groupby=(Where(column=Column(field="g")),)).groupby == (
-            Column(field="g"),
+
+class TestSelectGrouping:
+    """The plan node refuses, as it is built, a shape with no well-defined output."""
+
+    def test_the_plan_is_refused_when_its_shape_has_no_output(self):
+        """Each refusal names the column by its output label and is a plan-shape error.
+
+        A non-key column, bare, aliased, or a predicate, and a reduced key are no grouped
+        projection; a label taken twice, by a key projected or not, has no single column.
+        """
+        key, score = Column(field="g"), Column(field="score")
+        mean, by_key = Agg(column=score, operator="mean"), GroupBy(keys=key)
+        refused = [
+            ((score,), by_key, "projections score must"),
+            ((score.alias("s"),), by_key, "projections s must"),
+            (((~Where(field="s", value=1)).alias("hit"),), by_key, "projections hit must"),
+            ((Agg(column=key, operator="count"),), by_key, "projections g must"),
+            ((mean, Agg(column=score, operator="max")), by_key, "'score' is projected more"),
+            ((key.alias("m"), mean.alias("m")), by_key, "'m' is projected more"),
+            ((key, mean.alias("g")), by_key, "'g' is projected more"),
+            ((mean.alias("g"),), by_key, "'g' is projected more"),
+            ((score, mean), None, "'score' is projected more"),
+        ]
+        for columns, grouping, fragment in refused:
+            with pytest.raises(ValidationError, match=fragment) as raised:
+                Select(column=columns, groupby=grouping)
+            assert isinstance(raised.value.errors()[0]["ctx"]["error"], QueryPlanShapeError)
+
+    def test_keys_and_reductions_are_kept_when_the_plan_groups(self):
+        """A key folds or relabels, freeing its field; a reduced column or predicate passes."""
+        key, score = Column(field="g"), Column(field="score")
+        hits = Agg(column=Where(column=score, value=1, operator="gt"), operator="any")
+        plan = Select(
+            column=(
+                key.alias("cluster"),
+                Agg(column=score, operator="mean"),
+                Agg(column=score, operator="max").alias("g"),
+                hits.alias("h"),
+            ),
+            where=Where(column=score, value=1, operator="gt"),
+            groupby=GroupBy(keys=(key,)),
         )
-        condition = "'where' expression cannot be used as a 'groupby'"
-        with pytest.raises(ValidationError, match=condition):
-            Select(groupby=(Where(column=Column(field="g"), value=1),))
+        assert plan.groupby == GroupBy(keys=(key,), groups=None, order="sorted")
+
+    def test_grouping_is_refused_when_given_as_keys_instead_of_a_node(self):
+        """A bare key, a tuple of keys, or none is raw grammar for the parser, no grouping."""
+        key = Column(field="g")
+        for keys in (key, (key,), ()):
+            with pytest.raises(ValidationError, match="groupby"):
+                Select(groupby=keys)
 
 
 class TestValidatorPassThroughGuards:
@@ -621,7 +716,7 @@ class TestNodeSerialization:
     """A plan survives a round trip through JSON."""
 
     @pytest.mark.parametrize(
-        "kind", ["column", "alias", "where", "agg", "logical", "join", "select"]
+        "kind", ["column", "alias", "where", "agg", "logical", "join", "groupby", "select"]
     )
     def test_the_node_and_its_discriminator_survive_when_round_tripped_as_json(self, kind):
         """Each node dumps its ``kind`` and reconstructs as its own class, nested joins too."""
@@ -641,6 +736,11 @@ class TestNodeSerialization:
             "agg": Agg(column=Column(field="a"), operator=AggregateOperator.MEAN),
             "logical": Logical(operator="or", operands=(left, right)),
             "join": join,
+            "groupby": GroupBy(
+                keys=(Column(field="a"), Column(field="b")),
+                groups=[["0", 1]],
+                order="first_seen",
+            ),
             "select": Select(column=(Column(field="a"),), where=left, join=join),
         }[kind]
         assert node.model_dump()["kind"] == kind

@@ -211,6 +211,11 @@ class ReadShape(IntEnum):
     WIDE = 2
     RAGGED = 3
 
+    @property
+    def is_block(self) -> bool:
+        """Whether a read of this shape is a block, several columns per row."""
+        return self in (ReadShape.SPANNING, ReadShape.WIDE)
+
     def __str__(self) -> str:
         """Return the canonical lower-case name of this shape."""
         return self.name.lower()

@@ -272,6 +272,18 @@ class _AnnDataExpr(CompiledExpr):
         #
         return index, table_key
 
+    @property
+    def display_name(self) -> str | ad.AdRef:
+        """Return the name a message gives this read, its field if set and else its store.
+
+        The name ignores aliases, and the primary matrix is named ``X``.
+        """
+        if self.field is not None:
+            return self.field
+        if self.column_key is None or self.column_key == ad.A.X:
+            return AnnDataCONST.X
+        return self.column_key
+
 
 class CompiledValidator:
     """Checks and derivations shared by the compilers of nodes that combine operands."""
@@ -285,7 +297,7 @@ class CompiledValidator:
         """
         axes = {o.query_axis if o.shape is ReadShape.FLAT else o.axis for o in operands}
         if len(axes - {None}) > 1:
-            raise CompileError(CompileError.MIXED_AXIS, tuple(sorted(axes - {None})))
+            raise CompileError(CompileError.MIXED_AXIS, *tuple(sorted(axes - {None})))
 
     @staticmethod
     def compiled_return_type(
@@ -430,6 +442,49 @@ class _AnnDataSelector:
         indexer = tuple(picks.get(dim, slice(None)) for dim in dims)
         out = _AnnDataSelector._to_dense(values[indexer if len(indexer) > 1 else indexer[0]])
         return np.ravel(out) if index is not None and out.ndim > 1 else out
+
+    @staticmethod
+    def block_from_table(
+        table: AnnData | _KeptRows,
+        column_key: ad.AdRef,
+        *,
+        shape: ReadShape,
+        query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+    ) -> np.ndarray | spmatrix | sparray:
+        """Return the spanning or wide store ``column_key`` addresses, one row per query row.
+
+        The store is read as stored, so a sparse matrix stays sparse, and a frame-valued
+        store gives its values. Only the kept positions are read when given.
+        """
+        table, positions = (
+            (table.table, table.positions) if isinstance(table, _KeptRows) else (table, None)
+        )
+        values = table[column_key]
+        if isinstance(values, pd.DataFrame):
+            values = values.to_numpy()
+        if shape is ReadShape.SPANNING and query_axis == AnnDataCONST.VAR:
+            values = values.T
+        return values if positions is None else values[positions]
+
+    @staticmethod
+    def block_names(
+        table: AnnData,
+        column_key: ad.AdRef,
+        *,
+        shape: ReadShape,
+        query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+    ) -> list[Any]:
+        """Return the column names of a spanning or wide store's block.
+
+        A spanning read takes the opposite axis's names, a frame-valued store its columns,
+        and an array-valued store ``<store>_<i>`` by position.
+        """
+        if shape is ReadShape.SPANNING:
+            return list(table.var_names if query_axis == AnnDataCONST.OBS else table.obs_names)
+        values = table[column_key]
+        if isinstance(values, pd.DataFrame):
+            return list(values.columns)
+        return [f"{column_key.k}_{at}" for at in range(values.shape[1])]
 
     @staticmethod
     def dtype_from_table(

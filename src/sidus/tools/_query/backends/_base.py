@@ -58,19 +58,17 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
     ) -> None:
         """Initialize the query engine with the given data and axis."""
 
-    def _as_select(self, expr: Select) -> Select:
+    def _as_select(self, expr: Select, form: str | None = None) -> Select:
         """Return the plan ``expr``, refusing a bare node and a relational join."""
         if not isinstance(expr, Select):
             raise QueryPlanTypeError(expr)
         self._compiler.refuse_join(expr)
-        return expr
-
-    def _refuse_grouped(self, expr: Select, form: str) -> None:
-        """Refuse a grouped plan asked for in ``form``; only the data form returns groups."""
-        selectable = self._as_select(expr)
-        if selectable.groupby is not None:
-            keys = [key.field for key in selectable.groupby.keys]
+        #
+        if expr.groupby is not None:
+            keys = [key.field for key in expr.groupby.keys]
             raise QueryFormRefusalError(QueryFormRefusalError.GROUPED_PLAN, form, keys)
+        #
+        return expr
 
     def select_masks(self, expr: Select) -> pd.Series | ak.Array | np.ndarray | None:
         """Build the flat axis mask for the plan ``expr``, and the element mask when ragged."""

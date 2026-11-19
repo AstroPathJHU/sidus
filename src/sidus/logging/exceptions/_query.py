@@ -27,6 +27,10 @@ class CompileError(SidusValueError):
         "A filter on the %r query axis does not reach the projection %r, which is bound to "
         "the %r axis; query along the %r axis, or project a read the filter reaches."
     )
+    NON_FLAT_BESIDE: ClassVar[str] = (
+        "Cannot read %r, a %s read, beside %r in one relation: every column of a frame "
+        "holds one value per row. Project it alone, or reduce it to one value per row first."
+    )
 
     TABLE_ADDRESSED: ClassVar[str] = (
         "Column %r is addressed at the table %r, but a spatial frame engine reads only the "
@@ -39,6 +43,37 @@ class CompileError(SidusValueError):
     GEOMETRY_PREDICATE: ClassVar[str] = (
         "Cannot filter on the geometry column %r; spatial predicates are not compiled. "
         "Filter by bounding box through the handler's 'bbox' argument instead."
+    )
+
+    KEY_SHAPE: ClassVar[str] = (
+        "Cannot group by %r: a grouping key is a column of the plan's axis that holds one "
+        "value, or one list of values, per row and is not floating-point, since a key names "
+        "a group by equality. Key on such a column, casting a floating-point one to an "
+        "integer or binning it, for example with pandas.cut, first."
+    )
+    GEOMETRY_VALUE: ClassVar[str] = (
+        "Cannot %s the geometry column %r: a grouping key and a reduction take plain "
+        "values only. Use a non-geometry column, and count another column for group sizes."
+    )
+    FOREIGN_GROUP: ClassVar[str] = (
+        "The explicit group sequence lists %r for the categorical key %r, outside its "
+        "categories %s. List only values of the key's categories."
+    )
+    RAGGED_STRUCTURE: ClassVar[str] = (
+        "Cannot group over the ragged fields %r and %r, whose list structures differ: a "
+        "grouped plan pairs its ragged fields record by record. Group over fields of one "
+        "list structure, or reduce one to a per-row value first, as in mean(mean(col))."
+    )
+    BLOCK_SHAPE: ClassVar[str] = (
+        "Cannot reduce %r, a %s read, in this grouped plan: a block is the plan's one block, "
+        "reduced without an alias under flat keys on the plan's axis, and its column names "
+        "repeat no key or reduced label. Run one plan per block, keyed on flat columns of "
+        "the plan's axis, and alias any other projection its columns' names collide with."
+    )
+    SPARSE_BLOCK_FILTER: ClassVar[str] = (
+        "Cannot filter the sparse block %r by a predicate that reads anything other than "
+        "its own values against literals: hiding its entries would densify the store. "
+        "Compare the block's own values with literals, or filter rows by a flat column."
     )
 
     @staticmethod
@@ -59,7 +94,7 @@ class CompileKindMismatchError(CompileError):
 
     def __init__(self, field: str, refused: tuple[type, type] | type, value: Any) -> None:
         kinds = ("string", "numeric") if isinstance(refused, tuple) else ("numeric", "string")
-        super().__init__(self.KIND_MISMATCH, (field, *kinds, value))
+        super().__init__(self.KIND_MISMATCH, field, *kinds, value)
 
 
 class CompileIncompatibleComparisonError(CompileError):
@@ -72,7 +107,7 @@ class CompileIncompatibleComparisonError(CompileError):
 
     def __init__(self, left: Any, right: Any) -> None:
         super().__init__(
-            self.INCOMPATIBLE_COMPARISON, (self.layout_of(left), self.layout_of(right))
+            self.INCOMPATIBLE_COMPARISON, self.layout_of(left), self.layout_of(right)
         )
 
 
@@ -90,7 +125,7 @@ class CompileIncompatibleFilterError(CompileError):
     ) -> None:
         col = column if column_key is None else f"{column} {column_key!r}"
         mask = mask if mask_key is None else f"{mask} {mask_key!r}"
-        super().__init__(self.INCOMPATIBLE_FILTER, (name, col, mask))
+        super().__init__(self.INCOMPATIBLE_FILTER, name, col, mask)
 
 
 class MergeKeyTypeError(SidusTypeError):
@@ -126,6 +161,41 @@ class QueryPlanTypeError(SidusError, TypeError):
     def __init__(self, node: Any) -> None:
         kind = str(getattr(node, "kind", type(node).__name__))
         super().__init__(self.NOT_A_PLAN % kind)
+
+
+class QueryPlanShapeError(SidusValueError):
+    """Raised when a plan's shape gives it no well-defined output, checked as it is built.
+
+    Each message names the offending column by its output label and ends with its remedies.
+    """
+
+    GROUPED_PROJECTION: ClassVar[str] = (
+        "The projections %s must each be a grouping key or an aggregation over a non-key "
+        "column under the groupby on %s. Key on each, reduce it, or drop it."
+    )
+
+    DUPLICATE_LABEL: ClassVar[str] = (
+        "The output label %r is projected more than once. Alias one of the projections."
+    )
+
+    MISSING_GROUP: ClassVar[str] = (
+        "The explicit group sequence holds None for the grouping key %r, and a missing "
+        "key names no group. Fill the column first."
+    )
+
+
+class QueryFormRefusalError(SidusValueError):
+    """Raised when a form cannot hold the grouped relation a selection returns."""
+
+    GROUPED_PLAN: ClassVar[str] = (
+        "The %s form cannot hold the grouped relation of a plan grouped on %s. Read a "
+        "grouped plan through the data form, which returns its grouped relation."
+    )
+    UNGROUPED_ELEMENT: ClassVar[str] = (
+        "The selection's grouped relation, grouped on %s, cannot hold the %s element %r, "
+        "whose query does not group. Name each element alone, or select only elements "
+        "whose queries group."
+    )
 
 
 class QueryCoordinationError(SidusValueError):
@@ -209,7 +279,7 @@ class InvalidDtypeError(SidusValueError):
     )
 
     def __init__(self, field: str, table_key: str, table_name: str, dtype: str) -> None:
-        super().__init__(self.INVALID_INITIAL_FIELD, (field, table_key, table_name, dtype))
+        super().__init__(self.INVALID_INITIAL_FIELD, field, table_key, table_name, dtype)
 
 
 class CompileLookUpError(CompileError):
@@ -259,7 +329,7 @@ class CompileLookUpError(CompileError):
         else:
             msg = self.COULD_NOT_RESOLVE
         #
-        super().__init__(self.INVALID_FIELD + msg, (column_key, table_key, query_axis, axis))
+        super().__init__(self.INVALID_FIELD + msg, column_key, table_key, query_axis, axis)
 
 
 class QueryMaskError(SidusValueError):
@@ -278,7 +348,7 @@ class QueryMaskError(SidusValueError):
     """Message raised when a mask is asked for from a non-table element or no table."""
 
     def __init__(self, msg: str, n_elements: int, element_ids: list) -> None:
-        super().__init__(msg, (n_elements, element_ids))
+        super().__init__(msg, n_elements, element_ids)
 
 
 class QueryMaskShapeError(SidusValueError):
@@ -292,4 +362,4 @@ class QueryMaskShapeError(SidusValueError):
     )
 
     def __init__(self, axis: str, store: str) -> None:
-        super().__init__(self.WIDE_UNPROJECTED, (axis, store, axis))
+        super().__init__(self.WIDE_UNPROJECTED, axis, store, axis)

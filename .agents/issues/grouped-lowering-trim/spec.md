@@ -293,3 +293,20 @@ What the grouped path holds today and what becomes of each part:
   error. Every shipped caller (the coordinator, `Query`'s data, subset-table, and execute
   forms, and the handlers' query paths through them) runs the plan against the table the
   engine compiled it from. The premise is stated on `AnnDataCompiler`'s `table` argument.
+- 2026-11-12 (tickets 08 and 09): Two tickets added after the first seven closed, from a
+  review of what the trim left: the four module-private records the lowering carries
+  (ticket 08) and the per-rule shape refusals and the one-piece sparse reducer (ticket
+  09). The spec returns to ready-for-agent until both close.
+- 2026-11-12 (tickets 08 and 09): The AnnData grouped lowering compiles its keys through
+  the shared key function, not through `compile_groupby`, since its evaluator judges each
+  key's read and the clause's artifact carries only the joined read; `compile_groupby`
+  wraps the same function on both engines, and the frame engine's grouped lowering still
+  dispatches to it. The key rule accepts a ragged key, so its one message names the
+  accepted key as holding one value or one list per row. `QueryMaskError`'s two messages
+  are unused but left, as the class is exported and named in `query`'s raises.
+- 2026-11-12 (supersedes the first point above): The AnnData grouped lowering no longer
+  bypasses `compile_groupby`. The clause's artifact carries each key's compiled read in a
+  `reads` field on the shared compiled artifact. The evaluator holds that artifact, calls it
+  for the key values in the group step, and judges the keys by `reads`, so the select
+  lowering reaches the clause through the ordinary dispatch on both engines, as the
+  implementation decisions state.

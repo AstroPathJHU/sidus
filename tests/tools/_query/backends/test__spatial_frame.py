@@ -8,9 +8,15 @@ import pandas as pd
 import pytest
 from dask.dataframe.dask_expr._shuffle import Shuffle
 
-from sidus.logging.exceptions import CompileError, MergeKeyTypeError, SidusValueError
+from sidus.logging.exceptions import (
+    CompileError,
+    MergeKeyTypeError,
+    QueryFormRefusalError,
+    SidusValueError,
+)
 from sidus.testing import SpatialFrameTestData, computed_values, label_values, refuse_compute
-from sidus.tools._query import agg, alias, and_, col, not_, or_, select, where
+from sidus.tools._query import agg, alias, and_, col, groupby, not_, or_, select, where
+from sidus.tools._query._expr import GroupBy
 from sidus.tools._query._types import JoinType
 from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
 from sidus.utils._utils import _safe_compute
@@ -217,6 +223,13 @@ class TestAggEvaluation:
         assert out["score"].iloc[0] == pytest.approx(0.45)
         assert bool(out["has_immune"].iloc[0]) is True
 
+    def test_the_geometry_is_refused_when_it_is_reduced(self, gdf):
+        """Reducing the geometry is refused ungrouped, alone or projected."""
+        engine = SpatialFrameEngine(gdf)
+        for expr in (agg("geometry", "count"), select(column=agg("geometry", "count"))):
+            with pytest.raises(CompileError, match="Cannot reduce the geometry"):
+                engine.compile(expr)
+
     def test_comparison_is_scalar_and_refused_as_mask_when_both_sides_reduce(self, frame):
         """Comparing reductions yields one boolean, which cannot filter, alone or combined."""
         engine = SpatialFrameEngine(frame)
@@ -257,15 +270,6 @@ class TestSelectEvaluation:
         out = SpatialFrameEngine(gdf).execute(select(column=["geometry", "score"]))
         assert list(out.columns) == ["geometry", "score"]
         assert out["geometry"].tolist() == gdf["geometry"].tolist()
-
-    def test_the_select_is_refused_when_it_groups(self, frame):
-        """``groupby`` has no frame lowering, whether the plan is compiled or masked."""
-        engine = SpatialFrameEngine(frame)
-        plan = select(column="score", where=where("phenotype", "CD8"), groupby="phenotype")
-        with pytest.raises(NotImplementedError, match="'groupby'"):
-            engine.compile(plan)
-        with pytest.raises(NotImplementedError, match="'groupby'"):
-            engine.select_masks(plan)
 
     @pytest.mark.parametrize("name", ["on_sampleid", "on_region"])
     def test_the_plan_is_returned_unchanged_when_a_restriction_is_given(self, frame, name):
@@ -528,3 +532,170 @@ class TestDaskExecution:
         computed = _safe_compute(mask)
         assert computed.dtype == bool
         assert computed.tolist() == [False, False, True]
+
+
+class TestGroupStep:
+    """A grouped plan returns its computed grouped relation, filtered before grouping."""
+
+    @staticmethod
+    def _rows(frame: pd.DataFrame) -> list[tuple]:
+        """Return ``frame``'s rows as plain tuples."""
+        return list(frame.itertuples(index=False, name=None))
+
+    @pytest.mark.parametrize(
+        ("grouping", "expected"),
+        [
+            (groupby("cluster"), [("c", 0.55), ("b", 0.2), ("a", 0.6)]),
+            (groupby("cluster", order="first_seen"), [("b", 0.2), ("a", 0.6), ("c", 0.55)]),
+            (groupby("cluster", groups=["a", "d"]), [("a", 0.6), ("d", np.nan)]),
+        ],
+        ids=["sorted-by-category", "first-seen", "listed"],
+    )
+    def test_the_relation_is_a_computed_frame_in_the_plans_order(
+        self, frame, grouping, expected
+    ):
+        """Keys lead over a positional index with every source category; ``d`` is unseen."""
+        engine = SpatialFrameEngine(frame)
+        out = engine.select_data(select(column=agg("score", "mean"), groupby=grouping))
+        #
+        assert type(out) is pd.DataFrame
+        assert (list(out.columns), out.index.tolist(), out.attrs) == (
+            ["cluster", "score"],
+            list(range(len(expected))),
+            {},
+        )
+        assert out["cluster"].tolist() == [key for key, _ in expected]
+        assert list(out["cluster"].cat.categories) == ["c", "b", "d", "a"]
+        np.testing.assert_allclose(out["score"], [value for _, value in expected])
+        keys = engine.select_data(select(groupby="cluster"))
+        assert self._rows(keys) == [("c",), ("b",), ("a",)]
+
+    @pytest.mark.parametrize(
+        ("operand", "op", "expected"),
+        [
+            ("masked", "sum", [0.4, 0.0, 0.0]),
+            ("masked", "count", [2, 0, 0]),
+            ("masked", "mean", [0.2, np.nan, np.nan]),
+            ("masked", "min", [0.1, np.nan, np.nan]),
+            ("masked", "max", [0.3, np.nan, np.nan]),
+            (where("masked", 0.2, ">"), "any", [True, False, False]),
+            (where("masked", 0.05, ">"), "all", [True, False, False]),
+        ],
+        ids=["sum", "count", "mean", "min", "max", "any", "all"],
+    )
+    def test_each_reducer_takes_its_identity_when_a_group_has_no_present_value(
+        self, frame, operand, op, expected
+    ):
+        """``c`` is observed with every value missing and ``d`` is listed but unseen."""
+        masked = frame.assign(masked=frame["score"].mask(frame["cluster"] == "c"))
+        plan = select(
+            column=agg(operand, op), groupby=groupby("cluster", groups=["b", "c", "d"])
+        )
+        out = SpatialFrameEngine(masked).select_data(plan)
+        #
+        assert out["cluster"].tolist() == ["b", "c", "d"]
+        np.testing.assert_allclose(out["masked"].to_numpy(dtype=float), expected)
+
+    @pytest.mark.parametrize(
+        "grouping",
+        [
+            groupby("cluster"),
+            groupby("cluster", order="first_seen"),
+            groupby("cluster", groups=["a", "d", "b"]),
+        ],
+        ids=["sorted", "first-seen", "listed"],
+    )
+    def test_the_dask_relation_equals_the_geodataframe_relation(self, gdf, ddf, grouping):
+        """Two partitions compute to the frame the in-memory rows give, under each order."""
+        plan = select(
+            column=[
+                agg("score", "mean"),
+                agg("count", "sum"),
+                agg(where("phenotype", "CD8"), "all"),
+            ],
+            groupby=grouping,
+        )
+        out = SpatialFrameEngine(ddf).select_data(plan)
+        #
+        assert type(out) is pd.DataFrame
+        pd.testing.assert_frame_equal(out, SpatialFrameEngine(gdf).select_data(plan))
+
+    @pytest.mark.parametrize("listed", [False, True], ids=["observed", "listed"])
+    @pytest.mark.parametrize(
+        ("operand", "op", "expected", "dtype"),
+        [
+            ("nullable_int", "sum", [1, 2, 0], np.int64),
+            ("nullable_int", "count", [1, 1, 0], np.int64),
+            ("nullable_int", "mean", [1.0, 2.0, np.nan], np.float64),
+            ("nullable_int", "min", [1.0, 2.0, np.nan], np.float64),
+            ("full", "max", [1.0, 3.0, np.nan], np.float64),
+        ],
+        ids=["nullable-sum", "nullable-count", "nullable-mean", "nullable-min", "int-max"],
+    )
+    def test_a_reduced_column_takes_its_reducers_dtype_whatever_its_input(
+        self, missing_frame, operand, op, expected, dtype, listed
+    ):
+        """Under ``nullable_str``, ``a`` and ``b`` are observed and ``z`` only when listed."""
+        grouping = groupby("nullable_str", groups=["a", "b", "z"] if listed else None)
+        out = SpatialFrameEngine(missing_frame).select_data(
+            select(column=agg(operand, op), groupby=grouping)
+        )
+        #
+        np.testing.assert_array_equal(out[operand], expected if listed else expected[:2])
+        assert out[operand].dtype == dtype
+
+    @pytest.mark.parametrize(
+        ("key", "low", "high"),
+        [("nullable_int", 1, 2), ("nullable_str", "a", "b"), ("categorical", "a", "b")],
+        ids=["nullable-integer", "nullable-string", "categorical"],
+    )
+    def test_a_missing_key_names_no_group(self, missing_frame, key, low, high):
+        """The middle row's missing key drops it alone, and as a component the composite."""
+        engine = SpatialFrameEngine(missing_frame)
+        single = engine.select_data(select(column=agg("full", "sum"), groupby=key))
+        composite = engine.select_data(
+            select(column=agg("float_nan", "count"), groupby=[key, "full"])
+        )
+        #
+        assert self._rows(single) == [(low, 1), (high, 3)]
+        assert self._rows(composite) == [(low, 1, 1), (high, 3, 1)]
+
+    def test_each_key_leads_under_its_label_when_two_share_a_field(self, frame):
+        """Two key columns over one field stay two keys, each under its projection's alias."""
+        first, second = col("phenotype"), col("phenotype", table_key="obs")
+        plan = select(
+            column=[first.alias("p"), second.alias("q"), agg("count", "sum")],
+            groupby=GroupBy(keys=(first, second)),
+        )
+        out = SpatialFrameEngine(frame).select_data(plan)
+        #
+        assert list(out.columns) == ["p", "q", "count"]
+        assert self._rows(out) == [
+            ("CD8", "CD8", 10),
+            ("Treg", "Treg", 4),
+            ("Tumor", "Tumor", 7),
+        ]
+
+    @pytest.mark.parametrize(
+        ("plan", "match"),
+        [
+            (select(groupby="score"), "a grouping key is a column"),
+            (select(groupby="geometry"), "Cannot group by the geometry"),
+            (
+                select(column=agg("geometry", "count"), groupby="cluster"),
+                "Cannot reduce the geometry",
+            ),
+            (select(groupby=groupby("cluster", groups=["z"])), "outside its categories"),
+        ],
+        ids=["float", "geometry-key", "geometry-reduced", "foreign"],
+    )
+    def test_a_participant_that_cannot_group_is_refused_at_compile(self, gdf, plan, match):
+        """Each refusal names the column and its rule before any read."""
+        with pytest.raises(CompileError, match=match):
+            SpatialFrameEngine(gdf).compile(plan)
+
+    def test_the_mask_form_refuses_a_grouped_plan(self, frame):
+        """The mask form names the data form as the remedy."""
+        plan = select(groupby="cluster", where=where("phenotype", "CD8"))
+        with pytest.raises(QueryFormRefusalError, match="The mask form"):
+            SpatialFrameEngine(frame).select_masks(plan)
