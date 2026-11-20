@@ -157,16 +157,19 @@ def fill_mask(mask: Any) -> np.ndarray | ak.Array:
 
 @dataclass(frozen=True)
 class _AnnDataExpr(CompiledExpr):
-    """A compiled AnnData artifact, carrying the position and shape of its read.
+    """A compiled AnnData artifact, carrying the position, shape, and storage of its read.
 
     Args:
         index: The position pinned on the column's axis, or ``None`` when the read is a
             whole layer, an ``obsm`` or ``varm`` store, or aligned to the query axis.
         shape: The shape of the read; see :class:`~.ReadShape` for each member.
+        sparse: Whether the read returns a sparse store as stored; every other read is
+            dense.
     """
 
     index: int | None = None
     shape: ReadShape = ReadShape.FLAT
+    sparse: bool = False
 
     @classmethod
     def from_table(
@@ -451,10 +454,10 @@ class _AnnDataSelector:
         shape: ReadShape,
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     ) -> np.ndarray | spmatrix | sparray:
-        """Return the spanning or wide store ``column_key`` addresses, one row per query row.
+        """Return the spanning or wide store ``column_key`` addresses, as stored.
 
-        The store is read as stored, so a sparse matrix stays sparse, and a frame-valued
-        store gives its values. Only the kept positions are read when given.
+        A sparse matrix stays sparse, and a frame-valued store gives its values. Only the
+        kept positions are read along ``query_axis`` when given.
         """
         table, positions = (
             (table.table, table.positions) if isinstance(table, _KeptRows) else (table, None)
@@ -462,9 +465,10 @@ class _AnnDataSelector:
         values = table[column_key]
         if isinstance(values, pd.DataFrame):
             values = values.to_numpy()
-        if shape is ReadShape.SPANNING and query_axis == AnnDataCONST.VAR:
-            values = values.T
-        return values if positions is None else values[positions]
+        if positions is None:
+            return values
+        dims = AnnDataCONST.AXES if shape is ReadShape.SPANNING else (query_axis,)
+        return values[tuple(positions if dim == query_axis else slice(None) for dim in dims)]
 
     @staticmethod
     def block_names(

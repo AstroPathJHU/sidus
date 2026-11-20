@@ -1,6 +1,6 @@
 # 03: A dense block's hidden entries are masked where the block is read
 
-**Status:** ready-for-agent
+**Status:** Done
 
 ## Parent
 
@@ -53,22 +53,47 @@ keep in the read it projects.
 
 ## Acceptance criteria
 
-- [ ] An engine case pins a `var` plan grouping a dense spanning block under a filter on
+- [x] An engine case pins a `var` plan grouping a dense spanning block under a filter on
       the block's own values, with expected values worked from the fixture, and passes on
       the current code before any source changes
-- [ ] Under a block filter, a dense block operand's compiled read returns the block masked
+- [x] Under a block filter, a dense block operand's compiled read returns the block masked
       where the filter does not keep an entry
-- [ ] The group step has no branch that hides a dense block's entries, and the table is
+- [x] The group step has no branch that hides a dense block's entries, and the table is
       not passed to the reduction
-- [ ] The hiding attribute is called one way, with stored values, and is unset for every
+- [x] The hiding attribute is called one way, with stored values, and is unset for every
       plan but a sparse block under a filter on its own values
-- [ ] A spanning block on a `var` plan is oriented in one place
-- [ ] The refusal of a sparse block filtered through another store keeps its message and
+- [x] A spanning block on a `var` plan is oriented in one place
+- [x] The refusal of a sparse block filtered through another store keeps its message and
       fires at compile, for a bare and an aliased operand
-- [ ] The three grouped test classes on the AnnData engine stay green, unchanged apart
+- [x] The three grouped test classes on the AnnData engine stay green, unchanged apart
       from the added case
-- [ ] The docstrings that describe the hiding rule state its one contract
+- [x] The docstrings that describe the hiding rule state its one contract
 
 ## Skills
 
 sidus-dataflow-management, sidus-pytest-conventions, sidus-documentation
+
+## Comments
+
+- 2026-11-19, implementation: three decisions the ticket did not state.
+  - The block's storage rides on its compiled read as `sparse`. With the dense fold, an
+    unset hiding attribute no longer tells a dense block from a sparse one the filter
+    cannot reach, so `validate` reads `sparse` for the refusal. The order of refusals is
+    unchanged: block shape, the filter's reach, then the sparse block.
+  - The operands still compile before the filter, so a plan with a bad operand and a bad
+    filter reports what it reports today. The fold and the one transposition are
+    therefore a second step, `_block_rows`, run once the filter has compiled. The store's
+    by-address read returns the block as stored, with kept positions taken along the
+    query axis as `data_from_table` takes them.
+  - The ungrouped select and the fold share one masking rule,
+    `_SelectEvaluator.hide_entries`.
+- The added case covers more than the block under its own filter. Mutating the old code
+  showed two more `var` plan behaviours this ticket moves had no test: a computed block,
+  and a block cut by a flat filter. The one test pins all three, on dense and sparse `X`,
+  passed on the old code, and fails when the fold, the transposition, or the kept
+  positions is broken.
+- Checks: 834 pass in the query package. A probe of 166 grouped plans, refusals among
+  them, returned the same on the old and the new backend across dense, CSR, and CSC `X`,
+  both axes, and wide, frame-valued, and `varm` stores.
+- Not this ticket: three tests in the handlers' tables module fail before and after,
+  because `TablesHandler.query` calls `_table_query`, which is not defined.

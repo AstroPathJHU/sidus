@@ -1222,6 +1222,26 @@ class TestGroupStepBlocks:
             #
             np.testing.assert_array_equal(out[["var1", "var2", "var3"]].to_numpy(), expected)
 
+    @pytest.mark.parametrize("adata", [False, True], ids=["dense", "sparse"], indirect=True)
+    def test_block_has_a_column_per_cell_when_a_var_plan_filters_or_computes(self, adata):
+        """``X > 4`` is false throughout ``obs1`` and at ``var1`` and ``var2`` of ``obs2``.
+
+        ``X`` summed under that filter, the predicate summed as a block, and ``X`` summed
+        over the kept ``rna`` features each give a row per feature group, a column per cell.
+        """
+        engine, above = AnnDataEngine(adata, axis="var"), where(col(), 4, ">")
+        cases = (
+            (col(), above, [["protein", 0, 0, 7, 10], ["rna", 0, 5, 14, 20]]),
+            (above, None, [["protein", 0, 0, 1, 1], ["rna", 0, 1, 2, 2]]),
+            (col(), {"feature_type": "rna"}, [["rna", 2, 8, 14, 20]]),
+        )
+        for operand, mask, expected in cases:
+            plan = select(column=agg(operand, "sum"), groupby="feature_type", where=mask)
+            out = engine.select_data(plan)
+            #
+            assert list(out.columns) == ["feature_type", "obs1", "obs2", "obs3", "obs4"]
+            assert out.to_numpy().tolist() == expected
+
     def test_block_sits_beside_a_ragged_operand_when_both_reduce(self, adata_awkward):
         """``awk:c`` pools to ``8.5, 0, NaN``; ``embedding`` is ``arange(8)`` by row pair."""
         plan = select(column=[agg("awk:c", "mean"), agg("embedding", "mean")], groupby="group")
