@@ -385,8 +385,6 @@ class _LogicalEvaluator:
         if not ragged:
             return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
         #
-        # Beside a ragged operand, every operand combines three-valued once any carries an
-        # option type; a flat one broadcasts across the ragged rows.
         datas = [_LogicalEvaluator._as_awkward(d) for d in datas]
         if any(map(_LogicalEvaluator._is_option_typed, datas)):
             return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
