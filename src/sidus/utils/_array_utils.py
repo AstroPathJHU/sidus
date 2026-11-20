@@ -247,3 +247,19 @@ def to_masked_numeric(
         zeros = np.zeros(masked.shape, dtype=np.int8)
         return np.ma.masked_array(zeros, mask=np.ma.getmaskarray(masked))
     return masked
+
+
+def _operands_align(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -> bool:
+    """Return whether two evaluated reads can combine element-wise."""
+    if isinstance(left, np.ndarray) and isinstance(right, np.ndarray):
+        try:
+            np.broadcast_shapes(np.shape(left), np.shape(right))
+        except ValueError:
+            return False
+        return True
+    #
+    if isinstance(left, ak.Array) and isinstance(right, ak.Array):
+        return _check_awkward_compatibility([left, right])
+    #
+    ragged, flat = (left, right) if isinstance(left, ak.Array) else (right, left)
+    return np.ndim(flat) == 0 or (np.ndim(flat) == 1 and len(flat) == len(ragged))

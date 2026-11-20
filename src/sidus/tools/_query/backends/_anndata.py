@@ -52,6 +52,7 @@ from sidus.tools._query.backends._groupby_utils import (
 )
 from sidus.utils._array_utils import (
     _check_awkward_compatibility,
+    _operands_align,
     explode,
     fill_mask,
     fill_missing,
@@ -72,22 +73,6 @@ from sidus.utils._math import (
 )
 from sidus.utils._tables import _get_table_keys, get_sampleid, get_sidus_keys
 from sidus.utils._utils import _as_list, number_groups
-
-
-def _operands_align(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -> bool:
-    """Return whether two evaluated reads can combine element-wise."""
-    if isinstance(left, np.ndarray) and isinstance(right, np.ndarray):
-        try:
-            np.broadcast_shapes(np.shape(left), np.shape(right))
-        except ValueError:
-            return False
-        return True
-    #
-    if isinstance(left, ak.Array) and isinstance(right, ak.Array):
-        return _check_awkward_compatibility([left, right])
-    #
-    ragged, flat = (left, right) if isinstance(left, ak.Array) else (right, left)
-    return np.ndim(flat) == 0 or (np.ndim(flat) == 1 and len(flat) == len(ragged))
 
 
 class _OperatorEvaluator:
@@ -328,18 +313,13 @@ class _LogicalEvaluator:
         broadest, anchor = max(pairs, key=lambda pair: pair[0].shape)
         for operand, out in pairs:
             if operand is not broadest and not _operands_align(anchor, out):
+                broad_key = broadest.column_key
+                op_key = operand.column_key
                 raise CompileError(
                     CompileError.MIXED_SOURCE,
-                    _LogicalEvaluator._name(broadest, anchor),
-                    _LogicalEvaluator._name(operand, out),
+                    CompileError.layout_of(anchor) if broad_key is None else broad_key,
+                    CompileError.layout_of(out) if op_key is None else op_key,
                 )
-
-    @staticmethod
-    def _name(operand: _AnnDataExpr, out: Any) -> str:
-        """Return the operand's column key, or its evaluated layout when it has none."""
-        return (
-            CompileError.layout_of(out) if operand.column_key is None else operand.column_key
-        )
 
     @staticmethod
     def evaluate(data: Any, op: LogicalOperator, operands: tuple[_AnnDataExpr, ...]) -> Any:
@@ -551,27 +531,19 @@ class _SelectEvaluator:
 
 
 class _GroupByEvaluator:
-    """Lowers one grouped plan's reads, validates them, and runs its group step.
-
-    The keys, operands, and filter lower in that order, so an operand's refusal fires first.
-    """
+    """Lowers one grouped plan's reads, validates them, and runs its group step."""
 
     def __init__(
         self,
-        plan: Select,
-        compiler: "AnnDataCompiler",
-        table: AnnData,
-        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        expr: Select,
+        keys: tuple[_AnnDataExpr, ...],
+        mask: _AnnDataExpr | None,
+        operands: tuple[_AnnDataExpr, ...],
     ) -> None:
-        self.plan = plan
-        self.compiler = compiler
-        self.table = table
-        self.axis = axis
-        self.keys = compiler.compile(plan.groupby)
-        self.reductions = tuple(c for c in plan.column if isinstance(c.bare, Agg))
-        reads = tuple(self._compile_operand(reduction) for reduction in self.reductions)
-        self.mask = None if plan.where is None else compiler.compile(plan.where)
-        self.operands = tuple(self._block_rows(read) for read in reads)
+        self.expr = expr
+        self.keys = keys
+        self.mask = mask
+        self.operands = operands
         #
         self.block_at = next(
             (at for at, read in enumerate(self.operands) if read.shape.is_block), None
@@ -582,74 +554,6 @@ class _GroupByEvaluator:
         """The block operand, ``None`` when every operand is flat or ragged."""
         return None if self.block_at is None else self.operands[self.block_at]
 
-    def _compile_operand(self, reduction: Alias | Agg) -> _AnnDataExpr:
-        """Compile a reduction's operand, carrying its operator and any alias.
-
-        A sparse store stays sparse.
-        """
-        compiled = self.compiler.compile(reduction.bare.column)
-        compiled = replace(
-            compiled,
-            label=reduction.label if isinstance(reduction, Alias) else compiled.label,
-            operator=reduction.bare.operator,
-        )
-        if not compiled.shape.is_block or not isinstance(reduction.bare.column.bare, Column):
-            return compiled
-        column_key, shape, axis = compiled.column_key, compiled.shape, self.axis
-        return replace(
-            compiled,
-            fn=lambda data: _AnnDataSelector.block_from_table(
-                data, column_key, shape=shape, query_axis=axis
-            ),
-            sparse=issparse(self.table[column_key]),
-        )
-
-    def _stored_value_mask(
-        self, expr: Expr, block: _AnnDataExpr
-    ) -> Callable[[np.ndarray], Any] | None:
-        """Return ``expr`` as a mask over ``block``'s stored values, else ``None``."""
-        if isinstance(expr, Logical):
-            parts = [self._stored_value_mask(operand, block) for operand in expr.operands]
-            if None in parts:
-                return None
-            operands, op = tuple(_AnnDataExpr(fn=part) for part in parts), expr.operator
-            return lambda values: _LogicalEvaluator.evaluate(values, op, operands)
-        if (
-            not isinstance(expr, Where)
-            or isinstance(expr.value, Expr)
-            or not isinstance(expr.column.bare, Column)
-        ):
-            return None
-        column = self.compiler.compile(expr.column.bare)
-        if column.shape is not block.shape or column.column_key != block.column_key:
-            return None
-        values = _AnnDataExpr(fn=lambda values: values)
-        return _OperatorEvaluator.evaluate(
-            values, expr.operator, expr.value, is_noop=expr.is_noop()
-        )
-
-    def _block_rows(self, read: _AnnDataExpr) -> _AnnDataExpr:
-        """Return the operand ``read`` as the group step reduces it."""
-        if not read.shape.is_block:
-            return read
-        keep = (
-            self._stored_value_mask(self.plan.where, read)
-            if self.mask is not None and self.mask.shape.is_block and read.sparse
-            else None
-        )
-        read = replace(
-            read,
-            column_names=_AnnDataSelector.block_names(
-                self.table, read.column_key, shape=read.shape, query_axis=self.axis
-            ),
-            keeps=None if keep is None else lambda values: fill_mask(keep(values)),
-        )
-        if self.mask is not None and self.mask.shape.is_block and not read.sparse:
-            read = _SelectEvaluator.hide_entries(read, self.mask)
-        if read.shape is ReadShape.SPANNING and self.axis == AnnDataCONST.VAR:
-            return replace(read, fn=lambda data: read(data).T)
-        return read
-
     def _output_names(self, at: int) -> list[Any]:
         """Return the output column names of the operand at ``at``."""
         return (
@@ -658,7 +562,7 @@ class _GroupByEvaluator:
             else [self.operands[at].output_label]
         )
 
-    def validate(self) -> None:
+    def validate(self, axis: Literal["obs", "var"]) -> None:
         """Refuse the plan by the first rule its compiled reads break."""
         if self.block is not None:
             #
@@ -670,7 +574,7 @@ class _GroupByEvaluator:
                 sum(read.shape.is_block for read in self.operands) == 1
                 and all(key.shape is ReadShape.FLAT for key in self.keys.reads.values())
                 and self.block.output_label == self.block.column_label
-                and (self.block.shape is not ReadShape.WIDE or self.block.axis == self.axis)
+                and (self.block.shape is not ReadShape.WIDE or self.block.axis == axis)
                 and len(set(labels)) == len(labels)
             ):
                 raise CompileError(
@@ -684,7 +588,7 @@ class _GroupByEvaluator:
                 if self.mask.shape.is_block and self.operands
                 else (*self.keys.reads.values(), *self.operands)
             )
-            _SelectEvaluator.validate_mask_query(self.plan, columns, self.mask, applying=True)
+            _SelectEvaluator.validate_mask_query(self.expr, columns, self.mask, applying=True)
             if (
                 self.mask.shape.is_block
                 and self.block is not None
@@ -763,7 +667,7 @@ class _GroupByEvaluator:
             for at, read in enumerate(self.operands)
             for name in self._output_names(at)
         }
-        return finish_groups(assembled, self.plan.groupby, reducers)
+        return finish_groups(assembled, self.expr.groupby, reducers)
 
 
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
@@ -886,10 +790,83 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             reads=reads,
         )
 
+    def _compile_operand(self, reduction: Alias | Agg) -> _AnnDataExpr:
+        """Compile a reduction's operand, carrying its operator and any alias."""
+        compiled = self.compile(reduction.bare.column)
+        compiled = replace(
+            compiled,
+            label=reduction.label if isinstance(reduction, Alias) else compiled.label,
+            operator=reduction.bare.operator,
+        )
+        if not compiled.shape.is_block or not isinstance(reduction.bare.column.bare, Column):
+            return compiled
+        column_key, shape, axis = compiled.column_key, compiled.shape, self.axis
+        return replace(
+            compiled,
+            fn=lambda data: _AnnDataSelector.block_from_table(
+                data, column_key, shape=shape, query_axis=axis
+            ),
+            sparse=issparse(self.table[column_key]),
+        )
+
+    def _stored_value_mask(
+        self, expr: Expr, block: _AnnDataExpr
+    ) -> Callable[[np.ndarray], Any] | None:
+        """Return ``expr`` as a mask over ``block``'s stored values, else ``None``."""
+        if isinstance(expr, Logical):
+            parts = [self._stored_value_mask(operand, block) for operand in expr.operands]
+            if None in parts:
+                return None
+            operands, op = tuple(_AnnDataExpr(fn=part) for part in parts), expr.operator
+            return lambda values: _LogicalEvaluator.evaluate(values, op, operands)
+        if (
+            not isinstance(expr, Where)
+            or isinstance(expr.value, Expr)
+            or not isinstance(expr.column.bare, Column)
+        ):
+            return None
+        column = self.compile(expr.column.bare)
+        if column.shape is not block.shape or column.column_key != block.column_key:
+            return None
+        values = _AnnDataExpr(fn=lambda values: values)
+        return _OperatorEvaluator.evaluate(
+            values, expr.operator, expr.value, is_noop=expr.is_noop()
+        )
+
+    def _block_rows(
+        self, expr: Where, read: _AnnDataExpr, mask: _AnnDataExpr | None
+    ) -> _AnnDataExpr:
+        """Return the operand ``read`` as the group step reduces it."""
+        if not read.shape.is_block:
+            return read
+        keep = (
+            self._stored_value_mask(expr, read)
+            if mask is not None and mask.shape.is_block and read.sparse
+            else None
+        )
+        read = replace(
+            read,
+            column_names=_AnnDataSelector.block_names(
+                self.table, read.column_key, shape=read.shape, query_axis=self.axis
+            ),
+            keeps=None if keep is None else lambda values: fill_mask(keep(values)),
+        )
+        if mask is not None and mask.shape.is_block and not read.sparse:
+            read = _SelectEvaluator.hide_entries(read, mask)
+        if read.shape is ReadShape.SPANNING and self.axis == AnnDataCONST.VAR:
+            return replace(read, fn=lambda data: read(data).T)
+        return read
+
     def _compile_grouped(self, expr: Select) -> _AnnDataExpr:
         """Lower a grouped plan to its evaluator's group step."""
-        evaluator = _GroupByEvaluator(expr, self, axis=self.axis, table=self.table)
-        evaluator.validate()
+        keys = self.compile(expr.groupby)
+        reductions = tuple(c for c in expr.column if isinstance(c.bare, Agg))
+        reads = tuple(self._compile_operand(reduction) for reduction in reductions)
+        mask = None if expr.where is None else self.compile(expr.where)
+        operands = tuple(self._block_rows(expr.where, read, mask) for read in reads)
+        #
+        evaluator = _GroupByEvaluator(expr, keys, mask, operands)
+        evaluator.validate(self.axis)
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
 
     def compile_select(self, expr: Select) -> _AnnDataExpr:
