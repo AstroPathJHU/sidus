@@ -536,7 +536,10 @@ class TablesHandler(DataHandlerBase):
         """
         if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
             table_names = self.element_ids(element_id=element_id, sampleid=sampleid)
-            groupbys = [self._table_query(name).root.groupby for name in table_names]
+            groupbys = [
+                Query(self.get_attr("query", element_id=name)).root.groupby
+                for name in table_names
+            ]
             groupby = next((groupby for groupby in groupbys if groupby is not None), None)
             if groupby is None or as_table:
                 return self._apply_query_to_tables(
