@@ -1,5 +1,6 @@
 """Tests for math utilities."""
 
+import awkward as ak
 import numpy as np
 import pandas as pd
 import pytest
@@ -17,6 +18,7 @@ from sidus.utils._math import (
     estimate_2d_grid_size,
     get_histogram,
     get_histogram_parameters,
+    nest_by_group,
     relative_error,
     sparse_group_all,
     sparse_group_any,
@@ -381,3 +383,30 @@ class TestSparseGroupReducers:
             out = reducer(block, np.array([0, 0]), 1)
         assert out.dtype == np.float64
         assert out[0, 0] == expected
+
+
+class TestNestByGroup:
+    """Tests for `nest_by_group`."""
+
+    @pytest.mark.parametrize(
+        ("members", "expected"),
+        [
+            (
+                np.ma.masked_array([1, 2, 3, 4, 5], mask=[0, 1, 0, 0, 0]),
+                [[1, None, 5], [], [3]],
+            ),
+            (
+                ak.Array([[1.0, 2.0], [], [3.0, None], [9.0], [4.0]]),
+                [[1.0, 2.0, 4.0], [], [3.0, None]],
+            ),
+            (
+                np.ma.masked_array(np.arange(10).reshape(5, 2)),
+                [[[0, 1], [2, 3], [8, 9]], [], [[4, 5]]],
+            ),
+        ],
+        ids=["flat", "pooled", "block"],
+    )
+    def test_members_follow_codes_when_a_row_names_no_group(self, members, expected):
+        """Codes ``0, 0, 2, -1, 0`` over three groups: row 3 drops and group 1 stays empty."""
+        out = nest_by_group(members, np.array([0, 0, 2, -1, 0]), 3)
+        assert out.to_list() == expected

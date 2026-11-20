@@ -1,11 +1,13 @@
 """Math helpers for binning, grid sizing, clustering, error metrics, and grouped reductions.
 
 The sparse grouped reducers, :func:`~.sparse_group_count` and its siblings, reduce a
-sparse block per group and column without densifying it.
+sparse block per group and column without densifying it; :func:`~.nest_by_group` nests any
+other read by group for a list reduction.
 """
 
 from collections.abc import Callable
 
+import awkward as ak
 import numpy as np
 from scipy.sparse import csr_array, sparray, spmatrix
 
@@ -437,6 +439,36 @@ def sparse_group_max(
     among the values, and a cell with no present entry is ``NaN``.
     """
     return _GroupedEntries(block, codes, n_groups, present).extremes(np.fmax)
+
+
+def nest_by_group(
+    members: np.ma.MaskedArray | ak.Array, codes: np.ndarray, n_groups: int
+) -> ak.Array:
+    """Nest a read's members so axis 0 is the group and axis 1 its members, in code order.
+
+    A row naming no group is dropped, and a group with no member is an empty list. A ragged
+    read pools its records as members; any other read contributes one member per row, a
+    block's member being its row of columns.
+
+    Args:
+        members: The read as members: a masked array of one or two dimensions, masked
+            where missing, or a ragged array whose missing records are ``None``.
+        codes: Each row's group code, ``-1`` for a row naming no group.
+        n_groups: The number of groups.
+
+    Returns:
+        A ragged array with one list per group, a missing member ``None``.
+    """
+    rows = np.flatnonzero(codes >= 0)
+    rows = rows[np.argsort(codes[rows], kind="stable")]
+    members, weights = members[rows], None
+    if isinstance(members, ak.Array):
+        weights = ak.to_numpy(ak.num(members, axis=1))
+        members = ak.flatten(members, axis=1)
+    else:
+        members = ak.from_numpy(members)
+    counts = np.bincount(codes[rows], weights=weights, minlength=n_groups)
+    return ak.unflatten(members, counts.astype(np.int64), axis=0)
 
 
 def _estimate_points_per_bin(

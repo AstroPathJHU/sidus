@@ -57,6 +57,7 @@ from sidus.tools._query.backends._groupby_utils import (
     refuse_key,
 )
 from sidus.utils._math import (
+    nest_by_group,
     sparse_group_all,
     sparse_group_any,
     sparse_group_count,
@@ -483,6 +484,35 @@ class _AggEvaluator:
         dtype = np.result_type(_AggEvaluator.NUMPY_AGG[op](probe), identity)
         return np.ma.filled(out.astype(dtype), identity)[()]
 
+    @staticmethod
+    def evaluate_grouped(
+        members: Any,
+        codes: np.ndarray,
+        n_groups: int,
+        op: AggregateOperator,
+        present: Callable[[np.ndarray], np.ndarray],
+    ) -> np.ndarray:
+        """Reduce an operand's ``members`` with ``op`` per group, one row per group.
+
+        A sparse block reduces through :attr:`~._AggEvaluator.SPARSE_AGG`, its stored
+        values read by ``present``, into one column per block column. Every other read
+        nests by group (:func:`~sidus.utils._math.nest_by_group`) and reduces per list
+        through :meth:`~._AggEvaluator.reduce_lists`.
+
+        Args:
+            members: The operand's members over the kept rows.
+            codes: Each row's group code, ``-1`` for a row naming no group.
+            n_groups: The number of groups.
+            op: The reducer.
+            present: Whether each of a sparse block's stored values is present.
+
+        Returns:
+            One row per group: a value for a flat read, a row of columns for a block.
+        """
+        if issparse(members):
+            return _AggEvaluator.SPARSE_AGG[op](members, codes, n_groups, present)
+        return _AggEvaluator.reduce_lists(nest_by_group(members, codes, n_groups), op)
+
 
 class _SelectEvaluator:
     """Validates a plan's filter against its projections; builds and masks the projection."""
@@ -589,12 +619,9 @@ class _SelectEvaluator:
 class _GroupEvaluator:
     """Holds one grouped plan's compiled reads, judges them, and runs its group step.
 
-    A grouped reduction is a segmented reduction, and a ragged list axis is one: the group
-    step re-nests the kept rows so axis 0 is the group and axis 1 its members, then
-    :meth:`~._AggEvaluator.reduce_lists` gives every reducer its grouped meaning. A sparse
-    block cannot nest without densifying, so it reduces through
-    :attr:`~._AggEvaluator.SPARSE_AGG` instead.
-    The key reads number the groups first (:meth:`~._GroupEvaluator.flat_key_codes`).
+    The key reads number the groups (:meth:`~._GroupEvaluator.flat_key_codes`), then each
+    operand, at record grain under a ragged key and read as its members, reduces by group
+    through :meth:`~._AggEvaluator.evaluate_grouped`.
 
     Args:
         plan: The grouped plan.
@@ -704,13 +731,23 @@ class _GroupEvaluator:
         return out
 
     @staticmethod
-    def _members(values: Any) -> np.ma.MaskedArray:
-        """Return a read as the members it contributes, masked where missing.
+    def _members(values: Any) -> Any:
+        """Return a read as the members it contributes, the form :func:`~.nest_by_group` takes.
 
-        A floating read is ``float64``, so a large group's sum does not round. A read that
-        is not numeric or boolean, a string or categorical column, contributes its presence
-        alone, since ``count`` is the one reducer that reads it.
+        A flat read or dense block is a masked array, masked where missing; a ragged read
+        keeps its rows, each missing record ``None``; a sparse block passes through as
+        stored. A floating read is ``float64``, so a large group's sum does not round. A
+        read that is not numeric or boolean, a string or categorical column, contributes its
+        presence alone, since ``count`` is the one reducer that reads it.
         """
+        if issparse(values):
+            return values
+        if isinstance(values, pd.Series):
+            values = values.array
+        if isinstance(values, ak.Array) and values.ndim > 1:
+            counts = _GroupEvaluator.record_counts(values)
+            records = _GroupEvaluator._members(ak.flatten(values, axis=1))
+            return ak.unflatten(ak.from_numpy(records), counts)
         if isinstance(values, ak.Array):
             values = ak.to_numpy(values, allow_missing=True)
         elif isinstance(values, pd.api.extensions.ExtensionArray):
@@ -729,44 +766,6 @@ class _GroupEvaluator:
             zeros = np.zeros(members.shape, dtype=np.int8)
             return np.ma.masked_array(zeros, mask=np.ma.getmaskarray(members))
         return members
-
-    @staticmethod
-    def regroup(values: Any, codes: np.ndarray, n_groups: int) -> ak.Array:
-        """Re-nest a read so axis 0 is the group and axis 1 its members, in code order.
-
-        A row naming no group (code ``-1``) is dropped. A ragged read pools its records as
-        members; a flat read, a record-grain read, or a dense block contributes one member
-        per row, a block's member being its row of columns. A missing entry is ``None``.
-        """
-        if isinstance(values, pd.Series):
-            values = values.array
-        rows = np.flatnonzero(codes >= 0)
-        rows = rows[np.argsort(codes[rows], kind="stable")]
-        values, weights = values[rows], None
-        if isinstance(values, ak.Array) and values.ndim > 1:
-            weights = _GroupEvaluator.record_counts(values)
-            values = ak.flatten(values, axis=1)
-        counts = np.bincount(codes[rows], weights=weights, minlength=n_groups)
-        members = ak.from_numpy(_GroupEvaluator._members(values))
-        return ak.unflatten(members, counts.astype(np.int64), axis=0)
-
-    @staticmethod
-    def row_route(
-        values: Any,
-        counts: np.ndarray | None,
-        codes: np.ndarray,
-        op: AggregateOperator,
-        n_groups: int,
-    ) -> np.ndarray:
-        """Return a flat or ragged operand's reduced column.
-
-        ``counts`` are each row's records under a ragged key, over which the operand is
-        repeated, and ``None`` without one.
-        """
-        if counts is not None:
-            values = _GroupEvaluator.records(values, counts)
-        nested = _GroupEvaluator.regroup(values, codes, n_groups)
-        return _AggEvaluator.reduce_lists(nested, op)
 
     def _present(self, values: np.ndarray) -> np.ndarray:
         """Return whether each of a sparse block's stored ``values`` is present.
@@ -835,20 +834,6 @@ class _GroupEvaluator:
                     CompileError.RAGGED_STRUCTURE, ragged[0][0].display_name, read.display_name
                 )
 
-    def block_route(
-        self, values: Any, codes: np.ndarray, op: AggregateOperator, n_groups: int
-    ) -> np.ndarray:
-        """Return the block's reduced columns, a sparse block's from its stored values.
-
-        A dense block re-nests by group. A sparse block is never densified: it reduces
-        through :attr:`~._AggEvaluator.SPARSE_AGG`, its stored values read by
-        :meth:`~._GroupEvaluator._present`.
-        """
-        if issparse(values):
-            return _AggEvaluator.SPARSE_AGG[op](values, codes, n_groups, self._present)
-        nested = _GroupEvaluator.regroup(values, codes, n_groups)
-        return _AggEvaluator.reduce_lists(nested, op)
-
     def evaluate(self, data: AnnData) -> pd.DataFrame:
         """Return the plan's grouped relation over the table ``data``, in its group order.
 
@@ -871,12 +856,12 @@ class _GroupEvaluator:
         n_groups = len(relation)
         reduced = {}
         for at, (read, value) in enumerate(zip(self.operands, values, strict=True)):
-            columns = (
-                self.block_route(value, codes, read.operator, n_groups).T
-                if at == self.block_at
-                else [self.row_route(value, counts, codes, read.operator, n_groups)]
+            members = self._members(value if counts is None else self.records(value, counts))
+            out = _AggEvaluator.evaluate_grouped(
+                members, codes, n_groups, read.operator, self._present
             )
-            reduced.update(zip(self._output_names(at), columns, strict=True))
+            names = self._output_names(at)
+            reduced.update(zip(names, out.reshape(n_groups, len(names)).T, strict=True))
         # one construction, so a block wider than pandas' block limit does not fragment it
         relation = relation.join(pd.DataFrame(reduced, index=relation.index))
         return finish_groups(relation, self.plan.groupby, self.reducers)

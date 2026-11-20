@@ -491,8 +491,8 @@ class TestAggEvaluation:
         assert compiled.instance_key == "cell_id"
 
 
-class TestRegroup:
-    """The group step numbers the groups from the key reads and nests each read by group."""
+class TestGroupCodes:
+    """The group step numbers the groups from the key reads."""
 
     def test_row_names_no_group_when_a_key_component_is_missing(self):
         """Codes number composite groups first-seen; the key relation keeps source dtypes."""
@@ -504,35 +504,6 @@ class TestRegroup:
         assert relation["g"].tolist() == ["b", "a"]
         assert list(relation["g"].cat.categories) == ["a", "b", "z"]
         assert (relation["h"].tolist(), relation["h"].dtype) == ([1, 2], np.int64)
-
-    @pytest.mark.parametrize(
-        ("kind", "expected"),
-        [
-            ("flat", [[1, None, 5], [], [3]]),
-            ("nullable", [[1, None, 5], [], [3]]),
-            ("pooled", [[1.0, 2.0, 4.0], [], [3.0, None]]),
-            ("block", [[[0, 1], [2, 3], [8, 9]], [], [[4, 5]]]),
-        ],
-        ids=["flat", "nullable", "pooled", "block"],
-    )
-    def test_members_follow_codes_when_a_row_names_no_group(self, kind, expected):
-        """Codes ``0, 0, 2, -1, 0`` over three groups: row 3 drops and group 1 stays empty."""
-        values = {
-            "flat": np.ma.masked_array([1, 2, 3, 4, 5], mask=[0, 1, 0, 0, 0]),
-            "nullable": pd.array([1, None, 3, 4, 5], dtype="Int64"),
-            "pooled": ak.Array([[1.0, 2.0], [], [3.0, None], [9.0], [4.0]]),
-            "block": np.arange(10).reshape(5, 2),
-        }[kind]
-        out = _GroupEvaluator.regroup(values, np.array([0, 0, 2, -1, 0]), 3)
-        assert out.to_list() == expected
-
-    def test_members_widen_or_keep_presence_when_floats_or_strings(self):
-        """A float32 accumulator would round above ``2**24``; only ``count`` reads a string."""
-        codes = np.array([0, 0])
-        floats = _GroupEvaluator.regroup(np.array([2**24, 1], dtype=np.float32), codes, 1)
-        strings = _GroupEvaluator.regroup(pd.array(["a", None], dtype="string"), codes, 1)
-        assert (floats.to_list(), str(floats.type)) == ([[2.0**24, 1.0]], "1 * var * ?float64")
-        assert strings.to_list() == [[0, None]]
 
 
 class TestSelectEvaluation:
@@ -889,6 +860,8 @@ class TestGroupStep:
             ((col, "m"), "count", [2, 0, 0], np.int64),
             ((col, "m"), "mean", [2.0, np.nan, np.nan], np.float64),
             ((col, "m"), "min", [1.0, np.nan, np.nan], np.float64),
+            ((col, "s"), "count", [1, 0, 1], np.int64),
+            ((col, "obs_id"), "count", [2, 0, 1], np.int64),
         ],
         ids=[
             "sum",
@@ -902,11 +875,15 @@ class TestGroupStep:
             "nullable-count",
             "nullable-mean",
             "nullable-min",
+            "string-count",
+            "index-count",
         ],
     )
     def test_reducer_gives_identity_when_no_value(self, adata, operand, op, expected, dtype):
-        """``B`` is filtered out but listed and ``C`` holds no ``m``, a nullable integer."""
+        """``B`` is filtered out but listed, ``C`` holds no ``m``, and ``A`` one ``s``."""
         adata.obs["m"] = pd.array([1, None, 3, None], dtype="Int64")
+        adata.obs["s"] = pd.array(["x", "y", None, "z"], dtype="string")
+        adata.obs.index.name = "obs_id"
         plan = select(
             column=agg(operand[0](*operand[1:]), op),
             groupby=groupby("group", groups=["A", "B", "C"]),

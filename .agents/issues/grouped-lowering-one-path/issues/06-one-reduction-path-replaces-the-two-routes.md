@@ -1,6 +1,6 @@
 # 06: One reduction path replaces the row route and the block route
 
-**Status:** ready-for-agent
+**Status:** Done
 
 ## Parent
 
@@ -88,3 +88,10 @@ a ragged read with the list reducer.
 ## Skills
 
 sidus-dataflow-management, codebase-design, sidus-pytest-conventions, sidus-documentation
+
+## Comments
+
+- Review found that the adapter dropped the `Series` unwrap the old nesting made first, so
+  a grouped `count` of the obs index, read by name as a string `Series`, raised. The
+  adapter unwraps a `Series` again, and a second engine case beside the string count,
+  `index-count`, pins it; it failed before the fix.
