@@ -1,11 +1,4 @@
-"""The AnnData backend: lowers and evaluates the query IR against one table.
-
-Columns resolve and read through :mod:`~._anndata_store`. The evaluators here give
-operators, connectives, and reductions their meaning over those reads, and a grouped plan
-nests each read by group so the same reducer serves it. :class:`~.AnnDataCompiler` lowers
-each node to a callable, :class:`~._GroupByEvaluator` lowers a grouped plan's reads through
-it and runs its group step, and :class:`~.AnnDataEngine` runs plans.
-"""
+"""The AnnData backend: lowers and evaluates the query IR against one table."""
 
 import operator
 from collections.abc import Callable, Hashable, Sequence
@@ -82,10 +75,7 @@ from sidus.utils._utils import _as_list, number_groups
 
 
 def _operands_align(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -> bool:
-    """Return whether two evaluated reads can combine element-wise.
-
-    A comparison and a connective share this rule so they refuse the same pairs.
-    """
+    """Return whether two evaluated reads can combine element-wise."""
     if isinstance(left, np.ndarray) and isinstance(right, np.ndarray):
         try:
             np.broadcast_shapes(np.shape(left), np.shape(right))
@@ -101,11 +91,7 @@ def _operands_align(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -
 
 
 class _OperatorEvaluator:
-    """Applies a comparison operator to a read, yielding a mask in the read's shape.
-
-    A missing operand stays missing in the mask, masked when dense and ``None`` when
-    ragged, so it satisfies no comparison and ``not`` cannot select it.
-    """
+    """Applies a comparison operator to a read; a missing operand stays missing."""
 
     NUMPY_OPERATORS: ClassVar[
         dict[Operator, Callable[[np.ndarray | ak.Array, Any], np.ndarray | ak.Array]]
@@ -169,10 +155,7 @@ class _OperatorEvaluator:
 
     @staticmethod
     def _eval_awkward(array: ak.Array, op: Operator, value: Any) -> ak.Array:
-        """Apply the operator to a ragged array, returning a ragged mask.
-
-        A stored ``NaN`` is made missing first so the mask keeps it ``None``.
-        """
+        """Apply the operator to a ragged array, a stored ``NaN`` missing."""
         array = mask_missing(array, is_missing(array))
         if op == Operator.IN:
             return _OperatorEvaluator._awk_is_in(array, value)
@@ -213,10 +196,7 @@ class _OperatorEvaluator:
     def _evaluate_singleton(
         data: Any, op: Operator, value: Any, *, is_noop: bool
     ) -> np.ndarray | ak.Array:
-        """Return the mask comparing ``data`` with ``value`` under ``op``.
-
-        An axis index read by name, a :class:`~pandas.Series`, compares by its values.
-        """
+        """Return the mask comparing ``data`` with ``value`` under ``op``."""
         if is_noop:
             return _OperatorEvaluator._all_true(data)
         if isinstance(data, ak.Array):
@@ -301,11 +281,7 @@ class _LogicalEvaluator:
 
     @staticmethod
     def _as_awkward(data: Any) -> Any:
-        """Return a dense mask ready to combine with a ragged one, a masked entry ``None``.
-
-        A mask with no masked entry passes as plain data so the combination stays
-        two-valued.
-        """
+        """Return a dense mask ready to combine with a ragged one, a masked entry ``None``."""
         if not np.ma.isMaskedArray(data):
             return data
         if not np.ma.is_masked(data):
@@ -316,11 +292,7 @@ class _LogicalEvaluator:
     def _kleene(
         op: LogicalOperator, left: np.ndarray | ak.Array, right: np.ndarray | ak.Array
     ) -> np.ma.MaskedArray | ak.Array:
-        """Combine two masks under three-valued (Kleene) logic.
-
-        The deciding value, ``True`` for ``or`` and ``False`` for ``and``, wins over a
-        missing operand; the result is missing only where undecided beside a missing one.
-        """
+        """Combine two masks under three-valued (Kleene) logic."""
         out = _LogicalEvaluator.BINARY[op](
             fill_missing(left, value=op is not LogicalOperator.OR),
             fill_missing(right, value=op is not LogicalOperator.OR),
@@ -351,10 +323,7 @@ class _LogicalEvaluator:
 
     @staticmethod
     def check_alignment(operands: tuple[_AnnDataExpr, ...], datas: Sequence[Any]) -> None:
-        """Refuse an operand whose broadcast read cannot align with the broadest operand's.
-
-        Every operand aligns to the broadest, so that is the pair that must combine.
-        """
+        """Refuse an operand whose broadcast read cannot align with the broadest operand's."""
         pairs = list(zip(operands, datas, strict=True))
         broadest, anchor = max(pairs, key=lambda pair: pair[0].shape)
         for operand, out in pairs:
@@ -439,11 +408,7 @@ class _AggEvaluator:
 
     @staticmethod
     def reduce_lists(data: ak.Array, op: AggregateOperator) -> np.ndarray:
-        """Reduce each list of ``data`` with ``op``, a list with no present value the identity.
-
-        The one reducer of a list axis: the ragged axis of an ungrouped read and the group
-        axis the group step nests. A ``NaN`` element is missing.
-        """
+        """Reduce each list of ``data`` with ``op``, an all-missing list the identity."""
         out = _AggEvaluator.AWK_AGG[op](
             mask_missing(data, is_missing(data)), axis=1, mask_identity=True
         )
@@ -457,13 +422,7 @@ class _AggEvaluator:
         operand_return_type: Literal["values", "computed", "scalar"],
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     ) -> np.ndarray | np.generic:
-        """Reduce ``data`` with ``op`` along the operand's alignment, never masked.
-
-        A ragged read reduces per list through :meth:`~._AggEvaluator.reduce_lists`. A
-        result numpy returns masked, from a masked wide or whole-matrix read or a flat read
-        hidden throughout, takes the dtype the identity promotes the reducer's to; a plain
-        read keeps the reducer's dtype.
-        """
+        """Reduce ``data`` with ``op`` along the operand's alignment, never masked."""
         if isinstance(data, ak.Array):
             return _AggEvaluator.reduce_lists(data, op)
         identity = AggregateOperator.ident(op)
@@ -492,23 +451,7 @@ class _AggEvaluator:
         op: AggregateOperator,
         present: Callable[[np.ndarray], np.ndarray],
     ) -> np.ndarray:
-        """Reduce an operand's ``members`` with ``op`` per group, one row per group.
-
-        A sparse block reduces through :attr:`~._AggEvaluator.SPARSE_AGG`, its stored
-        values read by ``present``, into one column per block column. Every other read
-        nests by group (:func:`~sidus.utils._math.nest_by_group`) and reduces per list
-        through :meth:`~._AggEvaluator.reduce_lists`.
-
-        Args:
-            members: The operand's members over the kept rows.
-            codes: Each row's group code, ``-1`` for a row naming no group.
-            n_groups: The number of groups.
-            op: The reducer.
-            present: Whether each of a sparse block's stored values is present.
-
-        Returns:
-            One row per group: a value for a flat read, a row of columns for a block.
-        """
+        """Reduce an operand's ``members`` with ``op`` per group, one row per group."""
         if issparse(members):
             return _AggEvaluator.SPARSE_AGG[op](members, codes, n_groups, present)
         return _AggEvaluator.reduce_lists(nest_by_group(members, codes, n_groups), op)
@@ -525,12 +468,7 @@ class _SelectEvaluator:
         *,
         applying: bool = False,
     ) -> None:
-        """Refuse a filter that is no mask or, when ``applying``, misses a column.
-
-        A spanning, ragged, or wide filter reaches only a column of its own shape, and a
-        wide one only its own store; a flat filter reaches a read on its axis, pinned on the
-        other axis, or spanning both, and reaches everything when it is all no-ops.
-        """
+        """Refuse a filter that is no mask or, when ``applying``, misses a column."""
         if mask.return_type != QueryCONST.VALUES:
             raise CompileError(CompileError.NOT_A_MASK, plan.where.kind, mask.return_type)
         if not applying:
@@ -568,10 +506,7 @@ class _SelectEvaluator:
 
     @staticmethod
     def _project_single_column(column: _AnnDataExpr) -> _AnnDataExpr:
-        """Return a single column as its own projection.
-
-        A flat read with an alias becomes a :class:`~pandas.Series` named by it.
-        """
+        """Return a single column as its projection, an aliased flat read a named Series."""
         if column.shape is not ReadShape.FLAT or column.label is None:
             return column
         return replace(
@@ -608,10 +543,7 @@ class _SelectEvaluator:
 
     @staticmethod
     def hide_entries(read: _AnnDataExpr, mask: _AnnDataExpr) -> _AnnDataExpr:
-        """Return ``read`` masked at each entry the spanning or wide ``mask`` does not keep.
-
-        A missing mask entry keeps nothing.
-        """
+        """Return ``read`` masked at each entry ``mask`` does not keep."""
         return replace(
             read,
             fn=lambda data: np.ma.masked_array(read(data), mask=~fill_mask(mask(data))),
@@ -619,20 +551,9 @@ class _SelectEvaluator:
 
 
 class _GroupByEvaluator:
-    """Lowers one grouped plan's reads, judges them, and runs its group step.
+    """Lowers one grouped plan's reads, validates them, and runs its group step.
 
-    The keys, the operands, and the filter lower through ``compiler`` in that order, a
-    block operand then taking its column names and stored-value predicate. The step reads
-    the plan, numbers its groups by the key values
-    (:func:`~sidus.utils._utils.number_groups`), reduces each operand by group through
-    :meth:`~._AggEvaluator.evaluate_grouped`, and assembles and finishes the grouped
-    relation.
-
-    Args:
-        plan: The grouped plan.
-        compiler: The compiler that lowers the plan's nodes.
-        table: The table the plan reads.
-        axis: The axis being selected along.
+    The keys, operands, and filter lower in that order, so an operand's refusal fires first.
     """
 
     def __init__(
@@ -646,8 +567,6 @@ class _GroupByEvaluator:
         self.compiler = compiler
         self.table = table
         self.axis = axis
-        # the operands lower before the filter, so an operand's refusal fires before the
-        # filter's
         self.keys = compiler.compile(plan.groupby)
         self.reductions = tuple(c for c in plan.column if isinstance(c.bare, Agg))
         reads = tuple(self._compile_operand(reduction) for reduction in self.reductions)
@@ -666,8 +585,7 @@ class _GroupByEvaluator:
     def _compile_operand(self, reduction: Alias | Agg) -> _AnnDataExpr:
         """Compile a reduction's operand, carrying its operator and any alias.
 
-        A column's block, under any alias, is read by its address as stored, so a sparse
-        store stays sparse; any other block operand runs its own read.
+        A sparse store stays sparse.
         """
         compiled = self.compiler.compile(reduction.bare.column)
         compiled = replace(
@@ -689,12 +607,7 @@ class _GroupByEvaluator:
     def _stored_value_mask(
         self, expr: Expr, block: _AnnDataExpr
     ) -> Callable[[np.ndarray], Any] | None:
-        """Return the filter ``expr`` as a mask over a 1-D array of ``block``'s stored values.
-
-        A missing value stays missing in the mask. Only comparisons of the block's own
-        values with literals, under any connective, read this way; ``None`` when ``expr``
-        reads anything else.
-        """
+        """Return ``expr`` as a mask over ``block``'s stored values, else ``None``."""
         if isinstance(expr, Logical):
             parts = [self._stored_value_mask(operand, block) for operand in expr.operands]
             if None in parts:
@@ -710,21 +623,13 @@ class _GroupByEvaluator:
         column = self.compiler.compile(expr.column.bare)
         if column.shape is not block.shape or column.column_key != block.column_key:
             return None
-        # the comparison reads the values it is handed in place of the block
         values = _AnnDataExpr(fn=lambda values: values)
         return _OperatorEvaluator.evaluate(
             values, expr.operator, expr.value, is_noop=expr.is_noop()
         )
 
     def _block_rows(self, read: _AnnDataExpr) -> _AnnDataExpr:
-        """Return the operand ``read`` as the group step reduces it.
-
-        A block reads one row per query row and carries its column names. Under a spanning
-        or wide filter, a dense block is masked where the filter keeps no entry; a sparse
-        one stays as stored and carries the filter as a mask over its stored values,
-        ``False`` where missing, when the filter reads only those values against literals.
-        A spanning block on a ``var`` plan is then transposed, whichever read produced it.
-        """
+        """Return the operand ``read`` as the group step reduces it."""
         if not read.shape.is_block:
             return read
         keep = (
@@ -746,7 +651,7 @@ class _GroupByEvaluator:
         return read
 
     def _output_names(self, at: int) -> list[Any]:
-        """Return the output column names of the operand at ``at``, the block's names for it."""
+        """Return the output column names of the operand at ``at``."""
         return (
             self.operands[at].column_names
             if at == self.block_at
@@ -754,14 +659,7 @@ class _GroupByEvaluator:
         )
 
     def validate(self) -> None:
-        """Refuse the plan by the first rule its compiled reads break.
-
-        The block's shape is judged first: it must be the plan's one block, reduced without
-        an alias under flat keys, on the plan's axis, its column names repeating no key or
-        reduced label. Then the filter's reach is judged, then whether it hides a sparse
-        block by its stored values. The key refusals run earlier, where the grouping clause
-        lowers; the ragged structures are judged later, as the group step reads the plan.
-        """
+        """Refuse the plan by the first rule its compiled reads break."""
         if self.block is not None:
             #
             labels = [read.output_label for read in self.keys.reads.values()]
@@ -796,7 +694,7 @@ class _GroupByEvaluator:
                 raise CompileError(CompileError.SPARSE_BLOCK_FILTER, self.block.output_label)
 
     def check_ragged_structures(self, values: Sequence[Any]) -> None:
-        """Refuse ragged reads whose read ``values``, keys then operands, differ in structure."""
+        """Refuse ragged reads whose ``values``, keys then operands, differ in structure."""
         reads = (*self.keys.reads.values(), *self.operands)
         ragged = [
             (r, v) for r, v in zip(reads, values, strict=True) if r.shape is ReadShape.RAGGED
@@ -808,13 +706,7 @@ class _GroupByEvaluator:
                 )
 
     def _read(self, data: AnnData) -> tuple[dict[Hashable, Any], list[Any]]:
-        """Return the key values by output label and each operand's members over ``data``.
-
-        The one place the filter and the record grain apply. A flat filter restricts the
-        reads to the rows it keeps, and a ragged one cuts the records it drops once the
-        ragged structures are checked. Under a ragged key every read then reaches record
-        grain, before each operand is read as its members.
-        """
+        """Return the key values by output label and each operand's members over ``data``."""
         drops_rows = self.mask is not None and self.mask.shape is ReadShape.FLAT
         kept = _KeptRows.from_mask(data, self.mask) if drops_rows else data
         keys = {
@@ -843,10 +735,7 @@ class _GroupByEvaluator:
         return keys, [to_masked_numeric(value) for value in values]
 
     def _present(self, values: np.ndarray) -> np.ndarray:
-        """Return whether each of a sparse block's stored ``values`` is present.
-
-        A stored ``NaN`` is absent, as is each value the filter does not keep.
-        """
+        """Return whether each of the sparse block's stored ``values`` is present and kept."""
         return (
             ~is_missing(values)
             if self.block.keeps is None
@@ -880,10 +769,7 @@ class _GroupByEvaluator:
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     """Lowers the query IR into callables over an :class:`~anndata.AnnData`.
 
-    Args:
-        table: A representative table used to resolve columns. A compiled plan runs against
-            this table or a subset of it stored the same way.
-        axis: The axis being selected along.
+    A compiled plan runs on ``table`` or a subset of it stored the same way.
     """
 
     def __init__(self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
@@ -942,11 +828,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         )
 
     def compile_agg(self, expr: Agg) -> _AnnDataExpr:
-        """Reduce an expression by one dimension to a :attr:`~.ReadShape.FLAT` result.
-
-        A reduction that keeps an axis aligns to it, which for a ragged or wide read may be
-        the axis opposite the plan's.
-        """
+        """Reduce an expression by one dimension to a :attr:`~.ReadShape.FLAT` result."""
         subexpr = self.compile(expr.column)
         args = subexpr.shape, subexpr.return_type, subexpr.query_axis
         return_type, return_axis = _AggEvaluator.return_type(expr.operator, subexpr)
@@ -965,10 +847,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     def compile_clauses(
         self, expr: Select, *, applying: bool = False
     ) -> tuple[tuple[_AnnDataExpr, ...], _AnnDataExpr | None]:
-        """Compile a plan's projections and filter together.
-
-        ``applying`` means the filter will restrict the projections, so it must reach them.
-        """
+        """Compile a plan's projections and filter, which must reach them when ``applying``."""
         columns = tuple(self.compile(column) for column in expr.column)
         if expr.where is None:
             return columns, None
@@ -978,12 +857,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         return columns, mask
 
     def _compile_key(self, key: Column | Alias, listed: Sequence[Any]) -> _AnnDataExpr:
-        """Compile a grouping key, refusing one that cannot name a group.
-
-        ``listed`` are the values the plan's explicit group sequence lists for this key. A
-        metadata column of the opposite axis is judged by name, since compiling it on the
-        plan's axis is refused.
-        """
+        """Compile a grouping key, refusing one that cannot name a group."""
         other = ad.A.var if self.axis == AnnDataCONST.OBS else ad.A.obs
         if (
             key.base_column.id_column is None
@@ -1003,10 +877,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         return compiled
 
     def compile_groupby(self, expr: GroupBy) -> _AnnDataExpr:
-        """Compile the grouping keys into one read of every key, by key column.
-
-        The artifact carries each key's compiled read in ``reads``.
-        """
+        """Compile the grouping keys into one read of every key, by key column."""
         reads = compile_keys(expr, self._compile_key)
         return _AnnDataExpr(
             fn=lambda data: {key: read(data) for key, read in reads.items()},
@@ -1016,11 +887,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         )
 
     def _compile_grouped(self, expr: Select) -> _AnnDataExpr:
-        """Lower a grouped plan to its evaluator's group step.
-
-        The evaluator lowers the plan's keys, operands, and filter through this compiler
-        and judges them; see :meth:`~._GroupByEvaluator.evaluate` for the step.
-        """
+        """Lower a grouped plan to its evaluator's group step."""
         evaluator = _GroupByEvaluator(expr, self, axis=self.axis, table=self.table)
         evaluator.validate()
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
@@ -1055,12 +922,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
 
     @staticmethod
     def _append_filter(
-        selectable: Select, column: str, value: str, value_set: list[str] | None
+        selectable: Select, column: str, value: str | None, value_set: list[str] | None
     ) -> Select:
-        """Return ``selectable`` with ``column`` equal to ``value`` anded onto its filter.
-
-        A ``None`` or unlisted ``value``, or a filter already on ``column``, leaves it as is.
-        """
+        """Return ``selectable`` with ``column`` equal to ``value`` anded onto its filter."""
         has_filter = selectable.where is not None and any(
             col.field == column for col in walk_filtered(selectable.where, Column)
         )
@@ -1071,11 +935,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         return selectable.model_copy(update={"where": filters})
 
     def _is_restriction(self, conjunct: Predicate) -> bool:
-        """Return whether ``conjunct`` aligns to the axis opposite the plan's.
-
-        A column of the opposite frame is detected by name, since compiling it on the
-        plan's axis is refused; any other conjunct is judged by its compiled mask.
-        """
+        """Return whether ``conjunct`` aligns to the axis opposite the plan's."""
         other = ad.A.var if self.axis == AnnDataCONST.OBS else ad.A.obs
         frame = self.data[other]
         columns = list(walk_filtered(conjunct, Column))
@@ -1092,10 +952,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def _prepare(
         self, selectable: Select, *, remove_unused_categories: bool = False
     ) -> tuple[AnnDataCompiler, Select]:
-        """Restrict the relation by the plan's opposite-axis conjuncts.
+        """Restrict the table by the plan's opposite-axis conjuncts.
 
-        Returns the compiler over the restricted table, or this engine's when nothing is
-        cut, and the plan holding the remaining conjuncts.
+        Returns the compiler over the restricted table and the plan of remaining conjuncts.
         """
         restriction, remaining = [], []
         for conjunct in conjuncts(selectable.where):
@@ -1145,10 +1004,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def select_masks(self, expr: Select) -> ak.Array | np.ndarray | None:
         """Return the filter's mask over the relation the plan runs on, or ``None``.
 
-        A restriction cuts that relation first, so the mask has the shape of the matrix
-        :meth:`~.AnnDataEngine.select_data` returns for the same plan. A dense mask is
-        filled, a missing entry ``False``; a ragged one keeps a missing element ``None``.
-        ``None`` when no filter remains after the restriction.
+        A dense mask is filled ``False`` where missing; a ragged one keeps ``None``.
         """
         compiler, selectable = self._prepare(self._as_select(expr, "masks"))
         _, mask = compiler.compile_clauses(selectable)
@@ -1168,11 +1024,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         return compiler.compile(selectable)(compiler.table)
 
     def select_table(self, expr: Select) -> AnnData:
-        """Return an in-memory copy of the table restricted to what ``expr`` selects.
-
-        The filter need not reach every projection, since a store bound to the other axis
-        is copied unfiltered; see :meth:`~._TableSelector.select_table`.
-        """
+        """Return an in-memory copy of the table restricted to what ``expr`` selects."""
         compiler, selectable = self._prepare(
             self._as_select(expr, "subset-table"), remove_unused_categories=True
         )
