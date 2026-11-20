@@ -59,10 +59,13 @@ from sidus.tools._query.backends._groupby_utils import (
 )
 from sidus.utils._array_utils import (
     _check_awkward_compatibility,
+    explode,
     fill_mask,
     fill_missing,
     is_missing,
+    list_lengths,
     mask_missing,
+    to_masked_numeric,
 )
 from sidus.utils._math import (
     nest_by_group,
@@ -654,82 +657,11 @@ class _GroupByEvaluator:
             (at for at, read in enumerate(self.operands) if read.shape.is_block), None
         )
         self.labels = {key: label for label, key in grouped_projections(plan).items()}
-        self.grain = next(
-            (
-                self.labels[key]
-                for key, read in self.keys.reads.items()
-                if read.shape is ReadShape.RAGGED
-            ),
-            None,
-        )
-        mask = self.mask
-        self.drops_rows = mask is not None and mask.shape is ReadShape.FLAT
-        self.cuts_records = mask is not None and mask.shape is ReadShape.RAGGED
-        self.reducers: dict[Hashable, AggregateOperator] = {
-            name: read.operator
-            for at, read in enumerate(self.operands)
-            for name in self._output_names(at)
-        }
 
     @property
     def block(self) -> _AnnDataExpr | None:
         """The block operand, ``None`` when every operand is flat or ragged."""
         return None if self.block_at is None else self.operands[self.block_at]
-
-    @staticmethod
-    def record_counts(values: ak.Array) -> np.ndarray:
-        """Return each row's record count, ``0`` for a row that is missing as a whole."""
-        return ak.to_numpy(ak.fill_none(ak.num(values, axis=1), 0))
-
-    @staticmethod
-    def records(values: Any, counts: np.ndarray) -> Any:
-        """Return a read at record grain, repeating a flat read over its row's ``counts`` records.
-
-        A ragged read flattens into a nullable array, a ``None`` record missing.
-        """
-        if not isinstance(values, ak.Array):
-            return values.repeat(counts)
-        flat = ak.to_numpy(ak.flatten(values, axis=1), allow_missing=True)
-        out = pd.array(np.ma.getdata(flat))
-        out[np.ma.getmaskarray(flat)] = pd.NA
-        return out
-
-    @staticmethod
-    def _members(values: Any) -> Any:
-        """Return a read as the members it contributes, the form :func:`~.nest_by_group` takes.
-
-        A flat read or dense block is a masked array, masked where missing; a ragged read
-        keeps its rows, each missing record ``None``; a sparse block passes through as
-        stored. A floating read is ``float64``, so a large group's sum does not round. A
-        read that is not numeric or boolean, a string or categorical column, contributes its
-        presence alone, since ``count`` is the one reducer that reads it.
-        """
-        if issparse(values):
-            return values
-        if isinstance(values, pd.Series):
-            values = values.array
-        if isinstance(values, ak.Array) and values.ndim > 1:
-            counts = _GroupByEvaluator.record_counts(values)
-            records = _GroupByEvaluator._members(ak.flatten(values, axis=1))
-            return ak.unflatten(ak.from_numpy(records), counts)
-        if isinstance(values, ak.Array):
-            values = ak.to_numpy(values, allow_missing=True)
-        elif isinstance(values, pd.api.extensions.ExtensionArray):
-            dtype = getattr(values.dtype, "numpy_dtype", None)
-            data = (
-                np.zeros(len(values), dtype=np.int8)
-                if dtype is None
-                else values.to_numpy(dtype=dtype, na_value=0)
-            )
-            values = np.ma.masked_array(data, mask=is_missing(values))
-        members = mask_missing(values, is_missing(values))
-        dtype = np.ma.getdata(members).dtype
-        if np.issubdtype(dtype, np.floating):
-            return members.astype(np.float64)
-        if dtype.kind not in "biu":
-            zeros = np.zeros(members.shape, dtype=np.int8)
-            return np.ma.masked_array(zeros, mask=np.ma.getmaskarray(members))
-        return members
 
     def _compile_operand(self, reduction: Expr) -> _AnnDataExpr:
         """Compile a reduction's operand, carrying its operator and output label.
@@ -742,10 +674,9 @@ class _GroupByEvaluator:
             label=reduction.output_label,
             operator=reduction.bare.operator,
         )
-        shape = compiled.shape
-        if not shape.is_block or not isinstance(reduction.bare.column.bare, Column):
+        if not compiled.shape.is_block or not isinstance(reduction.bare.column.bare, Column):
             return compiled
-        column_key, axis = compiled.column_key, self.axis
+        column_key, shape, axis = compiled.column_key, compiled.shape, self.axis
         return replace(
             compiled,
             fn=lambda data: _AnnDataSelector.block_from_table(
@@ -754,41 +685,17 @@ class _GroupByEvaluator:
             sparse=issparse(self.table[column_key]),
         )
 
-    def _block_rows(self, read: _AnnDataExpr) -> _AnnDataExpr:
-        """Return the operand ``read`` as the group step reduces it.
-
-        A block reads one row per query row and carries its column names and the filter's
-        stored-value predicate (:meth:`~._GroupByEvaluator._keeping_rule`). A dense block
-        is masked where a spanning or wide filter keeps no entry; a sparse one stays as
-        stored, hidden by its stored values instead. A spanning block on a ``var`` plan is
-        then transposed, whichever read produced it.
-        """
-        if not read.shape.is_block:
-            return read
-        mask = self.mask
-        read = replace(
-            read,
-            column_names=_AnnDataSelector.block_names(
-                self.table, read.column_key, shape=read.shape, query_axis=self.axis
-            ),
-            keeps=self._keeping_rule(read),
-        )
-        if mask is not None and mask.shape.is_block and not read.sparse:
-            read = _SelectEvaluator.hide_entries(read, mask)
-        if read.shape is ReadShape.SPANNING and self.axis == AnnDataCONST.VAR:
-            return replace(read, fn=lambda data: read(data).T)
-        return read
-
-    def _value_predicate(
+    def _stored_value_mask(
         self, expr: Expr, block: _AnnDataExpr
     ) -> Callable[[np.ndarray], Any] | None:
-        """Return the filter ``expr`` as a mask over a 1-D array of ``block``'s values.
+        """Return the filter ``expr`` as a mask over a 1-D array of ``block``'s stored values.
 
-        Only comparisons of the block's own values with literals, under any connective,
-        read this way; ``None`` when ``expr`` reads anything else.
+        A missing value stays missing in the mask. Only comparisons of the block's own
+        values with literals, under any connective, read this way; ``None`` when ``expr``
+        reads anything else.
         """
         if isinstance(expr, Logical):
-            parts = [self._value_predicate(operand, block) for operand in expr.operands]
+            parts = [self._stored_value_mask(operand, block) for operand in expr.operands]
             if None in parts:
                 return None
             operands, op = tuple(_AnnDataExpr(fn=part) for part in parts), expr.operator
@@ -808,111 +715,86 @@ class _GroupByEvaluator:
             values, expr.operator, expr.value, is_noop=expr.is_noop()
         )
 
-    def _keeping_rule(self, block: _AnnDataExpr) -> Callable[[np.ndarray], np.ndarray] | None:
-        """Return the plan's filter as a mask over the sparse ``block``'s stored values.
+    def _block_rows(self, read: _AnnDataExpr) -> _AnnDataExpr:
+        """Return the operand ``read`` as the group step reduces it.
 
-        The mask is ``True`` at each stored value the filter keeps, ``False`` where it is
-        missing. ``None`` when ``block`` is dense, when the filter drops rows or cuts records
-        instead, or when it reads ``block`` by anything other than its own values against
-        literals.
+        A block reads one row per query row and carries its column names. Under a spanning
+        or wide filter, a dense block is masked where the filter keeps no entry; a sparse
+        one stays as stored and carries the filter as a mask over its stored values,
+        ``False`` where missing, when the filter reads only those values against literals.
+        A spanning block on a ``var`` plan is then transposed, whichever read produced it.
         """
-        mask = self.mask
-        if mask is None or not mask.shape.is_block or not block.sparse:
-            return None
-        keep = self._value_predicate(self.plan.where, block)
-        return None if keep is None else lambda values: fill_mask(keep(values))
-
-    def _present(self, values: np.ndarray) -> np.ndarray:
-        """Return whether each of a sparse block's stored ``values`` is present.
-
-        A stored ``NaN`` is absent, as is each value the filter does not keep.
-        """
-        present = ~is_missing(values)
-        keeps = self.block.keeps
-        return present if keeps is None else present & keeps(values)
+        if not read.shape.is_block:
+            return read
+        keep = (
+            self._stored_value_mask(self.plan.where, read)
+            if self.mask is not None and self.mask.shape.is_block and read.sparse
+            else None
+        )
+        read = replace(
+            read,
+            column_names=_AnnDataSelector.block_names(
+                self.table, read.column_key, shape=read.shape, query_axis=self.axis
+            ),
+            keeps=None if keep is None else lambda values: fill_mask(keep(values)),
+        )
+        if self.mask is not None and self.mask.shape.is_block and not read.sparse:
+            read = _SelectEvaluator.hide_entries(read, self.mask)
+        if read.shape is ReadShape.SPANNING and self.axis == AnnDataCONST.VAR:
+            return replace(read, fn=lambda data: read(data).T)
+        return read
 
     def _output_names(self, at: int) -> list[Any]:
         """Return the output column names of the operand at ``at``, the block's names for it."""
-        read = self.operands[at]
-        return read.column_names if at == self.block_at else [read.label]
-
-    def _accepts_block(self) -> bool:
-        """Return whether the block operand has the one shape the group step reduces.
-
-        A block is accepted when it is the plan's one block, reduced without an alias under
-        flat keys, on the plan's axis, its column names repeating no key or reduced label.
-        """
-        block = self.block
-        reduction = self.reductions[self.block_at]
-        blocks = [r for r in self.operands if r.shape.is_block]
-        labels = list(self.labels.values())
-        for at in range(len(self.operands)):
-            labels.extend(self._output_names(at))
         return (
-            len(blocks) == 1
-            and all(key.shape is ReadShape.FLAT for key in self.keys.reads.values())
-            and reduction.output_label == reduction.bare.column.output_label
-            and (block.shape is not ReadShape.WIDE or block.axis == self.axis)
-            and len(set(labels)) == len(labels)
+            self.operands[at].column_names
+            if at == self.block_at
+            else [self.operands[at].label]
         )
-
-    def _read(self, data: AnnData) -> tuple[dict[Hashable, Any], list[Any]]:
-        """Return the key values by output label and each operand's members over ``data``.
-
-        The one place the filter and the record grain apply. A flat filter restricts the
-        reads to the rows it keeps, and a ragged one cuts the records it drops once the
-        ragged structures are checked. Under a ragged key every read then reaches record
-        grain, before each operand is read as its members.
-        """
-        kept = _KeptRows.from_mask(data, self.mask) if self.drops_rows else data
-        keys = {self.labels[key]: values for key, values in self.keys(kept).items()}
-        values = [read(kept) for read in self.operands]
-        self.check_ragged_structures((*keys.values(), *values))
-        #
-        if self.cuts_records:
-            selection = fill_mask(self.mask(data))
-            keys = {label: read[selection] for label, read in keys.items()}
-            values = [read[selection] for read in values]
-        if self.grain is not None:
-            counts = self.record_counts(keys[self.grain])
-            keys = {label: self.records(read, counts) for label, read in keys.items()}
-            values = [self.records(read, counts) for read in values]
-        return keys, [self._members(value) for value in values]
-
-    def _assemble(self, relation: pd.DataFrame, reduced: list[np.ndarray]) -> pd.DataFrame:
-        """Join each operand's ``reduced`` rows to the key ``relation`` under its output names.
-
-        The reduced columns form one frame, so a block wider than pandas' block limit does not
-        fragment the relation.
-        """
-        n_groups = len(relation)
-        columns = {}
-        for at, out in enumerate(reduced):
-            names = self._output_names(at)
-            columns.update(zip(names, out.reshape(n_groups, len(names)).T, strict=True))
-        return relation.join(pd.DataFrame(columns, index=relation.index))
 
     def validate(self) -> None:
         """Refuse the plan by the first rule its compiled reads break.
 
-        The block's shape is judged first, then the filter's reach, then whether it hides
-        a sparse block by its stored values. The key refusals run earlier, where the
-        grouping clause lowers; the ragged structures are judged later, as the group step
-        reads the plan.
+        The block's shape is judged first: it must be the plan's one block, reduced without
+        an alias under flat keys, on the plan's axis, its column names repeating no key or
+        reduced label. Then the filter's reach is judged, then whether it hides a sparse
+        block by its stored values. The key refusals run earlier, where the grouping clause
+        lowers; the ragged structures are judged later, as the group step reads the plan.
         """
-        block = self.block
-        if block is not None and not self._accepts_block():
-            raise CompileError(CompileError.BLOCK_SHAPE, block.display_name, block.shape)
-        mask = self.mask
-        if mask is None:
+        if self.block is not None:
+            #
+            labels = list(self.labels.values())
+            for at in range(len(self.operands)):
+                labels.extend(self._output_names(at))
+            #
+            if not (
+                sum(read.shape.is_block for read in self.operands) == 1
+                and all(key.shape is ReadShape.FLAT for key in self.keys.reads.values())
+                and self.reductions[self.block_at].output_label
+                == self.reductions[self.block_at].bare.column.output_label
+                and (self.block.shape is not ReadShape.WIDE or self.block.axis == self.axis)
+                and len(set(labels)) == len(labels)
+            ):
+                raise CompileError(
+                    CompileError.BLOCK_SHAPE, self.block.display_name, self.block.shape
+                )
+        #
+        if self.mask is None:
             return
         # a spanning or wide filter hides entries of its own block and drops no row
-        hides_entries = mask.shape.is_block
-        reads = self.operands
-        columns = reads if hides_entries and reads else (*self.keys.reads.values(), *reads)
-        _SelectEvaluator.validate_mask_query(self.plan, columns, mask, applying=True)
-        if hides_entries and block is not None and block.sparse and block.keeps is None:
-            raise CompileError(CompileError.SPARSE_BLOCK_FILTER, block.display_name)
+        columns = (
+            self.operands
+            if self.mask.shape.is_block and self.operands
+            else (*self.keys.reads.values(), *self.operands)
+        )
+        _SelectEvaluator.validate_mask_query(self.plan, columns, self.mask, applying=True)
+        if (
+            self.mask.shape.is_block
+            and self.block is not None
+            and self.block.sparse
+            and self.block.keeps is None
+        ):
+            raise CompileError(CompileError.SPARSE_BLOCK_FILTER, self.block.display_name)
 
     def check_ragged_structures(self, values: Sequence[Any]) -> None:
         """Refuse ragged reads whose read ``values``, keys then operands, differ in structure."""
@@ -926,6 +808,49 @@ class _GroupByEvaluator:
                     CompileError.RAGGED_STRUCTURE, ragged[0][0].display_name, read.display_name
                 )
 
+    def _read(self, data: AnnData) -> tuple[dict[Hashable, Any], list[Any]]:
+        """Return the key values by output label and each operand's members over ``data``.
+
+        The one place the filter and the record grain apply. A flat filter restricts the
+        reads to the rows it keeps, and a ragged one cuts the records it drops once the
+        ragged structures are checked. Under a ragged key every read then reaches record
+        grain, before each operand is read as its members.
+        """
+        drops_rows = self.mask is not None and self.mask.shape is ReadShape.FLAT
+        kept = _KeptRows.from_mask(data, self.mask) if drops_rows else data
+        keys = {self.labels[key]: values for key, values in self.keys(kept).items()}
+        values = [read(kept) for read in self.operands]
+        self.check_ragged_structures((*keys.values(), *values))
+        #
+        if self.mask is not None and self.mask.shape is ReadShape.RAGGED:
+            selection = fill_mask(self.mask(data))
+            keys = {label: read[selection] for label, read in keys.items()}
+            values = [read[selection] for read in values]
+        grain = next(
+            (
+                self.labels[key]
+                for key, read in self.keys.reads.items()
+                if read.shape is ReadShape.RAGGED
+            ),
+            None,
+        )
+        if grain is not None:
+            counts = list_lengths(keys[grain])
+            keys = {label: explode(read, counts) for label, read in keys.items()}
+            values = [explode(read, counts) for read in values]
+        return keys, [to_masked_numeric(value) for value in values]
+
+    def _present(self, values: np.ndarray) -> np.ndarray:
+        """Return whether each of a sparse block's stored ``values`` is present.
+
+        A stored ``NaN`` is absent, as is each value the filter does not keep.
+        """
+        return (
+            ~is_missing(values)
+            if self.block.keeps is None
+            else ~is_missing(values) & self.block.keeps(values)
+        )
+
     def evaluate(self, data: AnnData) -> pd.DataFrame:
         """Return the plan's grouped relation over the table ``data``, in its group order."""
         keys, members = self._read(data)
@@ -936,9 +861,18 @@ class _GroupByEvaluator:
             )
             for read, m in zip(self.operands, members, strict=True)
         ]
-        return finish_groups(
-            self._assemble(relation, reduced), self.plan.groupby, self.reducers
-        )
+        n_groups = len(relation)
+        columns = {}
+        for at, out in enumerate(reduced):
+            names = self._output_names(at)
+            columns.update(zip(names, out.reshape(n_groups, len(names)).T, strict=True))
+        assembled = relation.join(pd.DataFrame(columns, index=relation.index))
+        reducers = {
+            name: read.operator
+            for at, read in enumerate(self.operands)
+            for name in self._output_names(at)
+        }
+        return finish_groups(assembled, self.plan.groupby, reducers)
 
 
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
