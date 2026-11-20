@@ -430,7 +430,7 @@ class _AggEvaluator:
     def return_type(
         op: AggregateOperator, operand: _AnnDataExpr
     ) -> tuple[Literal["values", "computed", "scalar"], Literal["obs", "var"] | None]:
-        """Return the return type an aggregation produces and the axis it aligns to."""
+        """Return the kind of result an aggregation produces and the axis it aligns to."""
         reduces_to_mask = op in (AggregateOperator.ANY, AggregateOperator.ALL)
         return_type = QueryCONST.VALUES if reduces_to_mask else QueryCONST.COMPUTED
         if operand.shape in (ReadShape.RAGGED, ReadShape.WIDE):
@@ -632,8 +632,9 @@ class _GroupByEvaluator:
 
     Args:
         plan: The grouped plan.
-        compiler: The compiler lowering the plan, read for its table and axis and to lower
-            the plan's nodes.
+        compiler: The compiler that lowers the plan's nodes.
+        table: The table the plan reads.
+        axis: The axis being selected along.
     """
 
     def __init__(
@@ -1058,7 +1059,10 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def _append_filter(
         selectable: Select, column: str, value: str, value_set: list[str] | None
     ) -> Select:
-        """Return ``selectable`` with ``column`` equal to ``value`` anded onto its filter."""
+        """Return ``selectable`` with ``column`` equal to ``value`` anded onto its filter.
+
+        A ``None`` or unlisted ``value``, or a filter already on ``column``, leaves it as is.
+        """
         has_filter = selectable.where is not None and any(
             col.field == column for col in walk_filtered(selectable.where, Column)
         )
@@ -1118,8 +1122,6 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def on_sampleid(self, expr: Select, sampleid: str | None = None) -> Select:
         """Return ``expr`` constrained to ``sampleid`` by the sample column, when it can."""
         selectable = self._as_select(expr)
-        # selection occurs earlier, a missing sampleid is a no-op, and
-        # a filter already on the sample column is respected
         return self._append_filter(
             selectable, get_sidus_keys(self.data)[2], sampleid, get_sampleid(self.data)
         )
@@ -1148,7 +1150,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         A restriction cuts that relation first, so the mask has the shape of the matrix
         :meth:`~.AnnDataEngine.select_data` returns for the same plan. A dense mask is
         filled, a missing entry ``False``; a ragged one keeps a missing element ``None``.
-        ``None`` when the restriction consumed the whole filter.
+        ``None`` when no filter remains after the restriction.
         """
         compiler, selectable = self._prepare(self._as_select(expr, "masks"))
         _, mask = compiler.compile_clauses(selectable)
