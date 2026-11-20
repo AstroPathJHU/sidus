@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 from anndata import AnnData, settings
 from anndata import acc as ad
-from scipy.sparse import coo_array, csr_array, issparse, sparray, spmatrix
+from scipy.sparse import issparse
 
 from sidus.logging.exceptions import (
     CompileError,
@@ -55,6 +55,15 @@ from sidus.tools._query.backends._groupby_utils import (
     compile_keys,
     finish_groups,
     refuse_key,
+)
+from sidus.utils._math import (
+    sparse_group_all,
+    sparse_group_any,
+    sparse_group_count,
+    sparse_group_max,
+    sparse_group_mean,
+    sparse_group_min,
+    sparse_group_sum,
 )
 from sidus.utils._tables import (
     _check_awkward_compatibility,
@@ -404,6 +413,15 @@ class _AggEvaluator:
         AggregateOperator.MIN: np.min,
         AggregateOperator.MAX: np.max,
     }
+    SPARSE_AGG: ClassVar[dict[AggregateOperator, Callable[..., np.ndarray]]] = {
+        AggregateOperator.ANY: sparse_group_any,
+        AggregateOperator.ALL: sparse_group_all,
+        AggregateOperator.MEAN: sparse_group_mean,
+        AggregateOperator.SUM: sparse_group_sum,
+        AggregateOperator.COUNT: sparse_group_count,
+        AggregateOperator.MIN: sparse_group_min,
+        AggregateOperator.MAX: sparse_group_max,
+    }
 
     @staticmethod
     def return_type(
@@ -574,7 +592,8 @@ class _GroupEvaluator:
     A grouped reduction is a segmented reduction, and a ragged list axis is one: the group
     step re-nests the kept rows so axis 0 is the group and axis 1 its members, then
     :meth:`~._AggEvaluator.reduce_lists` gives every reducer its grouped meaning. A sparse
-    block cannot nest without densifying, so it reduces from its stored triplets instead.
+    block cannot nest without densifying, so it reduces through
+    :attr:`~._AggEvaluator.SPARSE_AGG` instead.
     The key reads number the groups first (:meth:`~._GroupEvaluator.flat_key_codes`).
 
     Args:
@@ -587,8 +606,8 @@ class _GroupEvaluator:
         block_at: The position of the block operand, ``None`` when every operand is flat
             or ragged.
         block_names: The block operand's column names in store order.
-        hides: The filter as a mask over a sparse block's stored values, ``True`` at each
-            value it hides. ``None`` unless the filter compares a sparse block's own values
+        keeps: The filter as a mask over a sparse block's stored values, ``True`` at each
+            value it keeps. ``None`` unless the filter compares a sparse block's own values
             with literals.
     """
 
@@ -602,7 +621,7 @@ class _GroupEvaluator:
         *,
         block_at: int | None = None,
         block_names: list[Any] | None = None,
-        hides: Callable[[np.ndarray], np.ndarray] | None = None,
+        keeps: Callable[[np.ndarray], np.ndarray] | None = None,
     ) -> None:
         self.plan = plan
         self.keys = keys
@@ -611,7 +630,7 @@ class _GroupEvaluator:
         self.mask = mask
         self.block_at = block_at
         self.block_names = block_names
-        self.hides = hides
+        self.keeps = keeps
         #
         self.labels = {key: label for label, key in grouped_projections(plan).items()}
         self.grain = next(
@@ -732,56 +751,6 @@ class _GroupEvaluator:
         return ak.unflatten(members, counts.astype(np.int64), axis=0)
 
     @staticmethod
-    def _sparse_sums(
-        kept: coo_array, groups: np.ndarray, present: np.ndarray, op: AggregateOperator
-    ) -> np.ndarray:
-        """Return each cell's ``sum`` through a group-indicator matmul, or its ``mean``.
-
-        The matmul accumulates in its output dtype, so a floating block sums in ``float64``
-        and a narrow float does not round. A cell with no present entry has no ``mean``.
-        """
-        dtype = np.float64 if np.issubdtype(kept.dtype, np.floating) else np.int64
-        indicator = coo_array(
-            (np.ones(len(groups), dtype=dtype), (groups, np.arange(len(groups)))),
-            shape=(present.shape[0], len(groups)),
-        )
-        reduced = (indicator.tocsr() @ kept.astype(dtype).tocsr()).tocoo()
-        sums = np.zeros(present.shape, dtype=dtype)
-        sums[reduced.row, reduced.col] = reduced.data
-        if op is AggregateOperator.SUM:
-            return sums
-        return np.divide(sums, present, out=np.full(present.shape, np.nan), where=present > 0)
-
-    @staticmethod
-    def _sparse_truths(
-        kept: coo_array, groups: np.ndarray, present: np.ndarray, op: AggregateOperator
-    ) -> np.ndarray:
-        """Return each cell's ``any`` or ``all`` from its scattered true entries.
-
-        An implicit zero is false, so a cell is ``all`` when its true entries number its
-        present count, and is neither ``any`` nor ``all`` with no present entry.
-        """
-        trues = np.zeros(present.shape, dtype=np.int64)
-        np.add.at(trues, (groups[kept.row], kept.col), kept.data.astype(bool))
-        if op is AggregateOperator.ANY:
-            return trues > 0
-        return (trues == present) & (present > 0)
-
-    @staticmethod
-    def _sparse_extremes(
-        kept: coo_array, groups: np.ndarray, zeros: np.ndarray, op: AggregateOperator
-    ) -> np.ndarray:
-        """Return each cell's ``min`` or ``max`` from its scattered kept entries.
-
-        A cell with a present implicit zero counts zero among its values; a cell with no
-        present entry is ``NaN``.
-        """
-        out = np.full(zeros.shape, np.nan)
-        ufunc = np.fmin if op is AggregateOperator.MIN else np.fmax
-        ufunc.at(out, (groups[kept.row], kept.col), kept.data.astype(float))
-        return np.where(zeros > 0, ufunc(out, 0.0), out)
-
-    @staticmethod
     def row_route(
         values: Any,
         counts: np.ndarray | None,
@@ -799,38 +768,13 @@ class _GroupEvaluator:
         nested = _GroupEvaluator.regroup(values, codes, n_groups)
         return _AggEvaluator.reduce_lists(nested, op)
 
-    def _sparse_accounts(
-        self, values: spmatrix | sparray, codes: np.ndarray, n_groups: int
-    ) -> tuple[coo_array, np.ndarray, np.ndarray, np.ndarray]:
-        """Account for a sparse block per group and column from its stored triplets.
+    def _present(self, values: np.ndarray) -> np.ndarray:
+        """Return whether each of a sparse block's stored ``values`` is present.
 
-        Returns the kept triplets over the rows naming a group, each such row's group, and
-        each cell's present count and present implicit zeros. A stored ``NaN`` is hidden, as
-        is each stored value the hiding rule marks, and every implicit zero when it marks
-        zero. A cell's present count, its stored entries and implicit zeros the filter does
-        not hide, is its ``count``.
+        A stored ``NaN`` is absent, as is each value the filter does not keep.
         """
-        rows = np.flatnonzero(codes >= 0)
-        groups = codes[rows]
-        triplets = csr_array(values)[rows].tocoo()
-        cells = (groups[triplets.row], triplets.col)
-        stored = np.zeros((n_groups, triplets.shape[1]), dtype=np.int64)
-        np.add.at(stored, cells, 1)
-        # a cell's implicit zeros are its group's rows that store nothing in its column
-        zeros = np.bincount(groups, minlength=n_groups)[:, None] - stored
-        hidden = pd.isna(triplets.data)
-        if self.hides is not None:
-            hidden |= self.hides(triplets.data)
-            if self.hides(np.zeros(1, dtype=triplets.data.dtype))[0]:
-                zeros = np.zeros_like(zeros)
-        present = stored + zeros
-        np.subtract.at(present, cells, hidden)
-        keep = ~hidden
-        kept = coo_array(
-            (triplets.data[keep], (triplets.row[keep], triplets.col[keep])),
-            shape=triplets.shape,
-        )
-        return kept, groups, present, zeros
+        present = ~is_missing(values)
+        return present if self.keeps is None else present & self.keeps(values)
 
     def _output_names(self, at: int) -> list[Any]:
         """Return the output column names of the operand at ``at``, the block's names for it."""
@@ -876,7 +820,7 @@ class _GroupEvaluator:
         reads = self.operands
         columns = reads if hides_entries and reads else (*self.keys.reads.values(), *reads)
         _SelectEvaluator.validate_mask_query(self.plan, columns, mask, applying=True)
-        if hides_entries and block is not None and block.sparse and self.hides is None:
+        if hides_entries and block is not None and block.sparse and self.keeps is None:
             raise CompileError(CompileError.SPARSE_BLOCK_FILTER, block.display_name)
 
     def check_ragged_structures(self, values: Sequence[Any]) -> None:
@@ -894,23 +838,16 @@ class _GroupEvaluator:
     def block_route(
         self, values: Any, codes: np.ndarray, op: AggregateOperator, n_groups: int
     ) -> np.ndarray:
-        """Return the block's reduced columns, a sparse block's from its stored triplets.
+        """Return the block's reduced columns, a sparse block's from its stored values.
 
-        A dense block re-nests by group. A sparse block is never densified: ``count`` is
-        its accounting, and every other reducer reads that accounting by its family.
+        A dense block re-nests by group. A sparse block is never densified: it reduces
+        through :attr:`~._AggEvaluator.SPARSE_AGG`, its stored values read by
+        :meth:`~._GroupEvaluator._present`.
         """
-        if not issparse(values):
-            nested = _GroupEvaluator.regroup(values, codes, n_groups)
-            return _AggEvaluator.reduce_lists(nested, op)
-        #
-        kept, groups, present, zeros = self._sparse_accounts(values, codes, n_groups)
-        if op is AggregateOperator.COUNT:
-            return present
-        if op in (AggregateOperator.SUM, AggregateOperator.MEAN):
-            return _GroupEvaluator._sparse_sums(kept, groups, present, op)
-        if op in (AggregateOperator.ANY, AggregateOperator.ALL):
-            return _GroupEvaluator._sparse_truths(kept, groups, present, op)
-        return _GroupEvaluator._sparse_extremes(kept, groups, zeros, op)
+        if issparse(values):
+            return _AggEvaluator.SPARSE_AGG[op](values, codes, n_groups, self._present)
+        nested = _GroupEvaluator.regroup(values, codes, n_groups)
+        return _AggEvaluator.reduce_lists(nested, op)
 
     def evaluate(self, data: AnnData) -> pd.DataFrame:
         """Return the plan's grouped relation over the table ``data``, in its group order.
@@ -1153,20 +1090,20 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             values, expr.operator, expr.value, is_noop=expr.is_noop()
         )
 
-    def _hiding_rule(
+    def _keeping_rule(
         self, expr: Select, mask: _AnnDataExpr | None, block: _AnnDataExpr
     ) -> Callable[[np.ndarray], np.ndarray] | None:
         """Return the plan's filter as a mask over the sparse ``block``'s stored values.
 
-        The mask is ``True`` at each stored value the filter does not keep or is missing
-        at. ``None`` when ``block`` is dense, when the filter drops rows or cuts records
+        The mask is ``True`` at each stored value the filter keeps, ``False`` where it is
+        missing. ``None`` when ``block`` is dense, when the filter drops rows or cuts records
         instead, or when it reads ``block`` by anything other than its own values against
         literals.
         """
         if mask is None or not mask.shape.is_block or not block.sparse:
             return None
         keep = self._value_predicate(expr.where, block)
-        return None if keep is None else lambda values: ~fill_mask(keep(values))
+        return None if keep is None else lambda values: fill_mask(keep(values))
 
     def _compile_grouped(self, expr: Select) -> _AnnDataExpr:
         """Lower a grouped plan to its evaluator's group step, judging the plan here.
@@ -1180,15 +1117,15 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         operands = tuple(self._block_rows(read, mask) for read in reads)
         #
         at = next((at for at, read in enumerate(operands) if read.shape.is_block), None)
-        names = hides = None
+        names = keeps = None
         if at is not None:
             block = operands[at]
             names = _AnnDataSelector.block_names(
                 self.table, block.column_key, shape=block.shape, query_axis=self.axis
             )
-            hides = self._hiding_rule(expr, mask, block)
+            keeps = self._keeping_rule(expr, mask, block)
         evaluator = _GroupEvaluator(
-            expr, keys, reductions, operands, mask, block_at=at, block_names=names, hides=hides
+            expr, keys, reductions, operands, mask, block_at=at, block_names=names, keeps=keeps
         )
         evaluator.validate(self.axis)
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)

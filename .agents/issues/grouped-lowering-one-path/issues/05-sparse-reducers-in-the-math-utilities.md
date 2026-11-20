@@ -1,6 +1,6 @@
 # 05: The sparse reducers are seven functions in the math utilities behind a third table
 
-**Status:** ready-for-agent
+**Status:** Done
 
 ## Parent
 
@@ -72,27 +72,39 @@ layout of the math utilities' tests.
 
 ## Acceptance criteria
 
-- [ ] The math utilities hold seven sparse reducers, one per operator, with one call
+- [x] The math utilities hold seven sparse reducers, one per operator, with one call
       signature, and each meets the contract above
-- [ ] `sum` and `any` build no present count, and no function runs an accounting pass
+- [x] `sum` and `any` build no present count, and no function runs an accounting pass
       whose result it does not read
-- [ ] The math utilities import no sidus module, and no function there takes an aggregate
+- [x] The math utilities import no sidus module, and no function there takes an aggregate
       operator
-- [ ] A third table on the aggregate evaluator maps each of the seven operators to its
+- [x] A third table on the aggregate evaluator maps each of the seven operators to its
       function, and the group step reduces a sparse block through it
-- [ ] The predicate the backend hands over is composed from the missing-value rule and the
+- [x] The predicate the backend hands over is composed from the missing-value rule and the
       filter's value predicate, and the group evaluator holds no sparse reducer
-- [ ] One parametrized test at the math utilities runs the seven reducers over a small
+- [x] One parametrized test at the math utilities runs the seven reducers over a small
       sparse matrix that holds an implicit zero, a stored value the predicate rejects, a
       group with no present entry, and a row that names no group; it runs with no
       predicate, with a predicate that rejects zero, and with one that keeps zero
-- [ ] A second case pins that `sum` and `mean` of a `float32` block accumulate in
+- [x] A second case pins that `sum` and `mean` of a `float32` block accumulate in
       `float64`
-- [ ] Every case at the math utilities runs under the densify guard the testing package
+- [x] Every case at the math utilities runs under the densify guard the testing package
       exports, and its expected values come from worked arithmetic
-- [ ] The three grouped test classes on the AnnData engine stay green unchanged
-- [ ] The math utilities' module docstring names grouped reductions
+- [x] The three grouped test classes on the AnnData engine stay green unchanged
+- [x] The math utilities' module docstring names grouped reductions
 
 ## Skills
 
 sidus-dataflow-management, codebase-design, sidus-pytest-conventions, sidus-documentation
+
+## Comments
+
+- The group evaluator's sparse filter attribute is now `keeps`, true for a stored value the
+  filter keeps, and `_GroupEvaluator._present` composes it with the missing-value rule
+  into the predicate the reducers take. The compiler's `_hiding_rule` is `_keeping_rule`.
+- The reducers share one private class, `_GroupedEntries`, that converts the block to its
+  grouped stored entries once.
+- Left as today's behaviour, from the science review: a non-canonical block with duplicate
+  stored entries is not merged first, and a group code array narrower than `intp` can
+  overflow the flattened cell index. Neither is reached from the engine, whose codes are
+  `int64` from `pd.factorize` and whose blocks are canonical.
