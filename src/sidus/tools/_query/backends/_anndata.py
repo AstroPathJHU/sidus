@@ -7,7 +7,7 @@ each node to a callable, and :class:`~.AnnDataEngine` runs plans.
 """
 
 import operator
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import replace
 from functools import reduce
 from numbers import Number
@@ -619,9 +619,11 @@ class _SelectEvaluator:
 class _GroupEvaluator:
     """Holds one grouped plan's compiled reads, judges them, and runs its group step.
 
-    The key reads number the groups (:meth:`~._GroupEvaluator.flat_key_codes`), then each
-    operand, at record grain under a ragged key and read as its members, reduces by group
-    through :meth:`~._AggEvaluator.evaluate_grouped`.
+    The key reads number the groups in first-seen order over observed categories, a row with
+    any key missing naming no group, and each group's first row forms the key relation in
+    its keys' source dtypes and categories. Each operand, at record grain under a ragged key
+    and read as its members, then reduces by group through
+    :meth:`~._AggEvaluator.evaluate_grouped`.
 
     Args:
         plan: The grouped plan.
@@ -675,42 +677,6 @@ class _GroupEvaluator:
             for at, read in enumerate(operands)
             for name in self._output_names(at)
         }
-
-    @staticmethod
-    def flat_key_codes(reads: Mapping[str, Any]) -> tuple[np.ndarray, pd.DataFrame]:
-        """Return each row's group code and the key relation of the observed groups.
-
-        Codes number the groups in first-seen order; a row with any key missing takes
-        ``-1`` and names no group. The key relation holds one row per group, in code
-        order, each key column in its source dtype.
-
-        Args:
-            reads: Each key's read over the kept rows, by output label, in key order.
-        """
-        columns = {
-            label: pd.Series(read.array if isinstance(read, pd.Series) else read)
-            for label, read in reads.items()
-        }
-        codes = None
-        for column in columns.values():
-            own, uniques = pd.factorize(column, use_na_sentinel=True)
-            if codes is None:
-                codes = own
-                continue
-            # a composite key is one group per observed tuple, missing when any part is
-            pairs = np.where((codes < 0) | (own < 0), -1, codes * len(uniques) + own)
-            codes = np.full(len(pairs), -1)
-            codes[pairs >= 0] = pd.factorize(pairs[pairs >= 0])[0]
-        #
-        kept = np.flatnonzero(codes >= 0)
-        rows = kept[np.unique(codes[kept], return_index=True)[1]]
-        relation = pd.DataFrame(
-            {
-                label: column.iloc[rows].reset_index(drop=True)
-                for label, column in columns.items()
-            }
-        )
-        return codes, relation
 
     @staticmethod
     def record_counts(values: ak.Array) -> np.ndarray:
@@ -851,7 +817,17 @@ class _GroupEvaluator:
         counts = None if self.grain is None else self.record_counts(keys[self.grain])
         if counts is not None:
             keys = {label: self.records(read, counts) for label, read in keys.items()}
-        codes, relation = self.flat_key_codes(keys)
+        # a key read by the index's name is a series on the kept positions; group its values
+        frame = pd.DataFrame(
+            {
+                label: read.array if isinstance(read, pd.Series) else read
+                for label, read in keys.items()
+            }
+        )
+        grouped = frame.groupby(list(frame.columns), observed=True, sort=False, dropna=True)
+        # a row with a missing key numbers NaN; the reducers read -1 as naming no group
+        codes = grouped.ngroup().fillna(-1).to_numpy(dtype=np.intp)
+        relation = grouped.head(1).reset_index(drop=True)
         #
         n_groups = len(relation)
         reduced = {}

@@ -11,7 +11,7 @@ from sidus.testing import AnnDataConfig, create_anndata, refuse_densify
 from sidus.tools._query import agg, alias, and_, col, groupby, not_, or_, select, where
 from sidus.tools._query._expr import GroupBy, Select
 from sidus.tools._query._types import ReadShape
-from sidus.tools._query.backends._anndata import AnnDataEngine, _GroupEvaluator
+from sidus.tools._query.backends._anndata import AnnDataEngine
 
 
 class TestWhereEvaluation:
@@ -491,21 +491,6 @@ class TestAggEvaluation:
         assert compiled.instance_key == "cell_id"
 
 
-class TestGroupCodes:
-    """The group step numbers the groups from the key reads."""
-
-    def test_row_names_no_group_when_a_key_component_is_missing(self):
-        """Codes number composite groups first-seen; the key relation keeps source dtypes."""
-        first = pd.Categorical(["b", "a", None, "b"], categories=["a", "b", "z"])
-        reads = {"g": first, "h": np.array([1, 2, 3, 1])}
-        codes, relation = _GroupEvaluator.flat_key_codes(reads)
-        #
-        assert codes.tolist() == [0, 1, -1, 0]
-        assert relation["g"].tolist() == ["b", "a"]
-        assert list(relation["g"].cat.categories) == ["a", "b", "z"]
-        assert (relation["h"].tolist(), relation["h"].dtype) == ([1, 2], np.int64)
-
-
 class TestSelectEvaluation:
     """A plan projects its columns, filtered by a mask whose shape and axis must reach them."""
 
@@ -895,12 +880,20 @@ class TestGroupStep:
         np.testing.assert_array_equal(out.iloc[:, 1], expected)
         assert out.iloc[:, 1].dtype == dtype
 
-    def test_groups_form_per_pair_when_two_keys_compose(self, adata):
-        """Groups form per observed pair, sorted by each key in turn."""
-        plan = select(column=agg("score", "sum"), groupby=["group", "var1"])
+    @pytest.mark.parametrize(
+        ("order", "expected"),
+        [
+            ({}, [["A", 0, 1], ["A", 6, 3], ["B", 3, 2], ["C", 9, 4]]),
+            ({"order": "first_seen"}, [["A", 0, 1], ["B", 3, 2], ["A", 6, 3], ["C", 9, 4]]),
+        ],
+        ids=["sorted", "first-seen"],
+    )
+    def test_groups_form_per_pair_when_two_keys_compose(self, adata, order, expected):
+        """Groups form per observed pair, sorted by each key in turn or first-seen."""
+        plan = select(column=agg("score", "sum"), groupby=groupby("group", "var1", **order))
         out = AnnDataEngine(adata).select_data(plan)
         #
-        assert out.to_numpy().tolist() == [["A", 0, 1], ["A", 6, 3], ["B", 3, 2], ["C", 9, 4]]
+        assert out.to_numpy().tolist() == expected
         assert out["var1"].dtype == np.int64
 
     def test_each_key_leads_under_its_label_when_two_share_a_field(self, adata):

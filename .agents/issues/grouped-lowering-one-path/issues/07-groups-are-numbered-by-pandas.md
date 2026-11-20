@@ -1,6 +1,6 @@
 # 07: The groups are numbered by pandas
 
-**Status:** ready-for-agent
+**Status:** Done
 
 ## Parent
 
@@ -53,19 +53,30 @@ participants with pandas in first-seen order over observed categories.
 
 ## Acceptance criteria
 
-- [ ] An engine case pins composite keys in first-seen order, with expected rows worked
+- [x] An engine case pins composite keys in first-seen order, with expected rows worked
       from the fixture, and passes on the current code before any source changes
-- [ ] The group step numbers its groups with pandas' group numbering, and the key relation
+- [x] The group step numbers its groups with pandas' group numbering, and the key relation
       keeps each key's source dtype and categories; or the fallback is taken and a comment
       on this ticket records which test would have changed
-- [ ] No grouped engine test is changed to make the replacement pass
-- [ ] The group evaluator no longer holds the numbering function, under either outcome
-- [ ] The function's direct test is deleted when pandas replaces it, or moves with the
+- [x] No grouped engine test is changed to make the replacement pass
+- [x] The group evaluator no longer holds the numbering function, under either outcome
+- [x] The function's direct test is deleted when pandas replaces it, or moves with the
       function to the general utilities' tests under the fallback
-- [ ] The three grouped test classes on the AnnData engine stay green, unchanged apart
+- [x] The three grouped test classes on the AnnData engine stay green, unchanged apart
       from the added case, including the composite-key, missing-key, unseen-category, and
       ragged-key cases
 
 ## Skills
 
 sidus-dataflow-management, sidus-pytest-conventions, sidus-documentation
+
+## Comments
+
+- 2026-11-19: Replaced. The group step numbers its groups with
+  `groupby(observed=True, sort=False, dropna=True)` over a frame of the key reads, a
+  missing key's `NaN` code read as `-1`, and takes the key relation from each group's first
+  row. No grouped engine test changed. `flat_key_codes` and `TestGroupCodes` are deleted.
+  The composite first-seen case is a second parametrize case of
+  `TestGroupStep.test_groups_form_per_pair_when_two_keys_compose`, and it passed before the
+  source changed. Review left two open items: no engine case groups on the axis index's
+  name under a filter that drops rows, and pandas is not a direct dependency.
