@@ -1,6 +1,6 @@
 # 02: The group step runs on the group evaluator
 
-**Status:** ready-for-agent
+**Status:** Done
 
 ## Parent
 
@@ -49,21 +49,32 @@ grouped lowering has the same outline of keys, operands, filter, group step, and
 
 ## Acceptance criteria
 
-- [ ] The compiler's grouped lowering builds the evaluator, has it validate, and returns;
+- [x] The compiler's grouped lowering builds the evaluator, has it validate, and returns;
       it defines no closure that runs the group step
-- [ ] The group step is one method on the group evaluator that performs the steps above in
+- [x] The group step is one method on the group evaluator that performs the steps above in
       that order
-- [ ] Each key's output label, the grain key, the filter's two flags, and the reducers
+- [x] Each key's output label, the grain key, the filter's two flags, and the reducers
       mapping are set when the evaluator is built
-- [ ] The block's position is found once and the plan's reductions are listed once
-- [ ] One helper returns an operand's output column names, and the reducers mapping, the
+- [x] The block's position is found once and the plan's reductions are listed once
+- [x] One helper returns an operand's output column names, and the reducers mapping, the
       block acceptance, and the assembly read it
-- [ ] The grouping clause lowers under `compile_groupby`, and every refusal keeps its
+- [x] The grouping clause lowers under `compile_groupby`, and every refusal keeps its
       message and fires where it fires today
-- [ ] The three grouped test classes on the AnnData engine stay green unchanged
-- [ ] The docstrings of the group evaluator and of the compiler's grouped lowering
+- [x] The three grouped test classes on the AnnData engine stay green unchanged
+- [x] The docstrings of the group evaluator and of the compiler's grouped lowering
       describe what each now does
 
 ## Skills
 
 sidus-dataflow-management, codebase-design, sidus-documentation
+
+## Comments
+
+- 2026-11-19, implementation: the compiler finds the block position and passes it to the
+  evaluator as `block_at`, since the block's column names and hiding rule read the table
+  and the filter on the compiler and so must exist before the evaluator is built. The
+  compiler lists the reductions once and the evaluator holds them, reading the block's
+  reduction for the alias check in its block acceptance. `validate` now takes only the
+  axis, the plan being held on the evaluator, and the step is `_GroupEvaluator.evaluate`,
+  after the aggregate and logical evaluators. The three grouped engine classes pass
+  unchanged (227 in the engine module, 832 across the query package).

@@ -558,7 +558,7 @@ class _SelectEvaluator:
 
 
 class _GroupEvaluator:
-    """Judges one grouped plan's compiled reads and reduces each operand per group.
+    """Holds one grouped plan's compiled reads, judges them, and runs its group step.
 
     A grouped reduction is a segmented reduction, and a ragged list axis is one: the group
     step re-nests the kept rows so axis 0 is the group and axis 1 its members, then
@@ -567,13 +567,15 @@ class _GroupEvaluator:
     The key reads number the groups first (:meth:`~._GroupEvaluator.flat_key_codes`).
 
     Args:
+        plan: The grouped plan.
         keys: The grouping clause's artifact, returning each key's values by key column and
             carrying each key's compiled read in ``reads``.
-        operands: Each reduction's operand read, carrying its operator and output label, in
-            projection order.
+        reductions: The plan's reductions, in projection order.
+        operands: Each reduction's operand read, carrying its operator and output label.
         mask: The compiled filter, or ``None`` for an unfiltered plan.
-        block_names: The block operand's column names in store order, ``None`` when every
-            operand is flat or ragged.
+        block_at: The position of the block operand, ``None`` when every operand is flat
+            or ragged.
+        block_names: The block operand's column names in store order.
         hides: What the filter hides of the block, as a mask over the table for a dense
             block's entries or over a sparse block's stored values. ``None`` when the filter
             drops rows instead, or reads a sparse block by anything other than its own
@@ -582,35 +584,41 @@ class _GroupEvaluator:
 
     def __init__(
         self,
+        plan: Select,
         keys: _AnnDataExpr,
+        reductions: tuple[Expr, ...],
         operands: tuple[_AnnDataExpr, ...],
         mask: _AnnDataExpr | None,
+        *,
+        block_at: int | None = None,
         block_names: list[Any] | None = None,
         hides: Callable[[Any], np.ndarray] | None = None,
     ) -> None:
+        self.plan = plan
         self.keys = keys
+        self.reductions = reductions
         self.operands = operands
         self.mask = mask
-        self.block_at = _GroupEvaluator.block_position(operands)
+        self.block_at = block_at
         self.block_names = block_names
         self.hides = hides
-
-    @property
-    def reducers(self) -> dict[Hashable, AggregateOperator]:
-        """Each reduced column's operator by label, a block's for each of its columns."""
-        reducers = {}
-        for at, read in enumerate(self.operands):
-            names = self.block_names if at == self.block_at else [read.label]
-            reducers.update(dict.fromkeys(names, read.operator))
-        return reducers
-
-    @staticmethod
-    def block_position(operands: Sequence[_AnnDataExpr]) -> int | None:
-        """Return the position of the first spanning or wide read in ``operands``, if any."""
-        return next(
-            (at for at, read in enumerate(operands) if read.shape.is_block),
+        #
+        self.labels = {key: label for label, key in grouped_projections(plan).items()}
+        self.grain = next(
+            (
+                self.labels[key]
+                for key, read in keys.reads.items()
+                if read.shape is ReadShape.RAGGED
+            ),
             None,
         )
+        self.drops_rows = mask is not None and mask.shape is ReadShape.FLAT
+        self.cuts_records = mask is not None and mask.shape is ReadShape.RAGGED
+        self.reducers: dict[Hashable, AggregateOperator] = {
+            name: read.operator
+            for at, read in enumerate(operands)
+            for name in self._output_names(at)
+        }
 
     @staticmethod
     def flat_key_codes(reads: Mapping[str, Any]) -> tuple[np.ndarray, pd.DataFrame]:
@@ -814,7 +822,11 @@ class _GroupEvaluator:
         )
         return kept, groups, present, zeros
 
-    def _accepts_block(self, plan: Select, axis: Literal["obs", "var"]) -> bool:
+    def _output_names(self, at: int) -> list[Any]:
+        """Return the output column names of the operand at ``at``, the block's names for it."""
+        return self.block_names if at == self.block_at else [self.operands[at].label]
+
+    def _accepts_block(self, axis: Literal["obs", "var"]) -> bool:
         """Return whether the block operand has the one shape the group step reduces.
 
         A block is accepted when it is the plan's one block, reduced without an alias under
@@ -822,11 +834,11 @@ class _GroupEvaluator:
         label.
         """
         block = self.operands[self.block_at]
-        reduction = [c for c in plan.column if isinstance(c.bare, Agg)][self.block_at]
+        reduction = self.reductions[self.block_at]
         blocks = [r for r in self.operands if r.shape.is_block]
-        labels = list(grouped_projections(plan))
-        for at, read in enumerate(self.operands):
-            labels.extend(self.block_names if at == self.block_at else [read.label])
+        labels = list(self.labels.values())
+        for at in range(len(self.operands)):
+            labels.extend(self._output_names(at))
         return (
             len(blocks) == 1
             and all(key.shape is ReadShape.FLAT for key in self.keys.reads.values())
@@ -835,14 +847,14 @@ class _GroupEvaluator:
             and len(set(labels)) == len(labels)
         )
 
-    def validate(self, plan: Select, axis: Literal["obs", "var"]) -> None:
-        """Refuse ``plan`` by the first rule its compiled reads break.
+    def validate(self, axis: Literal["obs", "var"]) -> None:
+        """Refuse the plan by the first rule its compiled reads break on ``axis``.
 
         The block's shape is judged first, then the filter's reach, then what it hides of
         the block. The key refusals run earlier, where the grouping clause lowers; the
         ragged structures are judged later, over the group step's first read.
         """
-        if self.block_at is not None and not self._accepts_block(plan, axis):
+        if self.block_at is not None and not self._accepts_block(axis):
             block = self.operands[self.block_at]
             raise CompileError(CompileError.BLOCK_SHAPE, block.display_name, block.shape)
         mask = self.mask
@@ -852,7 +864,7 @@ class _GroupEvaluator:
         hides_entries = mask.shape.is_block
         reads = self.operands
         columns = reads if hides_entries and reads else (*self.keys.reads.values(), *reads)
-        _SelectEvaluator.validate_mask_query(plan, columns, mask, applying=True)
+        _SelectEvaluator.validate_mask_query(self.plan, columns, mask, applying=True)
         if hides_entries and self.block_at is not None and self.hides is None:
             name = reads[self.block_at].display_name
             raise CompileError(CompileError.SPARSE_BLOCK_FILTER, name)
@@ -898,32 +910,37 @@ class _GroupEvaluator:
             return _GroupEvaluator._sparse_truths(kept, groups, present, op)
         return _GroupEvaluator._sparse_extremes(kept, groups, zeros, op)
 
-    def reduce_operands(
-        self,
-        relation: pd.DataFrame,
-        values: Sequence[Any],
-        data: AnnData,
-        codes: np.ndarray,
-        counts: np.ndarray | None,
-    ) -> pd.DataFrame:
-        """Return the key ``relation`` joined to each operand's reduced columns, by its route.
+    def evaluate(self, data: AnnData) -> pd.DataFrame:
+        """Return the plan's grouped relation over the table ``data``, in its group order.
 
-        ``values`` are the operands' reads, ``codes`` each row's group, and ``counts`` each
-        row's records under a ragged key. The block takes the block route, every other
-        operand the row route.
+        Every read reaches record grain under a ragged key before the groups are numbered.
         """
+        kept = _KeptRows.from_mask(data, self.mask) if self.drops_rows else data
+        keys = {self.labels[key]: values for key, values in self.keys(kept).items()}
+        values = [read(kept) for read in self.operands]
+        self.check_ragged_structures((*keys.values(), *values))
+        #
+        if self.cuts_records:
+            selection = fill_mask(self.mask(data))
+            keys = {label: read[selection] for label, read in keys.items()}
+            values = [read[selection] for read in values]
+        counts = None if self.grain is None else self.record_counts(keys[self.grain])
+        if counts is not None:
+            keys = {label: self.records(read, counts) for label, read in keys.items()}
+        codes, relation = self.flat_key_codes(keys)
+        #
         n_groups = len(relation)
         reduced = {}
         for at, (read, value) in enumerate(zip(self.operands, values, strict=True)):
-            if at == self.block_at:
-                block = self.block_route(value, data, codes, read.operator, n_groups)
-                reduced.update(zip(self.block_names, block.T, strict=True))
-            else:
-                reduced[read.label] = _GroupEvaluator.row_route(
-                    value, counts, codes, read.operator, n_groups
-                )
+            columns = (
+                self.block_route(value, data, codes, read.operator, n_groups).T
+                if at == self.block_at
+                else [self.row_route(value, counts, codes, read.operator, n_groups)]
+            )
+            reduced.update(zip(self._output_names(at), columns, strict=True))
         # one construction, so a block wider than pandas' block limit does not fragment it
-        return relation.join(pd.DataFrame(reduced, index=relation.index))
+        relation = relation.join(pd.DataFrame(reduced, index=relation.index))
+        return finish_groups(relation, self.plan.groupby, self.reducers)
 
 
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
@@ -1145,70 +1162,29 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             return lambda data: ~fill_mask(mask(data)).T
         return lambda data: ~fill_mask(mask(data))
 
-    def _group_evaluator(self, expr: Select) -> _GroupEvaluator:
-        """Compile a grouped plan's key reads, operand reads, and filter into its evaluator."""
+    def _compile_grouped(self, expr: Select) -> _AnnDataExpr:
+        """Lower a grouped plan to its evaluator's group step, judging the plan here.
+
+        See :meth:`~._GroupEvaluator.evaluate` for the step.
+        """
         keys = self.compile(expr.groupby)
-        reductions = [c for c in expr.column if isinstance(c.bare, Agg)]
+        reductions = tuple(c for c in expr.column if isinstance(c.bare, Agg))
         operands = tuple(self._compile_operand(reduction) for reduction in reductions)
         mask = None if expr.where is None else self.compile(expr.where)
-        at = _GroupEvaluator.block_position(operands)
-        if at is None:
-            return _GroupEvaluator(keys, operands, mask)
-        block = operands[at]
-        names = _AnnDataSelector.block_names(
-            self.table, block.column_key, shape=block.shape, query_axis=self.axis
-        )
-        hides = self._hiding_rule(expr, mask, reductions[at], block)
-        return _GroupEvaluator(keys, operands, mask, names, hides)
-
-    def _compile_grouped(self, expr: Select) -> _AnnDataExpr:
-        """Lower a grouped plan into its group step over the rows the filter keeps.
-
-        The keys, the operands, and the filter compile into the plan's evaluator, which
-        judges them once. The step cuts the rows or records the filter drops, broadcasts
-        every read to record grain under a ragged key, numbers the groups, and has the
-        evaluator reduce each operand by its route.
-        """
-        evaluator = self._group_evaluator(expr)
-        evaluator.validate(expr, self.axis)
-        mask = evaluator.mask
         #
-        groupby = expr.groupby
-        labels = {key: label for label, key in grouped_projections(expr).items()}
-        grain = next(
-            (
-                labels[key]
-                for key, read in evaluator.keys.reads.items()
-                if read.shape is ReadShape.RAGGED
-            ),
-            None,
+        at = next((at for at, read in enumerate(operands) if read.shape.is_block), None)
+        names = hides = None
+        if at is not None:
+            block = operands[at]
+            names = _AnnDataSelector.block_names(
+                self.table, block.column_key, shape=block.shape, query_axis=self.axis
+            )
+            hides = self._hiding_rule(expr, mask, reductions[at], block)
+        evaluator = _GroupEvaluator(
+            expr, keys, reductions, operands, mask, block_at=at, block_names=names, hides=hides
         )
-        cuts_records = mask is not None and mask.shape is ReadShape.RAGGED
-        drops_rows = mask is not None and mask.shape is ReadShape.FLAT
-        reducers = evaluator.reducers
-
-        def _group_step(data: AnnData) -> pd.DataFrame:
-            """Group the records or rows the filter keeps and reduce each operand per group."""
-            kept = _KeptRows.from_mask(data, mask) if drops_rows else data
-            keys = {labels[key]: values for key, values in evaluator.keys(kept).items()}
-            values = [read(kept) for read in evaluator.operands]
-            evaluator.check_ragged_structures((*keys.values(), *values))
-            #
-            if cuts_records:
-                selection = fill_mask(mask(data))
-                keys = {label: read[selection] for label, read in keys.items()}
-                values = [read[selection] for read in values]
-            counts = None if grain is None else _GroupEvaluator.record_counts(keys[grain])
-            if counts is not None:
-                keys = {
-                    label: _GroupEvaluator.records(read, counts)
-                    for label, read in keys.items()
-                }
-            codes, relation = _GroupEvaluator.flat_key_codes(keys)
-            relation = evaluator.reduce_operands(relation, values, data, codes, counts)
-            return finish_groups(relation, groupby, reducers)
-
-        return _AnnDataExpr(fn=_group_step, axis=self.axis, query_axis=self.axis)
+        evaluator.validate(self.axis)
+        return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
 
     def compile_select(self, expr: Select) -> _AnnDataExpr:
         """Project the plan's columns, filtered, or the primary matrix when it names none."""
