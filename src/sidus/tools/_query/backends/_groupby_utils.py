@@ -90,7 +90,8 @@ def finish_groups(
     )
     found = pd.MultiIndex.from_frame(relation[keys]).get_indexer(pd.MultiIndex.from_frame(out))
     # an absent group's index, -1, reads the identity appended after the observed rows
-    for label in relation.columns[len(keys) :]:
-        identity = AggregateOperator.ident(reducers[label])
-        out[label] = np.append(relation[label].to_numpy(), identity)[found]
-    return out
+    reduced = {
+        label: np.append(column.to_numpy(), AggregateOperator.ident(reducers[label]))[found]
+        for label, column in relation.iloc[:, len(keys) :].items()
+    }
+    return out.join(pd.DataFrame(reduced, index=out.index))

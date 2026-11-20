@@ -53,3 +53,25 @@ class TestFinishGroups:
             self._first_seen()[["g"]], groupby("g", groups=["z"]), reducers={}
         )
         assert (list(keys_only.columns), keys_only["g"].tolist()) == (["g"], ["z"])
+
+    def test_a_listed_sequence_finishes_when_over_100_reduced_columns(self):
+        """150 ``sum`` columns finish under ``[z, a]``; a pandas warning would error.
+
+        Column ``cj`` holds ``j`` for the observed ``a``, so ``a`` reads ``0 .. 149`` and the
+        absent ``z`` reads ``sum``'s identity, ``0``, in every column.
+        """
+        labels = [f"c{j}" for j in range(150)]
+        relation = pd.concat(
+            [
+                pd.DataFrame({"g": pd.Categorical(["a"], categories=["z", "a"])}),
+                pd.DataFrame([np.arange(150)], columns=labels),
+            ],
+            axis=1,
+        )
+        reducers = dict.fromkeys(labels, AggregateOperator.SUM)
+        out = finish_groups(relation, groupby("g", groups=["z", "a"]), reducers)
+        #
+        assert list(out.columns) == ["g", *labels]
+        assert out["g"].tolist() == ["z", "a"]
+        np.testing.assert_array_equal(out[labels].to_numpy(), [[0] * 150, list(range(150))])
+        assert (out[labels].dtypes == np.int64).all()

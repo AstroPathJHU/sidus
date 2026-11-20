@@ -59,12 +59,15 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
         """Initialize the query engine with the given data and axis."""
 
     def _as_select(self, expr: Select, form: str | None = None) -> Select:
-        """Return the plan ``expr``, refusing a bare node and a relational join."""
+        """Return the plan ``expr``, refusing a bare node and a relational join.
+
+        A grouped plan is refused when asked for in a named ``form``; the data form names none.
+        """
         if not isinstance(expr, Select):
             raise QueryPlanTypeError(expr)
         self._compiler.refuse_join(expr)
         #
-        if expr.groupby is not None:
+        if form is not None and expr.groupby is not None:
             keys = [key.field for key in expr.groupby.keys]
             raise QueryFormRefusalError(QueryFormRefusalError.GROUPED_PLAN, form, keys)
         #

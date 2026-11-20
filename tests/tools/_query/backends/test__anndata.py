@@ -7,7 +7,7 @@ import pytest
 from anndata import acc
 
 from sidus.logging.exceptions import CompileError, CompileLookUpError, QueryFormRefusalError
-from sidus.testing import refuse_densify
+from sidus.testing import AnnDataConfig, create_anndata, refuse_densify
 from sidus.tools._query import agg, alias, and_, col, groupby, not_, or_, select, where
 from sidus.tools._query._expr import GroupBy, Select
 from sidus.tools._query._types import ReadShape
@@ -1042,7 +1042,7 @@ class TestGroupStep:
 
     @pytest.mark.parametrize(
         ("form", "match"),
-        [("select_masks", "The mask form"), ("select_table", "The subset-table form")],
+        [("select_masks", "The masks form"), ("select_table", "The subset-table form")],
         ids=["mask", "subset-table"],
     )
     def test_form_is_refused_when_it_cannot_hold_a_grouped_plan(self, adata, form, match):
@@ -1137,6 +1137,30 @@ class TestGroupStepBlocks:
         #
         assert list(out.columns) == ["group", *names]
         np.testing.assert_array_equal(out[names].to_numpy(), expected)
+
+    def test_block_is_grouped_when_over_100_columns(self):
+        """A 150-feature ``X`` by group returns its relation; a pandas warning would error.
+
+        ``X`` is ``arange(450)`` over three rows, so group ``A`` (rows 0 and 2) sums to
+        ``300 + 2j`` in feature ``j`` and group ``B`` (row 1) to ``150 + j``.
+        """
+        table = create_anndata(
+            AnnDataConfig(
+                count=3, n_vars=150, layers=None, obs_cols={"group": ["A", "B", "A"]}
+            )
+        )
+        out = AnnDataEngine(table).select_data(
+            select(column=agg(col(), "sum"), groupby="group")
+        )
+        #
+        names = [f"var{j + 1}" for j in range(150)]
+        features = np.arange(150)
+        assert list(out.columns) == ["group", *names]
+        assert out["group"].tolist() == ["A", "B"]
+        np.testing.assert_array_equal(
+            out[names].to_numpy(), [300 + 2 * features, 150 + features]
+        )
+        assert (out[names].dtypes == np.int64).all()
 
     @pytest.mark.parametrize(
         ("mask", "expected"),

@@ -906,23 +906,24 @@ class _GroupEvaluator:
         codes: np.ndarray,
         counts: np.ndarray | None,
     ) -> pd.DataFrame:
-        """Write each operand's reduced columns onto the key ``relation``, by its route.
+        """Return the key ``relation`` joined to each operand's reduced columns, by its route.
 
         ``values`` are the operands' reads, ``codes`` each row's group, and ``counts`` each
         row's records under a ragged key. The block takes the block route, every other
         operand the row route.
         """
         n_groups = len(relation)
+        reduced = {}
         for at, (read, value) in enumerate(zip(self.operands, values, strict=True)):
             if at == self.block_at:
-                relation[self.block_names] = self.block_route(
-                    value, data, codes, read.operator, n_groups
-                )
+                block = self.block_route(value, data, codes, read.operator, n_groups)
+                reduced.update(zip(self.block_names, block.T, strict=True))
             else:
-                relation[read.label] = _GroupEvaluator.row_route(
+                reduced[read.label] = _GroupEvaluator.row_route(
                     value, counts, codes, read.operator, n_groups
                 )
-        return relation
+        # one construction, so a block wider than pandas' block limit does not fragment it
+        return relation.join(pd.DataFrame(reduced, index=relation.index))
 
 
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
