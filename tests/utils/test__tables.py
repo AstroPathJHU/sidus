@@ -1,6 +1,7 @@
 """Test table utility functions."""
 
 import awkward as ak
+import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
@@ -28,8 +29,11 @@ from sidus.utils._tables import (
     _validate_awkward_field,
     _verify_table_key,
     concat_tables,
+    fill_mask,
+    fill_missing,
     get_sampleid,
     get_sidus_keys,
+    is_missing,
     is_table_dtype,
     rename_table_with_sampleid,
     update_sidus_attrs,
@@ -628,3 +632,30 @@ class TestAwkwardUtilities:
 
         assert _check_awkward_compatibility([left, right]) is True
         spy.assert_not_called()
+
+
+class TestMissingValues:
+    """A dense read marks a missing entry with a mask, a ragged read with ``None``."""
+
+    def test_a_stored_nan_is_reported_missing_and_kept_when_missing_entries_are_filled(self):
+        """``is_missing`` reports a stored ``NaN``; ``fill_missing`` fills only the others."""
+        dense = np.ma.masked_array([1.0, 2.0, np.nan], mask=[False, True, False])
+        np.testing.assert_array_equal(is_missing(dense), [False, True, True])
+        np.testing.assert_array_equal(fill_missing(dense, 0.0), [1.0, 0.0, np.nan])
+        #
+        ragged = ak.Array([[1.0, None, np.nan], []])
+        assert ak.to_list(is_missing(ragged)) == [[False, True, True], []]
+        filled = fill_missing(ragged, 0.0)
+        assert ak.to_list(ak.num(filled)) == [3, 0]
+        np.testing.assert_array_equal(ak.to_numpy(ak.flatten(filled)), [1.0, 0.0, np.nan])
+
+    def test_each_missing_entry_selects_nothing_when_a_mask_is_filled(self):
+        """A masked entry or ``None`` element fills ``False``; a dense mask comes back plain."""
+        plain = fill_mask(np.array([True, False]))
+        masked = fill_mask(np.ma.masked_array([True, True], mask=[False, True]))
+        ragged = fill_mask(ak.Array([[True, None], [None]]))
+        assert (type(plain), type(masked)) == (np.ndarray, np.ndarray)
+        assert masked.dtype == bool
+        np.testing.assert_array_equal(plain, [True, False])
+        np.testing.assert_array_equal(masked, [True, False])
+        assert ak.to_list(ragged) == [[True, False], [False]]

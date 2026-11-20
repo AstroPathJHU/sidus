@@ -5,13 +5,6 @@ Everything that knows about AnnData's storage layout lives here, so the IR in
 accessors itself. :class:`~._TableSelector` applies a compiled plan to a copy of the table,
 masking or filtering each store in the shape it was read in.
 
-The missing-value rule also lives here. A dense read marks a missing entry with a mask
-and a ragged read with a ``None`` element; a stored null or ``NaN`` is missing in either.
-:func:`~.is_missing` finds missing entries in either form, :func:`~.fill_missing` fills
-each ``None`` or masked one and keeps a stored ``NaN``, :func:`~.mask_missing` makes
-chosen entries missing, and :func:`~.fill_mask` turns a mask into the plain selection
-every consumer reads, each missing entry ``False``.
-
 Columns resolve against a table's schema when a plan is compiled, and the resulting
 :class:`~._AnnDataExpr` runs against data afterwards. Resolution fixes a column's axis and
 read shape, so operands on different axes, or a ragged read beside a wide one, are refused
@@ -41,6 +34,7 @@ from sidus.tools._query._types import ReadShape
 from sidus.utils._tables import (
     _get_awkward_field_from_iter,
     _verify_table_key,
+    fill_mask,
     get_sidus_keys,
     is_table_dtype,
 )
@@ -99,60 +93,6 @@ def _read_shape(
     if table_key in (ad.A.obsm, ad.A.varm):
         return ReadShape.WIDE
     return ReadShape.SPANNING if table_key == ad.A.layers else ReadShape.FLAT
-
-
-def is_missing(data: Any) -> np.ndarray | ak.Array:
-    """Return where ``data`` is missing: a null or ``NaN`` value, or a masked entry.
-
-    A ragged read is missing at each ``None`` or ``NaN`` element.
-    """
-    if isinstance(data, ak.Array):
-        return ak.is_none(ak.nan_to_none(data), axis=-1)
-    if isinstance(data, pd.api.extensions.ExtensionArray):
-        return np.asarray(pd.isna(data))
-    return np.ma.getmaskarray(data) | pd.isna(np.ma.getdata(data))
-
-
-def fill_missing(data: Any, value: Any) -> np.ndarray | ak.Array:
-    """Return ``data`` with ``value`` at each ``None`` element or masked entry.
-
-    A stored ``NaN`` is kept, so a plain array passes through unchanged.
-    """
-    if isinstance(data, ak.Array):
-        return ak.fill_none(data, value)
-    return np.ma.filled(data, value)
-
-
-def mask_missing(data: Any, missing: Any) -> np.ma.MaskedArray | ak.Array:
-    """Return ``data`` made missing where ``missing`` is ``True``.
-
-    A ragged read takes ``None`` there; a dense read is masked there.
-    """
-    if isinstance(data, ak.Array):
-        return ak.mask(data, ~missing)
-    return np.ma.masked_array(data, mask=missing)
-
-
-def fill_mask(mask: Any) -> np.ndarray | ak.Array:
-    """Return ``mask`` as the plain boolean selection it makes, each missing entry ``False``.
-
-    Every place a mask is consumed, to keep rows, cut a table, or select elements, reads it
-    through this rule, so a missing entry selects nothing.
-
-    Args:
-        mask: A mask in the shape it was read in: a boolean :class:`~numpy.ndarray`, a
-            boolean :class:`~numpy.ma.MaskedArray` whose masked entries are missing, or an
-            :class:`~awkward.Array` that may carry ``None`` elements.
-
-    Returns:
-        A boolean :class:`~awkward.Array` for a ragged mask, otherwise a boolean
-        :class:`~numpy.ndarray`.
-    """
-    return (
-        ak.fill_none(mask, value=False)
-        if isinstance(mask, ak.Array)
-        else np.asarray(np.ma.filled(mask, fill_value=False), dtype=bool)
-    )
 
 
 @dataclass(frozen=True)

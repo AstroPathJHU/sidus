@@ -15,12 +15,7 @@ from sidus.tools._query import agg, col, select, where
 from sidus.tools._query._expr import Select
 from sidus.tools._query._types import ReadShape
 from sidus.tools._query.backends._anndata import AnnDataEngine
-from sidus.tools._query.backends._anndata_store import (
-    fill_mask,
-    fill_missing,
-    get_query_keys,
-    is_missing,
-)
+from sidus.tools._query.backends._anndata_store import get_query_keys
 
 
 class TestGetQueryKeys:
@@ -39,33 +34,6 @@ class TestGetQueryKeys:
         """A failed gate means the column addresses elsewhere, not an error."""
         column = col("score", table_name=table_name, dtype=dtype)
         assert get_query_keys(column, adata, element_id=element_id) is None
-
-
-class TestMissingValues:
-    """A dense read marks a missing entry with a mask, a ragged read with ``None``."""
-
-    def test_a_stored_nan_is_reported_missing_and_kept_when_missing_entries_are_filled(self):
-        """``is_missing`` reports a stored ``NaN``; ``fill_missing`` fills only the others."""
-        dense = np.ma.masked_array([1.0, 2.0, np.nan], mask=[False, True, False])
-        np.testing.assert_array_equal(is_missing(dense), [False, True, True])
-        np.testing.assert_array_equal(fill_missing(dense, 0.0), [1.0, 0.0, np.nan])
-        #
-        ragged = ak.Array([[1.0, None, np.nan], []])
-        assert ak.to_list(is_missing(ragged)) == [[False, True, True], []]
-        filled = fill_missing(ragged, 0.0)
-        assert ak.to_list(ak.num(filled)) == [3, 0]
-        np.testing.assert_array_equal(ak.to_numpy(ak.flatten(filled)), [1.0, 0.0, np.nan])
-
-    def test_each_missing_entry_selects_nothing_when_a_mask_is_filled(self):
-        """A masked entry or ``None`` element fills ``False``; a dense mask comes back plain."""
-        plain = fill_mask(np.array([True, False]))
-        masked = fill_mask(np.ma.masked_array([True, True], mask=[False, True]))
-        ragged = fill_mask(ak.Array([[True, None], [None]]))
-        assert (type(plain), type(masked)) == (np.ndarray, np.ndarray)
-        assert masked.dtype == bool
-        np.testing.assert_array_equal(plain, [True, False])
-        np.testing.assert_array_equal(masked, [True, False])
-        assert ak.to_list(ragged) == [[True, False], [False]]
 
 
 class TestColumnSelection:

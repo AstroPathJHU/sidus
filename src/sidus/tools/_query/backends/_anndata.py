@@ -48,11 +48,7 @@ from sidus.tools._query.backends._anndata_store import (
     _KeptRows,
     _TableSelector,
     broadcast_operands,
-    fill_mask,
-    fill_missing,
     get_query_keys,
-    is_missing,
-    mask_missing,
 )
 from sidus.tools._query.backends._base import QueryEngine
 from sidus.tools._query.backends._groupby_utils import (
@@ -63,8 +59,12 @@ from sidus.tools._query.backends._groupby_utils import (
 from sidus.utils._tables import (
     _check_awkward_compatibility,
     _get_table_keys,
+    fill_mask,
+    fill_missing,
     get_sampleid,
     get_sidus_keys,
+    is_missing,
+    mask_missing,
 )
 from sidus.utils._utils import _as_list
 

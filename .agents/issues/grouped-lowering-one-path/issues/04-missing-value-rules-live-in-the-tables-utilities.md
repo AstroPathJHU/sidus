@@ -1,6 +1,6 @@
 # 04: The missing-value rules live in the tables utilities
 
-**Status:** ready-for-agent
+**Status:** Done
 
 ## Parent
 
@@ -39,15 +39,15 @@ one that reads a ragged field and the one that compares two ragged fields' struc
 
 ## Acceptance criteria
 
-- [ ] The four rules are defined in the tables utilities with their names, signatures,
+- [x] The four rules are defined in the tables utilities with their names, signatures,
       docstrings, and behaviour unchanged
-- [ ] The store and the AnnData backend import the rules from the tables utilities, and
+- [x] The store and the AnnData backend import the rules from the tables utilities, and
       the store defines and re-exports none of them
-- [ ] The store's module docstring no longer says the rule lives there, and the tables
+- [x] The store's module docstring no longer says the rule lives there, and the tables
       utilities' module docstring says it does
-- [ ] The rules' test class sits in the tables utilities' tests, its cases unchanged
-- [ ] The math utilities import none of the rules
-- [ ] The query test package and the utilities tests stay green, with no other test
+- [x] The rules' test class sits in the tables utilities' tests, its cases unchanged
+- [x] The math utilities import none of the rules
+- [x] The query test package and the utilities tests stay green, with no other test
       changed
 
 ## Skills
