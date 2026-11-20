@@ -15,7 +15,7 @@ so ``compile`` keeps its return type through the dispatch.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal, NoReturn, Protocol
+from typing import Any, ClassVar, Literal, NoReturn, Protocol, Self
 
 from sidus.logging.exceptions import CompileError
 from sidus.shared._constants.dataconst import QueryCONST
@@ -104,7 +104,7 @@ class CompiledExpr:
     field: str | None = None
     label: str | None = None
     instance_key: str | tuple[str, str] | None = None
-    reads: Mapping[Column, "CompiledExpr"] | None = None
+    reads: Mapping[Column, Self] | None = None
 
     def __call__(self, data: Any) -> Any:
         """Execute against ``data``.

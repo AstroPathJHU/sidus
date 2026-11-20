@@ -663,7 +663,7 @@ class _GroupByEvaluator:
         """The block operand, ``None`` when every operand is flat or ragged."""
         return None if self.block_at is None else self.operands[self.block_at]
 
-    def _compile_operand(self, reduction: Expr) -> _AnnDataExpr:
+    def _compile_operand(self, reduction: Alias | Agg) -> _AnnDataExpr:
         """Compile a reduction's operand, carrying its operator and output label.
 
         A column's block, under any alias, is read by its address as stored, so a sparse
