@@ -205,7 +205,7 @@ class TestCompilerContract:
         compiler = NullCompiler()
         compiler.compile(plan)
 
-        expected = ["select", "alias", "column", "agg", "column", "groupby", "column"]
+        expected = ["select", "alias", "column", "agg", "column", "groupby", "alias", "column"]
         expected_ = ["logical", "where", "column", "logical", "where", "column"]
         assert compiler.visited == [*expected, *expected_]
 
@@ -219,4 +219,4 @@ class TestCompiledExpr:
         assert (compiled.column_key, compiled.return_type) == (None, "values")
         assert compiled(1) == 1
         with pytest.raises(CompileError, match="has no executable"):
-            CompiledExpr(field="score")(1)
+            CompiledExpr(column_label="score")(1)

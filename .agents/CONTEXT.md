@@ -94,7 +94,9 @@ _Avoid_: aggregated table, grouped dataframe, pseudobulk (when the relation is m
 **Grouping key**:
 A column a grouped plan groups on. It is one value per row of the plan's axis (a
 metadata column, a pinned feature, or a ragged field at record grain), never a block,
-a whole layer, or a column of the opposite axis, and never floating-point.
+a whole layer, or a column of the opposite axis, and never floating-point. A key may
+carry an alias, which names its column in the grouped relation; a key projected under
+an alias carries that alias in the grouping.
 _Avoid_: group column, by column
 
 **Group step**:

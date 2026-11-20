@@ -310,3 +310,12 @@ What the grouped path holds today and what becomes of each part:
   for the key values in the group step, and judges the keys by `reads`, so the select
   lowering reaches the clause through the ordinary dispatch on both engines, as the
   implementation decisions state.
+- 2026-11-20 (reverses the ticket 04 and ticket 06 comments): The grouping's keys carry
+  their alias. `GroupBy.keys` accepts an aliased column, and the plan binds a projected
+  key's alias onto its key as it is built, refusing a key labeled differently in the two
+  clauses; so the grouping alone names its keys, `grouped_projections` is deleted, and
+  neither engine nor the coordinator re-derives a key's label from the projection. The
+  compiled artifact carries two labels mirroring the IR, `column_label` for the column's
+  own and `label` for the alias, and one derived `output_label`, which names a read in
+  output and in every message on both engines; the alias-blind `display_name` is
+  deleted, so an aliased read is now named by its alias in a refusal.

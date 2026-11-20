@@ -160,13 +160,21 @@ class TestGroupedJoinedEntry:
         indirect=["cell_join"],
     )
     def test_count_skips_unmatched_when_reduced(self, frame, table, cell_join, expected):
-        """Under ``left`` an unmatched cell adds no count; the frame key keeps its alias."""
+        """Under ``left`` an unmatched cell adds no count; the frame key keeps its alias.
+
+        The alias names the key whether the projection or the grouping carries it.
+        """
         label = col("cluster", table_name="t")
         columns = [col("phenotype").alias("pheno"), agg(label, "count")]
         plan = select(column=columns, groupby="phenotype", join=cell_join)
-        out = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table)).execute(plan)
+        keyed = select(
+            column=agg(label, "count"), groupby=col("phenotype").alias("pheno"), join=cell_join
+        )
+        coordinator = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table))
+        out = coordinator.execute(plan)
         assert list(out.columns) == ["pheno", "cluster"]
         assert list(out.itertuples(index=False, name=None)) == expected
+        pd.testing.assert_frame_equal(coordinator.execute(keyed), out)
 
     def test_block_operand_is_refused_when_grouped(self, gdf, table, cell_join):
         """A layer read is a block, refused beside the binding key before any read."""

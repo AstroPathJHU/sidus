@@ -68,7 +68,7 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
         self._compiler.refuse_join(expr)
         #
         if form is not None and expr.groupby is not None:
-            keys = [key.field for key in expr.groupby.keys]
+            keys = [key.output_label for key in expr.groupby.keys]
             raise QueryFormRefusalError(QueryFormRefusalError.GROUPED_PLAN, form, keys)
         #
         return expr

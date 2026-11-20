@@ -130,8 +130,8 @@ class _ParseQueryInput:
 
         A built grouping passes through whole, its sequence and order intact. Raw keys -- a
         name, a locator mapping, a built key, or a list of those -- are walked into their
-        nodes and become the keys of a grouping taking the defaults; the node reduces an
-        alias or a no-op comparison to its column and refuses a constrained key.
+        nodes and become the keys of a grouping taking the defaults; the node keeps a key's
+        alias, reduces a no-op comparison to its column, and refuses a constrained key.
         """
         keys = cls._walk(_SelectClauseT.GROUPBY, groupby)
         if keys is None or isinstance(keys, GroupBy):

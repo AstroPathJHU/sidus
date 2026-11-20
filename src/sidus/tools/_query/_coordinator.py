@@ -24,7 +24,7 @@ from sidus.tools._query._expr import (
     Select,
 )
 from sidus.tools._query._types import JoinType
-from sidus.tools._query._utils import conjuncts, grouped_projections, walk_filtered
+from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._base import QueryEngine, SupportsMerge
 from sidus.utils._utils import _as_list
 
@@ -106,11 +106,7 @@ class QueryCoordinator:
         bound = tuple(
             Column(field=key, table_name=table_name) for key in _as_list(plan.join.right_on)
         )
-        keys = [
-            key if label == key.output_label else key.alias(label)
-            for label, key in grouped_projections(plan).items()
-            if cls._is_table_side(key)
-        ]
+        keys = [key for key in plan.groupby.keys if cls._is_table_side(key)]
         operands = [
             c.bare.column.alias(c.output_label)
             for c in plan.column
@@ -125,14 +121,9 @@ class QueryCoordinator:
         """Rebuild a joined grouped plan to group the annotated frame, without join or filter.
 
         A table-side key or reduction is rewritten over the merged column named by its
-        label; a frame-side one is kept, an aliased frame-side key re-projected under its alias.
+        label; a frame-side one is kept, a key under its alias.
         """
-        keys = grouped_projections(plan)
         columns = [
-            key.alias(label)
-            for label, key in keys.items()
-            if key.table_name is None and label != key.field
-        ] + [
             (
                 Agg(operator=c.bare.operator, column=Column(field=c.output_label))
                 if cls._is_table_side(c)
@@ -141,16 +132,11 @@ class QueryCoordinator:
             for c in plan.column
             if isinstance(c.bare, Agg)
         ]
-        groupby = plan.groupby.model_copy(
-            update={
-                "keys": tuple(
-                    [
-                        key if key.table_name is None else Column(field=label)
-                        for label, key in keys.items()
-                    ]
-                )
-            }
+        keys = tuple(
+            key if key.base_column.table_name is None else Column(field=key.output_label)
+            for key in plan.groupby.keys
         )
+        groupby = plan.groupby.model_copy(update={"keys": keys})
         return Select(column=columns, groupby=groupby)
 
     @staticmethod

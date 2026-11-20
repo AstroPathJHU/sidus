@@ -41,7 +41,7 @@ from sidus.tools._query._expr import (
     Where,
 )
 from sidus.tools._query._types import AggregateOperator, LogicalOperator, Operator, ReadShape
-from sidus.tools._query._utils import conjuncts, grouped_projections, walk_filtered
+from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._anndata_store import (
     CompiledValidator,
     _AnnDataExpr,
@@ -276,7 +276,7 @@ class _OperatorEvaluator:
         refused = str if pd.api.types.is_numeric_dtype(dtype) else (Number, np.bool_)
         for item in _as_list(expr.value):
             if isinstance(item, refused):
-                raise CompileKindMismatchError(column.field, refused, item)
+                raise CompileKindMismatchError(column.output_label, refused, item)
 
 
 class _LogicalEvaluator:
@@ -548,7 +548,7 @@ class _SelectEvaluator:
                 and (mask.shape is not ReadShape.WIDE or column.column_key == mask.column_key)
             ):
                 raise CompileIncompatibleFilterError(
-                    column.display_name,
+                    column.output_label,
                     column.shape,
                     column.column_key,
                     mask.shape,
@@ -563,7 +563,7 @@ class _SelectEvaluator:
                 raise CompileError(
                     CompileError.UNREACHED_PROJECTION,
                     mask.query_axis,
-                    column.display_name,
+                    column.output_label,
                     column.axis,
                     column.axis,
                 )
@@ -576,7 +576,9 @@ class _SelectEvaluator:
         """
         if column.shape is not ReadShape.FLAT or column.label is None:
             return column
-        return replace(column, fn=lambda data: pd.Series(column(data), name=column.name))
+        return replace(
+            column, fn=lambda data: pd.Series(column(data), name=column.output_label)
+        )
 
     @staticmethod
     def project(columns: tuple[_AnnDataExpr, ...]) -> _AnnDataExpr:
@@ -588,11 +590,11 @@ class _SelectEvaluator:
                 beside = columns[1] if at == 0 else columns[0]
                 raise CompileError(
                     CompileError.NON_FLAT_BESIDE,
-                    column.display_name,
+                    column.output_label,
                     column.shape,
-                    beside.display_name,
+                    beside.output_label,
                 )
-        names = [column.name for column in columns]
+        names = [column.output_label for column in columns]
 
         def _frame(data: AnnData | _KeptRows) -> pd.DataFrame:
             """Read every column into a frame, indexed by the positions a filter kept."""
@@ -656,7 +658,6 @@ class _GroupByEvaluator:
         self.block_at = next(
             (at for at, read in enumerate(self.operands) if read.shape.is_block), None
         )
-        self.labels = {key: label for label, key in grouped_projections(plan).items()}
 
     @property
     def block(self) -> _AnnDataExpr | None:
@@ -664,14 +665,15 @@ class _GroupByEvaluator:
         return None if self.block_at is None else self.operands[self.block_at]
 
     def _compile_operand(self, reduction: Alias | Agg) -> _AnnDataExpr:
-        """Compile a reduction's operand, carrying its operator and output label.
+        """Compile a reduction's operand, carrying its operator and any alias.
 
         A column's block, under any alias, is read by its address as stored, so a sparse
         store stays sparse; any other block operand runs its own read.
         """
+        compiled = self.compiler.compile(reduction.bare.column)
         compiled = replace(
-            self.compiler.compile(reduction.bare.column),
-            label=reduction.output_label,
+            compiled,
+            label=reduction.label if isinstance(reduction, Alias) else compiled.label,
             operator=reduction.bare.operator,
         )
         if not compiled.shape.is_block or not isinstance(reduction.bare.column.bare, Column):
@@ -749,7 +751,7 @@ class _GroupByEvaluator:
         return (
             self.operands[at].column_names
             if at == self.block_at
-            else [self.operands[at].label]
+            else [self.operands[at].output_label]
         )
 
     def validate(self) -> None:
@@ -763,38 +765,36 @@ class _GroupByEvaluator:
         """
         if self.block is not None:
             #
-            labels = list(self.labels.values())
+            labels = [read.output_label for read in self.keys.reads.values()]
             for at in range(len(self.operands)):
                 labels.extend(self._output_names(at))
             #
             if not (
                 sum(read.shape.is_block for read in self.operands) == 1
                 and all(key.shape is ReadShape.FLAT for key in self.keys.reads.values())
-                and self.reductions[self.block_at].output_label
-                == self.reductions[self.block_at].bare.column.output_label
+                and self.block.output_label == self.block.column_label
                 and (self.block.shape is not ReadShape.WIDE or self.block.axis == self.axis)
                 and len(set(labels)) == len(labels)
             ):
                 raise CompileError(
-                    CompileError.BLOCK_SHAPE, self.block.display_name, self.block.shape
+                    CompileError.BLOCK_SHAPE, self.block.output_label, self.block.shape
                 )
         #
-        if self.mask is None:
-            return
-        # a spanning or wide filter hides entries of its own block and drops no row
-        columns = (
-            self.operands
-            if self.mask.shape.is_block and self.operands
-            else (*self.keys.reads.values(), *self.operands)
-        )
-        _SelectEvaluator.validate_mask_query(self.plan, columns, self.mask, applying=True)
-        if (
-            self.mask.shape.is_block
-            and self.block is not None
-            and self.block.sparse
-            and self.block.keeps is None
-        ):
-            raise CompileError(CompileError.SPARSE_BLOCK_FILTER, self.block.display_name)
+        if self.mask is not None:
+            # a spanning or wide filter hides entries of its own block and drops no row
+            columns = (
+                self.operands
+                if self.mask.shape.is_block and self.operands
+                else (*self.keys.reads.values(), *self.operands)
+            )
+            _SelectEvaluator.validate_mask_query(self.plan, columns, self.mask, applying=True)
+            if (
+                self.mask.shape.is_block
+                and self.block is not None
+                and self.block.sparse
+                and self.block.keeps is None
+            ):
+                raise CompileError(CompileError.SPARSE_BLOCK_FILTER, self.block.output_label)
 
     def check_ragged_structures(self, values: Sequence[Any]) -> None:
         """Refuse ragged reads whose read ``values``, keys then operands, differ in structure."""
@@ -805,7 +805,7 @@ class _GroupByEvaluator:
         for read, value in ragged[1:]:
             if not _check_awkward_compatibility([ragged[0][1], value]):
                 raise CompileError(
-                    CompileError.RAGGED_STRUCTURE, ragged[0][0].display_name, read.display_name
+                    CompileError.RAGGED_STRUCTURE, ragged[0][0].output_label, read.output_label
                 )
 
     def _read(self, data: AnnData) -> tuple[dict[Hashable, Any], list[Any]]:
@@ -818,7 +818,10 @@ class _GroupByEvaluator:
         """
         drops_rows = self.mask is not None and self.mask.shape is ReadShape.FLAT
         kept = _KeptRows.from_mask(data, self.mask) if drops_rows else data
-        keys = {self.labels[key]: values for key, values in self.keys(kept).items()}
+        keys = {
+            self.keys.reads[key].output_label: values
+            for key, values in self.keys(kept).items()
+        }
         values = [read(kept) for read in self.operands]
         self.check_ragged_structures((*keys.values(), *values))
         #
@@ -828,8 +831,8 @@ class _GroupByEvaluator:
             values = [read[selection] for read in values]
         grain = next(
             (
-                self.labels[key]
-                for key, read in self.keys.reads.items()
+                read.output_label
+                for read in self.keys.reads.values()
                 if read.shape is ReadShape.RAGGED
             ),
             None,
@@ -975,7 +978,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         _SelectEvaluator.validate_mask_query(expr, columns, mask, applying=applying)
         return columns, mask
 
-    def _compile_key(self, key: Column, listed: Sequence[Any]) -> _AnnDataExpr:
+    def _compile_key(self, key: Column | Alias, listed: Sequence[Any]) -> _AnnDataExpr:
         """Compile a grouping key, refusing one that cannot name a group.
 
         ``listed`` are the values the plan's explicit group sequence lists for this key. A
@@ -983,23 +986,21 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         plan's axis is refused.
         """
         other = ad.A.var if self.axis == AnnDataCONST.OBS else ad.A.obs
-        on_other_axis = (
-            key.id_column is None
-            and key.field in self.table[other].columns
-            and get_query_keys(key, self.table) == other
-        )
-        if on_other_axis:
-            refuse_key(key.field, None, listed, shaped=False)
+        if (
+            key.base_column.id_column is None
+            and key.base_column.field in self.table[other].columns
+            and get_query_keys(key.base_column, self.table) == other
+        ):
+            refuse_key(key.output_label, None, listed, shaped=False)
         compiled = self.compile(key)
-        shaped = not compiled.shape.is_block
         dtype = (
-            _AnnDataSelector.dtype_from_table(
+            None
+            if compiled.shape.is_block
+            else _AnnDataSelector.dtype_from_table(
                 self.table, compiled.column_key, shape=compiled.shape
             )
-            if shaped
-            else None
         )
-        refuse_key(compiled.display_name, dtype, listed, shaped=shaped)
+        refuse_key(compiled.output_label, dtype, listed, shaped=(not compiled.shape.is_block))
         return compiled
 
     def compile_groupby(self, expr: GroupBy) -> _AnnDataExpr:

@@ -178,6 +178,11 @@ class QueryPlanShapeError(SidusValueError):
         "The output label %r is projected more than once. Alias one of the projections."
     )
 
+    KEY_LABEL_CONFLICT: ClassVar[str] = (
+        "The grouping key %r is labeled %r in the grouping and %r in the projection. Give "
+        "the key one label."
+    )
+
     MISSING_GROUP: ClassVar[str] = (
         "The explicit group sequence holds None for the grouping key %r, and a missing "
         "key names no group. Fill the column first."

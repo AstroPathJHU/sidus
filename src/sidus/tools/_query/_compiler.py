@@ -43,10 +43,11 @@ class CompiledExpr:
         sampleid: The sampleid associated with the result, if given, this is helpful
             for naming downstream and useful in the case of a multi-sample query.
         table_key: The container holding the field. Resolved from the table when omitted.
-        column_key: The resolved key that was used to access the data from the
-            table_key source location. This is normalized from a combination of
-            the :class:`~.Column` ``field``, ``id_column``, ``layer_name`` and
-            ``table_key``. ``None`` corresponds to a raw data read.
+        column_key: The address of the read: the resolved key that accesses the data from
+            the ``table_key`` source location, normalized from a combination of the
+            :class:`~.Column` ``field``, ``id_column``, ``layer_name`` and ``table_key``.
+            ``None`` corresponds to a raw data read. It locates the read and never names
+            it; see :attr:`~.CompiledExpr.output_label` for naming.
         axis: Which table axis the data comes from. ``None`` for a layer or expression
             matrix read, which is not aligned to either axis. See the note below for details.
         query_axis: The full axis the total query is aligned to. This is always ``obs`` or
@@ -57,10 +58,13 @@ class CompiledExpr:
             ``"scalar"`` is a reduction down to a single value.
         operator: The reduction a grouped plan applies to this read per group, ``None``
             for any read that is not a grouped reduction's operand.
-        field: The input :class:`~.Column` ``field`` this artifact read, carried for
-            output naming.
-        label: The output label from an :class:`~.Alias`, ``None`` otherwise -- see
-            :attr:`~.CompiledExpr.name` for the naming precedence.
+        column_label: The output label of the :class:`~.Column` this artifact read, its
+            ``field`` or the key a field-less column names itself by; a backend names the
+            primary matrix. It mirrors :attr:`~.Column.output_label` and never changes
+            under an alias.
+        label: The label of the :class:`~.Alias` this artifact read under, ``None`` without
+            one. It mirrors :attr:`~.Alias.label`; see :attr:`~.CompiledExpr.output_label`
+            for the naming precedence.
         instance_key: The grain for the source column. It is copied when the column compiles,
             cleared by a flat or 2-D reduction and kept by a ragged one. It comes from the Column
             alone, so it is ``None`` unless asserted and is never filled from a table's declared
@@ -101,7 +105,7 @@ class CompiledExpr:
     query_axis: Literal["obs", "var"] = AnnDataCONST.OBS
     return_type: Literal["values", "computed", "scalar"] = QueryCONST.VALUES
     operator: AggregateOperator | None = None
-    field: str | None = None
+    column_label: str | None = None
     label: str | None = None
     instance_key: str | tuple[str, str] | None = None
     reads: Mapping[Column, Self] | None = None
@@ -113,13 +117,16 @@ class CompiledExpr:
             CompileError: If the artifact carries no executable ``fn``.
         """
         if self.fn is None:
-            raise CompileError(self.UNSET_FN, self.name)
+            raise CompileError(self.UNSET_FN, self.output_label)
         return self.fn(data)
 
     @property
-    def name(self) -> str | None:
-        """Return the name for the expression, preferring the alias if it exists."""
-        return self.label or self.field or self.column_key
+    def output_label(self) -> str | None:
+        """The name this read is known by: its alias label, else its column's label.
+
+        Mirrors :attr:`~.Expr.output_label`; the one name for output columns and messages.
+        """
+        return self.label or self.column_label
 
 
 type CompiledExprGeneric = CompiledExpr | type

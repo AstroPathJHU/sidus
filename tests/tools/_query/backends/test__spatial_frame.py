@@ -661,15 +661,24 @@ class TestGroupStep:
         assert self._rows(composite) == [(low, 1, 1), (high, 3, 1)]
 
     def test_each_key_leads_under_its_label_when_two_share_a_field(self, frame):
-        """Two key columns over one field stay two keys, each under its projection's alias."""
+        """Two key columns over one field stay two keys, each under its alias.
+
+        The alias names the key whether the projection or the grouping carries it.
+        """
         first, second = col("phenotype"), col("phenotype", table_key="obs")
-        plan = select(
+        engine = SpatialFrameEngine(frame)
+        projected = select(
             column=[first.alias("p"), second.alias("q"), agg("count", "sum")],
             groupby=GroupBy(keys=(first, second)),
         )
-        out = SpatialFrameEngine(frame).select_data(plan)
+        keyed = select(
+            column=agg("count", "sum"),
+            groupby=GroupBy(keys=(first.alias("p"), second.alias("q"))),
+        )
+        out = engine.select_data(projected)
         #
         assert list(out.columns) == ["p", "q", "count"]
+        pd.testing.assert_frame_equal(engine.select_data(keyed), out)
         assert self._rows(out) == [
             ("CD8", "CD8", 10),
             ("Treg", "Treg", 4),

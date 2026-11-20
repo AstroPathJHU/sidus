@@ -831,6 +831,14 @@ class TestGroupStep:
         assert (list(listed.columns), listed["score"].tolist()) == (["score"], [4, 9])
         assert listed["score"].dtype == np.int64
 
+    def test_reduction_is_named_by_its_label_when_the_column_has_no_field(self, adata):
+        """``score2``, addressed by ``id_column`` alone, names its reduced column."""
+        plan = select(column=agg(col(id_column="score2"), "sum"), groupby="group")
+        out = AnnDataEngine(adata).select_data(plan)
+        #
+        assert list(out.columns) == ["group", "score2"]
+        assert out.to_numpy().tolist() == [["A", 0], ["B", 5], ["C", 5]]
+
     @pytest.mark.parametrize(
         ("operand", "op", "expected", "dtype"),
         [
@@ -913,16 +921,25 @@ class TestGroupStep:
         assert out.to_numpy().tolist() == expected
 
     def test_each_key_leads_under_its_label_when_two_share_a_field(self, adata):
-        """A feature read from ``X`` and from a layer are two keys under their aliases."""
+        """A feature read from ``X`` and from a layer are two keys under their aliases.
+
+        The alias names the key whether the projection or the grouping carries it.
+        """
         first, second = col("var1"), col("var1", layer_name="normalized")
-        plan = select(
+        engine = AnnDataEngine(adata)
+        projected = select(
             column=[first.alias("x"), second.alias("layer"), agg("score", "sum")],
             groupby=GroupBy(keys=(first, second)),
         )
-        out = AnnDataEngine(adata).select_data(plan)
+        keyed = select(
+            column=agg("score", "sum"),
+            groupby=GroupBy(keys=(first.alias("x"), second.alias("layer"))),
+        )
+        out = engine.select_data(projected)
         #
         assert list(out.columns) == ["x", "layer", "score"]
         assert out.to_numpy().tolist() == [[0, 100, 1], [3, 103, 2], [6, 106, 3], [9, 109, 4]]
+        pd.testing.assert_frame_equal(engine.select_data(keyed), out)
 
     @pytest.mark.parametrize(
         ("values", "dtype"),
@@ -1249,8 +1266,11 @@ class TestGroupStepBlocks:
             select(column=agg("embedding", "mean"), groupby="awk:y"),
             select(column=block, groupby="awk:y"),
         ]
-        for plan in refused:
-            with pytest.raises(CompileError, match="a block is the plan's one block"):
+        # the refusal names the read by its output label, the alias when it has one
+        messages = ["reduce 'total', a spanning read", *["Cannot reduce 'X'"] * 2, "loadings"]
+        messages += ["reduce 'embedding'", "Cannot reduce 'X'"]
+        for plan, message in zip(refused, messages, strict=True):
+            with pytest.raises(CompileError, match=message):
                 AnnDataEngine(both_axes).compile(plan)
 
     @pytest.mark.parametrize("adata", [True], ids=["sparse"], indirect=True)

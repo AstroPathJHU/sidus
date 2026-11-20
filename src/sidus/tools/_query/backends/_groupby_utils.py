@@ -16,7 +16,7 @@ import pandas as pd
 
 from sidus.logging.exceptions import CompileError
 from sidus.tools._query._compiler import CompiledExpr
-from sidus.tools._query._expr import Column, GroupBy
+from sidus.tools._query._expr import Alias, Column, GroupBy
 from sidus.tools._query._types import AggregateOperator, GroupOrder
 
 
@@ -40,9 +40,9 @@ def refuse_key(
 
 
 def compile_keys[Read: CompiledExpr](
-    expr: GroupBy, compile_key: Callable[[Column, list[Any]], Read]
-) -> dict[Column, Read]:
-    """Return each key of ``expr`` compiled by ``compile_key``, by key column, in key order.
+    expr: GroupBy, compile_key: Callable[[Column | Alias, list[Any]], Read]
+) -> dict[Column | Alias, Read]:
+    """Return each key of ``expr`` compiled by ``compile_key``, by key node, in key order.
 
     ``compile_key`` is given the key and the values the explicit group sequence lists for it.
     """

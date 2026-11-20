@@ -44,7 +44,6 @@ from sidus.tools._query._expr import (
     Where,
 )
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
-from sidus.tools._query._utils import grouped_projections
 from sidus.tools._query.backends._base import QueryEngine, SupportsMerge
 from sidus.tools._query.backends._groupby_utils import (
     compile_keys,
@@ -197,12 +196,12 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         """
         if not columns:
             return lambda data: data
-        names = [column.name for column in columns]
+        names = [column.output_label for column in columns]
         if len(columns) == 1:
             column = columns[0]
             if column.label is None or column.return_type == QueryCONST.SCALAR:
                 return column
-            return lambda data: column(data).rename(column.name)
+            return lambda data: column(data).rename(column.output_label)
         if all(column.return_type == QueryCONST.SCALAR for column in columns):
             return lambda data: cls._one_row(names, [column(data) for column in columns])
         reads = dict(zip(names, columns, strict=True))
@@ -237,7 +236,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             column_key=key,
             axis=self.axis,
             query_axis=self.axis,
-            field=expr.field,
+            column_label=expr.output_label,
             instance_key=expr.instance_key,
         )
 
@@ -310,7 +309,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         """Compile a reduction's operand, refusing the geometry column, grouped or not."""
         read = self.compile(operand)
         if isinstance(operand, Column) and isinstance(self._dtype_of(read), GeometryDtype):
-            raise CompileError(CompileError.GEOMETRY_VALUE, "reduce", read.name)
+            raise CompileError(CompileError.GEOMETRY_VALUE, "reduce", read.output_label)
         return read
 
     def compile_agg(self, expr: Agg) -> _SpatialFrameExpr:
@@ -353,7 +352,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             else self.frame.index.dtype
         )
 
-    def _compile_key(self, key: Column, listed: Sequence[Any]) -> _SpatialFrameExpr:
+    def _compile_key(self, key: Column | Alias, listed: Sequence[Any]) -> _SpatialFrameExpr:
         """Compile a grouping key, refusing one that cannot name a group.
 
         ``listed`` are the values the plan's explicit group sequence lists for this key.
@@ -361,8 +360,8 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         read = self.compile(key)
         dtype = self._dtype_of(read)
         if isinstance(dtype, GeometryDtype):
-            raise CompileError(CompileError.GEOMETRY_VALUE, "group by", read.name)
-        refuse_key(read.name, dtype, listed)
+            raise CompileError(CompileError.GEOMETRY_VALUE, "group by", read.output_label)
+        refuse_key(read.output_label, dtype, listed)
         return read
 
     def compile_groupby(self, expr: GroupBy) -> _SpatialFrameExpr:
@@ -378,15 +377,16 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             reads=reads,
         )
 
-    def _compile_operand(self, reduction: Expr) -> _SpatialFrameExpr:
-        """Compile a grouped reduction's operand, carrying its operator and output label.
+    def _compile_operand(self, reduction: Alias | Agg) -> _SpatialFrameExpr:
+        """Compile a grouped reduction's operand, carrying its operator and any alias.
 
         ``any`` and ``all`` read the operand's truth.
         """
         op = reduction.bare.operator
+        read = self._compile_reduced(reduction.bare.column)
         read = replace(
-            self._compile_reduced(reduction.bare.column),
-            label=reduction.output_label,
+            read,
+            label=reduction.label if isinstance(reduction, Alias) else read.label,
             operator=op,
         )
         if op not in (AggregateOperator.ANY, AggregateOperator.ALL):
@@ -402,7 +402,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         on dask; the result is computed at the group boundary, before the finishing step
         imposes the plan's order.
         """
-        relabel = {key: label for label, key in grouped_projections(expr).items()}
         keys = self.compile(expr.groupby)
         reads = tuple(
             self._compile_operand(column)
@@ -411,16 +410,18 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         )
         mask = None if expr.where is None else self.compile_filter(expr.where)
         #
-        labels = list(relabel.values())
-        reducers = {read.label: read.operator for read in reads}
+        labels = [read.output_label for read in keys.reads.values()]
+        reducers = {read.output_label: read.operator for read in reads}
         spec = {label: list(self.GROUPED_AGGS[op]) for label, op in reducers.items()}
         groupby = expr.groupby
 
         def _group_step(data: pd.DataFrame | dd.DataFrame) -> pd.DataFrame:
             """Group the rows the filter keeps and reduce each operand per group."""
             kept = data if mask is None else data[mask(data)]
-            columns = {relabel[key]: values for key, values in keys(kept).items()}
-            columns.update({read.label: read(kept) for read in reads})
+            columns = {
+                keys.reads[key].output_label: values for key, values in keys(kept).items()
+            }
+            columns.update({read.output_label: read(kept) for read in reads})
             participants = (
                 kept.assign(**columns)[list(columns)]
                 .reset_index(drop=True)

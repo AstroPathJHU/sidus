@@ -256,13 +256,15 @@ class TestParseGroupby:
     """The groupby position reads keys only, and a built grouping passes through whole."""
 
     def test_the_raw_keys_build_the_node_with_the_defaults_when_given_at_the_position(self):
-        """A name, mapping, aliased or compared key, and a list of those become bare keys."""
+        """A name, mapping, or compared key and a list of those become keys; an alias is kept."""
         keys = (col("leiden"), col("sampleid", table_key="obs"))
         raw = ["leiden", {"sampleid": {"table_key": "obs"}}]
         built = [keys[0].alias("cluster"), where(keys[1])]
         assert select(groupby="leiden").groupby == GroupBy(keys=keys[:1])
         assert select(groupby=raw).groupby == GroupBy(keys=keys, groups=None, order="sorted")
-        assert select(groupby=built).groupby == GroupBy(keys=keys)
+        assert select(groupby=built).groupby == GroupBy(
+            keys=(keys[0].alias("cluster"), keys[1])
+        )
 
     def test_the_built_grouping_passes_through_when_given_at_the_position(self):
         """The factory's node reaches the plan with its sequence and order intact."""

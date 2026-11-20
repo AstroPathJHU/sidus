@@ -1,7 +1,7 @@
 """Tests for the expression-tree traversal helpers in ``sidus.tools._query._utils``."""
 
-from sidus.tools._query._expr import Agg, Column, GroupBy, Logical, Select, Where
-from sidus.tools._query._utils import conjuncts, grouped_projections, walk, walk_filtered
+from sidus.tools._query._expr import Column, GroupBy, Logical, Select, Where
+from sidus.tools._query._utils import conjuncts, walk, walk_filtered
 
 
 class TestExprTraversal:
@@ -48,17 +48,3 @@ class TestExprTraversal:
         predicate = Logical(operator="and", operands=(nested, negated))
         assert conjuncts(predicate) == (a, b, either, negated)
         assert not conjuncts(None)
-
-    def test_keys_relabel_and_reductions_keep_order_when_a_grouped_plan_decomposes(self):
-        """Keys keep key order under their read label; reductions carry their projection."""
-        g, h, x, y, z = (Column(field=name) for name in "ghxyz")
-        hits = Agg(column=Where(column=z, value=1, operator="gt"), operator="any")
-        mean, count = Agg(column=x, operator="mean"), Agg(column=y, operator="count")
-        grouped = GroupBy(keys=(h, g))
-        plan = Select(
-            column=(g.alias("grp"), mean, count.alias("n"), hits, h), groupby=grouped
-        )
-        keys = grouped_projections(plan)
-        #
-        assert keys == {"h": h, "grp": g}
-        assert list(keys) == ["h", "grp"]

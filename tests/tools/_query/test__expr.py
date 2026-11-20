@@ -546,15 +546,16 @@ class TestJoinConstruction:
 
 
 class TestGroupByKeys:
-    """The grouping holds bare columns as keys and never filters."""
+    """The grouping holds columns, under their aliases, as keys and never filters."""
 
     def test_keys_reduce_to_columns_when_unconstrained_and_are_refused_otherwise(self):
-        """A bare key, a no-op comparison, or an alias is its column; a filter is refused."""
+        """A bare key or a no-op comparison is its column, an alias keeps it; filter is refused."""
         key = Column(field="g")
         assert GroupBy(keys=key).keys == (key,)
-        assert GroupBy(keys=[Where(column=key), key.alias("k")]).keys == (key, key)
+        assert GroupBy(keys=[Where(column=key), key.alias("k")]).keys == (key, key.alias("k"))
+        assert GroupBy(keys=Where(column=key).alias("k")).keys == (key.alias("k"),)
         with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
-            GroupBy(keys=(Where(column=key, value=1),))
+            GroupBy(keys=(Where(column=key, value=1).alias("k"),))
 
     def test_each_listed_group_is_a_tuple_when_keys_are_single_or_composite(self):
         """A single key's bare values wrap, a composite key's tuples pass, ``groups`` stays."""
@@ -667,7 +668,7 @@ class TestSelectGrouping:
             assert isinstance(raised.value.errors()[0]["ctx"]["error"], QueryPlanShapeError)
 
     def test_keys_and_reductions_are_kept_when_the_plan_groups(self):
-        """A key folds or relabels, freeing its field; a reduced column or predicate passes."""
+        """A projected key relabels its grouping key, freeing its field; reductions pass."""
         key, score = Column(field="g"), Column(field="score")
         hits = Agg(column=Where(column=score, value=1, operator="gt"), operator="any")
         plan = Select(
@@ -680,7 +681,29 @@ class TestSelectGrouping:
             where=Where(column=score, value=1, operator="gt"),
             groupby=GroupBy(keys=(key,)),
         )
-        assert plan.groupby == GroupBy(keys=(key,), groups=None, order="sorted")
+        assert plan.groupby == GroupBy(
+            keys=(key.alias("cluster"),), groups=None, order="sorted"
+        )
+
+    def test_a_projected_key_and_its_grouping_key_settle_on_one_label_or_are_refused(self):
+        """The grouping takes the projection's alias and keeps its own for an unprojected key.
+
+        A projected key labeled differently in the grouping is refused, as is a label the
+        grouping's alias repeats; the bound plan survives a round trip.
+        """
+        key, score = Column(field="g"), Column(field="score")
+        mean = Agg(column=score, operator="mean")
+        aliased = GroupBy(keys=(key.alias("grp"),))
+        bound = Select(column=(key.alias("grp"), mean), groupby=GroupBy(keys=(key,)))
+        assert bound.groupby == aliased
+        assert Select(column=(key.alias("grp"), mean), groupby=aliased).groupby == aliased
+        assert Select(column=(mean,), groupby=aliased).groupby == aliased
+        assert Select.model_validate_json(bound.model_dump_json()) == bound
+        for projected in (key, key.alias("other")):
+            with pytest.raises(ValidationError, match="is labeled 'grp' in the grouping"):
+                Select(column=(projected, mean), groupby=aliased)
+        with pytest.raises(ValidationError, match="'grp' is projected more than once"):
+            Select(column=(mean.alias("grp"),), groupby=aliased)
 
     def test_grouping_is_refused_when_given_as_keys_instead_of_a_node(self):
         """A bare key, a tuple of keys, or none is raw grammar for the parser, no grouping."""

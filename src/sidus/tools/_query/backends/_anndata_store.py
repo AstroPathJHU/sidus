@@ -166,7 +166,7 @@ class _AnnDataExpr(CompiledExpr):
             query_axis=query_axis,
             index=index,
             instance_key=expr.instance_key,
-            field=expr.field,
+            column_label=expr.output_label or AnnDataCONST.X,
             shape=shape,
         )
 
@@ -216,18 +216,6 @@ class _AnnDataExpr(CompiledExpr):
         table_key = ad.A.layers[layer_name]
         #
         return index, table_key
-
-    @property
-    def display_name(self) -> str | ad.AdRef:
-        """Return the name a message gives this read, its field if set and else its store.
-
-        The name ignores aliases, and the primary matrix is named ``X``.
-        """
-        if self.field is not None:
-            return self.field
-        if self.column_key is None or self.column_key == ad.A.X:
-            return AnnDataCONST.X
-        return self.column_key
 
 
 class CompiledValidator:
