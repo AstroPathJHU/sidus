@@ -11,7 +11,7 @@ read shape, so operands on different axes, or a ragged read beside a wide one, a
 at compile time; whether the evaluated reads align is checked when the plan runs.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, Self
 
@@ -105,11 +105,18 @@ class _AnnDataExpr(CompiledExpr):
         shape: The shape of the read; see :class:`~.ReadShape` for each member.
         sparse: Whether the read returns a sparse store as stored; every other read is
             dense.
+        column_names: A grouped plan's block operand's column names in store order,
+            ``None`` on every other read.
+        keeps: A grouped plan's filter as a mask over its sparse block operand's stored
+            values, ``True`` at each value it keeps. ``None`` unless the filter compares that
+            block's own values with literals.
     """
 
     index: int | None = None
     shape: ReadShape = ReadShape.FLAT
     sparse: bool = False
+    column_names: list[Any] | None = None
+    keeps: Callable[[np.ndarray], np.ndarray] | None = None
 
     @classmethod
     def from_table(

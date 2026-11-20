@@ -1,7 +1,7 @@
 """utilities or common elements used primarily by tools module."""
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -371,6 +371,30 @@ def _unique_categories(
     See :meth:`.SeriesUtils.unique_categories` for the ordering and the `limit` cap.
     """
     return SeriesUtils(series, col, dropna=dropna).unique_categories(limit)
+
+
+def number_groups(keys: Mapping[Hashable, Any]) -> tuple[np.ndarray, pd.DataFrame]:
+    """Number the groups the key values form, in first-seen order over observed categories.
+
+    A key that arrives as a series is grouped by its values.
+
+    Args:
+        keys: Each key's values by output label, one value per row.
+
+    Returns:
+        Each row's group code, ``-1`` for a row with any key missing, and the key relation,
+        one row per group in code order, each key column in its source dtype and categories.
+    """
+    frame = pd.DataFrame(
+        {
+            label: values.array if isinstance(values, pd.Series) else values
+            for label, values in keys.items()
+        }
+    )
+    grouped = frame.groupby(list(frame.columns), observed=True, sort=False, dropna=True)
+    # a row with a missing key numbers NaN
+    codes = grouped.ngroup().fillna(-1).to_numpy(dtype=np.intp)
+    return codes, grouped.head(1).reset_index(drop=True)
 
 
 def _get_index_name(data: pd.DataFrame | dd.DataFrame | GeoDataFrame) -> list[str]:

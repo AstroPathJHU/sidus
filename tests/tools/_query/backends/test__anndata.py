@@ -896,6 +896,22 @@ class TestGroupStep:
         assert out.to_numpy().tolist() == expected
         assert out["var1"].dtype == np.int64
 
+    @pytest.mark.parametrize(
+        ("keys", "expected"),
+        [
+            ("obs_id", [["obs2", 2], ["obs3", 3], ["obs4", 4]]),
+            (["obs_id", "group"], [["obs2", "B", 2], ["obs3", "A", 3], ["obs4", "C", 4]]),
+        ],
+        ids=["alone", "composed"],
+    )
+    def test_index_key_groups_by_name_when_the_filter_drops_rows(self, adata, keys, expected):
+        """``obs1`` is dropped, and each kept row's index name forms its own group."""
+        adata.obs.index.name = "obs_id"
+        plan = select(column=agg("score", "sum"), groupby=keys, where=where("score", 1, ">"))
+        out = AnnDataEngine(adata).select_data(plan)
+        #
+        assert out.to_numpy().tolist() == expected
+
     def test_each_key_leads_under_its_label_when_two_share_a_field(self, adata):
         """A feature read from ``X`` and from a layer are two keys under their aliases."""
         first, second = col("var1"), col("var1", layer_name="normalized")
