@@ -72,3 +72,33 @@ out), the fill value outside the source extent, the multiscale tree, and the cro
 on both paths for both raster handlers; the renderer test that pins the crop error today
 moves to the handler. Label images come from the `create_labels` factory the map already
 decided.
+
+## Comments
+
+**2026-11-19, amended after a design review with Ben.** Three changes to the answer above;
+the rest stands.
+
+- **Degenerate crop, reversed.** The handlers raise nothing new. The crop-too-small error
+  keeps its name, message, and place in the plotting exceptions, and its guard stays with
+  the raster renderer, where the two-pixel rule comes from: the renderer derives pixel
+  spacing from neighbouring centres. Three findings against the handler-level check, each
+  probed on this branch. The multiscale loop transforms every scale, so the check fires at
+  the coarsest level and refuses a crop whose finest level is intact (a small bbox gave
+  levels of 4, 2, and 1 pixels). On the identity path the output-domain shape is not the
+  shape of the raster returned when a bbox reaches past the raster ((11, 30) against
+  (1, 31), and (8, 30) against (0, 31) when the bbox missed it). And the check adds a raise
+  to the images `query`, against the standing preference that the handler contract is
+  fixed. The accepted `as_sdata` consequence no longer applies. What a raster handler
+  returns for a crop under two pixels is unchanged and out of scope.
+- **Sampling default.** The labels interpolation constant uses `grid-constant` mode, not
+  `constant`. `constant` ends the source at its outermost pixel centres and fills the outer
+  half pixel: an 8x8 label image holding one id on every pixel, under a quarter-pixel
+  translation with a bbox equal to its footprint, kept 49 labeled pixels under `constant`
+  and all 64 under `grid-constant`. Tiled and single-tile outputs matched under
+  `grid-constant`. The images constant is unchanged.
+- **Query signature.** Every argument after the element id is keyword-only on
+  `LabelsHandler.query`: the second positional argument of the images `query` is
+  `channels`.
+
+Test seams, amended: the handler test module drops the crop-error cases and gains the
+outer-half-pixel case; the renderer test that pins the crop error stays where it is.

@@ -16,8 +16,9 @@ warnings or stray log lines, and is pinned by tests that build a small XOA outpu
 a temporary directory through a writer in `sidus.testing.test_io`, as the Visium and
 AstroPath tests do (reworded 2026-11-05 by ticket 01; nothing is committed under
 `tests/data`). Reaching it means every decision below is made and the loader, its
-paths class, its test writer, and its tests are landed, via `to-spec` and `to-tickets`
-once the frontier clears.
+paths class, its test writer, its tests, and its example notebook are landed (the
+notebook added 2026-11-19 by ticket 17), via `to-spec` and `to-tickets` once the
+frontier clears.
 
 ## Notes
 
@@ -305,6 +306,16 @@ once the frontier clears.
   project loads with `raster_store=False` or a column of store paths. `h5ad_file`
   is not read, and `merge_tables` is supported for samples that share their flags.
   Whether the notebook shows a project load is ticket 17's.
+- **Standing decision (ticket 17, 2026-11-19) for `to-spec`.** The Sphinx build does
+  not execute notebooks (`nb_execution_mode = "off"`), so the notebook is run once and
+  committed with its outputs. The docs work in scope is four pieces: the rewrite of
+  `technology_focus/xenium.ipynb`; one markdown sentence in `core/loading_data.ipynb`
+  pointing to it; the public `spatial_rna` glossary entry widened to name the XOA
+  output; the new URLs in `docs/defs/external_refs.txt`. The notebook is one build
+  ticket, last in line and blocked by every loader ticket, with two manual steps for
+  Ben: the Ileum copy placed at `~/data.dir/ileum/spatial_rna/` beforehand, and the
+  attribution wording and plots checked before it closes. As of this date no ticket
+  is open and nothing is unspecified.
 - **Vocabulary (domain-modeling).** Fixed 2026-11-05 in `CONTEXT.md` under *Loading*:
   *XOA output* (the per-sample folder XOA writes; "dataset" acceptable, "bundle"
   avoided) and *XOA version* (the parsed analysis software version, rerun entry
@@ -341,11 +352,16 @@ once the frontier clears.
 - [Aligned images discovery and transform contract](issues/15-aligned-images-discovery-and-transform-contract.md): `aligned_images` is bool or a directory path (amending ticket 06), searching the root of the XOA output for `*_he_image`, `*_if_image`, and `*_ihc_image` OME-TIFFs, with `aligned_images_kwargs_io` pinning an image and its alignment file per kind and no image found the one `FileNotFoundError`; the element is `sampleid_<id>_image_<kind>`, always the identity into `sampleid_<id>_<kind>` as AstroPath's H&E is, plus the alignment file's affine into `sampleid_<id>` when one exists, so an image with no alignment file loads unregistered and silent; the whole xenium sample lives in `sampleid_<id>` and nothing maps to `global` (amending ticket 09); the matrix is stored as written, aligned-image pixels to focus-image pixels (checked on 10x's public files: scale 1.71252 against a pixel-size ratio of 1.71194, with a reflection), with no half-pixel correction; the image is read from its stored levels with the file's own axes and channel names, never through upstream and with no parse kwargs, and a single-level file loads as it is; the raster store holds pixels while transforms come from the files on every load and are rewritten in the store when they differ (amending ticket 08); one new exception class with three messages (malformed matrix, unsupported axes, two images of one kind); `XeniumConfig` gains `aligned_images`, `alignment_files`, and `aligned_levels` around one exact axis-swapping matrix, with malformed inputs made by the test; no glossary term, no ADR.
 - [Downstream readiness of loaded elements](issues/14-downstream-readiness-of-loaded-elements.md): Ben redirected the ticket to the loader alone: a loaded element is ready when it is present with the expected datatype and shape, and nothing downstream of the loader (resolver, handlers, query engines, plotters) is changed, pinned, or tested on this map; the hand-built focus image's level names, `image` variable, and `y`/`x` coordinates count as its shape and match what `Image2DModel.parse` builds (amending tickets 08 and 13); the loader quiets ome-zarr's `no parent found for <Label ...>` logger line for the duration of its raster-store read-back, the one loader-side exception to "never a loader-side filter" (amending tickets 06 and 08); the two-label-images rule is the labels-rendering map's, element order is not guaranteed, and the unstored image's pickling keeps no test; a probe of a contract-shaped object found the default load works downstream and recorded the failures in the non-default table forms, the bbox z range, and the all-zero image crop, all out of scope; ticket 09's "a join is always possible" corrected; the coordinate-system checks ticket 15 handed over were not made; no glossary term, no ADR.
 - [Project-level loading of xenium samples](issues/16-project-level-loading-of-xenium-samples.md): Ben ruled the project loader in reach within reason and stated the premise that every sample holds its own data, so nothing project-wide is added: `raster_store` is a csv column or `False` for a read-only project, with no placeholder, store keyword, or fallback; `samples.csv` cells are fixed in `BaseProject` for every modality (an empty cell drops the key, a `_kwargs` or `_kwargs_io` column holds a JSON object, `true`/`false` text becomes a bool, `0`/`1` stay integers), so a bool-or-path column may mix forms and the three mapping kwargs are JSON cells; a relative path inside a mapping resolves against the sample path (amending tickets 11 and 15); a JSON cell that does not parse raises the one new `SamplesCsvError`; the allow-list is ticket 11's plus `aligned_images_kwargs_io`; `h5ad_file` is out of scope for now; `merge_tables` follows what is there, supported for samples sharing their flags, with the `concat_tables` failures and the zero-filled counts recorded and left; three tests in a `TestLoadXeniumProject` class with no project builder (amending ticket 13); the cell rules are documented on the `samples.csv` page and the premise in the samples argument description; no glossary term, no ADR.
+- [Example notebook content](issues/17-example-notebook-content.md): the Sphinx build does not execute notebooks, so the synthetic-output recommendation lost its reason and was dropped; a loading notebook titled "Loading and Plotting Xenium Data" loads the public 10x tiny Ileum output from `~/data.dir/ileum` in the data-organization layout, with the download URL and the 10x attribution in a markdown cell and no download cell; it executes the default load, a load with nuclei, transcripts, and both label images, and the raster store round trip with a `raster_store=False` cell, then draws the focus image, cells and nuclei by a table column, transcripts, and one bbox crop with sidus static plotting; aligned images and the project load are prose only, label images are printed but not drawn, and the stripped output and the mapping kwargs stay in the docstring; committed outputs carry no warning text; three edits sit outside the notebook (a pointer in `loading_data.ipynb`, the `spatial_rna` glossary entry widened to the XOA output, the URLs in `external_refs.txt`); one build ticket, last in line, executed by the agent with Ben placing the data and checking the attribution wording and the plots; the destination gains the notebook; no glossary term, no ADR.
+- [Xenium loader spec](spec.md) (`to-spec`, 2026-11-19): every decision above synthesized in its amended form and marked `ready-for-agent`; test seams confirmed with Ben (the paths class on the touch-only stub, `io.load_xenium` on the per-test `xenium_sample` fixture, `io.load_project` on an inline csv); two points decided at that step: the `sample_label` keyword is pinned by one case at the table-rename utility's existing tests, and the aligned-image paths tests touch their files inline, so `create_xenium_tree` gains nothing for them (the point ticket 15 left to the spec).
 
 ## Not yet specified
 
 <!-- empty since 2026-11-10: project-level loading graduated to ticket 16, the example
 notebook to ticket 17 -->
+
+- None. The spec is published and its fifteen build tickets are in `issues/` as 18 to 32
+  (`to-tickets`, 2026-11-19), numbered after the decision tickets so no number is shared.
 
 ## Out of scope
 

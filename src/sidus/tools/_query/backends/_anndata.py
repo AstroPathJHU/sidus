@@ -3,7 +3,8 @@
 Columns resolve and read through :mod:`~._anndata_store`. The evaluators here give
 operators, connectives, and reductions their meaning over those reads, and a grouped plan
 nests each read by group so the same reducer serves it. :class:`~.AnnDataCompiler` lowers
-each node to a callable, and :class:`~.AnnDataEngine` runs plans.
+each node to a callable, :class:`~._GroupByEvaluator` lowers a grouped plan's reads through
+it and runs its group step, and :class:`~.AnnDataEngine` runs plans.
 """
 
 import operator
@@ -56,6 +57,13 @@ from sidus.tools._query.backends._groupby_utils import (
     finish_groups,
     refuse_key,
 )
+from sidus.utils._array_utils import (
+    _check_awkward_compatibility,
+    fill_mask,
+    fill_missing,
+    is_missing,
+    mask_missing,
+)
 from sidus.utils._math import (
     nest_by_group,
     sparse_group_all,
@@ -66,16 +74,7 @@ from sidus.utils._math import (
     sparse_group_min,
     sparse_group_sum,
 )
-from sidus.utils._tables import (
-    _check_awkward_compatibility,
-    _get_table_keys,
-    fill_mask,
-    fill_missing,
-    get_sampleid,
-    get_sidus_keys,
-    is_missing,
-    mask_missing,
-)
+from sidus.utils._tables import _get_table_keys, get_sampleid, get_sidus_keys
 from sidus.utils._utils import _as_list, number_groups
 
 
@@ -616,58 +615,59 @@ class _SelectEvaluator:
         )
 
 
-class _GroupEvaluator:
-    """Holds one grouped plan's compiled reads, judges them, and runs its group step.
+class _GroupByEvaluator:
+    """Lowers one grouped plan's reads, judges them, and runs its group step.
 
-    The step reads the plan, numbers its groups by the key values
+    The keys, the operands, and the filter lower through ``compiler`` in that order, a
+    block operand then taking its column names and stored-value predicate. The step reads
+    the plan, numbers its groups by the key values
     (:func:`~sidus.utils._utils.number_groups`), reduces each operand by group through
     :meth:`~._AggEvaluator.evaluate_grouped`, and assembles and finishes the grouped
     relation.
 
     Args:
         plan: The grouped plan.
-        keys: The grouping clause's artifact, returning each key's values by key column and
-            carrying each key's compiled read in ``reads``.
-        reductions: The plan's reductions, in projection order.
-        operands: Each reduction's operand read, carrying its operator and output label, a
-            block's also carrying its column names and stored-value predicate.
-        mask: The compiled filter, or ``None`` for an unfiltered plan.
-        axis: The plan's axis.
+        compiler: The compiler lowering the plan, read for its table and axis and to lower
+            the plan's nodes.
     """
 
     def __init__(
         self,
         plan: Select,
-        keys: _AnnDataExpr,
-        reductions: tuple[Expr, ...],
-        operands: tuple[_AnnDataExpr, ...],
-        mask: _AnnDataExpr | None,
-        axis: Literal["obs", "var"],
+        compiler: "AnnDataCompiler",
+        table: AnnData,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     ) -> None:
         self.plan = plan
-        self.keys = keys
-        self.reductions = reductions
-        self.operands = operands
-        self.mask = mask
+        self.compiler = compiler
+        self.table = table
         self.axis = axis
+        # the operands lower before the filter, so an operand's refusal fires before the
+        # filter's
+        self.keys = compiler.compile(plan.groupby)
+        self.reductions = tuple(c for c in plan.column if isinstance(c.bare, Agg))
+        reads = tuple(self._compile_operand(reduction) for reduction in self.reductions)
+        self.mask = None if plan.where is None else compiler.compile(plan.where)
+        self.operands = tuple(self._block_rows(read) for read in reads)
         #
         self.block_at = next(
-            (at for at, read in enumerate(operands) if read.shape.is_block), None
+            (at for at, read in enumerate(self.operands) if read.shape.is_block), None
         )
         self.labels = {key: label for label, key in grouped_projections(plan).items()}
         self.grain = next(
             (
                 self.labels[key]
-                for key, read in keys.reads.items()
+                for key, read in self.keys.reads.items()
                 if read.shape is ReadShape.RAGGED
             ),
             None,
         )
+        mask = self.mask
         self.drops_rows = mask is not None and mask.shape is ReadShape.FLAT
         self.cuts_records = mask is not None and mask.shape is ReadShape.RAGGED
         self.reducers: dict[Hashable, AggregateOperator] = {
             name: read.operator
-            for at, read in enumerate(operands)
+            for at, read in enumerate(self.operands)
             for name in self._output_names(at)
         }
 
@@ -709,8 +709,8 @@ class _GroupEvaluator:
         if isinstance(values, pd.Series):
             values = values.array
         if isinstance(values, ak.Array) and values.ndim > 1:
-            counts = _GroupEvaluator.record_counts(values)
-            records = _GroupEvaluator._members(ak.flatten(values, axis=1))
+            counts = _GroupByEvaluator.record_counts(values)
+            records = _GroupByEvaluator._members(ak.flatten(values, axis=1))
             return ak.unflatten(ak.from_numpy(records), counts)
         if isinstance(values, ak.Array):
             values = ak.to_numpy(values, allow_missing=True)
@@ -730,6 +730,97 @@ class _GroupEvaluator:
             zeros = np.zeros(members.shape, dtype=np.int8)
             return np.ma.masked_array(zeros, mask=np.ma.getmaskarray(members))
         return members
+
+    def _compile_operand(self, reduction: Expr) -> _AnnDataExpr:
+        """Compile a reduction's operand, carrying its operator and output label.
+
+        A column's block, under any alias, is read by its address as stored, so a sparse
+        store stays sparse; any other block operand runs its own read.
+        """
+        compiled = replace(
+            self.compiler.compile(reduction.bare.column),
+            label=reduction.output_label,
+            operator=reduction.bare.operator,
+        )
+        shape = compiled.shape
+        if not shape.is_block or not isinstance(reduction.bare.column.bare, Column):
+            return compiled
+        column_key, axis = compiled.column_key, self.axis
+        return replace(
+            compiled,
+            fn=lambda data: _AnnDataSelector.block_from_table(
+                data, column_key, shape=shape, query_axis=axis
+            ),
+            sparse=issparse(self.table[column_key]),
+        )
+
+    def _block_rows(self, read: _AnnDataExpr) -> _AnnDataExpr:
+        """Return the operand ``read`` as the group step reduces it.
+
+        A block reads one row per query row and carries its column names and the filter's
+        stored-value predicate (:meth:`~._GroupByEvaluator._keeping_rule`). A dense block
+        is masked where a spanning or wide filter keeps no entry; a sparse one stays as
+        stored, hidden by its stored values instead. A spanning block on a ``var`` plan is
+        then transposed, whichever read produced it.
+        """
+        if not read.shape.is_block:
+            return read
+        mask = self.mask
+        read = replace(
+            read,
+            column_names=_AnnDataSelector.block_names(
+                self.table, read.column_key, shape=read.shape, query_axis=self.axis
+            ),
+            keeps=self._keeping_rule(read),
+        )
+        if mask is not None and mask.shape.is_block and not read.sparse:
+            read = _SelectEvaluator.hide_entries(read, mask)
+        if read.shape is ReadShape.SPANNING and self.axis == AnnDataCONST.VAR:
+            return replace(read, fn=lambda data: read(data).T)
+        return read
+
+    def _value_predicate(
+        self, expr: Expr, block: _AnnDataExpr
+    ) -> Callable[[np.ndarray], Any] | None:
+        """Return the filter ``expr`` as a mask over a 1-D array of ``block``'s values.
+
+        Only comparisons of the block's own values with literals, under any connective,
+        read this way; ``None`` when ``expr`` reads anything else.
+        """
+        if isinstance(expr, Logical):
+            parts = [self._value_predicate(operand, block) for operand in expr.operands]
+            if None in parts:
+                return None
+            operands, op = tuple(_AnnDataExpr(fn=part) for part in parts), expr.operator
+            return lambda values: _LogicalEvaluator.evaluate(values, op, operands)
+        if (
+            not isinstance(expr, Where)
+            or isinstance(expr.value, Expr)
+            or not isinstance(expr.column.bare, Column)
+        ):
+            return None
+        column = self.compiler.compile(expr.column.bare)
+        if column.shape is not block.shape or column.column_key != block.column_key:
+            return None
+        # the comparison reads the values it is handed in place of the block
+        values = _AnnDataExpr(fn=lambda values: values)
+        return _OperatorEvaluator.evaluate(
+            values, expr.operator, expr.value, is_noop=expr.is_noop()
+        )
+
+    def _keeping_rule(self, block: _AnnDataExpr) -> Callable[[np.ndarray], np.ndarray] | None:
+        """Return the plan's filter as a mask over the sparse ``block``'s stored values.
+
+        The mask is ``True`` at each stored value the filter keeps, ``False`` where it is
+        missing. ``None`` when ``block`` is dense, when the filter drops rows or cuts records
+        instead, or when it reads ``block`` by anything other than its own values against
+        literals.
+        """
+        mask = self.mask
+        if mask is None or not mask.shape.is_block or not block.sparse:
+            return None
+        keep = self._value_predicate(self.plan.where, block)
+        return None if keep is None else lambda values: fill_mask(keep(values))
 
     def _present(self, values: np.ndarray) -> np.ndarray:
         """Return whether each of a sparse block's stored ``values`` is present.
@@ -990,112 +1081,13 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             reads=reads,
         )
 
-    def _compile_operand(self, reduction: Agg) -> _AnnDataExpr:
-        """Compile a reduction's operand, carrying its operator and output label.
-
-        A column's block, under any alias, is read by its address as stored, so a sparse
-        store stays sparse; any other block operand runs its own read.
-        """
-        compiled = replace(
-            self.compile(reduction.bare.column),
-            label=reduction.output_label,
-            operator=reduction.bare.operator,
-        )
-        shape = compiled.shape
-        if not shape.is_block or not isinstance(reduction.bare.column.bare, Column):
-            return compiled
-        column_key, axis = compiled.column_key, self.axis
-        return replace(
-            compiled,
-            fn=lambda data: _AnnDataSelector.block_from_table(
-                data, column_key, shape=shape, query_axis=axis
-            ),
-            sparse=issparse(self.table[column_key]),
-        )
-
-    def _block_rows(
-        self, read: _AnnDataExpr, expr: Select, mask: _AnnDataExpr | None
-    ) -> _AnnDataExpr:
-        """Return the operand ``read`` of the plan ``expr`` as the group step reduces it.
-
-        A block reads one row per query row and carries its column names and the filter's
-        stored-value predicate (:meth:`~.AnnDataCompiler._keeping_rule`). A dense block is
-        masked where a spanning or wide ``mask`` keeps no entry; a sparse one stays as
-        stored, hidden by its stored values instead. A spanning block on a ``var`` plan is
-        then transposed, whichever read produced it.
-        """
-        if not read.shape.is_block:
-            return read
-        read = replace(
-            read,
-            column_names=_AnnDataSelector.block_names(
-                self.table, read.column_key, shape=read.shape, query_axis=self.axis
-            ),
-            keeps=self._keeping_rule(expr, mask, read),
-        )
-        if mask is not None and mask.shape.is_block and not read.sparse:
-            read = _SelectEvaluator.hide_entries(read, mask)
-        if read.shape is ReadShape.SPANNING and self.axis == AnnDataCONST.VAR:
-            return replace(read, fn=lambda data: read(data).T)
-        return read
-
-    def _value_predicate(
-        self, expr: Expr, block: _AnnDataExpr
-    ) -> Callable[[np.ndarray], Any] | None:
-        """Return the filter ``expr`` as a mask over a 1-D array of ``block``'s values.
-
-        Only comparisons of the block's own values with literals, under any connective,
-        read this way; ``None`` when ``expr`` reads anything else.
-        """
-        if isinstance(expr, Logical):
-            parts = [self._value_predicate(operand, block) for operand in expr.operands]
-            if None in parts:
-                return None
-            operands, op = tuple(_AnnDataExpr(fn=part) for part in parts), expr.operator
-            return lambda values: _LogicalEvaluator.evaluate(values, op, operands)
-        if (
-            not isinstance(expr, Where)
-            or isinstance(expr.value, Expr)
-            or not isinstance(expr.column.bare, Column)
-        ):
-            return None
-        column = self.compile(expr.column.bare)
-        if column.shape is not block.shape or column.column_key != block.column_key:
-            return None
-        # the comparison reads the values it is handed in place of the block
-        values = _AnnDataExpr(fn=lambda values: values)
-        return _OperatorEvaluator.evaluate(
-            values, expr.operator, expr.value, is_noop=expr.is_noop()
-        )
-
-    def _keeping_rule(
-        self, expr: Select, mask: _AnnDataExpr | None, block: _AnnDataExpr
-    ) -> Callable[[np.ndarray], np.ndarray] | None:
-        """Return the plan's filter as a mask over the sparse ``block``'s stored values.
-
-        The mask is ``True`` at each stored value the filter keeps, ``False`` where it is
-        missing. ``None`` when ``block`` is dense, when the filter drops rows or cuts records
-        instead, or when it reads ``block`` by anything other than its own values against
-        literals.
-        """
-        if mask is None or not mask.shape.is_block or not block.sparse:
-            return None
-        keep = self._value_predicate(expr.where, block)
-        return None if keep is None else lambda values: fill_mask(keep(values))
-
     def _compile_grouped(self, expr: Select) -> _AnnDataExpr:
-        """Lower a grouped plan to its evaluator's group step, judging the plan here.
+        """Lower a grouped plan to its evaluator's group step.
 
-        The keys, the operands, and the filter lower first; the evaluator built from them
-        validates the plan. See :meth:`~._GroupEvaluator.evaluate` for the step.
+        The evaluator lowers the plan's keys, operands, and filter through this compiler
+        and judges them; see :meth:`~._GroupByEvaluator.evaluate` for the step.
         """
-        keys = self.compile(expr.groupby)
-        reductions = tuple(c for c in expr.column if isinstance(c.bare, Agg))
-        reads = tuple(self._compile_operand(reduction) for reduction in reductions)
-        mask = None if expr.where is None else self.compile(expr.where)
-        operands = tuple(self._block_rows(read, expr, mask) for read in reads)
-        #
-        evaluator = _GroupEvaluator(expr, keys, reductions, operands, mask, self.axis)
+        evaluator = _GroupByEvaluator(expr, self, axis=self.axis, table=self.table)
         evaluator.validate()
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
 

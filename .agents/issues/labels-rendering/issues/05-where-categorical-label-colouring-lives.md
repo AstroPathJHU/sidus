@@ -103,3 +103,24 @@ factory.
   range-checked on the style); the pixel contract is pinned at the transform's display
   method in the colour test module.
 - No glossary terms for the two colouring forms (Ben, overriding the recommendation).
+
+**2026-11-19, amended after a design review with Ben.**
+
+- **One name lookup.** The answer says a name resolves through the matplotlib-then-colorcet
+  lookup and also that colour parsing delegates to `ColorMapNormalizer`. On this branch
+  those were two lookups, since `ColorMapNormalizer` resolved strings through matplotlib
+  alone: `glasbey` resolved through the first and not the second, and an unknown name
+  raised a different error on each. The matplotlib-then-colorcet lookup comes out as a
+  module function and `ColorMapNormalizer` uses it for both of its string lookups, so the
+  answer holds as written. Names that resolved before resolve to the same colormap; a bare
+  colorcet name now resolves for shapes and images too; an unknown name raises the seam's
+  unknown-colormap error on every path. The holoviews plots keep their own lookups.
+- **Validation cost.** "A few hundred colours twice" bounds the cyclic forms. A mapping
+  parses one colour per key each time the style is built and again at render, so the
+  mapping form is for highlight sets, not a colour per cell.
+- **`color` and the transform.** The round-1 note that the transform never sees `color` is
+  superseded by the answer: the transform takes `cmap`, `color`, and `alpha` and normalises
+  internally.
+
+Test seams, amended: the existing unknown-name pin stays; `ColorMapNormalizer` gains one
+case for its delta, that a string `cmap` reaches the lookup.

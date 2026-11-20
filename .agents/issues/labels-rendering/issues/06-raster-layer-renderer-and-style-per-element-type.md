@@ -131,3 +131,25 @@ met by the answer as written: `RasterLayer` iterates the typed handler's element
 no sort, exactly as the image loop does. The layer seam's fan-out case uses a sample
 holding two label images so it pins that delta; the resolver test owns the one-to-many
 pin.
+
+**2026-11-19, amended after a design review with Ben.**
+
+- **Crop guard stays.** The renderer's crop guard is not removed: it lives in
+  `RasterRenderer`'s extent computation and both leaves raise the existing error. Ticket
+  02's handler-level check is reversed (see its comment). The renderer crop-error test
+  stays in `test__images.py`; `test__labels.py` does not repeat it, since the guard is the
+  shared base's.
+- **Draw order, new.** `show()` draws layers in element-type order (images, label images,
+  shapes, points) whatever order the element types were requested or added in, as its
+  docstring already states. A request by sample id appends images last, so a plot requested
+  by sample id and `labels` alone drew the label image first and the image over it. The
+  public seam's two-artist pin asserts the order on that request: the image first and the
+  label image second.
+- **Placement.** Unchanged, restated because the spec had lost it: the three bases in
+  `_rasters.py` are the style, renderer, and factory; the layer classes stay in the layer
+  module.
+- **Extent parity.** `create_image` builds integer-origin coordinates and the labels model
+  builds pixel-centre coordinates, so the extent pin assigns the label image's `y` and `x`
+  coordinates to its image.
+- **Repr.** The public seam gains one pin: printing a labels plot resolves its elements
+  without querying the label image.

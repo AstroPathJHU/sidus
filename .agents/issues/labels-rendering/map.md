@@ -104,11 +104,11 @@ guess.
 
 - [Shape of the labels handler](issues/02-shape-of-the-labels-handler.md): a private
   raster base with `ImageHandler` and `LabelsHandler` as thin subclasses, mirroring the
-  element hierarchy; the labels `query` drops `channels` and samples nearest neighbour
-  by a labels interpolation constant a caller overrides through `image_interp`; fill 0
-  is unlabeled; the handler raises the crop-too-small error on both paths for both
-  raster kinds and the renderer's guard goes; `LabelsHandler` exported, base private;
-  glossary gains label image and unlabeled.
+  element hierarchy; the labels `query` drops `channels`, is keyword-only after the
+  element id, and samples nearest neighbour by a labels interpolation constant
+  (`grid-constant` mode) a caller overrides through `image_interp`; fill 0 is unlabeled;
+  the handlers raise no crop error and the renderer keeps its guard; `LabelsHandler`
+  exported, base private; glossary gains label image and unlabeled. Amended 2026-11-19.
 
 - [Prototype label palettes over an image](issues/03-prototype-label-palettes-over-an-image.md):
   default palette is glasbey indexed modularly on the raw id, alpha 0.5 on every
@@ -129,7 +129,8 @@ guess.
   (label image in, float32 RGBA out with alpha and `0`/unmapped transparency applied
   inside the seam, lazy per block); the style validates at `from_inputs` through the
   same function and render normalises again; the pixel contract is pinned at the
-  transform's display method; no glossary terms.
+  transform's display method; one colormap name lookup serves the whole colour seam; no
+  glossary terms. Amended 2026-11-19.
 
 - [Resolver default for Xenium labels](issues/07-resolver-default-for-xenium-labels.md):
   premise corrected, the default `labels` is a suffix that already reaches `cells_labels`
@@ -146,8 +147,11 @@ guess.
   factory base builds elements through the registry and a subclass hook supplies query
   keywords (no `channels` for labels); the layer loop iterates the typed handler in
   resolution order; the nearest `imshow` default lives in `LabelsStyle.to_kwargs()`;
-  bases in `_rasters.py`, labels classes in `_labels.py`; `SpatialPlot` builds
-  `LabelsLayer(labels_kwargs=...)` with the update lifecycle unchanged.
+  style, renderer, and factory bases in `_rasters.py`, their labels classes in
+  `_labels.py`, layer classes in the layer module; `SpatialPlot` builds
+  `LabelsLayer(labels_kwargs=...)` with the update lifecycle unchanged; `show()` draws
+  layers in element-type order and the renderer base keeps the crop guard. Amended
+  2026-11-19.
 
 - [Public docs for the labels arguments](issues/08-public-docs-for-the-labels-arguments.md):
   the shared `labels` text speaks of selection, drops the channels example, and states
@@ -162,6 +166,14 @@ guess.
   marked `ready-for-agent`, carrying every decision above; one amendment at writing, the
   root conftest already held a chunk-parametrized `labels` fixture, so it is rebuilt on
   `create_labels` (which takes an explicit raster and chunks) rather than shadowed.
+
+- [Design review amendments](spec.md) (2026-11-19, with Ben): layers draw in element-type
+  order, so a label image is never under the image; the crop-too-small guard stays with
+  the renderer, reversing ticket 02; the labels sampling default uses `grid-constant`; one
+  colormap name lookup for the colour seam; `create_labels` keeps pixel-centre coordinates
+  and the extent-parity pin states its grid; `LabelsHandler.query` is keyword-only after
+  the element id; a repr pin for the labels plot. Recorded as comments on tickets 02, 05,
+  and 06 and listed under the spec's Comments.
 
 ## Not yet specified
 
@@ -184,3 +196,7 @@ guess.
   [Resolver default for Xenium labels](issues/07-resolver-default-for-xenium-labels.md).
 - A legend for label ids; interactive holoviews labels; contour or boundary outlines as
   a separate style; tutorial and notebook updates. Carried from the old spec.
+- Named by the 2026-11-19 review and left alone: what a raster handler returns for a crop
+  under two pixels; the images interpolation constant's boundary mode; `create_image`'s
+  integer-origin coordinates; the holoviews plots' colormap name lookups. The spec's Out
+  of Scope carries each.

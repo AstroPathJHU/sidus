@@ -39,9 +39,10 @@ named with the test at the math utilities that now holds it.
 - 05: The sparse reducers are seven functions in the math utilities behind a third table.
 - 06: One reduction path replaces the row route and the block route.
 - 07: The groups are numbered by pandas.
+- 09: The group step is a composition of named steps, built from the plan's reads alone.
 
-The grouped test classes are the regression net for every move in tickets 01 to 07, so
-they are cut only after the last move has landed.
+The grouped test classes are the regression net for every move in tickets 01 to 07 and in
+ticket 09, so they are cut only after the last move has landed.
 
 ## Prior art
 

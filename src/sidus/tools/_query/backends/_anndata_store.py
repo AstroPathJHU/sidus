@@ -31,13 +31,8 @@ from sidus.shared._constants.dataconst import QueryCONST
 from sidus.tools._query._compiler import CompiledExpr
 from sidus.tools._query._expr import Column
 from sidus.tools._query._types import ReadShape
-from sidus.utils._tables import (
-    _get_awkward_field_from_iter,
-    _verify_table_key,
-    fill_mask,
-    get_sidus_keys,
-    is_table_dtype,
-)
+from sidus.utils._array_utils import _get_awkward_field_from_iter, fill_mask
+from sidus.utils._tables import _verify_table_key, get_sidus_keys, is_table_dtype
 from sidus.utils._utils import _as_list
 
 
