@@ -1,0 +1,997 @@
+"""Behavior tests for the AnnData evaluators: what a compiled plan computes."""
+
+import awkward as ak
+import numpy as np
+import pandas as pd
+import pytest
+from anndata import acc
+
+from sidus.logging.exceptions import CompileError, QueryFormRefusalError
+from sidus.testing import AnnDataConfig, create_anndata, refuse_densify
+from sidus.tools._query import agg, alias, and_, col, groupby, not_, or_, select, where
+from sidus.tools._query._expr import GroupBy, Select
+from sidus.tools._query._types import ReadShape
+from sidus.tools._query.backends._anndata import AnnDataEngine
+
+
+class TestWhereEvaluation:
+    """Comparisons lower to masks over the addressed column; a missing value satisfies none."""
+
+    @pytest.mark.parametrize(
+        ("op", "value", "expected"),
+        [
+            pytest.param("eq", 2, [False, True, False, False], id="eq"),
+            pytest.param("ne", 2, [True, False, True, True], id="ne"),
+            pytest.param("gt", 2, [False, False, True, True], id="gt"),
+            pytest.param("ge", 2, [False, True, True, True], id="ge"),
+            pytest.param("lt", 2, [True, False, False, False], id="lt"),
+            pytest.param("le", 2, [True, True, False, False], id="le"),
+            pytest.param("in", [1, 3], [True, False, True, False], id="in"),
+            pytest.param("not_in", [1, 3], [False, True, False, True], id="not_in"),
+            pytest.param("in", [], [False] * 4, id="in-empty"),
+            pytest.param("not_in", [], [True] * 4, id="not_in-empty"),
+            pytest.param("between", [1, 2], [True, True, False, False], id="between"),
+            pytest.param(None, None, [True] * 4, id="noop"),
+        ],
+    )
+    def test_operator_yields_its_mask_when_compared(self, adata, op, value, expected):
+        """Each supported operator lowers to the mask it names; a no-op is all ``True``."""
+        out = AnnDataEngine(adata).execute(where("score", value, op))
+        np.testing.assert_array_equal(np.asarray(out), expected)
+
+    def test_bits_test_nonzero_when_compared_bitwise(self, adata):
+        """``& 1`` selects odd values and ``| 1`` is nonzero everywhere, in both containers."""
+        engine = AnnDataEngine(adata)
+        for field in ("score", "var2"):
+            anded = np.asarray(engine.execute(where(field, 1, "&")))
+            np.testing.assert_array_equal(anded, [True, False, True, False], strict=True)
+            ored = np.asarray(engine.execute(where(field, 1, "|")))
+            np.testing.assert_array_equal(ored, [True] * 4, strict=True)
+
+    @pytest.mark.parametrize(
+        ("left", "right", "op", "expected"),
+        [
+            ((col, "score"), (col, "score2"), "gt", [True, False, True, False]),
+            ((col, "score"), (agg, "score", "mean"), "gt", [False, False, True, True]),
+            ((agg, "score", "mean"), (col, "score"), "lt", [False, False, True, True]),
+        ],
+        ids=["two-columns", "scalar-right", "scalar-left-not-reversed"],
+    )
+    def test_right_side_compares_elementwise_when_flat(self, adata, left, right, op, expected):
+        """A compiled right side compares element-wise against the left column's read."""
+        plan = where(left[0](*left[1:]), right[0](*right[1:]), op)
+        out = AnnDataEngine(adata).execute(plan)
+        np.testing.assert_array_equal(np.asarray(out), expected)
+
+    @pytest.mark.parametrize(
+        ("right", "op", "expected"),
+        [
+            ((col, "score"), "ge", [[None], [None, None], [True, True, None], []]),
+            ((agg, "score", "mean"), "gt", [[None], [None, None], [True, True, None], []]),
+            ((col, "awk:c"), "gt", [[None], [None, None], [False, None, None], []]),
+        ],
+        ids=["flat-into-ragged", "scalar-into-ragged", "ragged-vs-ragged"],
+    )
+    def test_sides_compare_elementwise_when_ragged(self, adata_awkward, right, op, expected):
+        """A flat, scalar, or ragged side compares element-wise; missing stays missing."""
+        plan = where("awk:a", right[0](*right[1:]), op)
+        compiled = AnnDataEngine(adata_awkward).compile(plan)
+        assert compiled.shape is ReadShape.RAGGED
+        assert ak.to_list(compiled(adata_awkward)) == expected
+
+    def test_pair_takes_broadest_shape_and_key_when_right_is_wider(self, adata_awkward):
+        """A flat left broadcasts over a matrix or ragged right side, which keys the pair."""
+        engine = AnnDataEngine(adata_awkward)
+        spanning = engine.compile(where("score2", col(), "<"))
+        assert spanning.shape is ReadShape.SPANNING
+        expected = [[False, False, True], [True] * 3, [True] * 3, [True] * 3]
+        np.testing.assert_array_equal(spanning(adata_awkward), expected)
+        ragged = engine.compile(where("score2", col("awk:a"), "eq"))
+        assert (ragged.shape, ragged.column_key) == (ReadShape.RAGGED, "awk:a")
+
+    @pytest.mark.parametrize(
+        "clause",
+        [("awk:a", [1, "1"], "in"), ("awk:x", 0), ("score", "x"), ("group", 1)],
+        ids=["ragged-int-mixed", "ragged-str-eq-int", "flat-int-eq-str", "category-eq-int"],
+    )
+    def test_literal_is_refused_when_kind_mismatches(self, adata_awkward, clause):
+        """A literal whose kind disagrees with the field's kind is refused before any read."""
+        with pytest.raises(CompileError, match="cannot be compared with the"):
+            AnnDataEngine(adata_awkward).compile(where(*clause))
+
+    def test_object_column_and_index_compare_by_value_when_named(self, adata):
+        """An object column has no kind to check; a named index compares like a column."""
+        adata.obs["o"] = pd.Series([1, 2, 3, 4], index=adata.obs_names, dtype=object)
+        adata.obs.index.name = "obs_id"
+        engine = AnnDataEngine(adata)
+        out = engine.execute(where("o", 1, "eq"))
+        np.testing.assert_array_equal(np.asarray(out), [True, False, False, False])
+        index_mask = engine.execute(where("obs_id", "obs3"))
+        assert type(index_mask) is type(engine.execute(where("score", 3)))
+        np.testing.assert_array_equal(index_mask, [False, False, True, False])
+
+    @pytest.mark.parametrize(
+        ("op", "expected", "negated"),
+        [
+            ("eq", [True, False, False, True], [False, False, True, False]),
+            ("ne", [False, False, True, False], [True, False, False, True]),
+            ("not_in", [False, False, True, False], [True, False, False, True]),
+        ],
+        ids=["eq", "ne", "not_in"],
+    )
+    def test_nothing_selects_a_row_when_missing(self, adata_missing, op, expected, negated):
+        """Row 1 is missing, so no comparison nor its negation selects it, as a plain mask."""
+        engine = AnnDataEngine(adata_missing)
+        predicate = where("m", adata_missing.obs["m"].iloc[0], op)
+        out = engine.select_masks(select(where=predicate))
+        inverted = engine.select_masks(select(where=not_(predicate)))
+        assert (type(out), type(inverted)) == (np.ndarray, np.ndarray)
+        np.testing.assert_array_equal(out, expected, strict=True)
+        np.testing.assert_array_equal(inverted, negated, strict=True)
+
+    @pytest.mark.parametrize(
+        ("clause", "expected"),
+        [
+            (("awk:y", ["i", "g"], "in"), [[True], [None, True], [False, None, None], []]),
+            (("awk:c", [8, 9], "in"), [[None], [None, False], [True, None, True], []]),
+            (("awk:c", [8, 9], "not_in"), [[None], [None, True], [False, None, False], []]),
+            (("full:a", [2, 5], "in"), [[False], [True, False], [False, True, False], []]),
+            (("full:a", None, None), [[True], [True, True], [True, True, True], []]),
+            (("awk:y", [], "in"), [[False], [None, False], [False, None, None], []]),
+        ],
+        ids=["str-in", "num-in", "num-not-in", "no-missing", "noop", "empty-in"],
+    )
+    def test_membership_is_elementwise_when_ragged(self, adata_awkward, clause, expected):
+        """Membership and no-op filters are element-wise; a missing element stays missing."""
+        assert ak.to_list(AnnDataEngine(adata_awkward).execute(where(*clause))) == expected
+
+    def test_a_nan_is_missing_throughout_when_a_ragged_float_field_is_read(self, nan_ragged):
+        """A stored ``NaN`` is missing to comparison, selection, reduction, and pairing."""
+        nan_ragged.obs["m"] = [1.0, 1.0, np.nan, 1.0]
+        engine = AnnDataEngine(nan_ragged)
+        differs = engine.execute(where("f:v", 1.0, "ne"))
+        assert ak.to_list(differs) == [[False, None], [None], [True], []]
+        pairwise = engine.execute(where("f:v", col("m"), "ne"))
+        assert ak.to_list(pairwise) == [[False, None], [None], [None], []]
+        selected = engine.select_data(select(column="f:v", where=where("f:v", 1.0, "ne")))
+        assert ak.to_list(selected) == [[], [], [2.0], []]
+        mean = engine.execute(agg("f:v", "mean"))
+        np.testing.assert_array_equal(mean, [1.0, np.nan, 2.0, np.nan], strict=True)
+
+
+class TestLogicalEvaluation:
+    """Connectives combine masks three-valued, broadcasting flat ones into ragged and 2-D."""
+
+    def test_masks_combine_three_valued_when_a_connective_is_applied(self, adata):
+        """Flat masks, pinned feature's included, combine two or three valued if missing."""
+        adata.obs["m"] = [1.0, np.nan, 3.0, 1.0]
+        engine = AnnDataEngine(adata)
+        both = and_(where("group", ["A"]), where("score", 2, "gt"))
+        np.testing.assert_array_equal(engine.execute(both), [False, False, True, False])
+        either = or_(where("group", ["C"]), where("score", 1, "eq"))
+        np.testing.assert_array_equal(engine.execute(either), [True, False, False, True])
+        inverted = not_(where("group", ["A"]))
+        np.testing.assert_array_equal(engine.execute(inverted), [False, True, False, True])
+        feature = and_(where("score", 1, "gt"), where("var2", 4, "gt"))  # pinned on var
+        np.testing.assert_array_equal(engine.execute(feature), [False, False, True, True])
+        # row 1's missing ``m`` stays missing under ``not`` unless ``False`` decides ``and``
+        missing = select(where=not_(and_(where("m", 1.0, "eq"), where("score", 2, "ge"))))
+        np.testing.assert_array_equal(engine.select_masks(missing), [True, False, True, False])
+        decided = select(where=not_(and_(where("m", 1.0, "eq"), where("score", 2, "gt"))))
+        np.testing.assert_array_equal(engine.select_masks(decided), [True, True, True, False])
+
+    def test_ragged_masks_combine_kleene_when_beside_ragged_or_flat(self, adata_awkward):
+        """Element-wise and Kleene over one layout; ``not`` keeps a missing element missing."""
+        engine = AnnDataEngine(adata_awkward)
+        is_5, is_9 = where("awk:a", 5, "eq"), where("awk:c", 9, "eq")
+        anded = engine.execute(and_(is_5, is_9))
+        assert ak.to_list(anded) == [[None], [None, False], [False, None, None], []]
+        ored = engine.execute(or_(is_5, is_9))
+        assert ak.to_list(ored) == [[None], [None, None], [False, True, True], []]
+        both = engine.execute(and_(where("awk:a", 4, "eq"), where("awk:c", 8, "eq")))
+        assert ak.to_list(both) == [[None], [None, False], [True, False, False], []]
+        inverted = engine.execute(not_(is_5))
+        assert ak.to_list(inverted) == [[None], [None, None], [True, False, None], []]
+        same_key = engine.execute(and_(is_5, where("awk:a", 4, "eq")))
+        assert ak.to_list(same_key) == [[None], [None, None], [False, False, None], []]
+        anded = engine.compile(and_(is_5, where("group", ["A"])))
+        expected_data = (ReadShape.RAGGED, "awk:a", "obs")
+        assert (anded.shape, anded.column_key, anded.axis) == expected_data
+        expected = [[None], [False, False], [False, True, None], []]
+        assert ak.to_list(anded(adata_awkward)) == expected
+        ored = engine.execute(or_(where("awk:a", 4, "eq"), where("score", 2, "le")))
+        assert ak.to_list(ored) == [[True], [True, True], [True, False, None], []]
+        adata_awkward.obsm["other"] = ak.Array([[{"a": 5}] * n for n in (1, 2, 3, 0)])
+        other = and_(is_5, where("other:a", 5, "eq"))
+        out = AnnDataEngine(adata_awkward).execute(other)
+        assert ak.to_list(out) == [[None], [None, None], [False, True, None], []]
+        adata_awkward.obsm["other"] = ak.Array([[{"a": v}] for v in (1, 5, 5, 3)])
+        with pytest.raises(CompileError, match="different sources"):
+            AnnDataEngine(adata_awkward).execute(other)
+
+    def test_operands_are_refused_when_they_cannot_align(self, both_axes):
+        """Comparisons and connectives refuse other layouts or axes; connectives name both."""
+        engine, matrix, ragged = AnnDataEngine(both_axes), col(), col("awk:a")
+        pairs = ((col("X_pca"), matrix), (ragged, col("regular:a")), (ragged, matrix))
+        for left, right in pairs:
+            with pytest.raises(CompileError, match="incompatible outputs"):
+                engine.execute(where(left, right, "eq"))
+        is_5, layer = where("awk:a", 5, "eq"), where(matrix, 4, ">")
+        with pytest.raises(CompileError, match=r"sources \('awk:a' and A\.X\)"):
+            engine.execute(and_(is_5, layer))
+        with pytest.raises(CompileError, match=r"sources \('awk:a' and A\.X\)"):
+            engine.execute(or_(where("group", "A"), is_5, layer))
+        with pytest.raises(CompileError, match=r"sources \('awk:a' and A\.obsm\['X_pca'\]\)"):
+            engine.compile(and_(is_5, where("X_pca", 2, ">")))
+        with pytest.raises(CompileError, match=r"sources \(A\.obsm\['X_pca'\] and A\.X\)"):
+            engine.execute(or_(layer, where("X_pca", 2, ">")))
+        loadings = where("loadings", 1, ">")
+        with pytest.raises(CompileError, match="different axes"):
+            engine.compile(where("score", col("loadings"), "<"))
+        with pytest.raises(CompileError, match="different axes"):
+            engine.compile(and_(where("score", 1, ">"), loadings))
+        with pytest.raises(CompileError, match=r"different axes \(obs and var\)"):
+            engine.compile(or_(agg(loadings, "any"), where("score", 1, ">")))
+
+    @pytest.mark.parametrize(
+        ("fields", "expected"),
+        [
+            pytest.param(("awk:a", "awk:c"), "awk:a", id="a-then-c"),
+            pytest.param(("awk:c", "awk:a"), "awk:c", id="c-then-a"),
+            pytest.param(("score", "awk:a"), "awk:a", id="flat-then-ragged"),
+        ],
+    )
+    def test_key_follows_operand_order_when_ragged(self, adata_awkward, fields, expected):
+        """The key is the first ragged operand's, whatever a flat operand's place."""
+        plan = and_(where(fields[0], 5, "eq"), where(fields[1], 9, "eq"))
+        assert AnnDataEngine(adata_awkward).compile(plan).column_key == expected
+
+    @pytest.mark.parametrize(
+        ("left", "expected"),
+        [
+            pytest.param(("X_pca", 2, "gt"), ReadShape.WIDE, id="wide"),
+            pytest.param(("score", 1, "gt"), ReadShape.FLAT, id="flat"),
+            pytest.param((None, 5, "gt"), ReadShape.SPANNING, id="spanning"),
+        ],
+    )
+    def test_combination_takes_broadest_shape_when_flat_anded(self, wide, left, expected):
+        """A flat mask anded with another takes its shape; a reduction of it is flat."""
+        combination = and_(where(*left), where("group", "A"))
+        assert AnnDataEngine(wide).compile(combination).shape is expected
+        assert AnnDataEngine(wide).compile(agg(combination, "any")).shape is ReadShape.FLAT
+
+    @pytest.mark.parametrize(
+        ("axis", "right", "expected", "reduced"),
+        [
+            ("obs", ("group", "A"), [0] * 6 + [1] * 3 + [0] * 3, [0, 0, 1, 0]),
+            ("var", ("feature_type", "rna"), [0] * 6 + [1, 0, 1] * 2, [1, 0, 1]),
+        ],
+        ids=["obs", "var"],
+    )
+    def test_flat_mask_spans_matrix_when_anded(self, adata, axis, right, expected, reduced):
+        """A flat mask anded with a layer mask covers its whole row or column."""
+        mask = and_(where(col(layer_name="normalized"), 105, ">"), where(*right))
+        engine = AnnDataEngine(adata, axis=axis)
+        np.testing.assert_array_equal(engine.execute(mask), np.reshape(expected, (4, 3)))
+        np.testing.assert_array_equal(engine.execute(agg(mask, "any")), reduced)
+
+    def test_reduced_mask_broadcasts_across_matrix_when_combined_or_compared(self, both_axes):
+        """A read reduced onto ``var``, or to a scalar, applies to every matrix entry."""
+        engine = AnnDataEngine(both_axes)
+        reduced = agg(where("loadings", 1, ">"), "any")
+        expected = [[False, True, True]] * 2 + [[True] * 3] * 2
+        for mask in (or_(where(col(), 5, ">"), reduced), or_(reduced, where(col(), 5, ">"))):
+            np.testing.assert_array_equal(engine.execute(mask), expected)
+        total = engine.compile(agg("loadings", "sum"))
+        expected_data = (ReadShape.FLAT, "var", "computed")
+        assert (total.shape, total.axis, total.return_type) == expected_data
+        compared = where(col(), agg("loadings", "sum"), ">")
+        expected = [[False] * 3, [True, False, False], [True, True, False], [True] * 3]
+        np.testing.assert_array_equal(engine.execute(compared), expected)
+        scalar = and_(where(col(), 4, ">"), agg(where("score", 2, ">"), "any"))
+        expected = [[False] * 3, [False, False, True], [True] * 3, [True] * 3]
+        np.testing.assert_array_equal(engine.execute(scalar), expected)
+
+
+class TestAggEvaluation:
+    """Reductions drop a dimension, skip missing values, and give empty rows the identity."""
+
+    @pytest.mark.parametrize(
+        ("op", "expected"),
+        [("mean", 2.5), ("any", True), ("sum", 10)],
+        ids=["mean", "any", "sum"],
+    )
+    def test_column_collapses_to_a_scalar_when_reduced(self, adata, op, expected):
+        """A reduction over a flat column collapses it entirely; the artifact has no axis."""
+        compiled = AnnDataEngine(adata).compile(agg("score", op))
+        assert compiled(adata) == expected
+        assert (compiled.return_type, compiled.axis) == ("scalar", None)
+
+    @pytest.mark.parametrize(
+        ("axis", "build", "fields", "op", "expected"),
+        [
+            ("var", where, {"value": 5, "operator": ">"}, "all", [False, False, False]),
+            ("obs", col, {}, "sum", [3, 12, 21, 30]),
+            ("var", col, {}, "count", [4, 4, 4]),
+            ("var", col, {}, "max", [9, 10, 11]),
+        ],
+        ids=["all-var", "sum-obs", "count-var", "max-var"],
+    )
+    def test_layer_collapses_when_reduced(self, adata, axis, build, fields, op, expected):
+        """A whole-layer read or predicate reduces along the other axis, keeping its dtype."""
+        layer = build(layer_name="X", **fields)
+        compiled = AnnDataEngine(adata, axis=axis).compile(agg(layer, op))
+        assert compiled.axis == axis
+        np.testing.assert_array_equal(np.asarray(compiled(adata)), expected, strict=True)
+
+    def test_scalar_predicate_is_refused_as_a_mask_when_it_compares_a_reduction(self, adata):
+        """A scalar comparison or reduction is no mask, alone or anded."""
+        engine = AnnDataEngine(adata)
+        predicate = where(agg("score", "mean"), 2, "gt")
+        assert engine.compile(predicate).return_type == "scalar"
+        assert engine.compile(and_(predicate, predicate)).return_type == "scalar"
+        with pytest.raises(CompileError, match="not a boolean mask"):
+            engine.compile(select(column="score", where=predicate))
+        with pytest.raises(CompileError, match="not a boolean mask"):
+            engine.compile(select(column="score", where=agg("score", "mean")))
+
+    @pytest.mark.parametrize(
+        ("build", "fields", "op", "expected", "return_type"),
+        [
+            (where, {"value": 2, "operator": ">"}, "any", [False, True, True, True], "values"),
+            (col, {}, "mean", [0.5, 2.5, 4.5, 6.5], "computed"),
+        ],
+        ids=["any", "mean"],
+    )
+    def test_rows_reduce_when_wide(self, wide, build, fields, op, expected, return_type):
+        """``X_pca`` is ``arange(8).reshape(4, 2)``; each cell reduces over its two columns."""
+        compiled = AnnDataEngine(wide).compile(agg(build("X_pca", **fields), op))
+        expected_data = (ReadShape.FLAT, "obs", return_type)
+        assert (compiled.shape, compiled.axis, compiled.return_type) == expected_data
+        np.testing.assert_array_equal(compiled(wide), expected, strict=True)
+
+    def test_flat_read_reduces_present_values_and_takes_the_identity_when_none(self, adata):
+        """``NaN`` is skipped; a column hidden throughout takes the identity, dtype kept."""
+        masked = AnnDataEngine(adata).select_table(select(where=where(col(), 10, ">")))
+        masked.obs["m"] = [1.0, np.nan, 3.0, 1.0]
+        engine = AnnDataEngine(masked)
+        assert engine.execute(agg("m", "mean")) == pytest.approx(5 / 3)
+        assert engine.execute(agg("m", "count")) == 3
+        mean, total = engine.execute(agg("var2", "mean")), engine.execute(agg("var2", "sum"))
+        assert np.isnan(mean)
+        assert not np.ma.isMaskedArray(mean)
+        assert (total, np.asarray(total).dtype.kind) == (0, "i")
+        for op in ("any", "all"):
+            out = engine.execute(agg(where("var2", 0, ">"), op))
+            assert (out, np.asarray(out).dtype.kind) == (False, "b")
+
+    @pytest.mark.parametrize(
+        ("build", "fields", "op", "expected"),
+        [
+            (col, {}, "sum", [0.0, 209.0, 321.0, 330.0]),
+            (col, {}, "count", [0, 2, 3, 3]),
+            (col, {}, "mean", [np.nan, 104.5, 107.0, 110.0]),
+            (col, {}, "min", [np.nan, 104.0, 106.0, 109.0]),
+            (col, {}, "max", [np.nan, 105.0, 108.0, 111.0]),
+            (where, {"value": 4, "operator": ">"}, "any", [False, True, True, True]),
+            (where, {"value": 4, "operator": ">"}, "all", [False, True, True, True]),
+        ],
+        ids=["sum", "count", "mean", "min", "max", "any", "all"],
+    )
+    def test_row_skips_nan_when_layer_reduces(self, nan_layer, build, fields, op, expected):
+        """A ``NaN`` is skipped; a row of only ``NaN`` takes the identity, plain and typed."""
+        layer = build(layer_name="normalized", **fields)
+        out = AnnDataEngine(nan_layer).execute(agg(layer, op))
+        assert isinstance(out, np.ndarray)
+        np.testing.assert_array_equal(out, expected, strict=True)
+
+    @pytest.mark.parametrize(
+        ("operand", "op", "expected", "kind"),
+        [
+            ((col, "awk:a"), "sum", [0, 0, 9, 0], "computed"),
+            ((col, "awk:a"), "count", [0, 0, 2, 0], "computed"),
+            ((col, "awk:a"), "mean", [np.nan, np.nan, 4.5, np.nan], "computed"),
+            ((col, "awk:a"), "min", [np.nan, np.nan, 4.0, np.nan], "computed"),
+            ((col, "awk:a"), "max", [np.nan, np.nan, 5.0, np.nan], "computed"),
+            ((where, "awk:a", 5, "eq"), "any", [False, False, True, False], "values"),
+            ((where, "awk:a", 5, "eq"), "all", [False, False, False, False], "values"),
+            ((where, "awk:a", 0, "ge"), "all", [False, False, True, False], "values"),
+        ],
+        ids=["sum", "count", "mean", "min", "max", "any", "all", "all-skips-a-missing-one"],
+    )
+    def test_each_row_reduces_when_ragged(self, adata_awkward, operand, op, expected, kind):
+        """A missing ``awk:a`` element is skipped; a row with none present is the identity."""
+        compiled = AnnDataEngine(adata_awkward).compile(agg(operand[0](*operand[1:]), op))
+        expected_data = (ReadShape.FLAT, "obs", kind)
+        assert (compiled.shape, compiled.axis, compiled.return_type) == expected_data
+        out = compiled(adata_awkward)
+        assert isinstance(out, np.ndarray)
+        np.testing.assert_array_equal(out, expected, strict=True)
+
+    def test_reduced_mask_filters_flat_and_broadcasts_when_beside_ragged(self, adata_awkward):
+        """A reduced predicate is flat; beside a ragged one it broadcasts, never missing."""
+        engine = AnnDataEngine(adata_awkward)
+        reduced = agg(where("awk:a", 5, "eq"), "any")
+        flat = select(column="group", where=and_(reduced, where("group", "A")))
+        assert engine.compile(flat.where).shape is ReadShape.FLAT
+        np.testing.assert_array_equal(engine.select_masks(flat), [False, False, True, False])
+        np.testing.assert_array_equal(np.asarray(engine.select_data(flat)), ["A"])
+        compiled = engine.compile(and_(reduced, where("awk:c", 9, "eq")))
+        assert compiled.shape is ReadShape.RAGGED
+        expected = [[False], [False, False], [False, None, True], []]
+        assert ak.to_list(compiled(adata_awkward)) == expected
+
+    def test_grain_survives_only_when_a_ragged_read_reduces(self, adata, adata_awkward):
+        """A flat or 2-D reduction clears the grain; a row-aligned ragged one keeps it."""
+        compiled = AnnDataEngine(adata).compile(agg("score", "mean", instance_key="cell_id"))
+        assert compiled.instance_key is None
+        layer = col(layer_name="normalized", instance_key="cell_id")
+        assert AnnDataEngine(adata).compile(agg(layer, "any")).instance_key is None
+        ragged = where(col("awk:a", instance_key="cell_id"), 5, "eq")
+        compiled = AnnDataEngine(adata_awkward).compile(agg(ragged, "any"))
+        assert compiled.instance_key == "cell_id"
+
+
+class TestSelectEvaluation:
+    """A plan projects its columns, filtered by a mask whose shape and axis must reach them."""
+
+    def test_filter_cuts_the_column_or_matrix_when_one_projects(self, adata):
+        """A filter cuts the projected column, or the matrix if none; the source stays."""
+        engine, matrix = AnnDataEngine(adata), np.arange(12).reshape(4, 3)
+        out = engine.select_data(select(column="group", where={"group": "A"}))
+        assert (list(out), list(out.categories)) == (["A", "A"], ["A", "B", "C"])
+        assert list(adata.obs["group"]) == ["A", "B", "A", "C"]
+        np.testing.assert_array_equal(engine.execute(Select()), matrix)
+        np.testing.assert_array_equal(engine.execute(Select(column=col())), matrix)
+        obs = engine.select_data(select(where={"group": "A"}))
+        np.testing.assert_array_equal(obs, [[0, 1, 2], [6, 7, 8]])
+
+    @pytest.mark.parametrize(
+        ("axis", "column", "predicate", "expected"),
+        [
+            ("obs", {"field": "score", "agg": "mean"}, {"group": "A"}, 2.0),
+            ("var", {"layer_name": "X", "agg": "mean"}, {"feature_type": "rna"}, [4.5, 6.5]),
+        ],
+        ids=["scalar-of-a-flat-column", "matrix-onto-var"],
+    )
+    def test_reduces_kept_rows_when_filtered(self, adata, axis, column, predicate, expected):
+        """A flat filter restricts the relation before a projected reduction reads it."""
+        plan = select(column=column, where=predicate)
+        np.testing.assert_allclose(AnnDataEngine(adata, axis=axis).select_data(plan), expected)
+
+    def test_data_form_is_masked_in_shape_when_the_mask_reaches_it(self, adata_awkward):
+        """A layer mask masks a matrix in shape and a ragged one keeps elements; others refuse.
+
+        The mask form keeps its spanning or ragged shape beside a flat projection.
+        """
+        engine = AnnDataEngine(adata_awkward)
+        spanning, is_5 = where(col(), 5, ">"), where("awk:a", 5, "eq")
+        hidden = [[True] * 3] * 2 + [[False] * 3] * 2
+        out = engine.select_data(select(where=spanning))
+        assert np.ma.getmaskarray(out).tolist() == hidden
+        assert out.compressed().tolist() == [6, 7, 8, 9, 10, 11]
+        out = engine.select_data(select(column=col(layer_name="normalized"), where=spanning))
+        assert np.ma.getmaskarray(out).tolist() == hidden
+        assert out.compressed().tolist() == [106, 107, 108, 109, 110, 111]
+        out = engine.select_data(select(column=col("awk:a").alias("a"), where=is_5))
+        assert isinstance(out, ak.Array)
+        assert ak.to_list(out) == [[], [], [5], []]
+        expected = [[None], [None, None], [False, True, None], []]
+        assert ak.to_list(engine.select_masks(select(column="score", where=is_5))) == expected
+        masks = engine.select_masks(select(column="score", where=spanning))
+        assert (~masks).tolist() == hidden
+        with pytest.raises(CompileError, match="the mask reads spanning"):
+            engine.compile(select(column="score", where=spanning))
+        with pytest.raises(CompileError, match="mask of an incompatible shape"):
+            engine.compile(select(column=agg("score", "mean"), where=spanning))
+        with pytest.raises(CompileError, match="the mask reads ragged 'awk:a'"):
+            engine.select_data(select(where=is_5))
+
+    def test_output_is_framed_and_labeled_when_columns_project(self, wide):
+        """Columns frame by source row, seating scalars; an alias labels a series or column."""
+        wide.obs.index.name = "obs_id"
+        engine = AnnDataEngine(wide)
+        out = engine.execute(select(column=["group", "score"]))
+        assert isinstance(out, pd.DataFrame)
+        assert (list(out.columns), out.index.tolist()) == (["group", "score"], [0, 1, 2, 3])
+        values = (["A", "B", "A", "C"], [1, 2, 3, 4])
+        assert (out["group"].tolist(), out["score"].tolist()) == values
+        out = engine.execute(select(column=["obs_id", "score"], where=where("score", 3, ">=")))
+        assert (out["obs_id"].tolist(), out["score"].tolist()) == (["obs3", "obs4"], [3, 4])
+        assert out.index.tolist() == [2, 3]
+        plan = select(column=[agg("score", "mean").alias("m"), agg("score", "any").alias("a")])
+        out = engine.execute(plan)
+        assert list(out.columns) == ["m", "a"]
+        assert (out["m"].tolist(), out["a"].tolist()) == ([2.5], [True])
+        assert engine.compile(col("group").alias("g")).label == "g"
+        plan = select(column=col("score").alias("s"), where=where("score", 2, ">="))
+        out = engine.execute(plan)
+        assert isinstance(out, pd.Series)
+        assert (out.name, out.tolist()) == ("s", [2, 3, 4])
+        plan = select(column=agg(col(layer_name="normalized"), "sum").alias("t"))
+        total = engine.execute(plan)
+        assert (total.name, total.tolist()) == ("t", [303, 312, 321, 330])
+        frame = engine.execute(select(column=[col("group").alias("phenotype"), col("score")]))
+        assert list(frame.columns) == ["phenotype", "score"]
+        assert isinstance(engine.execute(select(column=col("X_pca").alias("pca"))), np.ndarray)
+
+    def test_hidden_entry_never_matches_when_a_masked_layer_is_compared(self, adata):
+        """Rows an earlier subset hid compare ``False``, under ``not`` too, as a plain mask."""
+        hidden = select(where=where(col(layer_name="normalized"), 105, ">"))
+        engine = AnnDataEngine(AnnDataEngine(adata).select_table(hidden))
+        layer = col(layer_name="normalized")
+        for predicate in (where(layer, 200, "<"), not_(where(layer, 0, "<"))):
+            out = engine.select_masks(select(where=predicate))
+            assert isinstance(out, np.ndarray)
+            np.testing.assert_array_equal(out, [[False] * 3] * 2 + [[True] * 3] * 2)
+        out = engine.select_data(select(column=layer, where=where(layer, 110, "<")))
+        assert out.compressed().tolist() == [106, 107, 108, 109]
+        hidden = [[True] * 3] * 2 + [[False] * 3, [False, True, True]]
+        assert np.ma.getmaskarray(out).tolist() == hidden
+
+    def test_store_is_masked_in_shape_only_when_the_plan_projects_it(self, wide):
+        """``X_pca`` is masked in shape only when projected; the mask form is always 2-D."""
+        engine = AnnDataEngine(wide)
+        hidden = [[True, True], [True, False], [False, False], [False, False]]
+        for mask in (where("X_pca", 2, ">"), where("score", col("X_pca"), "<")):
+            plan = select(column="X_pca", where=mask)
+            assert engine.compile(mask).column_key == acc.A.obsm["X_pca"]
+            out = engine.select_data(plan)
+            assert np.ma.getmaskarray(out).tolist() == hidden
+            assert out.compressed().tolist() == [3, 4, 5, 6, 7]
+            assert (~engine.select_masks(plan)).tolist() == hidden
+        assert not np.ma.isMaskedArray(wide.obsm["X_pca"])
+        for column in (None, "score", "X_umap"):
+            plan = select(column=column, where=where("X_pca", 2, ">"))
+            with pytest.raises(CompileError, match="the mask reads wide"):
+                engine.select_data(plan)
+            assert (~engine.select_masks(plan)).tolist() == hidden
+
+    def test_non_flat_read_projects_only_when_alone_or_in_a_subset_table(self, wide):
+        """A scalar sits beside a flat column; a block or ragged read, alone or in a subset."""
+        engine = AnnDataEngine(wide)
+        refused = (
+            ([col(layer_name="normalized"), "score"], "a spanning read, beside 'score'"),
+            (["X_pca", "score"], "'X_pca', a wide read, beside 'score'"),
+            (["group", "awk:a"], "'awk:a', a ragged read, beside 'group'"),
+        )
+        for column, match in refused:
+            with pytest.raises(CompileError, match=match):
+                engine.compile(select(column=column))
+        out = engine.select_data(select(column=[agg("score", "mean").alias("m"), "group"]))
+        assert (out["m"].tolist(), out["group"].tolist()) == ([2.5] * 4, ["A", "B", "A", "C"])
+        block = engine.select_data(select(column="X_pca"))
+        np.testing.assert_array_equal(block, wide.obsm["X_pca"])
+        subset = engine.select_table(select(column=[col(layer_name="normalized"), "group"]))
+        np.testing.assert_array_equal(subset.layers["normalized"], wide.layers["normalized"])
+        assert subset.obs["group"].tolist() == ["A", "B", "A", "C"]
+
+    def test_filter_cuts_a_store_only_when_bound_to_its_axis(self, both_axes):
+        """A filter reaches only its own axis's stores; a no-op or restriction reads others."""
+        engine = AnnDataEngine(both_axes, axis="var")
+        for column in ("awk:a", "X_pca"):
+            with pytest.raises(CompileError, match="does not reach the projection"):
+                engine.select_data(select(column=column, where={"gene_id": "ENSG1"}))
+        with pytest.raises(CompileError, match="does not reach the projection"):
+            AnnDataEngine(both_axes).select_data(select(column="loadings", where={"score": 2}))
+        noop = select(column="awk:a", where={"gene_id": None})
+        assert ak.to_list(engine.select_data(noop)) == [[None], [None, None], [4, 5, None], []]
+        cut = engine.on_sampleid(select(column="X_pca"), "test")
+        assert engine.select_data(cut).tolist() == [[0, 1], [2, 3]]
+        kept = where("gene_id", ["ENSG1", "ENSG2"], "in")
+        matrix = engine.select_data(select(where=kept))
+        np.testing.assert_array_equal(matrix, [[0, 2], [3, 5], [6, 8], [9, 11]])
+        loadings = engine.select_data(select(column="loadings", where=kept))
+        np.testing.assert_array_equal(loadings, [[0, 1], [4, 5]])
+
+
+class TestGroupStep:
+    """A grouped plan returns its grouped relation, restricted and filtered before grouping."""
+
+    def test_keys_lead_a_plain_frame_when_the_plan_groups(self, adata):
+        """Keys lead in source dtype; a reduction follows under its label, with no field too.
+
+        ``score > mean(score)`` compares every row with 2.5, never a group's mean; unprojected,
+        the keys stand alone, seen or listed.
+        """
+        engine = AnnDataEngine(adata)
+        out = engine.select_data(select(column=agg("score", "mean"), groupby="group"))
+        plan = select(column=agg(col(id_column="score2"), "sum"), groupby="group")
+        named = engine.select_data(plan)
+        above = where("score", agg("score", "mean"), ">")
+        plan = select(column=agg("score", "count"), groupby="group", where=above)
+        filtered = engine.select_data(plan)
+        #
+        assert isinstance(out, pd.DataFrame)
+        assert (list(out.columns), out.index.tolist()) == (["group", "score"], [0, 1, 2])
+        assert list(out["group"].cat.categories) == ["A", "B", "C"]
+        assert out.to_numpy().tolist() == [["A", 2.0], ["B", 2.0], ["C", 4.0]]
+        assert list(named.columns) == ["group", "score2"]
+        assert named.to_numpy().tolist() == [["A", 0], ["B", 5], ["C", 5]]
+        assert filtered.to_numpy().tolist() == [["A", 1], ["C", 1]]
+        keys = engine.select_data(select(groupby="group"))
+        assert (list(keys.columns), keys["group"].tolist()) == (["group"], ["A", "B", "C"])
+        listed = engine.select_data(select(groupby=groupby("score", groups=[4, 9])))
+        assert (list(listed.columns), listed["score"].tolist()) == (["score"], [4, 9])
+        assert listed["score"].dtype == np.int64
+
+    @pytest.mark.parametrize(
+        ("operand", "op", "expected", "dtype"),
+        [
+            ((col, "score"), "sum", [4, 0, 4], np.int64),
+            ((col, "score"), "mean", [2.0, np.nan, 4.0], np.float64),
+            ((where, "score", 1, ">"), "any", [True, False, True], np.bool_),
+            ((col, "m"), "sum", [4, 0, 0], np.int64),
+            ((col, "m"), "count", [2, 0, 0], np.int64),
+            ((col, "m"), "mean", [2.0, np.nan, np.nan], np.float64),
+            ((col, "s"), "count", [1, 0, 1], np.int64),
+            ((col, "obs_id"), "count", [2, 0, 1], np.int64),
+        ],
+        ids=[
+            *["sum", "mean", "any", "nullable-sum", "nullable-count", "nullable-mean"],
+            *["string-count", "index-count"],
+        ],
+    )
+    def test_reducer_gives_identity_when_no_value(self, adata, operand, op, expected, dtype):
+        """``B`` is filtered out but listed, ``C`` holds no ``m``, and ``A`` one ``s``."""
+        adata.obs["m"] = pd.array([1, None, 3, None], dtype="Int64")
+        adata.obs["s"] = pd.array(["x", "y", None, "z"], dtype="string")
+        adata.obs.index.name = "obs_id"
+        listed, kept = groupby("group", groups=["A", "B", "C"]), {"group": ["A", "C"]}
+        plan = select(column=agg(operand[0](*operand[1:]), op), groupby=listed, where=kept)
+        out = AnnDataEngine(adata).select_data(plan)
+        #
+        assert out["group"].tolist() == ["A", "B", "C"]
+        np.testing.assert_array_equal(out.iloc[:, 1], expected)
+        assert out.iloc[:, 1].dtype == dtype
+
+    def test_groups_form_per_observed_tuple_when_keys_compose(self, adata):
+        """Groups sort by each key in turn or keep first-seen order, ``var1`` as an integer.
+
+        Under ``score > 1``, which drops ``obs1``, each kept row's index name is its own group.
+        """
+        adata.obs.index.name = "obs_id"
+        engine, total, kept = AnnDataEngine(adata), agg("score", "sum"), where("score", 1, ">")
+        sort = select(column=total, groupby=groupby("group", "var1"))
+        seen = select(column=total, groupby=groupby("group", "var1", order="first_seen"))
+        index = select(column=total, groupby="obs_id", where=kept)
+        composed = select(column=total, groupby=["obs_id", "group"], where=kept)
+        out, first_seen = engine.select_data(sort), engine.select_data(seen)
+        #
+        assert out.to_numpy().tolist() == [["A", 0, 1], ["A", 6, 3], ["B", 3, 2], ["C", 9, 4]]
+        expected = [["A", 0, 1], ["B", 3, 2], ["A", 6, 3], ["C", 9, 4]]
+        assert first_seen.to_numpy().tolist() == expected
+        assert (out["var1"].dtype, first_seen["var1"].dtype) == (np.int64, np.int64)
+        expected = [["obs2", 2], ["obs3", 3], ["obs4", 4]]
+        assert engine.select_data(index).to_numpy().tolist() == expected
+        expected = [["obs2", "B", 2], ["obs3", "A", 3], ["obs4", "C", 4]]
+        assert engine.select_data(composed).to_numpy().tolist() == expected
+
+    def test_each_key_leads_under_its_label_when_two_share_a_field(self, adata):
+        """``var1`` from ``X`` and a layer are two keys, named by an alias on either side."""
+        first, second = col("var1"), col("var1", layer_name="normalized")
+        engine, reduced = AnnDataEngine(adata), agg("score", "sum")
+        columns = [first.alias("x"), second.alias("layer"), reduced]
+        projected = select(column=columns, groupby=GroupBy(keys=(first, second)))
+        keys = GroupBy(keys=(first.alias("x"), second.alias("layer")))
+        keyed = select(column=reduced, groupby=keys)
+        out = engine.select_data(projected)
+        #
+        assert list(out.columns) == ["x", "layer", "score"]
+        assert out.to_numpy().tolist() == [[0, 100, 1], [3, 103, 2], [6, 106, 3], [9, 109, 4]]
+        pd.testing.assert_frame_equal(engine.select_data(keyed), out)
+
+    @pytest.mark.parametrize(
+        ("values", "dtype"),
+        [
+            ([1, None, 3, 1], "Int64"),
+            (["x", None, "y", "x"], "string"),
+            (["x", None, "y", "x"], "category"),
+        ],
+        ids=["nullable-integer", "nullable-string", "categorical"],
+    )
+    def test_row_names_no_group_when_its_key_is_missing(self, adata, values, dtype):
+        """Row 1's missing key drops it alone, and as a component drops the composite."""
+        adata.obs["m"] = pd.array(values, dtype=dtype)
+        low, high = values[0], values[2]
+        engine = AnnDataEngine(adata)
+        #
+        single = engine.select_data(select(column=agg("score", "sum"), groupby="m"))
+        plan = select(column=agg("score", "count"), groupby=["group", "m"])
+        composite = engine.select_data(plan)
+        #
+        assert single.to_numpy().tolist() == [[low, 5], [high, 3]]
+        assert single["m"].dtype == adata.obs["m"].dtype
+        assert composite.to_numpy().tolist() == [["A", low, 1], ["A", high, 1], ["C", low, 1]]
+
+    def test_unseen_category_is_omitted_when_unlisted(self, unobserved):
+        """The unobserved ``NK`` forms no group; the key keeps every source category."""
+        plan = select(column=agg("score", "mean"), groupby="cell_type")
+        out = AnnDataEngine(unobserved).select_data(plan)
+        #
+        assert out["cell_type"].tolist() == ["T", "B"]
+        np.testing.assert_array_equal(out["score"], [3.0, 2.0])
+        assert list(out["cell_type"].cat.categories) == ["T", "NK", "B"]
+
+    @pytest.mark.parametrize(
+        ("keys", "expected"),
+        [("group", [["A", 1], ["B", 2]]), ("sampleid", [["test", 3]])],
+        ids=["restricted", "restricted-and-keyed"],
+    )
+    def test_sample_cut_runs_first_when_grouped(self, two_samples, keys, expected):
+        """The sample cut runs before grouping; keying the cut column leaves one group."""
+        engine = AnnDataEngine(two_samples)
+        plan = engine.on_sampleid(select(column=agg("score", "sum"), groupby=keys), "test")
+        #
+        assert engine.select_data(plan).to_numpy().tolist() == expected
+
+    @pytest.mark.parametrize(
+        ("fixture", "key", "groups", "match"),
+        [
+            ("adata", {"field": "frac"}, None, "a grouping key is a column"),
+            ("nullable_float", {"field": "nullable"}, None, "a grouping key is a column"),
+            ("adata", {"field": "feature_type"}, None, "a grouping key is a column"),
+            ("adata", {"layer_name": "normalized"}, None, "a grouping key is a column"),
+            ("adata", {"field": "group"}, ["A", "Z"], "outside its categories"),
+        ],
+        ids=["float", "nullable-float", "opposite-axis", "whole-layer", "foreign"],
+    )
+    def test_key_is_refused_when_it_cannot_group(self, fixture, key, groups, match, request):
+        """Each refusal names the key and its rule at compile, before any read."""
+        table = request.getfixturevalue(fixture)
+        with pytest.raises(CompileError, match=match):
+            AnnDataEngine(table).compile(select(groupby=groupby(col(**key), groups=groups)))
+
+    @pytest.mark.parametrize(
+        "column",
+        [{"field": "v"}, {"field": "r:v"}, {}, {"layer_name": "sparse"}],
+        ids=["flat", "pooled", "dense-block", "sparse-block"],
+    )
+    def test_group_accumulates_in_float64_when_values_are_float32(self, float32_pair, column):
+        """``2**24 + 1`` and its half survive where a float32 accumulator gives ``2**24``."""
+        engine = AnnDataEngine(float32_pair)
+        for op, expected in (("sum", 16777217.0), ("mean", 8388608.5)):
+            out = engine.select_data(select(column=agg(col(**column), op), groupby="group"))
+            #
+            assert out.iloc[0, 1] == expected, op
+            assert out.iloc[:, 1].dtype == np.float64, op
+
+    def test_form_is_refused_when_it_cannot_hold_a_grouped_plan(self, adata):
+        """The mask and subset-table forms name the data form as the remedy."""
+        engine, plan = AnnDataEngine(adata), select(groupby="group", where={"group": "A"})
+        with pytest.raises(QueryFormRefusalError, match="The masks form"):
+            engine.select_masks(plan)
+        with pytest.raises(QueryFormRefusalError, match="The subset-table form"):
+            engine.select_table(plan)
+
+
+class TestGroupStepBlocks:
+    """A grouped spanning or wide read keeps its labeled axis as a block of columns."""
+
+    @pytest.mark.parametrize("adata", [False, True], ids=["dense", "sparse"], indirect=True)
+    @pytest.mark.parametrize(
+        ("op", "expected", "dtype"),
+        [
+            ("sum", [[6, 8, 10], [0, 0, 0], [9, 10, 11]], np.int64),
+            ("count", [[2, 2, 2], [0, 0, 0], [1, 1, 1]], np.int64),
+            ("mean", [[3, 4, 5], [np.nan] * 3, [9, 10, 11]], np.float64),
+            ("min", [[0, 1, 2], [np.nan] * 3, [9, 10, 11]], np.float64),
+            ("max", [[6, 7, 8], [np.nan] * 3, [9, 10, 11]], np.float64),
+            ("any", [[True] * 3, [False] * 3, [True] * 3], np.bool_),
+            ("all", [[False, True, True], [False] * 3, [True] * 3], np.bool_),
+        ],
+        ids=["sum", "count", "mean", "min", "max", "any", "all"],
+    )
+    def test_block_takes_reducer_and_identity_when_grouped(self, adata, op, expected, dtype):
+        """``B`` is filtered out but listed; ``min`` and ``all`` see the zero ``X[0, 0]``."""
+        listed, kept = groupby("group", groups=["A", "B", "C"]), {"group": ["A", "C"]}
+        plan = select(column=agg(col(), op), groupby=listed, where=kept)
+        with refuse_densify():
+            out = AnnDataEngine(adata).select_data(plan)
+        #
+        assert list(out.columns) == ["group", "var1", "var2", "var3"]
+        assert out["group"].tolist() == ["A", "B", "C"]
+        np.testing.assert_array_equal(out[["var1", "var2", "var3"]].to_numpy(), expected)
+        assert (out[["var1", "var2", "var3"]].dtypes == dtype).all()
+
+    def test_block_is_grouped_when_over_100_columns(self):
+        """A 150-feature ``X`` groups with no pandas warning, which would error.
+
+        ``X`` is ``arange(450)``, so ``A`` (rows 0, 2) sums to ``300 + 2j``, ``B`` ``150 + j``.
+        """
+        obs_cols = {"group": ["A", "B", "A"]}
+        config = AnnDataConfig(count=3, n_vars=150, layers=None, obs_cols=obs_cols)
+        plan = select(column=agg(col(), "sum"), groupby="group")
+        out = AnnDataEngine(create_anndata(config)).select_data(plan)
+        #
+        names, features = [f"var{j + 1}" for j in range(150)], np.arange(150)
+        assert list(out.columns) == ["group", *names]
+        assert out["group"].tolist() == ["A", "B"]
+        expected = [300 + 2 * features, 150 + features]
+        np.testing.assert_array_equal(out[names].to_numpy(), expected)
+        assert (out[names].dtypes == np.int64).all()
+
+    @pytest.mark.parametrize(
+        ("op", "expected"),
+        [
+            ("count", [[1, 1, 1], [0, 1, 1], [1, 1, 1]]),
+            ("mean", [[106, 107, 108], [np.nan, 104, 105], [109, 110, 111]]),
+        ],
+        ids=["count", "mean"],
+    )
+    def test_nan_entry_is_skipped_when_a_block_reduces(self, nan_layer, op, expected):
+        """A ``NaN`` entry is absent; a cell ``NaN`` throughout its group is the identity."""
+        plan = select(column=agg(col(layer_name="normalized"), op), groupby="group")
+        out = AnnDataEngine(nan_layer).select_data(plan)
+        #
+        np.testing.assert_array_equal(out[["var1", "var2", "var3"]].to_numpy(), expected)
+
+    @pytest.mark.parametrize("adata", [False, True], ids=["dense", "sparse"], indirect=True)
+    @pytest.mark.parametrize(
+        ("op", "hidden", "kept"),
+        [
+            ("count", [[1, 1, 1], [0, 0, 1], [1, 1, 1]], [[1, 1, 1], [0, 0, 0], [0, 0, 0]]),
+            ("sum", [[6, 7, 8], [0, 0, 5], [9, 10, 11]], [[0, 1, 2], [0, 0, 0], [0, 0, 0]]),
+            (
+                "min",
+                [[6, 7, 8], [np.nan, np.nan, 5], [9, 10, 11]],
+                [[0, 1, 2], [np.nan] * 3, [np.nan] * 3],
+            ),
+        ],
+        ids=["count", "sum", "min"],
+    )
+    def test_block_counts_present_entries_when_masked(self, adata, op, hidden, kept):
+        """``X > 4`` hides the zero ``X[0, 0]`` and ``X < 3`` keeps it, bare or aliased."""
+        engine, bare, aliased = AnnDataEngine(adata), col(), alias(col(), "X")
+        above, below = where(bare, 4, ">"), not_(where(bare, 3, ">="))
+        cases = ((bare, above, hidden), (aliased, above, hidden), (bare, below, kept))
+        for operand, mask, expected in cases:
+            plan = select(column=agg(operand, op), groupby="group", where=mask)
+            with refuse_densify():
+                out = engine.select_data(plan)
+            #
+            np.testing.assert_array_equal(out[["var1", "var2", "var3"]].to_numpy(), expected)
+
+    @pytest.mark.parametrize("adata", [False, True], ids=["dense", "sparse"], indirect=True)
+    def test_block_has_a_column_per_cell_when_a_var_plan_groups(self, adata):
+        """``X`` summed bare, under ``X > 4``, as it, or over ``rna`` has a column per cell."""
+        engine, above = AnnDataEngine(adata, axis="var"), where(col(), 4, ">")
+        cases = (
+            (col(), None, [["protein", 1, 4, 7, 10], ["rna", 2, 8, 14, 20]]),
+            (col(), above, [["protein", 0, 0, 7, 10], ["rna", 0, 5, 14, 20]]),
+            (above, None, [["protein", 0, 0, 1, 1], ["rna", 0, 1, 2, 2]]),
+            (col(), {"feature_type": "rna"}, [["rna", 2, 8, 14, 20]]),
+        )
+        for operand, mask, expected in cases:
+            plan = select(column=agg(operand, "sum"), groupby="feature_type", where=mask)
+            out = engine.select_data(plan)
+            #
+            assert list(out.columns) == ["feature_type", "obs1", "obs2", "obs3", "obs4"]
+            assert out.to_numpy().tolist() == expected
+
+    def test_wide_block_is_named_by_its_store_when_grouped(self, wide):
+        """An array names its block by position, a frame by column; a ragged pool sits beside.
+
+        ``awk:c`` pools to ``8.5, 0, NaN``; ``embedding`` is ``arange(8)`` by row pair.
+        """
+        engine = AnnDataEngine(wide)
+        plan = select(column=[agg("awk:c", "mean"), agg("embedding", "mean")], groupby="group")
+        out = engine.select_data(plan)
+        frame = engine.select_data(select(column=agg("coords", "mean"), groupby="group"))
+        #
+        assert list(out.columns) == ["group", "awk:c", "embedding_0", "embedding_1"]
+        assert out["group"].tolist() == ["A", "B", "C"]
+        expected = [[8.5, 2.0, 3.0], [0.0, 2.0, 3.0], [np.nan, 6.0, 7.0]]
+        np.testing.assert_array_equal(out.iloc[:, 1:].to_numpy(), expected)
+        assert list(frame.columns) == ["group", "u", "v"]
+        np.testing.assert_array_equal(frame[["u", "v"]], [[202, 203], [202, 203], [206, 207]])
+
+    @pytest.mark.parametrize("adata", [True], ids=["sparse"], indirect=True)
+    def test_block_is_refused_when_it_cannot_take_its_columns(self, both_axes, adata):
+        """An aliased block, a key's name, a second block, another axis, or a ragged key.
+
+        The refusal names the read by its output label; a sparse block refuses another
+        store's filter, which would densify it, aliased or not.
+        """
+        block, layer = agg(col(), "sum"), agg(col(layer_name="normalized"), "mean")
+        refused = [
+            (alias(block, "total"), "group", "reduce 'total', a spanning read"),
+            (block, "var1", "Cannot reduce 'X'"),
+            ([block, layer], "group", "Cannot reduce 'X'"),
+            (agg("loadings", "sum"), "group", "loadings"),
+            (agg("embedding", "mean"), "awk:y", "reduce 'embedding'"),
+            (block, "awk:y", "Cannot reduce 'X'"),
+        ]
+        for column, key, match in refused:
+            with pytest.raises(CompileError, match=match):
+                AnnDataEngine(both_axes).compile(select(column=column, groupby=key))
+        mask = where(col(layer_name="normalized"), 105, ">")
+        for operand in (col(), alias(col(), "X")):
+            plan = select(column=agg(operand, "sum"), groupby="group", where=mask)
+            with pytest.raises(CompileError, match="would densify the store"):
+                AnnDataEngine(adata).compile(plan)
+
+
+class TestGroupStepRagged:
+    """A ragged field groups at record grain as a key and pools when reduced once.
+
+    In ``adata_awkward``, ``awk:c`` is ``[[None], [None, 0], [8, None, 9], []]``,
+    ``awk:y`` is ``[["i"], [None, "g"], ["h", None, None], []]``, ``full:a`` is
+    ``[[1], [2, 3], [4, 5, 6], []]``, and ``group`` is ``A, B, A, C``.
+    """
+
+    @pytest.mark.parametrize(
+        ("field", "ops", "expected"),
+        [
+            pytest.param("awk:c", ["mean"], [8.5, 0.0, np.nan], id="pooled-mean-drops-none"),
+            pytest.param("awk:c", ["count"], [2, 1, 0], id="pooled-count-empty-row-identity"),
+            pytest.param("awk:c", ["count", "count"], [2, 1, 1], id="two-stage-count"),
+            pytest.param("full:a", ["mean"], [4.0, 2.5, np.nan], id="pooled-mean-records"),
+            pytest.param("full:a", ["mean", "mean"], [3.0, 2.5, np.nan], id="two-stage-mean"),
+            pytest.param("f:v", ["mean"], [1.5, np.nan, np.nan], id="pooled-mean-drops-nan"),
+        ],
+    )
+    def test_ragged_field_pools_when_reduced_once(self, nan_ragged, field, ops, expected):
+        """Reduced twice, each row reduces first; ``C``'s empty row keeps its group."""
+        reduction = field
+        for op in ops:
+            reduction = agg(reduction, op)
+        out = AnnDataEngine(nan_ragged).select_data(select(column=reduction, groupby="group"))
+        #
+        assert out["group"].tolist() == ["A", "B", "C"]
+        np.testing.assert_array_equal(out.iloc[:, 1], expected)
+
+    def test_row_holds_no_record_when_missing_as_a_whole(self, none_row):
+        """Row 1 counts nothing and row 2's missing record is absent, so ``B`` counts one."""
+        plan = select(column=agg("r:v", "count"), groupby="group")
+        out = AnnDataEngine(none_row).select_data(plan)
+        #
+        assert out.to_numpy().tolist() == [["A", 2], ["B", 1]]
+
+    def test_flat_columns_broadcast_when_a_ragged_key_groups_records(self, adata_awkward):
+        """A ``None`` record drops; a flat key reaches its row's records, missing or not."""
+        adata_awkward.obs["m"] = pd.array(["x", "x", None, "x"], dtype="string")
+        engine, count = AnnDataEngine(adata_awkward), agg("awk:c", "count")
+        n, full = alias(count, "n"), alias(agg("full:a", "sum"), "full")
+        plan = select(column=[n, full, agg("score", "mean")], groupby="awk:y")
+        out = engine.select_data(plan)
+        beside = engine.select_data(select(column=count, groupby=["group", "awk:y"]))
+        missing = engine.select_data(select(column=count, groupby=["m", "awk:y"]))
+        #
+        expected = [["g", 1, 3, 2.0], ["h", 1, 4, 3.0], ["i", 0, 1, 1.0]]
+        assert out.to_numpy().tolist() == expected
+        assert (out["n"].dtype, out["full"].dtype) == (np.int64, np.int64)
+        assert beside.to_numpy().tolist() == [["A", "h", 1], ["A", "i", 0], ["B", "g", 1]]
+        assert missing.to_numpy().tolist() == [["x", "g", 1], ["x", "i", 0]]
+
+    @pytest.mark.parametrize(
+        ("kept", "column", "expected"),
+        [
+            (("awk:c", 5, ">"), ("awk:c", "count"), [["h", 1]]),
+            (("score", 1, ">"), ("awk:c", "count"), [["g", 1], ["h", 1]]),
+            (("score", 2, "eq"), ("regular:a", "sum"), [["g", 6]]),
+        ],
+        ids=["ragged-cuts-records", "flat-cuts-instances", "pairs-only-kept-rows"],
+    )
+    def test_filter_cuts_first_when_records_group(self, adata_awkward, kept, column, expected):
+        """The filter cuts records or rows before grouping, and before structures must pair.
+
+        ``awk:c > 5`` keeps row 2's first and last records, ``score > 1`` rows 1 and 2, and
+        ``score == 2`` row 1 alone, where ``[None, "g"]`` pairs with ``[5, 6]``.
+        """
+        plan = select(column=agg(*column), groupby="awk:y", where=where(*kept))
+        out = AnnDataEngine(adata_awkward).select_data(plan)
+        #
+        assert out.to_numpy().tolist() == expected
+
+    def test_ragged_reads_are_refused_when_structures_differ(self, nan_ragged):
+        """A key and an operand, two pooled operands, or a ``NaN`` field under a ragged key."""
+        pooled = [agg("awk:c", "mean"), alias(agg("regular:a", "mean"), "r")]
+        refused = [
+            select(column=agg("regular:a", "sum"), groupby="awk:y"),
+            select(column=pooled, groupby="group"),
+            select(column=agg("f:v", "sum"), groupby="awk:y"),
+        ]
+        for plan in refused:
+            with pytest.raises(CompileError, match="list structures differ"):
+                AnnDataEngine(nan_ragged).select_data(plan)

@@ -3,7 +3,7 @@
 Covers node construction and validation. Nodes are built directly, so these
 tests exercise the IR alone. Raw grammar input shapes are covered in
 ``test__parser.py``, tree traversal in ``test__utils.py``, compiler dispatch in
-``test__compiler.py``, and evaluation in ``backends/test__anndata.py``.
+``test__compiler.py``, and evaluation in ``backends/test__anndata_evaluators.py``.
 
 Test classes follow the source order of ``_expr.py``.
 """
