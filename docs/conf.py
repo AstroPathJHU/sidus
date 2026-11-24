@@ -20,7 +20,7 @@ sys.path.insert(0, str(pathlib.Path().resolve()))  # For extensions
 info = metadata(pkg_name)
 project = info["name"]
 author = info["author"]
-tz = ZoneInfo("US/Eastern")
+tz = ZoneInfo("America/New_York")
 copyright = f"{datetime.now(tz=tz):%Y}, {author}"
 release = info["version"]
 version = release.split("+")[0]
