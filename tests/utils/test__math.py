@@ -409,4 +409,5 @@ class TestNestByGroup:
     def test_members_follow_codes_when_a_row_names_no_group(self, members, expected):
         """Codes ``0, 0, 2, -1, 0`` over three groups: row 3 drops and group 1 stays empty."""
         out = nest_by_group(members, np.array([0, 0, 2, -1, 0]), 3)
-        assert out.to_list() == expected
+        assert isinstance(out, ak.Array)
+        assert out.to_list() == expected  # pylint: disable=no-member

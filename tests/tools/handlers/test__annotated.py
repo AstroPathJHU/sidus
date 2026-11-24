@@ -550,7 +550,7 @@ class TestShapesGroupedRelation:
         )
         #
         out = handler.query("test_shapes")
-        assert type(out) is pd.DataFrame
+        assert isinstance(out, pd.DataFrame)
         assert (list(out.columns), out.index.tolist(), out.index.name, out.attrs) == (
             ["kind", "size"],
             [0, 1],
@@ -580,7 +580,7 @@ class TestPointsGroupedRelation:
         )
         #
         out = handler.query("test_points")
-        assert type(out) is pd.DataFrame
+        assert isinstance(out, pd.DataFrame)
         assert list(out.itertuples(index=False, name=None)) == [
             ("a", 435, 30),
             ("b", 4515, 70),

@@ -499,7 +499,8 @@ type ChunkGeneric = type
 """The type of a chunk, either a numpy array or a dask array."""
 
 
-def _map_chunks[ChunkGeneric](
+# pylint: disable=redefined-outer-name
+def _map_chunks[ChunkGeneric: type](
     labels: DataArray | da.Array,
     func: Callable[..., ChunkGeneric],
     *args: object,

@@ -558,7 +558,7 @@ class TestGroupStep:
         engine = SpatialFrameEngine(frame)
         out = engine.select_data(select(column=agg("score", "mean"), groupby=grouping))
         #
-        assert type(out) is pd.DataFrame
+        assert isinstance(out, pd.DataFrame)
         assert (list(out.columns), out.index.tolist(), out.attrs) == (
             ["cluster", "score"],
             list(range(len(expected))),
@@ -617,7 +617,7 @@ class TestGroupStep:
         )
         out = SpatialFrameEngine(ddf).select_data(plan)
         #
-        assert type(out) is pd.DataFrame
+        assert isinstance(out, pd.DataFrame)
         pd.testing.assert_frame_equal(out, SpatialFrameEngine(gdf).select_data(plan))
 
     @pytest.mark.parametrize("listed", [False, True], ids=["observed", "listed"])
