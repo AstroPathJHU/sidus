@@ -46,9 +46,8 @@ def compile_keys[Read: CompiledExpr](
 
     ``compile_key`` is given the key and the values the explicit group sequence lists for it.
     """
-    listed = expr.listed_groups or ()
     return {
-        key: compile_key(key, [group[at] for group in listed])
+        key: compile_key(key, [group[at] for group in expr.listed_groups])
         for at, key in enumerate(expr.keys)
     }
 
@@ -81,10 +80,11 @@ def finish_groups(
             relation = relation.sort_values(keys, kind="stable")
         return relation.reset_index(drop=True)
     #
-    sequence = groupby.listed_groups
     out = pd.DataFrame(
         {
-            key: pd.Series([group[at] for group in sequence], dtype=relation[key].dtype)
+            key: pd.Series(
+                [group[at] for group in groupby.listed_groups], dtype=relation[key].dtype
+            )
             for at, key in enumerate(keys)
         }
     )

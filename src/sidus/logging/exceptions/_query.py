@@ -255,24 +255,59 @@ class QueryCoordinationError(SidusValueError):
     )
     """Message raised when a table-side column asserts a grain the table does not declare."""
 
-    GRAIN_REMEDIES: ClassVar[str] = (
+
+class JoinQueryGrainError(QueryCoordinationError):
+    """Raised when a joined plan's binding violates the table's declared grain."""
+
+    REMEDIES: ClassVar[str] = (
         "An annotation never multiplies the frame's rows, and no in-query aggregation "
         "exists. Bind on the table's grain key, restrict with a 'where' that selects one "
         "row per instance, or aggregate the table to the binding before loading."
     )
     """The three V1 remedies closing every grain message."""
 
-    GRAIN_FINER_THAN_BINDING: ClassVar[str] = (
-        "Table %r is grained by %r (region key %r) but bound on %r; with %s, %d binding "
-        "value(s) repeat (e.g. %r). " + GRAIN_REMEDIES
+    UNDECLARED: ClassVar[str] = (
+        "Table %r is keyed by %r (region key %r) but bound on %r; %s, %d binding "
+        "value(s) repeat (e.g. %r). " + REMEDIES
     )
     """Message raised when the binding is not the declared grain and its values repeat."""
 
-    GRAIN_VIOLATED: ClassVar[str] = (
-        "Table %r declares grain %r (region key %r) but carries repeated %r with %s; %d "
-        "value(s) repeat (e.g. %r). " + GRAIN_REMEDIES
+    DECLARED: ClassVar[str] = (
+        "Table %r has instance key %r (region key %r) but carries repeated %r %s; %d "
+        "value(s) repeat (e.g. %r). " + REMEDIES
     )
     """Message raised when the binding is the declared grain and its values still repeat."""
+
+    def __init__(
+        self,
+        right_on: str | tuple,
+        right_name: str,
+        keys: tuple,
+        sample: str | None,
+        region: str | None,
+        repeated: set,
+    ) -> None:
+        case = (
+            JoinQueryGrainError.UNDECLARED
+            if (
+                (isinstance(right_on, str) and right_on == keys[2])
+                or (isinstance(right_on, tuple) and right_on == keys[1:])
+            )
+            else JoinQueryGrainError.DECLARED
+        )
+        first = next(repeated.itertuples(index=False, name=None))
+        example = first[0] if len(first) == 1 else first
+        applied = [
+            f"{kind} {value!r}"
+            for kind, value in (("sample", sample), ("region", region))
+            if value is not None
+        ]
+        restriction = (
+            f"filtered to {' and '.join(applied)}" if applied else "with no filtering applied"
+        )
+        super().__init__(
+            case, right_name, keys[2], keys[1], right_on, restriction, len(repeated), example
+        )
 
 
 class InvalidDtypeError(SidusValueError):

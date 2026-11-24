@@ -6,7 +6,7 @@ choice, except for a grouped plan, whose small grouped relation is computed. The
 geometry column passes through a projection as data, and a filter on it is refused
 because bounding-box filtering is handler-side.
 
-The engine also implements :class:`~.SupportsMerge`. The annotation relation is merged
+The engine is a :class:`~.MergableEngine`. The annotation relation is merged
 column-to-column, in memory for a GeoDataFrame and per partition for a dask frame with
 the relation broadcast as one graph key, so the frame is never shuffled, re-indexed, or
 computed.
@@ -44,7 +44,7 @@ from sidus.tools._query._expr import (
     Where,
 )
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
-from sidus.tools._query.backends._base import QueryEngine, SupportsMerge
+from sidus.tools._query.backends._base import MergableEngine, QueryEngine
 from sidus.tools._query.backends._groupby_utils import (
     compile_keys,
     finish_groups,
@@ -463,12 +463,12 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
 
 class SpatialFrameEngine(
-    QueryEngine[pd.DataFrame | dd.DataFrame, _SpatialFrameExpr], SupportsMerge
+    QueryEngine[pd.DataFrame | dd.DataFrame, _SpatialFrameExpr], MergableEngine
 ):
     """Executes query plans against one spatial frame and merges annotations onto it.
 
     Owns a :class:`~.SpatialFrameCompiler` for lowering and the frame for execution.
-    :meth:`~.SpatialFrameEngine.merge` implements :class:`~.SupportsMerge`. Results are
+    :meth:`~.SpatialFrameEngine.merge` implements the merge operation. Results are
     lazy for a dask frame, where a mask is a dask Series, a projection a dask collection,
     and a merge a dask frame with its partitions preserved.
 
@@ -581,13 +581,13 @@ class SpatialFrameEngine(
 
     def merge(
         self,
-        other: pd.DataFrame,
+        right: pd.DataFrame,
         left_on: str | tuple[str, str],
         right_on: str | tuple[str, str],
         how: JoinType | Literal["inner", "left"],
-        data: pd.DataFrame | dd.DataFrame | None = None,
+        left: pd.DataFrame | dd.DataFrame | None = None,
     ) -> pd.DataFrame | dd.DataFrame:
-        """Merge the annotation relation ``other`` onto the frame, column-to-column.
+        """Merge the annotation relation ``right`` onto the frame, column-to-column.
 
         The frame's index is promoted to a column when ``left_on`` names it and set back
         afterwards. Frame columns the relation also carries are dropped so the annotation
@@ -606,44 +606,40 @@ class SpatialFrameEngine(
         ``left`` it reports the dtypes unmatched rows give the labels.
 
         Args:
-            other: The annotation relation, carrying ``right_on`` as column(s).
+            right: The annotation relation, carrying ``right_on`` as column(s).
             left_on: The frame-side binding key, a column or the index addressed by name.
-            right_on: The annotation-side binding key, column(s) of ``other``.
+            right_on: The annotation-side binding key, column(s) of ``right``.
             how: The join policy, ``inner`` or ``left``.
-            data: The frame to merge onto, ``None`` for the engine's full frame.
+            left: The frame to merge onto, ``None`` for the engine's full frame.
 
         Returns:
-            The annotated frame, of ``data``'s type and lazy when ``data`` is.
+            The annotated frame, of ``left``'s type and lazy when ``left`` is.
         """
-        frame = self.data if data is None else data
+        frame = self.data if left is None else left
         left_keys, right_keys = _as_list(left_on), _as_list(right_on)
-        policy = JoinType(how).value
         #
         promoted = {}
-        for left, right in zip(left_keys, right_keys, strict=True):
+        #
+        for lf, rt in zip(left_keys, right_keys, strict=True):
             frame_dtype = (
-                frame.dtypes[left]
-                if left in frame.columns
-                else make_meta(frame).index.get_level_values(left).dtype
+                frame.dtypes[lf]
+                if lf in frame.columns
+                else make_meta(frame).index.get_level_values(lf).dtype
             )
-            target = self._common_key_dtype(frame_dtype, other[right].dtype)
+            target = self._common_key_dtype(frame_dtype, right[rt].dtype)
             if target is None:
-                raise MergeKeyTypeError(left, frame_dtype, right, other[right].dtype)
+                raise MergeKeyTypeError(lf, frame_dtype, right, right[rt].dtype)
             if isinstance(target, pd.CategoricalDtype):
-                other = other[other[right].isin(target.categories)]
-            promoted[right] = target
-        other = other.astype(promoted)
+                right = right[right[rt].isin(target.categories)]
+            promoted[rt] = target
+        #
+        right = right.astype(promoted)
         #
         if not isinstance(frame, dd.DataFrame):
-            return _merge_chunk(frame, other, left_keys, right_keys, policy)
-        stand_in = meta_nonempty(make_meta(frame))
-        meta = _merge_chunk(stand_in, other.iloc[:0], left_keys, right_keys, policy).iloc[:0]
+            return _merge_chunk(frame, right, left_keys, right_keys, JoinType(how).value)
+        #
+        args = (left_keys, right_keys, JoinType(how).value)
+        meta = _merge_chunk(meta_nonempty(make_meta(frame)), right.iloc[:0], *args).iloc[:0]
         return frame.map_partitions(
-            _merge_chunk,
-            dask.delayed(other),
-            left_keys,
-            right_keys,
-            policy,
-            meta=meta,
-            clear_divisions=True,
+            _merge_chunk, dask.delayed(right), *args, meta=meta, clear_divisions=True
         )

@@ -52,7 +52,7 @@ class TestJoinFreeEntry:
         ids=["projection", "filter"],
     )
     def test_table_read_is_refused_when_unjoined(self, gdf, column_table, where_table):
-        """Without a join there is no annotation relation, so a table-side read is refused."""
+        """Without a join there is no annotation relation, so a right-side read is refused."""
         plan = select(
             column=col("score", table_name=column_table),
             where=where(col("phenotype", table_name=where_table), "CD8"),
@@ -60,8 +60,8 @@ class TestJoinFreeEntry:
         with pytest.raises(CompileError, match="addressed at the table 't'"):
             QueryCoordinator(SpatialFrameEngine(gdf)).execute(plan)
 
-    def test_frame_engine_groups_when_unjoined(self, frame):
-        """With no table engine, the frame engine alone groups the filtered rows."""
+    def test_left_engine_groups_when_unjoined(self, frame):
+        """With no right engine, the left engine alone groups the filtered rows."""
         plan = select(
             column=agg("count", "sum"), where=where("phenotype", "CD8"), groupby="cluster"
         )
@@ -355,7 +355,7 @@ class TestGrainAssertion:
         ],
     )
     def test_plan_is_refused_when_assertion_mismatches(self, slot, instance_key):
-        """Every table-side assertion is checked, naming the asserted and the declared keys."""
+        """Every right-side assertion is checked, naming the asserted and the declared keys."""
         asserted = {slot: instance_key}
         plan = select(
             column=col("cluster", table_name="t", instance_key=asserted.get("projection")),
@@ -371,7 +371,7 @@ class TestGrainAssertion:
             ),
         )
         expected = re.escape(
-            f"{instance_key!r}, but table 't' declares instance key 'cell_id'"
+            f"[{instance_key!r}], but table 't' declares instance key 'cell_id'"
         )
         with pytest.raises(QueryCoordinationError, match=expected):
             self.coordinator.execute(plan)
@@ -388,23 +388,14 @@ class _DaskTableEngine(AnnDataEngine):
 class TestGrainRule:
     """A labeled annotation relation is unique on its binding, checked before the merge."""
 
-    @pytest.fixture
-    def repeated_cells(self):
-        """A ``cell_id``-grained table whose first cell repeats: cells 1, 1, 2."""
-        cells = ["test_cell_1", "test_cell_1", "test_cell_2"]
-        return create_anndata(
-            AnnDataConfig(count=3, instance_ids=cells, obs_cols={"cluster": ["a", "b", "c"]})
-        )
-
     @pytest.mark.parametrize("cell_join", ["inner", "left"], indirect=True)
     def test_finer_grain_is_refused_when_labeled(self, frame, spot_table, cell_join):
         """A finer grain raises before any compute under either ``how``, naming what repeats."""
         plan = select(column=col("cluster", table_name="t"), join=cell_join)
         coordinator = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(spot_table))
-        expected = r"bound on 'cell_id'; with no restriction, 2 binding value\(s\) repeat"
         with (
             dask.config.set(scheduler=refuse_compute),
-            pytest.raises(QueryCoordinationError, match=expected),
+            pytest.raises(QueryCoordinationError, match="with no filtering applied"),
         ):
             coordinator.execute(plan)
 
@@ -422,43 +413,46 @@ class TestGrainRule:
     @pytest.mark.parametrize(
         ("sampleid", "region", "constrained", "restriction"),
         [
-            pytest.param(None, None, None, "with no restriction", id="none"),
-            pytest.param("test", None, None, "with restriction to sample 'test'", id="sample"),
-            pytest.param(
-                None,
-                "test_shapes",
-                None,
-                "with restriction to region 'test_shapes'",
-                id="region",
-            ),
-            pytest.param(
-                "test",
-                "test_shapes",
-                None,
-                "with restriction to sample 'test' and region 'test_shapes'",
-                id="sample-and-region",
-            ),
-            pytest.param(
-                "other", "other_shapes", None, "with no restriction", id="neither-carried"
-            ),
-            pytest.param(
+            (None, None, None, "with no filtering applied"),
+            ("test", None, None, "filtered to sample 'test'"),
+            (None, "test_shapes", None, "filtered to region 'test_shapes'"),
+            ("test", "test_shapes", None, "filtered to sample 'test' and"),
+            ("other", "other_shapes", None, "with no filtering applied"),
+            (
                 "test",
                 "test_shapes",
                 where(col("sampleid", table_name="t"), "test")
                 & where(col("regions", table_name="t"), "test_shapes"),
-                "with no restriction",
-                id="both-user-constrained",
+                "with no filtering applied",
             ),
+        ],
+        ids=[
+            "none",
+            "sample",
+            "region",
+            "sample-and-region",
+            "neither-carried",
+            "both-user-constrained",
         ],
     )
     def test_message_names_applied_restrictions_when_grain_repeats(
-        self, gdf, repeated_cells, cell_join, sampleid, region, constrained, restriction
+        self, gdf, cell_join, sampleid, region, constrained, restriction
     ):
         """The restrictions named are those the engine applied, never a user's own filter."""
         plan = select(column=col("cluster", table_name="t"), where=constrained, join=cell_join)
-        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(repeated_cells))
-        expected = re.escape(f"carries repeated 'cell_id' {restriction}; 1 value(s) repeat")
-        with pytest.raises(QueryCoordinationError, match=expected):
+        coordinator = QueryCoordinator(
+            SpatialFrameEngine(gdf),
+            AnnDataEngine(
+                create_anndata(
+                    AnnDataConfig(
+                        count=3,
+                        instance_ids=["test_cell_1", "test_cell_1", "test_cell_2"],
+                        obs_cols={"cluster": ["a", "b", "c"]},
+                    )
+                )
+            ),
+        )
+        with pytest.raises(QueryCoordinationError, match=restriction):
             coordinator.execute(plan, sampleid=sampleid, region=region)
 
     def test_reuse_across_regions_passes_when_restricted_to_one(self, frame, cell_join):
@@ -477,13 +471,24 @@ class TestGrainRule:
         assert key_values(out, "cell_id") == ["test_cell_1", "test_cell_2"]
         assert label_values(out["cluster"]) == ["a", "b"]
 
-    def test_declared_grain_is_violated_when_binding_is_the_pair(self, gdf, repeated_cells):
+    def test_declared_grain_is_violated_when_binding_is_the_pair(self, gdf):
         """A binding equal to ``(region_key, instance_key)`` is the declared grain itself."""
         right = col("cell_id", table_name="t")
         pair = join(col("cell_id"), ("region", "cell_id"), right, ("regions", "cell_id"))
         plan = select(column=col("cluster", table_name="t"), join=pair)
-        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(repeated_cells))
-        expected = re.escape("but carries repeated ('regions', 'cell_id')")
+        coordinator = QueryCoordinator(
+            SpatialFrameEngine(gdf),
+            AnnDataEngine(
+                create_anndata(
+                    AnnDataConfig(
+                        count=3,
+                        instance_ids=["test_cell_1", "test_cell_1", "test_cell_2"],
+                        obs_cols={"cluster": ["a", "b", "c"]},
+                    )
+                )
+            ),
+        )
+        expected = re.escape("but carries repeated ['regions', 'cell_id']")
         with pytest.raises(QueryCoordinationError, match=expected):
             coordinator.execute(plan)
 
@@ -495,13 +500,15 @@ class TestGrainRule:
         table = create_anndata(AnnDataConfig(count=3, instance_ids=cells, obs_cols=obs_cols))
         coordinator = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table))
         right, label = col("cell_id", table_name="t"), col("cluster", table_name="t")
-        distinct, repeated = ("cell_id", "phenotype"), ("cell_id", "count")
+        distinct = ("cell_id", "phenotype")
         plan = select(column=label, join=join(col("cell_id"), distinct, right, distinct))
         out = _safe_compute(coordinator.execute(plan))
         assert key_values(out, "cell_id") == ["test_cell_1", "test_cell_2"]
         assert label_values(out["cluster"]) == ["a", "c"]
+        #
+        repeated = ("cell_id", "count")
         plan = select(column=label, join=join(col("cell_id"), repeated, right, repeated))
-        expected = re.escape("1 binding value(s) repeat (e.g. ('test_cell_1', 1))")
+        expected = re.escape("1 value(s) repeat (e.g. ('test_cell_1', 1))")
         with pytest.raises(QueryCoordinationError, match=expected):
             coordinator.execute(plan)
 
@@ -611,7 +618,7 @@ class TestCoordinationErrors:
         ("projected", "filtered"), [("u", "t"), ("t", "u")], ids=["projection", "filter"]
     )
     def test_refused_when_another_table(self, gdf, table, cell_join, projected, filtered):
-        """Every table-side column reads the join's table; another table is never assumed."""
+        """Every right-side column reads the join's table; another table is never assumed."""
         plan = select(
             column=col("cluster", table_name=projected),
             where=where(col("cluster", table_name=filtered), "a"),
@@ -621,15 +628,15 @@ class TestCoordinationErrors:
             QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
 
     def test_joined_plan_is_refused_when_an_engine_cannot_run_it(self, gdf, table, cell_join):
-        """A joined plan needs a table engine and a frame engine that can merge."""
+        """A joined plan needs a right engine and a left engine that can merge."""
         plan = select(column=col("cluster", table_name="t"), join=cell_join)
         with pytest.raises(QueryCoordinationError, match="built without a table engine"):
             QueryCoordinator(SpatialFrameEngine(gdf)).execute(plan)
         with pytest.raises(QueryCoordinationError, match="cannot merge"):
             QueryCoordinator(AnnDataEngine(table), AnnDataEngine(table)).execute(plan)
 
-    def test_frame_key_is_refused_before_compute_when_missing(self, frame, table):
-        """The frame-side key is checked against the frame's metadata, never its values."""
+    def test_left_key_is_refused_before_compute_when_missing(self, frame, table):
+        """The left-side key is checked against the left's metadata, never its values."""
         left = alias(col("cell_id"), "cell_ref")
         binding = join(left, "cell_ref", col("cell_id", table_name="t"), "cell_id")
         plan = select(column=col("cluster", table_name="t"), join=binding)

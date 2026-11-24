@@ -179,6 +179,8 @@ class QueryCONST:
     OBS_COLUMN: ClassVar[str] = "obs_column"
     COMPOUND_KEY_SIZE: ClassVar[int] = 2
     """The size of a compound join binding; a join binds on one name or a pair of names."""
+    TABLE_NAME: ClassVar[str] = "table_name"
+    INSTANCE_KEY: ClassVar[str] = "instance_key"
 
 
 @dataclass(frozen=True)

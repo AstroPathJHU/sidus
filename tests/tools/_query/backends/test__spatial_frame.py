@@ -376,7 +376,7 @@ class TestMergeSemantics:
         filtered = engine.select_data(select(where=where("phenotype", "CD8")))
         cells = SpatialFrameTestData.CELL_IDS
         other = pd.DataFrame({"cell_id": cells, "label": [1, 2, 3, 4, 5, 6]})
-        out = engine.merge(other, "cell_id", "cell_id", "inner", data=filtered)
+        out = engine.merge(other, "cell_id", "cell_id", "inner", left=filtered)
         assert computed_values(out["label"]) == [1, 3, 6]
 
 

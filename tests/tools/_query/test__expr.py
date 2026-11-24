@@ -564,7 +564,9 @@ class TestGroupByKeys:
         composite = GroupBy(keys=(g, h), groups=[["a", 1], ("b", 2)])
         assert (single.listed_groups, single.groups) == ((("a",), ("b",)), ("a", "b"))
         assert composite.listed_groups == (("a", 1), ("b", 2))
-        assert GroupBy(keys=g).listed_groups is None
+        listed_groups = GroupBy(keys=g).listed_groups
+        assert isinstance(listed_groups, tuple)
+        assert not listed_groups
 
     @pytest.mark.parametrize(
         ("fields", "groups", "named"),

@@ -154,7 +154,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
                 self.table, compiled.column_key, shape=compiled.shape
             )
         )
-        refuse_key(compiled.output_label, dtype, listed, shaped=(not compiled.shape.is_block))
+        refuse_key(compiled.output_label, dtype, listed, shaped=not compiled.shape.is_block)
         return compiled
 
     def compile_groupby(self, expr: GroupBy) -> _AnnDataExpr:

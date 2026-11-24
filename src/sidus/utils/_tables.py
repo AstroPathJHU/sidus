@@ -11,7 +11,7 @@ from anndata import concat as anndata_concat
 from geopandas import GeoDataFrame
 from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
-from spatialdata.models import TableModel, get_table_keys
+from spatialdata.models import TableModel
 
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import SidusTypeError
@@ -774,7 +774,7 @@ def _get_regions_in_table(
         A GeoDataFrame with regions present in the table.
     """
     if instance_key is None:
-        _, _, instance_key = get_table_keys(table)
+        _, _, instance_key = _get_table_keys(table)
     #
     if instance_key == ganno.index.name:
         common_mask = ganno.index.isin(table.obs.loc[:, instance_key])

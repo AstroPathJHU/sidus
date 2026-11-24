@@ -242,7 +242,7 @@ def to_masked_numeric(
     masked = mask_missing(values, is_missing(values))
     dtype = np.ma.getdata(masked).dtype
     if np.issubdtype(dtype, np.floating):
-        return masked.astype(np.float64)
+        return masked.astype(np.float64)  # pylint: disable=no-member
     if dtype.kind not in "biu":
         zeros = np.zeros(masked.shape, dtype=np.int8)
         return np.ma.masked_array(zeros, mask=np.ma.getmaskarray(masked))

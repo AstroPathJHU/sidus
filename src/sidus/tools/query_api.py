@@ -114,7 +114,7 @@ def query_mask(
 
 
 @_docstring.interpd
-# pylint: disable-next=too-many-arguments, too-many-locals
+# pylint: disable-next=too-many-arguments
 def query(  # noqa: PLR0913
     data: SpatialData | ElementType,
     sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,

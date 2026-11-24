@@ -8,7 +8,7 @@ from sidus.logging.exceptions import QueryPlanTypeError
 from sidus.tools._query import col, select, where
 from sidus.tools._query._expr import Column, Join, Select
 from sidus.tools._query.backends._anndata import AnnDataEngine
-from sidus.tools._query.backends._base import QueryEngine, SupportsMerge
+from sidus.tools._query.backends._base import MergableEngine, QueryEngine
 from sidus.tools._query.backends._spatial_frame import SpatialFrameCompiler, SpatialFrameEngine
 
 
@@ -43,7 +43,7 @@ class TestQueryEngineSeam:
         self,
     ):
         """The spatial frame engine's ``merge`` takes the capability protocol's parameters."""
-        protocol = inspect.signature(SupportsMerge.merge).parameters
+        protocol = inspect.signature(MergableEngine.merge).parameters
         engine = inspect.signature(SpatialFrameEngine.merge).parameters
         assert list(engine) == list(protocol)
         for param_name, param in protocol.items():

@@ -769,20 +769,22 @@ class GroupBy(Expr):
     @classmethod
     def _tuple_groups(cls, groups: Any) -> Any:
         """Hold the sequence and each composite group as tuples, so a JSON round trip is equal."""
-        if not _is_seq(groups):
-            return groups
-        return tuple(tuple(group) if isinstance(group, list) else group for group in groups)
+        return (
+            groups
+            if not _is_seq(groups)
+            else tuple(tuple(group) if isinstance(group, list) else group for group in groups)
+        )
 
     @property
-    def listed_groups(self) -> tuple[tuple[Any, ...], ...] | None:
-        """The explicit group sequence as one tuple per group, ``None`` when none is listed.
+    def listed_groups(self) -> tuple[tuple[Any, ...], ...]:
+        """The explicit group sequence as one tuple per group, empty when none is listed.
 
         A single key's groups are stored as bare values and a composite key's as tuples;
         every reader indexes a group at a key's position, so this is the one place that
         difference is unwrapped. ``groups`` itself stays as given.
         """
         if self.groups is None:
-            return None
+            return ()
         if len(self.keys) > 1:
             return tuple(
                 group if isinstance(group, tuple) else (group,) for group in self.groups
@@ -792,7 +794,7 @@ class GroupBy(Expr):
     @model_validator(mode="after")
     def _validate_groups(self) -> Self:
         """Refuse a missing key value in the explicit sequence; a missing key names no group."""
-        for group in self.listed_groups or ():
+        for group in self.listed_groups:
             for key, value in zip(self.keys, group, strict=False):
                 if value is None:
                     raise QueryPlanShapeError(
