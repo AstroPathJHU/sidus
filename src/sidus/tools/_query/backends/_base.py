@@ -17,7 +17,7 @@ stores data. The engine's compiler refuses a plan carrying a :class:`~.Join`, it
 by the coordinator.
 """
 
-from typing import Any, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol
 
 import awkward as ak
 import numpy as np
@@ -95,13 +95,10 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
         return compiled(self.data if data is None else data)
 
 
-@runtime_checkable
 class MergableEngine(Protocol):
     """The join-execution capability of the engine that owns the spatial frame.
 
-    The coordinator checks that the spatial engine for the join allows for a merge by checking
-    that it is a mergable engine before executing a joined plan. See :class:`~.QueryCoordinator`
-    for additional details on the join execution.
+    See :class:`~.QueryCoordinator` for additional details on the join execution.
     """
 
     def merge(

@@ -20,12 +20,11 @@ from sidus.tools._query._expr import (
     Expr,
     Join,
     Logical,
-    Projection,
     Select,
 )
 from sidus.tools._query._types import JoinType
 from sidus.tools._query._utils import conjuncts, walk_filtered
-from sidus.tools._query.backends._base import MergableEngine, QueryEngine
+from sidus.tools._query.backends._base import QueryEngine
 from sidus.utils._tables import _get_table_keys
 from sidus.utils._utils import _as_list
 
@@ -67,29 +66,14 @@ class QueryCoordinator:
         self.left_engine = left_engine
         self.right_engine = right_engine
 
-    def _validate_join(self, join: Join) -> str:
-        """Check the join is resolved and the engines can run it, and return the table name."""
-        slots = (join.left, join.left_on, join.right, join.right_on)
-        if None in slots:
+    @staticmethod
+    def _validate_join_is_resolved(join: Join) -> None:
+        """Check the join is complete with all slots."""
+        if not join.is_resolved or any(
+            True for _ in walk_filtered(join.left, Column, QueryCONST.TABLE_NAME)
+        ):
+            slots = (join.left, join.left_on, join.right, join.right_on)
             raise QueryCoordinationError(QueryCoordinationError.UNRESOLVED_JOIN, *slots)
-        if any(True for _ in walk_filtered(join.left, Column, QueryCONST.TABLE_NAME)):
-            raise QueryCoordinationError(
-                QueryCoordinationError.SIDE_CONTRACT, "'left' addresses a table"
-            )
-        if not join.is_resolved:
-            raise QueryCoordinationError(
-                QueryCoordinationError.SIDE_CONTRACT, "'right' is not table-pinned"
-            )
-        table_name = next(walk_filtered(join.right, Column, QueryCONST.TABLE_NAME)).table_name
-        if self.right_engine is None:
-            raise QueryCoordinationError(
-                QueryCoordinationError.TABLE_ENGINE_MISSING, table_name
-            )
-        if not isinstance(self.left_engine, MergableEngine):
-            raise QueryCoordinationError(
-                QueryCoordinationError.MERGE_UNSUPPORTED, type(self.left_engine).__name__
-            )
-        return table_name
 
     @staticmethod
     def _is_right_side(expr: Expr) -> bool:
@@ -161,6 +145,31 @@ class QueryCoordinator:
         }
         return relation.astype(casts_map) if casts_map else relation
 
+    def _validate_join(
+        self, plan: Select, columns: tuple[Expr, ...], where: tuple[Expr, ...]
+    ) -> None:
+        """Validate that the join can read successfully."""
+        present = [*self.left_engine.data.columns, self.left_engine.data.index.name]
+        if key := [k for k in _as_list(plan.join.left_on) if k not in present]:
+            raise QueryCoordinationError(
+                QueryCoordinationError.KEY_MISSING, key if len(key) > 1 else key[0], present
+            )
+        _keys = self._split(plan.groupby.keys)[1] if plan.groupby is not None else ()
+        _, region_key, instance_key = _get_table_keys(self.right_engine.data)
+        invalid_keys = [
+            column
+            for expr in (*columns, *where, *_keys, plan.join.right)
+            for column in walk_filtered(expr, Column, QueryCONST.INSTANCE_KEY)
+            if column.instance_key not in (instance_key, (region_key, instance_key))
+        ]
+        if invalid_keys:
+            fields = [c.field for c in invalid_keys]
+            instances = [c.instance_key for c in invalid_keys]
+            keys = [plan.join.right.base_column.table_name, instance_key, region_key]
+            raise QueryCoordinationError(
+                QueryCoordinationError.INSTANCE_KEY_MISMATCH, fields, instances, *keys
+            )
+
     def _execute_left_side(
         self,
         plan: Select,
@@ -175,52 +184,11 @@ class QueryCoordinator:
         sampled = self.left_engine.on_sampleid(
             Select(where=Logical.safe_join(where)), sampleid
         )
-        frame = self.left_engine.select_data(self.left_engine.on_region(sampled, region))
-        present = [*frame.columns, frame.index.name]
-        if key := [k for k in _as_list(plan.join.left_on) if k not in present]:
-            raise QueryCoordinationError(
-                QueryCoordinationError.KEY_MISSING, key if len(key) > 1 else key[0], present
-            )
-        return frame
-
-    def _verify_right_side(
-        self, right_name: str, exprs: tuple[Expr, ...], right_key: Projection | None
-    ) -> None:
-        """Check every table-side column in ``exprs`` reads the join's table.
-
-        Also check the table-side ``instance_key`` assertions against the declared keys.
-        """
-        named = {
-            column.table_name
-            for expr in exprs
-            for column in walk_filtered(expr, Column, QueryCONST.TABLE_NAME)
-        }
-        others = sorted(named - {right_name})
-        if others:
-            reason = (
-                f"table-side columns address {others}, not the join's table {right_name!r}"
-            )
-            raise QueryCoordinationError(QueryCoordinationError.SIDE_CONTRACT, reason)
-        #
-        _, region_key, instance_key = _get_table_keys(self.right_engine.data)
-        invalid_keys = [
-            column
-            for expr in (*exprs, right_key)
-            for column in walk_filtered(expr, Column, QueryCONST.INSTANCE_KEY)
-            if column.instance_key not in (instance_key, (region_key, instance_key))
-        ]
-        if invalid_keys:
-            fields = [c.field for c in invalid_keys]
-            instances = [c.instance_key for c in invalid_keys]
-            keys = [right_name, instance_key, region_key]
-            raise QueryCoordinationError(
-                QueryCoordinationError.INSTANCE_KEY_MISMATCH, fields, instances, *keys
-            )
+        return self.left_engine.select_data(self.left_engine.on_region(sampled, region))
 
     def _execute_right_side(
         self,
         plan: Select,
-        right_name: str,
         columns: tuple[Expr, ...],
         where: tuple[Expr, ...],
         sampleid: str | None,
@@ -233,14 +201,14 @@ class QueryCoordinator:
         instance. A where-only relation is deduplicated, since a semi-join attaches no
         labels; a labeled one is checked for one row per binding.
         """
-        _keys = self._split(plan.groupby.keys)[1] if plan.groupby is not None else ()
-        self._verify_right_side(right_name, (*columns, *where, *_keys), plan.join.right)
         #
         right_on = _as_list(plan.join.right_on)
         #
-        columns = self._ungrouped_right_side(plan, right_name, columns)
+        columns = self._ungrouped_right_side(
+            plan, plan.join.right.base_column.table_name, columns
+        )
         bound = tuple(
-            Column(field=key, table_name=right_name)
+            Column(field=key, table_name=plan.join.right.base_column.table_name)
             for key in [
                 key
                 for key in right_on
@@ -267,7 +235,8 @@ class QueryCoordinator:
         repeated = table.loc[table.duplicated(subset=right_on), right_on].drop_duplicates()
         if not repeated.empty:
             keys = _get_table_keys(self.right_engine.data)
-            raise JoinQueryGrainError(right_on, right_name, keys, sample, region, repeated)
+            base = (right_on, plan.join.right.base_column.table_name)
+            raise JoinQueryGrainError(*base, keys, sample, region, repeated)
         #
         if plan.groupby is not None and JoinType(plan.join.how) is JoinType.LEFT:
             return self._convert_nullable_kinds(table, right_on)
@@ -293,16 +262,18 @@ class QueryCoordinator:
         self, plan: Select, sampleid: str | None = None, region: str | None = None
     ) -> pd.DataFrame | dd.DataFrame:
         """Run a joined plan, returning the annotated frame or its grouped relation."""
-        right_name = self._validate_join(plan.join)
+        self._validate_join_is_resolved(plan.join)
         #
         left_columns, right_columns = self._split(plan.column)
         left_conjuncts, right_conjuncts = self._split(conjuncts(plan.where))
+        #
+        self._validate_join(plan, right_columns, right_conjuncts)
         #
         left_side = self._execute_left_side(
             plan, left_columns, left_conjuncts, sampleid, region
         )
         right_side = self._execute_right_side(
-            plan, right_name, right_columns, right_conjuncts, sampleid, region
+            plan, right_columns, right_conjuncts, sampleid, region
         )
         #
         anno = self.left_engine.merge(
@@ -335,11 +306,4 @@ class QueryCoordinator:
         if plan.groupby is not None:
             sampled = self.left_engine.on_sampleid(plan, sampleid)
             return self.left_engine.select_data(self.left_engine.on_region(sampled, region))
-        #
-        for column in plan.column:
-            self.left_engine.compile(column)
-        filtered = self.left_engine.on_region(
-            self.left_engine.on_sampleid(Select(where=plan.where), sampleid), region
-        )
-        #
-        return self.left_engine.select_data(filtered)
+        return self._execute_left_side(plan, plan.column, plan.where, sampleid, region)

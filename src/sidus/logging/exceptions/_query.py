@@ -210,18 +210,13 @@ class QueryCoordinationError(SidusValueError):
     """
 
     UNRESOLVED_JOIN: ClassVar[str] = (
-        "The plan's join is not resolved: left=%r, left_on=%r, right=%r, right_on=%r. "
-        "Resolve the plan through the elements resolver or give all four slots; the "
-        "coordinator never completes a join."
+        "The plan's join is not resolved: left=%r, left_on=%r, right=%r, right_on=%r. A "
+        "resolved join gives all four slots; 'left' is evaluated on the spatial frame and "
+        "must not address a table, and 'right' is evaluated on the annotation table and "
+        "must read a column pinned to it by 'table_name'. Resolve the plan through the "
+        "elements resolver or give such a join; the coordinator never completes a join."
     )
-    """Message raised when a joined plan arrives with a binding slot missing."""
-
-    SIDE_CONTRACT: ClassVar[str] = (
-        "The join breaks the side contract: %s. 'left' is evaluated on the spatial frame "
-        "and must not address a table; 'right' is evaluated on the annotation table and "
-        "must read a column pinned to it by 'table_name'."
-    )
-    """Message raised when a complete join's sides are addressed at the wrong relations."""
+    """Message raised when a join is partial or its sides address the wrong relations."""
 
     CROSS_RELATION_PREDICATE: ClassVar[str] = (
         "A %r expression reads both the spatial frame (columns %s) and the annotation "
@@ -229,18 +224,6 @@ class QueryCoordinationError(SidusValueError):
         "different relations with a top-level 'and' only."
     )
     """Message raised when one conjunct or projection cannot be assigned to one side."""
-
-    MERGE_UNSUPPORTED: ClassVar[str] = (
-        "The frame engine %s cannot merge an annotation relation onto its frame; a joined "
-        "plan needs an engine offering 'merge'."
-    )
-    """Message raised when a joined plan meets a frame engine without the merge capability."""
-
-    TABLE_ENGINE_MISSING: ClassVar[str] = (
-        "The plan joins the table %r, but the coordinator was built without a table "
-        "engine. Pass the engine owning the annotation table as 'table_engine'."
-    )
-    """Message raised when a joined plan meets a coordinator built for one relation."""
 
     KEY_MISSING: ClassVar[str] = (
         "The binding key %r is not a column or index level of the spatial frame; it "

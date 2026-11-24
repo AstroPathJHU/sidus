@@ -611,29 +611,8 @@ class TestCoordinationErrors:
         plan = select(
             column=col("cluster", table_name="t"), join=join(left, "cell_id", right, "cell_id")
         )
-        with pytest.raises(QueryCoordinationError, match="breaks the side contract"):
+        with pytest.raises(QueryCoordinationError, match="join is not resolved"):
             QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
-
-    @pytest.mark.parametrize(
-        ("projected", "filtered"), [("u", "t"), ("t", "u")], ids=["projection", "filter"]
-    )
-    def test_refused_when_another_table(self, gdf, table, cell_join, projected, filtered):
-        """Every right-side column reads the join's table; another table is never assumed."""
-        plan = select(
-            column=col("cluster", table_name=projected),
-            where=where(col("cluster", table_name=filtered), "a"),
-            join=cell_join,
-        )
-        with pytest.raises(QueryCoordinationError, match="not the join's table 't'"):
-            QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
-
-    def test_joined_plan_is_refused_when_an_engine_cannot_run_it(self, gdf, table, cell_join):
-        """A joined plan needs a right engine and a left engine that can merge."""
-        plan = select(column=col("cluster", table_name="t"), join=cell_join)
-        with pytest.raises(QueryCoordinationError, match="built without a table engine"):
-            QueryCoordinator(SpatialFrameEngine(gdf)).execute(plan)
-        with pytest.raises(QueryCoordinationError, match="cannot merge"):
-            QueryCoordinator(AnnDataEngine(table), AnnDataEngine(table)).execute(plan)
 
     def test_left_key_is_refused_before_compute_when_missing(self, frame, table):
         """The left-side key is checked against the left's metadata, never its values."""
