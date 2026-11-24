@@ -295,7 +295,7 @@ def get_layers_names(config: AstroPathConfig) -> tuple[np.ndarray, np.ndarray]:
             config.unique_regions[i % len(config.unique_regions)]
             for i in range(config.region_count)
         ],
-        dtype=np.bytes_,
+        dtype=np.str_,
     )
     return layers, names
 

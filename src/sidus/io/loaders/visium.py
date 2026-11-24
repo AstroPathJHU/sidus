@@ -89,7 +89,7 @@ class VisiumSample(PathUtils):
         table = sdata[SpatialDataCONST.TABLE_ID]
         region, _, instance_key = get_table_keys(table)
         #
-        sdata[region].set_index(sdata[region].index.astype(str), inplace=True)
+        sdata[region].index = sdata[region].index.astype(str)
         table.obs[instance_key] = table.obs[instance_key].astype(str)
 
     def _get_image_labels(self, sdata: SpatialData) -> tuple[str, str, str]:
