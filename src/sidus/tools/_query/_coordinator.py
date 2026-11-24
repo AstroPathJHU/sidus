@@ -115,8 +115,8 @@ class QueryCoordinator:
         keys = [key for key in plan.groupby.keys if QueryCoordinator._is_right_side(key)]
         operands = [
             c.bare.column.alias(c.output_label)
-            for c in plan.column
-            if isinstance(c.bare, Agg) and QueryCoordinator._is_right_side(c)
+            for c in right_side_columns
+            if isinstance(c.bare, Agg)
         ]
         if not (keys or operands):
             return ()
@@ -145,6 +145,23 @@ class QueryCoordinator:
         }
         return relation.astype(casts_map) if casts_map else relation
 
+    @staticmethod
+    def _regroup(plan: Select, right_side_columns: tuple[Expr, ...]) -> Select:
+        """Rebuild a joined grouped plan to group the annotated frame, without join or filter.
+
+        A table-side key or reduction is rewritten over the merged column named by its
+        label; a frame-side one is kept, a key under its alias.
+        """
+        columns = [
+            (agg(c.output_label, c.bare.operator) if c in right_side_columns else c)
+            for c in [c for c in plan.column if isinstance(c.bare, Agg)]
+        ]
+        keys = tuple(
+            key if key.base_column.table_name is None else Column(field=key.output_label)
+            for key in plan.groupby.keys
+        )
+        return Select(column=columns, groupby=plan.groupby.model_copy(update={"keys": keys}))
+
     def _validate_join(
         self, plan: Select, columns: tuple[Expr, ...], where: tuple[Expr, ...]
     ) -> None:
@@ -169,19 +186,6 @@ class QueryCoordinator:
             raise QueryCoordinationError(
                 QueryCoordinationError.INSTANCE_KEY_MISMATCH, fields, instances, *keys
             )
-
-    def _execute_left_side(
-        self,
-        columns: tuple[Expr, ...],
-        where: tuple[Expr, ...],
-        sampleid: str | None,
-        region: str | None,
-    ) -> pd.DataFrame | dd.DataFrame:
-        """Return the filtered frame, of the engine's type, lazy when dask."""
-        for column in columns:
-            self.left_engine.compile(column)
-        sampled = self.left_engine.on_sampleid(Select(where=where), sampleid)
-        return self.left_engine.select_data(self.left_engine.on_region(sampled, region))
 
     def _execute_right_side(
         self,
@@ -239,21 +243,18 @@ class QueryCoordinator:
             return self._convert_nullable_kinds(table, right_on)
         return table
 
-    def _regroup(self, plan: Select) -> Select:
-        """Rebuild a joined grouped plan to group the annotated frame, without join or filter.
-
-        A table-side key or reduction is rewritten over the merged column named by its
-        label; a frame-side one is kept, a key under its alias.
-        """
-        columns = [
-            (agg(c.output_label, c.bare.operator) if self._is_right_side(c) else c)
-            for c in [c for c in plan.column if isinstance(c.bare, Agg)]
-        ]
-        keys = tuple(
-            key if key.base_column.table_name is None else Column(field=key.output_label)
-            for key in plan.groupby.keys
-        )
-        return Select(column=columns, groupby=plan.groupby.model_copy(update={"keys": keys}))
+    def _execute_left_side(
+        self,
+        columns: tuple[Expr, ...],
+        where: tuple[Expr, ...],
+        sampleid: str | None,
+        region: str | None,
+    ) -> pd.DataFrame | dd.DataFrame:
+        """Return the filtered frame, of the engine's type, lazy when dask."""
+        for column in columns:
+            self.left_engine.compile(column)
+        sampled = self.left_engine.on_sampleid(Select(where=where), sampleid)
+        return self.left_engine.select_data(self.left_engine.on_region(sampled, region))
 
     def _execute_join(
         self, plan: Select, sampleid: str | None = None, region: str | None = None
@@ -266,11 +267,11 @@ class QueryCoordinator:
         #
         self._validate_join(plan, right_columns, right_conjuncts)
         #
-        lf_side = self._execute_left_side(
-            (*lf_columns, plan.join.left), Logical.safe_join(lf_conjuncts), sampleid, region
-        )
         right_side = self._execute_right_side(
             plan, right_columns, right_conjuncts, sampleid, region
+        )
+        lf_side = self._execute_left_side(
+            (*lf_columns, plan.join.left), Logical.safe_join(lf_conjuncts), sampleid, region
         )
         #
         anno = self.left_engine.merge(
@@ -278,7 +279,7 @@ class QueryCoordinator:
         )
         if plan.groupby is None:
             return anno
-        return type(self.left_engine)(anno).select_data(self._regroup(plan))
+        return type(self.left_engine)(anno).select_data(self._regroup(plan, right_columns))
 
     def execute(
         self, plan: Select, sampleid: str | None = None, region: str | None = None
