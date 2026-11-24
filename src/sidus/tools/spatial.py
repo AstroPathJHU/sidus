@@ -437,8 +437,8 @@ class RasterizeGeometries:
         copy: Whether to copy the input GeoDataFrame or modify in place.
 
     Raises:
-        :class:`~.LabelDtypeRangeError`: If a label value does not fit ``dtype``.
-        :class:`~.RasterShapeUndefinedError`: If ``shape`` is not given and ``gdf`` holds
+        LabelDtypeRangeError: If a label value does not fit ``dtype``.
+        RasterShapeUndefinedError: If ``shape`` is not given and ``gdf`` holds
             no geometry to infer it from.
 
     Example:
@@ -583,8 +583,8 @@ class RasterizeGeometries:
             A dask-backed labels spatial image with dimensions ``(y, x)``.
 
         Raises:
-            :class:`~.LabelDtypeRangeError`: If a label value does not fit ``dtype``.
-            :class:`~.RasterShapeUndefinedError`: If ``shape`` is not given and ``gdf`` holds
+            LabelDtypeRangeError: If a label value does not fit ``dtype``.
+            RasterShapeUndefinedError: If ``shape`` is not given and ``gdf`` holds
                 no geometry to infer it from.
         """
         shape = shape or self._infer_shape()
@@ -618,8 +618,8 @@ def label_matrix_from_geometries(
         dtype: The data type of the output label matrix.
 
     Raises:
-        :class:`~.LabelDtypeRangeError`: If a label value does not fit ``dtype``.
-        :class:`~.RasterShapeUndefinedError`: If ``shape`` is not given and ``gdf`` holds
+        LabelDtypeRangeError: If a label value does not fit ``dtype``.
+        RasterShapeUndefinedError: If ``shape`` is not given and ``gdf`` holds
             no geometry to infer it from.
 
     Returns:
@@ -741,12 +741,12 @@ class VectorizeLabels:
 
     def _chunk_footprints(
         self, chunk: np.ndarray, y0: int, x0: int, background: int
-    ) -> dict[int, tuple[int, shapely.Geometry]]:
+    ) -> dict[int, tuple[int, shapely.MultiPolygon | shapely.Polygon]]:
         """Map every label in one raster chunk to its pixel count and exact footprint piece.
 
         Footprints are in whole-raster pixel-edge space, built from the edges between pixels of
-        different labels (:meth:`_label_edges`) polygonized into the faces inside each label
-        (:meth:`_label_faces`). Kept faces share no edge, so a label with several is a valid
+        different labels (:meth:`~._label_edges`) polygonized into the faces inside each label
+        (:meth:`~._label_faces`). Kept faces share no edge, so a label with several is a valid
         multipolygon whose parts touch only at corners.
         """
         chunk = np.asarray(chunk)
@@ -771,7 +771,9 @@ class VectorizeLabels:
             for lab, count, piece in zip(values, counts, pieces, strict=True)
         }
 
-    def _footprints(self) -> tuple[dict[int, int], dict[int, list[shapely.Geometry]]]:
+    def _footprints(
+        self,
+    ) -> tuple[dict[int, int], dict[int, list[shapely.MultiPolygon | shapely.Polygon]]]:
         """Gather every label's pixel count and footprint pieces across the chunks."""
         counts = defaultdict(int)
         pieces = defaultdict(list)
@@ -786,8 +788,10 @@ class VectorizeLabels:
         return counts, pieces
 
     def _dissolve(
-        self, counts: dict[int, int], pieces: dict[int, list[shapely.Geometry]]
-    ) -> tuple[list[int], list[shapely.Geometry]]:
+        self,
+        counts: dict[int, int],
+        pieces: dict[int, list[shapely.MultiPolygon | shapely.Polygon]],
+    ) -> tuple[list[int], list[shapely.MultiPolygon | shapely.Polygon]]:
         """Return the labels reaching ``min_pixels``, sorted, each with its pieces dissolved."""
         # only labels crossing chunk edges have several pieces to dissolve
         kept = sorted(lab for lab, count in counts.items() if count >= self._min_pixels)
@@ -797,7 +801,9 @@ class VectorizeLabels:
         ]
         return kept, geometries
 
-    def _to_raster_coordinates(self, geometries: list[shapely.Geometry]) -> np.ndarray:
+    def _to_raster_coordinates(
+        self, geometries: list[shapely.MultiPolygon | shapely.Polygon]
+    ) -> np.ndarray:
         """Map pixel-edge geometries to the raster's coordinates."""
         # origin and spacing are in (y, x) order
         props = ImageProperties.from_spatial_image(self._labels)
@@ -838,7 +844,7 @@ def mask_to_geom(
         %{VectorizeLabels:args}s
 
     Raises:
-        :class:`~.ChunkBatchSizeError`: If ``batch_size`` is less than one.
+        ChunkBatchSizeError: If ``batch_size`` is less than one.
 
     Returns:
         A frame with a ``label`` column and a ``geometry`` column, sorted by label. Each

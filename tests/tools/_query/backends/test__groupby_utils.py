@@ -54,6 +54,22 @@ class TestFinishGroups:
         )
         assert (list(keys_only.columns), keys_only["g"].tolist()) == (["g"], ["z"])
 
+    @pytest.mark.parametrize(
+        ("pairing", "expected"),
+        [
+            ("grid", [("t", "c", 2), ("t", "f", 1), ("i", "c", 1), ("i", "f", 0)]),
+            ("zip", [("t", "c", 2), ("i", "f", 0)]),
+        ],
+        ids=["grid", "zip"],
+    )
+    def test_listed_values_combine_by_pairing_when_keys_compose(self, pairing, expected):
+        """``grid`` lists every combination and ``zip`` pairs by position; ``i, f`` is absent."""
+        relation = pd.DataFrame({"r": ["t", "t", "i"], "p": ["c", "f", "c"], "n": [2, 1, 1]})
+        listed = groupby("r", "p", groups=[["t", "i"], ["c", "f"]], pairing=pairing)
+        out = finish_groups(relation, listed, {"n": AggregateOperator.COUNT})
+        #
+        assert list(out.itertuples(index=False, name=None)) == expected
+
     def test_a_listed_sequence_finishes_when_over_100_reduced_columns(self):
         """150 ``sum`` columns finish under ``[z, a]``; a pandas warning would error.
 

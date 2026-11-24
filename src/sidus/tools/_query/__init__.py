@@ -5,10 +5,8 @@ nodes (:class:`~.Column`, :class:`~.Where`, :class:`~.Logical`, :class:`~.Agg`,
 :class:`~.Alias`, :class:`~.Join`, :class:`~.GroupBy`, :class:`~.Select`), plus the
 :data:`~.Predicate`, :data:`~.Projection`, and :data:`~.Expression` unions that type
 them; and :class:`~.Query`, the immutable, provenance-carrying wrapper around a
-:class:`~.Select` root. The lowercase factories :func:`~sidus.tools.col`,
-:func:`~sidus.tools.where`, :func:`~sidus.tools.select`, and the others in
-:mod:`~sidus.tools._query._dsl` build the IR programmatically; :mod:`sidus.tools`
-re-exports them.
+:class:`~.Select` root. The lowercase factories :func:`~.col`, :func:`~.where`,
+:func:`~.select`, and the others in :mod:`~._query._dsl` build the IR programmatically.
 
 A :class:`~.Join` relates the spatial relation to an annotating table through five
 fields: ``left`` and ``right`` evaluate each side, ``left_on`` and ``right_on`` are the

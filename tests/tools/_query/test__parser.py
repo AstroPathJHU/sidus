@@ -356,23 +356,26 @@ class TestMerge:
         assert merged.where == Logical(operator="and", operands=(left_where, right_where))
 
     @pytest.mark.parametrize("ordered_side", ["left", "right"])
-    def test_the_keys_append_and_one_sides_order_inputs_are_kept_when_groupings_merge(
-        self, ordered_side
-    ):
-        """Keys append left first; the sequence and order set on either side are kept."""
-        plain, ordered = groupby("g"), groupby("h", groups=["x"], order="first_seen")
+    def test_keys_append_and_one_sides_order_is_kept_when_groupings_merge(self, ordered_side):
+        """Keys append left first; the order set on either side is kept, and a list survives."""
+        plain, ordered = groupby("g"), groupby("h", order="first_seen")
         sides = (plain, ordered) if ordered_side == "left" else (ordered, plain)
         merged = _ParseQueryInput.merge(*(Select(groupby=side) for side in sides)).groupby
         assert merged.keys == tuple(side.keys[0] for side in sides)
-        assert (merged.groups, merged.order) == (("x",), "first_seen")
-        assert _ParseQueryInput.merge(Select(groupby=plain), Select()).groupby == plain
+        assert (merged.groups, merged.order) == (None, "first_seen")
+        listed = groupby("g", groups=["x"])
+        assert _ParseQueryInput.merge(Select(groupby=listed), Select()).groupby == listed
 
-    def test_the_merge_refuses_order_inputs_on_both_sides(self):
-        """Two sequences, or a sequence and a non-default order, have no additive reading."""
-        left = Select(groupby=groupby("g", groups=["x"]))
-        right = Select(groupby=groupby("h", order="first_seen"))
-        with pytest.raises(SidusValueError, match="both set a group sequence or order"):
-            _ParseQueryInput.merge(left, right)
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [({"groups": ["x"]}, {}), ({"order": "first_seen"}, {"order": "first_seen"})],
+        ids=["listed-groups", "two-orders"],
+    )
+    def test_merge_is_refused_when_groups_are_listed_or_both_set_order(self, left, right):
+        """Listed groups cover no appended key, and two orders have no additive reading."""
+        plans = (Select(groupby=groupby("g", **left)), Select(groupby=groupby("h", **right)))
+        with pytest.raises(SidusValueError, match="cannot merge two groupings"):
+            _ParseQueryInput.merge(*plans)
 
     def test_a_one_sided_clause_is_kept_when_the_other_plan_lacks_it(self):
         """A filter or join on one side only is carried as is; an empty plan changes nothing."""

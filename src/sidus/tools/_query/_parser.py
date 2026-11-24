@@ -42,10 +42,9 @@ from sidus.utils._utils import _is_seq
 class _ParseQueryInput:
     """A namespace of classmethods that parse raw grammar into a :class:`~.Select` plan.
 
-    Never instantiated or subclassed :mod:`~._query._query` or :mod:`~sidus.tools._query._dsl` call
-    its classmethods directly, :meth:`~._ParseQueryInput.parse_inputs` above
-    all, to turn the loose shapes users write (strings, mappings, sequences)
-    into the clauses a :class:`~.Select` accepts.
+    Never instantiated or subclassed downstream callers call its classmethods directly,
+    :meth:`~._ParseQueryInput.parse_inputs` above all, to turn the loose shapes users
+    write (strings, mappings, sequences) into the clauses a :class:`~.Select` accepts.
     """
 
     NESTED_SEQUENCE_ERROR: ClassVar[str] = (
@@ -84,22 +83,21 @@ class _ParseQueryInput:
     """Message raised when both plans in a merge carry a relational join."""
 
     GROUPING_CONFLICT: ClassVar[str] = (
-        "A plan cannot merge two groupings that both set a group sequence or order; got %s "
-        "and %s. Give the sequence and order once."
+        "A plan cannot merge two groupings when either lists its groups or both set an "
+        "order; got %s and %s. List the groups once, over every key, and set the order once."
     )
-    """Message raised when both plans in a merge carry non-default grouping order inputs."""
+    """Message raised when two groupings in a merge cannot share their groups or order."""
 
     @classmethod
     def _merge_groupby(cls, left: GroupBy | None, right: GroupBy | None) -> GroupBy | None:
-        """Append the keys, keeping the order inputs of whichever side sets non-default ones."""
+        """Append the keys, keeping the order one side sets; listed groups cover no new key."""
         if left is None or right is None:
             return left or right
-        default = (None, GroupOrder.SORTED)
-        inputs = [(g.groups, g.order) for g in (left, right) if (g.groups, g.order) != default]
-        if len(inputs) > 1:
+        orders = [g.order for g in (left, right) if g.order != GroupOrder.SORTED]
+        if len(orders) > 1 or left.groups is not None or right.groups is not None:
             raise SidusValueError(cls.GROUPING_CONFLICT, left, right)
-        groups, order = inputs[0] if inputs else default
-        return GroupBy(keys=left.keys + right.keys, groups=groups, order=order)
+        order = orders[0] if orders else GroupOrder.SORTED
+        return GroupBy(keys=left.keys + right.keys, order=order)
 
     @classmethod
     def _clause_from_expr(
@@ -361,8 +359,8 @@ class _ParseQueryInput:
         """Combine two plans, the left plan's clauses first.
 
         Projections and grouping keys append in order, the filters are AND-joined, and a
-        join carried by one plan is kept, as are the group sequence and order set by one
-        plan. The merge is additive, so merging an empty plan returns an equal plan.
+        join carried by one plan is kept, as is the group order set by one plan. The merge is
+        additive, so merging an empty plan returns an equal plan.
 
         Args:
             left: The plan whose clauses come first.
@@ -372,8 +370,8 @@ class _ParseQueryInput:
             A new plan holding both plans' clauses.
 
         Raises:
-            SidusValueError: If both plans carry a join, or both set a group sequence or
-                a non-default order.
+            SidusValueError: If both plans carry a join, or both group and either lists its
+                groups or both set a non-default order.
         """
         if left.join is not None and right.join is not None:
             raise SidusValueError(cls.JOIN_CONFLICT, left.join, right.join)

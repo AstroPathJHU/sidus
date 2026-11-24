@@ -9,6 +9,7 @@ reduction routes.
 """
 
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from itertools import product, zip_longest
 from typing import Any
 
 import numpy as np
@@ -17,7 +18,7 @@ import pandas as pd
 from sidus.logging.exceptions import CompileError
 from sidus.tools._query._compiler import CompiledExpr
 from sidus.tools._query._expr import Alias, Column, GroupBy
-from sidus.tools._query._types import AggregateOperator, GroupOrder
+from sidus.tools._query._types import AggregateOperator, GroupOrder, GroupPairing
 
 
 def refuse_key(
@@ -39,16 +40,16 @@ def refuse_key(
             raise CompileError(CompileError.FOREIGN_GROUP, value, name, list(dtype.categories))
 
 
-def compile_keys[Read: CompiledExpr](
-    expr: GroupBy, compile_key: Callable[[Column | Alias, list[Any]], Read]
-) -> dict[Column | Alias, Read]:
+def compile_keys(
+    expr: GroupBy, compile_key: Callable[[Column | Alias, list[Any]], CompiledExpr]
+) -> dict[Column | Alias, CompiledExpr]:
     """Return each key of ``expr`` compiled by ``compile_key``, by key node, in key order.
 
     ``compile_key`` is given the key and the values the explicit group sequence lists for it.
     """
     return {
-        key: compile_key(key, [group[at] for group in expr.listed_groups])
-        for at, key in enumerate(expr.keys)
+        key: compile_key(key, list(listed))
+        for key, listed in zip_longest(expr.keys, expr.groups or (), fillvalue=())
     }
 
 
@@ -58,9 +59,10 @@ def finish_groups(
     """Impose the plan's group order and the reduced dtypes on a first-seen relation.
 
     Each reduced column takes :meth:`~.AggregateOperator.reduced_dtype`. ``sorted`` orders
-    by category order for a categorical key and by value otherwise. An explicit sequence
-    fixes membership and order: an observed group it does not list is dropped, and a
-    listed group the relation lacks takes each reduced column's identity.
+    by category order for a categorical key and by value otherwise. The values the plan lists
+    fix membership and order. Their groups are every combination under ``grid``, the first
+    key varying slowest, or the values paired by position under ``zip``; an observed group
+    outside them is dropped, and one the relation lacks takes each reduced column's identity.
 
     Args:
         relation: The grouped relation, its keys leading, one row per observed group in
@@ -80,11 +82,14 @@ def finish_groups(
             relation = relation.sort_values(keys, kind="stable")
         return relation.reset_index(drop=True)
     #
+    listed = list(
+        product(*groupby.groups)
+        if groupby.pairing is GroupPairing.GRID
+        else zip(*groupby.groups, strict=True)
+    )
     out = pd.DataFrame(
         {
-            key: pd.Series(
-                [group[at] for group in groupby.listed_groups], dtype=relation[key].dtype
-            )
+            key: pd.Series([group[at] for group in listed], dtype=relation[key].dtype)
             for at, key in enumerate(keys)
         }
     )

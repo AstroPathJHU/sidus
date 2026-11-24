@@ -49,6 +49,7 @@ from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools._query._types import (
     AggregateOperator,
     GroupOrder,
+    GroupPairing,
     JoinType,
     LogicalOperator,
     Operator,
@@ -716,20 +717,23 @@ class Join(Expr):
 
 
 class GroupBy(Expr):
-    """A plan's grouping: the keys, an optional explicit group sequence, and an order.
+    """A plan's grouping: the keys, the values listed for each key, and how they order.
 
     The keys are columns, in order, each under its alias when it has one; the alias names
     the key's column in the grouped relation. A no-op comparison keeps its column; a key
-    carrying a condition is refused, since grouping never filters. ``groups`` fixes which
-    groups a plan returns and in what order; without it ``order`` orders the observed
-    groups.
+    carrying a condition is refused, since grouping never filters. ``groups`` lists the
+    values of each key, which ``pairing`` combines into the groups a plan returns, in that
+    order; without it ``order`` orders the observed groups.
 
     Args:
         keys: The grouping keys, in order, each a column or an aliased column.
-        groups: The explicit group sequence, one value per group for a single key or a
-            tuple of one value per key for several, or ``None`` for the observed groups.
-        order: How the groups are ordered without an explicit sequence, ``sorted`` or
+        groups: The values listed for each key, one tuple per key in key order, or ``None``
+            for the observed groups. A lone value or a flat sequence is a single key's
+            values, or one value per key for several keys.
+        order: How the groups are ordered when no values are listed, ``sorted`` or
             ``first_seen``.
+        pairing: How the listed values combine into groups, ``grid`` for every combination
+            or ``zip`` for the values paired by position.
         kind: The node discriminator, ``"groupby"``.
     """
 
@@ -738,8 +742,9 @@ class GroupBy(Expr):
     )
 
     keys: tuple[Column | Alias, ...] = Field(min_length=1)
-    groups: tuple[Any, ...] | None = None
+    groups: tuple[tuple[Any, ...], ...] | None = None
     order: GroupOrder = GroupOrder.SORTED
+    pairing: GroupPairing = GroupPairing.GRID
     kind: Literal[_ClauseT.GROUPBY] = _ClauseT.GROUPBY
 
     @staticmethod
@@ -767,39 +772,42 @@ class GroupBy(Expr):
 
     @field_validator("groups", mode="before")
     @classmethod
-    def _tuple_groups(cls, groups: Any) -> Any:
-        """Hold the sequence and each composite group as tuples, so a JSON round trip is equal."""
-        return (
-            groups
-            if not _is_seq(groups)
-            else tuple(tuple(group) if isinstance(group, list) else group for group in groups)
-        )
+    def _tuple_groups(cls, groups: Any, info: ValidationInfo) -> Any:
+        """Hold the listed values as one tuple per key, so a JSON round trip is equal.
 
-    @property
-    def listed_groups(self) -> tuple[tuple[Any, ...], ...]:
-        """The explicit group sequence as one tuple per group, empty when none is listed.
-
-        A single key's groups are stored as bare values and a composite key's as tuples;
-        every reader indexes a group at a key's position, so this is the one place that
-        difference is unwrapped. ``groups`` itself stays as given.
+        A lone value is a sequence of one. A single key's flat sequence is that key's values;
+        otherwise each element is one key's values, a bare element being a single value.
         """
-        if self.groups is None:
-            return ()
-        if len(self.keys) > 1:
-            return tuple(
-                group if isinstance(group, tuple) else (group,) for group in self.groups
-            )
-        return tuple((group,) for group in self.groups)
+        if isinstance(groups, str | bytes | Number):
+            groups = (groups,)
+        if not _is_seq(groups):
+            return groups
+        if len(info.data.get("keys", ())) == 1 and not any(_is_seq(g) for g in groups):
+            return (tuple(groups),)
+        return tuple(tuple(group) if _is_seq(group) else (group,) for group in groups)
 
     @model_validator(mode="after")
     def _validate_groups(self) -> Self:
-        """Refuse a missing key value in the explicit sequence; a missing key names no group."""
-        groups = self.listed_groups
-        invalid_keys = [
-            k for g in groups for k, v in zip(self.keys, g, strict=False) if v is None
+        """Refuse listed values that are not one sequence per key or that hold a missing value.
+
+        Sequences paired by ``zip`` are equal in length, and a missing key names no group.
+        """
+        groups = self.groups or ()
+        lengths = [len(values) for values in groups]
+        if self.groups is not None and (
+            len(groups) != len(self.keys)
+            or (self.pairing is GroupPairing.ZIP and len(set(lengths)) > 1)
+        ):
+            labels = [key.output_label for key in self.keys]
+            base = (len(groups), lengths, labels, self.pairing.value)
+            raise QueryPlanShapeError(QueryPlanShapeError.GROUP_SHAPE, *base)
+        missing = [
+            key.output_label
+            for key, values in zip(self.keys, groups, strict=False)
+            if any(value is None for value in values)
         ]
-        if labels := [k.output_label for k in invalid_keys]:
-            raise QueryPlanShapeError(QueryPlanShapeError.MISSING_GROUP, labels)
+        if missing:
+            raise QueryPlanShapeError(QueryPlanShapeError.MISSING_GROUP, missing)
         return self
 
 

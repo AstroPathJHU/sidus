@@ -495,12 +495,16 @@ def cache_display_limits(image: DataArray) -> DataArray:
     )
 
 
-def _map_chunks[T](
+type ChunkGeneric = np.ndarray | da.Array
+"""The type of a chunk, either a numpy array or a dask array."""
+
+
+def _map_chunks[ChunkGeneric](
     labels: DataArray | da.Array,
-    func: Callable[..., T],
+    func: Callable[..., ChunkGeneric],
     *args: object,
     batch_size: int = 8,
-) -> Generator[T]:
+) -> Generator[ChunkGeneric]:
     """Yield ``func(chunk, y0, x0, *args)`` for each chunk, run as one dask task per chunk.
 
     ``(y0, x0)`` is the chunk's pixel offset in the whole raster. Tasks are computed

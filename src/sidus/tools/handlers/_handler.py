@@ -351,7 +351,6 @@ class ElementHandler:
 
         Each element is queried by its kind:
         %{query_element_kinds}s
-        For the boolean mask of a table's filter, see :meth:`~.ElementHandler.query_mask`.
 
         Args:
             element_id: The element to select. When omitted, every resolved element is

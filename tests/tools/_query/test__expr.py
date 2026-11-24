@@ -546,7 +546,7 @@ class TestJoinConstruction:
 
 
 class TestGroupByKeys:
-    """The grouping holds columns, under their aliases, as keys and never filters."""
+    """The grouping holds columns as keys, never filters, and lists values per key."""
 
     def test_keys_reduce_to_columns_when_unconstrained_and_are_refused_otherwise(self):
         """A bare key or a no-op comparison is its column, an alias keeps it; filter is refused."""
@@ -557,20 +557,55 @@ class TestGroupByKeys:
         with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
             GroupBy(keys=(Where(column=key, value=1).alias("k"),))
 
-    def test_each_listed_group_is_a_tuple_when_keys_are_single_or_composite(self):
-        """A single key's bare values wrap, a composite key's tuples pass, ``groups`` stays."""
-        g, h = Column(field="g"), Column(field="h")
-        single = GroupBy(keys=g, groups=["a", "b"])
-        composite = GroupBy(keys=(g, h), groups=[["a", 1], ("b", 2)])
-        assert (single.listed_groups, single.groups) == ((("a",), ("b",)), ("a", "b"))
-        assert composite.listed_groups == (("a", 1), ("b", 2))
-        listed_groups = GroupBy(keys=g).listed_groups
-        assert isinstance(listed_groups, tuple)
-        assert not listed_groups
+    @pytest.mark.parametrize(
+        ("fields", "groups", "expected"),
+        [
+            (("g",), None, None),
+            (("g",), "a", (("a",),)),
+            (("g",), b"a", ((b"a",),)),
+            (("g",), 1, ((1,),)),
+            (("g",), ["a", "b"], (("a", "b"),)),
+            (("g",), [("a", "b")], (("a", "b"),)),
+            (("g",), [], ((),)),
+            (("g", "h"), ("a", "b"), (("a",), ("b",))),
+            (("g", "h"), [["a", "b"], ("c",)], (("a", "b"), ("c",))),
+            (("g", "h"), ["a", ["c", "d"]], (("a",), ("c", "d"))),
+        ],
+        ids=[
+            *["none", "lone-str", "lone-bytes", "lone-int", "flat", "nested", "empty"],
+            *["flat-per-key", "nested-per-key", "mixed-per-key"],
+        ],
+    )
+    def test_groups_hold_one_tuple_per_key_when_listed(self, fields, groups, expected):
+        """A lone value or flat values fill one key, or give one value to each of several."""
+        keys = tuple(Column(field=field) for field in fields)
+        assert GroupBy(keys=keys, groups=groups).groups == expected
+
+    @pytest.mark.parametrize(
+        ("fields", "groups", "pairing"),
+        [
+            (("g", "h"), [("a", 1, 2)], "grid"),
+            (("g", "h"), "a", "grid"),
+            (("g",), [["a"], ["b"]], "grid"),
+            (("g", "h"), [["a", "b"], ["c"]], "zip"),
+        ],
+        ids=["one-for-two-keys", "lone-for-two-keys", "two-for-one-key", "zip-unequal"],
+    )
+    def test_groups_are_refused_when_not_one_sequence_per_key(self, fields, groups, pairing):
+        """Each key takes one sequence of values, equal in length when paired by ``zip``."""
+        keys = tuple(Column(field=field) for field in fields)
+        with pytest.raises(ValidationError, match="one sequence of values per key") as raised:
+            GroupBy(keys=keys, groups=groups, pairing=pairing)
+        assert isinstance(raised.value.errors()[0]["ctx"]["error"], QueryPlanShapeError)
+
+    def test_groups_are_refused_when_given_as_a_mapping(self):
+        """A mapping of keys to values is refused as the listed values."""
+        with pytest.raises(ValidationError, match="valid tuple"):
+            GroupBy(keys=Column(field="g"), groups={"g": ["a"]})
 
     @pytest.mark.parametrize(
         ("fields", "groups", "named"),
-        [(("g",), ["0", None], "g"), (("g", "h"), [["0", None]], "h")],
+        [(("g",), ["0", None], "g"), (("g", "h"), [["0"], [None]], "h")],
         ids=["single-key", "composite-key"],
     )
     def test_listed_group_is_refused_when_it_holds_none(self, fields, groups, named):
@@ -763,8 +798,9 @@ class TestNodeSerialization:
             "join": join,
             "groupby": GroupBy(
                 keys=(Column(field="a"), Column(field="b")),
-                groups=[["0", 1]],
+                groups=[["0"], [1]],
                 order="first_seen",
+                pairing="zip",
             ),
             "select": Select(column=(Column(field="a"),), where=left, join=join),
         }[kind]

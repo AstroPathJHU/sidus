@@ -1,17 +1,15 @@
 """Factories that build the query expression IR programmatically.
 
-The lowercase factories :func:`~sidus.tools.col`, :func:`~sidus.tools.where`,
-:func:`~sidus.tools.and_`, :func:`~sidus.tools.or_`, :func:`~sidus.tools.not_`,
-:func:`~sidus.tools.logical`, :func:`~sidus.tools.alias`, :func:`~sidus.tools.agg`,
-:func:`~sidus.tools.join`, and :func:`~sidus.tools.groupby` each build one query node.
-:func:`~sidus.tools.select` combines clauses into a reusable plan for
-:func:`~sidus.tools.query` to execute.
-
-The factories are re-exported from :mod:`sidus.tools`; :mod:`~sidus.tools.query_api`
-states how built nodes and raw grammar combine.
+The lowercase factories :func:`~.col`, :func:`~.where`,
+:func:`~.and_`, :func:`~.or_`, :func:`~.not_`,
+:func:`~.logical`, :func:`~.alias`, :func:`~.agg`,
+:func:`~.join`, and :func:`~.groupby` each build one query node.
+:func:`~.select` combines clauses into a reusable plan for
+:func:`~.query` to execute.
 """
 
 from collections.abc import Mapping, Sequence
+from numbers import Number
 from typing import Any
 
 from sidus.tools._query._expr import (
@@ -32,6 +30,7 @@ from sidus.tools._query._parser import _ParseQueryInput
 from sidus.tools._query._types import (
     AggregateOperator,
     GroupOrder,
+    GroupPairing,
     JoinType,
     LogicalOperator,
     Operator,
@@ -308,41 +307,52 @@ def join(
 
 def groupby(
     *keys: str | Column | Mapping[str, Any],
-    groups: Sequence[Any] | None = None,
+    groups: Sequence[Any] | str | bytes | Number | None = None,
     order: str | GroupOrder = GroupOrder.SORTED,
+    pairing: str | GroupPairing = GroupPairing.GRID,
 ) -> GroupBy:
     """Create a grouping for the ``groupby`` position of a plan or a query.
 
     Raw grammar at that position names keys only and takes the defaults; build the grouping
-    here to set ``groups`` or ``order``. Beside a grouping, every projection is a key or a
-    reduction.
+    here to set ``groups``, ``order``, or ``pairing``. Beside a grouping, every projection is
+    a key or a reduction.
 
     Args:
         *keys: The grouping keys, in order, as field names, mappings that locate a field,
             or built columns. A key never filters, so a mapping pairing a field with values
             is refused.
-        groups: The groups to return, in order, as one value per group for a single key or
-            a tuple of one value per key for several. ``None`` returns the observed groups.
+        groups: The values of each key to return, in order. Give one value or a sequence of
+            values for a single key, and one sequence of values per key, in key order, for
+            several keys. A group the selection lacks takes each reduction's identity, and
+            ``None`` returns the observed groups.
         order: How the groups are ordered when ``groups`` is not given, ``sorted`` by
             category order for a categorical key and by value otherwise, or ``first_seen``
             by each group's first row.
+        pairing: How the values in ``groups`` combine into groups for several keys.
+            ``grid`` returns every combination, ordered by the first key's values and then
+            the next key's. ``zip`` pairs the values by position, so each key lists the same
+            number of values.
 
     Returns:
         The :class:`~.GroupBy`.
 
     Raises:
-        ValueError: If a key pairs a field with values, or ``groups`` holds ``None``,
-            since a missing key value names no group.
+        ValueError: If a key pairs a field with values, ``groups`` does not list one
+            sequence of values per key, or it holds ``None``, since a missing key value
+            names no group.
 
     Examples:
         >>> groupby("leiden", groups=["0", "1"], order="first_seen").groups
-        ('0', '1')
+        (('0', '1'),)
+        >>> regions, phenotypes = ["tumor", "immune"], ["cd8", "foxp3"]
+        >>> groupby("region", "phenotype", groups=[regions, phenotypes]).groups
+        (('tumor', 'immune'), ('cd8', 'foxp3'))
         >>> groupby("leiden").order
         <GroupOrder.SORTED: 'sorted'>
     """
     plan = _ParseQueryInput.parse_inputs(groupby=list(keys))
     parsed = () if plan.groupby is None else plan.groupby.keys
-    return GroupBy(keys=parsed, groups=groups, order=order)
+    return GroupBy(keys=parsed, groups=groups, order=order, pairing=pairing)
 
 
 def select(
@@ -374,7 +384,7 @@ def select(
             ``field``/``value``/``operator`` describe, when that comparison
             is not a no-op.
         groupby: The grouping, as key names, mappings locating keys, a list of those, or
-            a built :func:`~sidus.tools.groupby` carrying a group sequence or order.
+            a built :func:`~.groupby` carrying a group sequence or order.
         how: The join policy for the common annotation case.
         join: An explicit relational join, built or as raw join grammar; exclusive
             with ``how``.

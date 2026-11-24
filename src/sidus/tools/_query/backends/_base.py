@@ -40,11 +40,11 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
     """The operations the query front end needs from a backend.
 
     An engine owns the table in ``data`` and the join ``axis`` queries align to. The lowers a
-    plan through its compiler into a reusable artifact (:meth:`~.compile`) and runs that
-    artifact against ``data`` (:meth:`~.execute`). Reads return relations which are either
-    a mask along the join axis, a projection as the bare read or a frame of the projected
-    fields. A coordinator aligns relations by the keys they project, without knowing how each
-    engine stores data.
+    plan through its compiler into a reusable artifact (:meth:`~.QueryEngine.compile`) and
+    runs that artifact against ``data`` (:meth:`~.QueryEngine.execute`). Reads return
+    relations which are either a mask along the join axis, a projection as the bare read or a
+    frame of the projected fields. A coordinator aligns relations by the keys they project,
+    without knowing how each engine stores data.
     """
 
     data: DataGeneric

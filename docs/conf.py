@@ -58,7 +58,7 @@ templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
 intersphinx_mapping = {
-    "anndata": ("https://anndata.readthedocs.io/en/stable", None),
+    "anndata": ("https://anndata.scverse.org/en/stable/", None),
     "astropathdb": (
         "https://laughing-adventure-mzoz3p7.pages.github.io",
         "./_extens/astropath_objects.inv",

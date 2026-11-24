@@ -151,10 +151,11 @@ class TestGroupbyConstruction:
         keys = (col("leiden"), col("sampleid", table_key="obs"))
         assert built == GroupBy(keys=keys, groups=None, order="sorted")
 
-    def test_the_sequence_and_order_are_carried_when_given(self):
-        """The explicit sequence and the order method ride on the node."""
-        built = groupby("leiden", groups=["0", "1"], order="first_seen")
-        assert (built.groups, built.order) == (("0", "1"), "first_seen")
+    def test_the_groups_order_and_pairing_are_carried_when_given(self):
+        """The listed values, the order method, and the pairing ride on the node."""
+        built = groupby("leiden", groups=["0", "1"], order="first_seen", pairing="zip")
+        expected = ((("0", "1"),), "first_seen", "zip")
+        assert (built.groups, built.order, built.pairing) == expected
 
     def test_the_key_is_refused_when_it_pairs_a_field_with_values(self):
         """A mapping with values is a constrained key, refused as at the plan node."""

@@ -188,6 +188,12 @@ class QueryPlanShapeError(SidusValueError):
         "key names no group. Fill the column first."
     )
 
+    GROUP_SHAPE: ClassVar[str] = (
+        "The explicit group sequence lists %d sequence(s) of values, of length(s) %s, for "
+        "the grouping keys %s paired by %r. List one sequence of values per key, equal in "
+        "length when paired by 'zip'."
+    )
+
 
 class QueryFormRefusalError(SidusValueError):
     """Raised when a form cannot hold the grouped relation a selection returns."""

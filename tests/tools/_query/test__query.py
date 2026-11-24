@@ -251,7 +251,9 @@ class TestQuerySerialization:
         original = Query(
             column={"score": {"agg": "mean"}},
             where=Where(field="left", value=Column(field="b"), operator="gt"),
-            groupby=groupby("phenotype", "region", groups=[("CD8", "r1")], order="first_seen"),
+            groupby=groupby(
+                "phenotype", "region", groups=[["CD8", "CD4"], ["r1"]], order="first_seen"
+            ),
             join=resolved_join,
         )
         assert original.model_dump()["root"]["groupby"]["keys"][0]["field"] == "phenotype"
@@ -263,7 +265,7 @@ class TestQuerySerialization:
             assert isinstance(rebuilt.map.where.value, Column)
             assert rebuilt.join.is_resolved is True
             assert (rebuilt.map.groupby.groups, rebuilt.map.groupby.order) == (
-                (("CD8", "r1"),),
+                (("CD8", "CD4"), ("r1",)),
                 "first_seen",
             )
 
@@ -274,7 +276,7 @@ class TestQuerySerialization:
         )
         for rebound in (original.with_columns(table_name="t"), original.with_join(None)):
             assert (rebound.map.groupby.groups, rebound.map.groupby.order) == (
-                ("x",),
+                (("x",),),
                 "first_seen",
             )
         assert original.with_columns(table_name="t").map.groupby.keys[0].table_name == "t"
