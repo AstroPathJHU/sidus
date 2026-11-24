@@ -576,7 +576,7 @@ class TestGroupByKeys:
     def test_listed_group_is_refused_when_it_holds_none(self, fields, groups, named):
         """A missing key names no group, so listing one is a plan-shape error naming it."""
         keys = tuple(Column(field=field) for field in fields)
-        match = f"holds None for the grouping key '{named}'"
+        match = f"holds None for the grouping key \\['{named}'\\]"
         with pytest.raises(ValidationError, match=match) as raised:
             GroupBy(keys=keys, groups=groups)
         assert isinstance(raised.value.errors()[0]["ctx"]["error"], QueryPlanShapeError)

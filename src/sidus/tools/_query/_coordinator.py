@@ -142,11 +142,7 @@ class QueryCoordinator:
     def _nullable_kind(
         relation: pd.DataFrame, label: str
     ) -> pd.BooleanDtype | pd.Int64Dtype | None:
-        """Return ``relation`` with each integer or boolean ``labels`` column made nullable.
-
-        A ``left`` merge fills an unmatched row with a missing value, which would promote an
-        integer column to float, rounding a value above 2**53, and a boolean one to object.
-        """
+        """Return a nullable dtype for ``relation[label]``."""
         if is_bool_dtype(relation[label].dtype):
             return pd.BooleanDtype()
         return pd.Int64Dtype() if is_integer_dtype(relation[label].dtype) else None
@@ -170,8 +166,8 @@ class QueryCoordinator:
         plan: Select,
         columns: tuple[Expr, ...],
         where: tuple[Expr, ...],
-        sampleid: str,
-        region: str,
+        sampleid: str | None,
+        region: str | None,
     ) -> pd.DataFrame | dd.DataFrame:
         """Return the filtered frame, of the engine's type, lazy when dask."""
         for column in (*columns, plan.join.left):

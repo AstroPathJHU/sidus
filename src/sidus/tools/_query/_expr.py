@@ -794,12 +794,12 @@ class GroupBy(Expr):
     @model_validator(mode="after")
     def _validate_groups(self) -> Self:
         """Refuse a missing key value in the explicit sequence; a missing key names no group."""
-        for group in self.listed_groups:
-            for key, value in zip(self.keys, group, strict=False):
-                if value is None:
-                    raise QueryPlanShapeError(
-                        QueryPlanShapeError.MISSING_GROUP, key.output_label
-                    )
+        groups = self.listed_groups
+        invalid_keys = [
+            k for g in groups for k, v in zip(self.keys, g, strict=False) if v is None
+        ]
+        if labels := [k.output_label for k in invalid_keys]:
+            raise QueryPlanShapeError(QueryPlanShapeError.MISSING_GROUP, labels)
         return self
 
 

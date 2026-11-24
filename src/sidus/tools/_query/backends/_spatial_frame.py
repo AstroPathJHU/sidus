@@ -628,7 +628,7 @@ class SpatialFrameEngine(
             )
             target = self._common_key_dtype(frame_dtype, right[rt].dtype)
             if target is None:
-                raise MergeKeyTypeError(lf, frame_dtype, right, right[rt].dtype)
+                raise MergeKeyTypeError(lf, frame_dtype, rt, right[rt].dtype)
             if isinstance(target, pd.CategoricalDtype):
                 right = right[right[rt].isin(target.categories)]
             promoted[rt] = target
