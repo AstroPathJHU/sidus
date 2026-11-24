@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, TypeAlias
 
 import anndata
+import awkward
 import dask.array
 import dask.dataframe
 import geopandas
@@ -67,3 +68,16 @@ TransformInputTypes: TypeAlias = (
 )
 
 PointsElementType: TypeAlias = str | dask.dataframe.DataFrame | Mapping[str, Any] | list
+
+QueryResultType: TypeAlias = (
+    xarray.DataArray
+    | xarray.DataTree
+    | geopandas.GeoDataFrame
+    | dask.dataframe.DataFrame
+    | numpy.ndarray
+    | pandas.Series
+    | pandas.DataFrame
+    | awkward.Array
+    | anndata.AnnData
+    | None
+)

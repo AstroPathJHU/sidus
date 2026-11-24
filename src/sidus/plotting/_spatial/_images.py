@@ -211,7 +211,7 @@ class ImageRendererFactory:
             image_data if image_data is not None else self.images.get_element(element_id)
         )
         self.get_scale(image_data)
-        data = self.images.get_image(
+        data = self.images.query(
             element_id=element_id, channels=self.style.channels, scale=self.style.scale
         )
         return ImageRenderer(data, self.style, self.plot_context)

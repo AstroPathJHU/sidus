@@ -299,13 +299,20 @@ class SpatialFrameTestData:
     CELL_IDS: ClassVar[list[str]] = [f"test_cell_{i}" for i in range(1, 7)]
     """The cell ids as the GeoDataFrame's index and the dask frame's ``cell_id`` column."""
 
-    COLUMNS: ClassVar[dict[str, list | np.ndarray]] = {
+    COLUMNS: ClassVar[dict[str, list | np.ndarray | pd.Categorical]] = {
         "score": [0.1, 0.5, 0.9, 0.3, 0.7, 0.2],
         "phenotype": ["CD8", "Tumor", "CD8", "Treg", "Tumor", "CD8"],
         "immune": [True, False, True, True, False, True],
         "count": np.array([1, 2, 3, 4, 5, 6], dtype="int32"),
+        "cluster": pd.Categorical(
+            ["b", "a", "c", "b", "a", "c"], categories=["c", "b", "d", "a"]
+        ),
     }
-    """Literal columns both frame fixtures carry, so expected values are shared."""
+    """Literal columns both frame fixtures carry, so expected values are shared.
+
+    ``cluster`` is categorical with the unused category ``d``; its category order differs
+    from both its value order and its first-seen order.
+    """
 
 
 class TransformsTestData:

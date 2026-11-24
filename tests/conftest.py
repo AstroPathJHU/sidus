@@ -14,13 +14,16 @@ from pathlib import Path
 
 import awkward as ak
 import dask
+import dask.array as da
 import dask.dataframe as dd
 import geopandas as gpd
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
 from spatialdata import SpatialData
+from spatialdata.models import Labels2DModel
 from spatialdata.transformations.transformations import DataArray
 from xarray import DataTree
 
@@ -101,7 +104,7 @@ def datafiles(tmp_path_factory):
 
 
 @pytest.fixture
-def adata() -> AnnData:
+def adata(request: pytest.FixtureRequest) -> AnnData:
     """Create a labeled AnnData table for query behavior tests.
 
     Alongside the columns declared below, ``AnnDataConfig`` supplies defaults
@@ -113,10 +116,13 @@ def adata() -> AnnData:
       ``["obs1" ... "obs4"]``.
     - ``uns["sidus_attrs"]["sampleid_key"]`` is ``"sampleid"``, and the sample
       is ``"test"``.
+
+    Indirect parametrization with ``True`` stores ``X`` as a CSR matrix.
     """
     return create_anndata(
         AnnDataConfig(
             count=4,
+            as_csr_matrix=getattr(request, "param", False),
             obs_cols={
                 "group": ["A", "B", "A", "C"],
                 "score": [1, 2, 3, 4],
@@ -142,7 +148,7 @@ def adata_awkward() -> AnnData:
     semantics: it holds ``a=5`` and ``c=9`` on *different* elements, so an
     element-wise ``a == 5 & c == 9`` is empty while reducing each side first
     would wrongly report a match. The trailing empty row exercises reductions
-    over no elements.
+    over no elements. ``awk:a`` is ``[[None], [None, None], [4, 5, None], []]``.
 
     Those values are drawn from ``AwkArrayConfig(seed=42)``, not hardcoded, so
     changing the seed invalidates both this description and the assertions in
@@ -221,6 +227,25 @@ def image() -> DataArray:
             shape=(64, 128), n_channels=3, ndim=3, channel_names=["DAPI", "CD3", "CD8"]
         )
     )
+
+
+@pytest.fixture(
+    params=[(6, 8), (4, 4), (2, 3)], ids=["one-chunk", "four-chunks", "ragged-chunks"]
+)
+def labels(request: pytest.FixtureRequest) -> DataArray:
+    """A 6x8 labels raster: a ring (1), a square across chunk edges (2), two pixels (3, 4)."""
+    raster = np.array(
+        [
+            [0, 0, 0, 0, 0, 0, 0, 0],
+            [1, 1, 1, 0, 0, 0, 0, 0],
+            [1, 0, 1, 0, 0, 0, 0, 0],
+            [1, 1, 1, 2, 2, 0, 0, 0],
+            [0, 0, 0, 2, 2, 0, 0, 0],
+            [0, 0, 3, 0, 0, 0, 0, 4],
+        ],
+        dtype=np.int32,
+    )
+    return Labels2DModel.parse(da.from_array(raster, chunks=request.param))
 
 
 @pytest.fixture(

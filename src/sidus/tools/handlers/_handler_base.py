@@ -5,10 +5,14 @@ from dataclasses import asdict
 from types import MappingProxyType
 from typing import Any, Self
 
+import pandas as pd
+from pandas.api.types import union_categoricals
 from spatialdata import SpatialData, get_extent
 from spatialdata.transformations import BaseTransformation, Identity, get_transformation
 
+from sidus.shared._constants import SIDUSCONST
 from sidus.shared._types import BBoxInputType, ElementType
+from sidus.tools._query._types import GroupOrder
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._elements import BaseElement, ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
@@ -20,6 +24,35 @@ from sidus.tools.elements._types import (
 )
 from sidus.utils._spatial import BBox
 from sidus.utils.sdata_utils import lookup_element
+
+
+def concat_grouped(relations: Mapping[str, pd.DataFrame], order: GroupOrder) -> pd.DataFrame:
+    """Concatenate grouped relations, outer, led by an element id categorical.
+
+    The element ids order by id under ``sorted`` and as given under ``first_seen``; the
+    columns follow the given order either way, and a column one relation lacks is missing
+    in its rows. A column categorical in every relation holding it keeps a categorical
+    dtype over the union of their categories.
+    """
+    element_ids = sorted(relations) if order == GroupOrder.SORTED else list(relations)
+    relations = dict(relations)
+    for label in dict.fromkeys(label for frame in relations.values() for label in frame):
+        holding = [name for name, frame in relations.items() if label in frame]
+        columns = [relations[name][label] for name in holding]
+        if not all(isinstance(column.dtype, pd.CategoricalDtype) for column in columns):
+            continue
+        categories = union_categoricals(columns).categories
+        for name, column in zip(holding, columns, strict=True):
+            relations[name] = relations[name].assign(
+                **{label: column.cat.set_categories(categories)}
+            )
+    out = pd.concat(
+        relations.values(), keys=list(relations), names=[SIDUSCONST.ELEMENT_ID, None]
+    ).reset_index(level=SIDUSCONST.ELEMENT_ID)
+    out[SIDUSCONST.ELEMENT_ID] = pd.Categorical(
+        out[SIDUSCONST.ELEMENT_ID], categories=element_ids
+    )
+    return out.sort_values(SIDUSCONST.ELEMENT_ID, kind="stable", ignore_index=True)
 
 
 class DataHandlerBase:

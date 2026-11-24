@@ -14,7 +14,7 @@ from datashader.utils import uint32_to_uint8
 from geopandas import GeoDataFrame
 from matplotlib.collections import LineCollection
 from matplotlib.colors import Colormap, Normalize
-from pandas import CategoricalDtype, isna
+from pandas import CategoricalDtype, Series, isna
 from pandas.api.types import is_numeric_dtype
 
 from sidus.logging.exceptions import SchemeNonNumericColumnError
@@ -39,6 +39,7 @@ from sidus.plotting._spatial._shapes_styles import (
 from sidus.shared._constants import plotconst
 from sidus.shared._enums import PlotBackend
 from sidus.shared._features import Annotation, Cell, SpatialFeatureType, Spot
+from sidus.tools._query._expr import Join
 from sidus.tools.apply_transforms import (
     apply_transforms_to_dask_dataframe,
     apply_transforms_to_geodataframe,
@@ -49,8 +50,7 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.query._expr import Join
-from sidus.tools.spatial import _geom_to_point, _is_point
+from sidus.tools.spatial import _is_point, _polygons_to_points
 from sidus.utils._math import estimate_2d_grid_size
 from sidus.utils._spatial import (
     BBox,
@@ -73,11 +73,9 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
 
     def resolve_data_values(self) -> GeoDataFrame:
         """Apply coordinate transformation to data values for geopandas."""
-        data = (
-            self.data.dropna(subset=[self.style.resolved_column])
-            if self.style.resolved_column
-            else self.data
-        )
+        column = self.style.resolved_column
+        data = self._resolve_data_column(column)
+        data = data.dropna(subset=[column]) if column else data
         #
         return apply_transforms_to_geodataframe(
             self.style.resolve_geometries(data),
@@ -249,11 +247,16 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
 
     def resolve_data_values(self) -> dd.DataFrame | GeoDataFrame:
         """Apply coordinate transformation to data values for datashader."""
-        data = _geom_to_point(self.data) if isinstance(self.data, GeoDataFrame) else self.data
+        data = (
+            _polygons_to_points(self.data)
+            if isinstance(self.data, GeoDataFrame)
+            else self.data
+        )
         #
         if self.style.resolved_column:
             attrs = data.attrs
-            data = data.dropna(subset=[self.style.resolved_column])
+            column = self.style.resolved_column
+            data = self._resolve_data_column(column, data).dropna(subset=[column])
             data.attrs = attrs
         #
         return self.TRANSFORMER[type(data)](data, self.plot_context.context.coordinate_system)
@@ -466,32 +469,21 @@ class AnnotatedRendererFactory(ABC):
         elif self.style.color is not None:
             self.style.resolved_column = None
 
-    def _validate_column(self, anno: GeoDataFrame | dd.DataFrame) -> bool:
-        """Determine if the column is discrete, get possible categories, and check for null."""
-        if self.style.resolved_column is None:
-            self.style.categorical = False
-            return True
-        #
-        if self.style.scheme is not None:
-            return self._validate_scheme_column(anno)
-        #
-        if self.style.categorical is None:
-            self.style.categorical, self.style.categories = _is_discrete(
-                anno, col=self.style.resolved_column, return_categories=True, dropna=True
-            )
-            return not self.style.categorical or bool(self.style.categories)
-        #
-        values = anno[self.style.resolved_column]
-        #
-        if not self.style.categorical:
-            return _safe_compute(values.notnull().any())
-        #
-        self.style.categories = _unique_categories(
-            anno, self.style.resolved_column, dropna=True
-        )
-        return bool(self.style.categories)
+    def _get_column_data(self, anno: GeoDataFrame | dd.DataFrame) -> Series | dd.Series:
+        """Read the resolved colour column, from the column or the index level naming it.
 
-    def _validate_scheme_column(self, anno: GeoDataFrame | dd.DataFrame) -> bool:
+        The frame is read, never changed: a frame keyed by its colour column (an
+        annotations element indexed by its layer name) is validated through its index.
+        """
+        if self.style.resolved_column in anno.columns:
+            return anno[self.style.resolved_column]
+        if isinstance(anno, dd.DataFrame):
+            return anno.index.to_series(name=self.style.resolved_column)
+        return anno.index.get_level_values(self.style.resolved_column).to_series(
+            index=anno.index, name=self.style.resolved_column
+        )
+
+    def _validate_scheme_column(self, column: Series | dd.Series) -> bool:
         """Validate a scheme'd column's dtype without discovering its categories.
 
         Marks the column discrete, the actual classification settles its categories in render.
@@ -501,7 +493,6 @@ class AnnotatedRendererFactory(ABC):
         Raises:
             SchemeNonNumericColumnError: If the column is not numeric.
         """
-        column = anno[self.style.resolved_column]
         if not is_numeric_dtype(column):
             raise SchemeNonNumericColumnError(self.style.resolved_column, self.style.scheme)
         #
@@ -514,6 +505,29 @@ class AnnotatedRendererFactory(ABC):
                 )
         self.style.categorical = True
         return _safe_compute(column.notnull().any())
+
+    def _validate_column(self, anno: GeoDataFrame | dd.DataFrame) -> bool:
+        """Determine if the column is discrete, get possible categories, and check for null."""
+        if self.style.resolved_column is None:
+            self.style.categorical = False
+            return True
+        #
+        column = self._get_column_data(anno)
+        #
+        if self.style.scheme is not None:
+            return self._validate_scheme_column(column)
+        #
+        if self.style.categorical is None:
+            self.style.categorical, self.style.categories = _is_discrete(
+                column, return_categories=True, dropna=True
+            )
+            return not self.style.categorical or bool(self.style.categories)
+        #
+        if not self.style.categorical:
+            return _safe_compute(column.notnull().any())
+        #
+        self.style.categories = _unique_categories(column, dropna=True)
+        return bool(self.style.categories)
 
     @abstractmethod
     def _resolve_backend(

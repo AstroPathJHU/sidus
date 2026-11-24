@@ -1,6 +1,5 @@
 """Test table utility functions."""
 
-import awkward as ak
 import pandas as pd
 import pytest
 from anndata import AnnData
@@ -13,19 +12,15 @@ from spatialdata import SpatialData
 from sidus.shared._constants import SIDUSCONST
 from sidus.shared._constants.pkgconst import MODALITYCONST
 from sidus.testing import AnnDataConfig, SpatialDataConfig, create_sdata
-from sidus.tools.query.dsl import col
+from sidus.tools import col
 from sidus.utils._tables import (
     __get_spatial_keys_from_dataframe as _get_spatial_keys_from_dataframe,
 )
 from sidus.utils._tables import (
     _add_sampleid_to_table,
-    _awkward_mask_like,
-    _check_awkward_compatibility,
-    _get_awkward_field_from_iter,
     _get_regions_in_table,
     _get_table_groups,
     _normalize_sampleid_input,
-    _validate_awkward_field,
     _verify_table_key,
     concat_tables,
     get_sampleid,
@@ -34,10 +29,6 @@ from sidus.utils._tables import (
     rename_table_with_sampleid,
     update_sidus_attrs,
 )
-
-
-class TestTableFromSData:
-    """Tests for `_table_from_sdata` (exercised through public entry points)."""
 
 
 class TestNormalizeSampleidInput:
@@ -406,6 +397,13 @@ class TestGetOneTableValueKey:
         assert _verify_table_key(adata, "axis_id") == expected
         assert _verify_table_key(adata, "axis_id", table_key=axis) == expected
 
+    @pytest.mark.parametrize("table_key", [None, "obsm"], ids=["bare", "explicit-obsm"])
+    def test_a_colon_path_resolves_to_obsm_by_its_prefix(self, adata_awkward, table_key):
+        """A ragged path resolves to ``obsm`` whether or not the store is named."""
+        assert _verify_table_key(adata_awkward, "awk:a", table_key) == A.obsm
+        with pytest.raises(KeyError, match="could not be resolved"):
+            _verify_table_key(adata_awkward, "missing:a", table_key)
+
     def test_duplicate_obs_names_returns_one_accessor(self, adata):
         """A duplicate obs names should resolve to one accessor."""
         names = adata.obs_names
@@ -500,124 +498,3 @@ class TestConcatTables:
         assert isinstance(merged, AnnData)
         assert list(merged.var["var_col"]) == list(sdata["test_rna"].var["var_col"])
         assert list(merged.var["var_col_pt14_rna"]) == list(sdata["pt14_rna"].var["var_col"])
-
-
-class TestAwkwardUtilities:
-    """Tests for the awkward utilities defined in the module.
-
-    Includes tests for `_awkward_mask_like`, `_get_awkward_field_from_iter`,
-    and `_check_awkward_compatibility`
-    """
-
-    @pytest.mark.parametrize(
-        ("include", "expected"),
-        [
-            pytest.param(True, [[True, True], [True]], id="whole-array-include"),
-            pytest.param(False, [[False, False], [False]], id="whole-array-exclude"),
-        ],
-    )
-    def test_mask_without_field_matches_ragged_shape(self, include, expected):
-        """Without a `field`, the mask matches the ragged shape of the whole array."""
-        array = ak.Array([[1, 2], [3]])
-        result = _awkward_mask_like(array, include=include)
-        # pylint: disable=no-member
-        assert result.to_list() == expected
-
-    @pytest.mark.parametrize(
-        ("include", "expected"),
-        [
-            pytest.param(True, [[True], [True, True]], id="field-include"),
-            pytest.param(False, [[False], [False, False]], id="field-exclude"),
-        ],
-    )
-    def test_mask_with_field_matches_field_ragged_shape(self, include, expected):
-        """With a `field`, the mask matches the ragged shape of that field only."""
-        array = ak.Array([[{"a": 1}], [{"a": 2}, {"a": 3}]])
-        result = _awkward_mask_like(array, field="a", include=include)
-        # pylint: disable=no-member
-        assert result.to_list() == expected
-
-    @pytest.mark.parametrize(
-        ("field", "expected"),
-        [
-            ("awk:a", ([[None], [None, None], [4, 5, None], []])),
-            (["awk", "b"], ([[None], [2, None], [None, None, 3], []])),
-        ],
-    )
-    def test_get_awkward_field_from_iter_validates_table(self, adata_awkward, field, expected):
-        """Getting a valid field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter(field, table=adata_awkward)
-        assert isinstance(result, ak.Array)
-        assert result.to_list() == expected
-
-    @pytest.mark.parametrize(
-        ("field", "expected"),
-        [
-            ("a", ([[None], [None, None], [4, 5, None], []])),
-            (["b"], ([[None], [2, None], [None, None, 3], []])),
-        ],
-    )
-    def test_get_awkward_field_from_iter_validates_array(
-        self, adata_awkward: AnnData, field, expected
-    ):
-        """Getting a valid field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter(field, array=adata_awkward.obsm["awk"])
-        assert isinstance(result, ak.Array)
-        assert result.to_list() == expected
-
-    def test_get_awkward_field_from_iter_single_field(self, adata_awkward):
-        """Getting a single field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter("awk", table=adata_awkward)
-        assert isinstance(result, ak.Array)
-        assert result.to_list() == adata_awkward.obsm["awk"].to_list()
-        #
-        result = _get_awkward_field_from_iter("a", array=adata_awkward.obsm["awk"])
-        assert isinstance(result, ak.Array)
-        assert result.to_list() == [[None], [None, None], [4, 5, None], []]
-
-    def test_get_awkward_field_from_iter_raises_for_invalid_inputs(self, adata_awkward):
-        """Getting an invalid field from an awkward array should raise."""
-        # not array or table
-        with pytest.raises(ValueError, match="provide either a table or an array"):
-            _get_awkward_field_from_iter("missing")
-        # both table and array provided
-        with pytest.raises(ValueError, match="provide either a table or an array"):
-            _get_awkward_field_from_iter(
-                "awk:a", table=adata_awkward, array=adata_awkward.obsm["awk"]
-            )
-        # invalid entry point for table
-        with pytest.raises(KeyError, match="Field was not found"):
-            _get_awkward_field_from_iter("missing", table=adata_awkward)
-        # field not in array
-        with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _get_awkward_field_from_iter("missing", array=adata_awkward.obsm["awk"])
-
-        # sub field not found
-        with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _get_awkward_field_from_iter("awk:missing", table=adata_awkward)
-
-    def test_validate_awkward_field_raises_for_invalid_field(self, adata_awkward):
-        """Validating a field absent from the Awkward array raises KeyError directly."""
-        with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _validate_awkward_field(adata_awkward.obsm["awk"], "missing")
-
-    def test_equal_offsets_returns_true(self):
-        """Two ragged arrays with identical row lengths are compatible."""
-        left = ak.Array([[1, 2], [3], []])
-        right = ak.Array([[4, 5], [6], []])
-        assert _check_awkward_compatibility([left, right]) is True
-
-    def test_different_counts_returns_false(self):
-        """Two ragged arrays with different row lengths are incompatible."""
-        left = ak.Array([[1, 2], [3], []])
-        right = ak.Array([[4], [6, 7], []])
-        assert _check_awkward_compatibility([left, right]) is False
-
-    def test_layout_fast_path_is_used_for_matching_list_offset_arrays(self, mocker):
-        """Equal-offset ListOffsetArray inputs skip the slower `ak.num` comparison."""
-        spy = mocker.spy(ak, "num")
-        left = ak.Array([[1, 2], [3], []])
-        right = ak.Array([[4, 5], [6], []])
-
-        assert _check_awkward_compatibility([left, right]) is True
-        spy.assert_not_called()

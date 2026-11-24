@@ -7,6 +7,7 @@ import pytest
 from anndata import AnnData
 from pydantic import ValidationError
 
+from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._request_set import (
     ElementCandidate,
@@ -14,7 +15,6 @@ from sidus.tools.elements._request_set import (
     ResolvedValidator,
 )
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._query import Query, QueryNormalizer
 
 
 class TestElementRequestSet:
@@ -132,8 +132,10 @@ class TestElementRequestSet:
     def test_tracks_query_attachment_on_the_fresh_candidate(self):
         """Candidate attachment state is local while shared sources use one token."""
         query = QueryNormalizer(column="phenotype").query
-        request = ElementRequest(element_type="shapes", kwargs={"column": query})
-        other_request = ElementRequest(element_type="points", kwargs={"column": query})
+        request = ElementRequest(element_type="shapes", kwargs={"column": query.root.column})
+        other_request = ElementRequest(
+            element_type="points", kwargs={"column": query.root.column}
+        )
         #
         candidate = ElementCandidate(request=request, sample=request)
         other_candidate = ElementCandidate(request=other_request, sample=other_request)

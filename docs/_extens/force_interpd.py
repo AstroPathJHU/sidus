@@ -3,7 +3,6 @@
 # pylint: skip-file
 
 import inspect
-import re
 from dataclasses import InitVar
 from typing import Any
 
@@ -22,6 +21,9 @@ import sidus
 from sidus.shared._docs import _docstring as sdocs
 
 _original_resolve_annotation = _astroid_utils._resolve_annotation
+PKG_PREFIX = f"{sidus.__name__}."
+logger = logging.getLogger(__name__)
+LOG_PREFIX = colorize("bold", f"[{sidus.__name__}-docs]")
 
 
 def _resolve_annotation(annotation: astroid.nodes.NodeNG) -> str:
@@ -32,47 +34,26 @@ def _resolve_annotation(annotation: astroid.nodes.NodeNG) -> str:
     return _original_resolve_annotation(annotation)
 
 
-class LabeledPyFunction(PyFunction):
-    """A PyFunction directive that adds a label to the signature."""
+class _Labeled:
+    """Prefix a signature with its object type unless Sphinx adds a keyword itself."""
 
     def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
-        return [
-            addnodes.desc_sig_keyword("", "function"),
+        return super().get_signature_prefix(sig) or [
+            addnodes.desc_sig_keyword("", self.objtype),
             addnodes.desc_sig_space(),
-            *super().get_signature_prefix(sig),
         ]
 
 
-class LabeledPyAttribute(PyAttribute):
-    """A PyAttribute directive that adds a label to the signature."""
-
-    def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
-        return [
-            addnodes.desc_sig_keyword("", "attribute"),
-            addnodes.desc_sig_space(),
-            *super().get_signature_prefix(sig),
-        ]
+class LabeledPyFunction(_Labeled, PyFunction):
+    """A function directive labeled ``function``."""
 
 
-class LabeledPyMethod(PyMethod):
-    """A PyMethod directive that adds a label to the signature."""
+class LabeledPyMethod(_Labeled, PyMethod):
+    """A method directive labeled ``method``."""
 
-    def get_signature_prefix(self, sig: str) -> list[nodes.Node]:
-        prefix = list(super().get_signature_prefix(sig))
 
-        special = {
-            "abstract",
-            "abstractmethod",
-            "async",
-            "classmethod",
-            "final",
-            "staticmethod",
-        }
-
-        if not special.intersection(self.options):
-            prefix[:0] = [addnodes.desc_sig_keyword("", "method"), addnodes.desc_sig_space()]
-
-        return prefix
+class LabeledPyAttribute(_Labeled, PyAttribute):
+    """An attribute directive labeled ``attribute``."""
 
 
 def docs_logger(
@@ -85,7 +66,7 @@ def docs_logger(
     # worrying about circular imports and we can still see the logs if needed
 
     logger = logging.getLogger(__name__)
-    prefix = colorize("bold", "[sidus-docs] ")
+    prefix = colorize("bold", f"[{PKG_PREFIX}-docs] ")
     #
     qualname = getattr(obj, "__qualname__", None)
     obj = qualname or obj
@@ -119,13 +100,13 @@ def sphinx_elements_to_skip(app, what, name, obj, skip, options):  # noqa: ARG00
     if what in ("module", "package") and (
         any(module in name for module in sdocs.MODULES_TO_SKIP)
     ):
-        docs_logger(f"Skipping module {name}", "info", what, name, obj)
+        logger.info("%s %s", LOG_PREFIX, colorize("darkgreen", f"Skipping module {name}"))
         return True
-    if (
-        what in sdocs.INHERITED_ELEMENTS_TO_SKIP
-        and obj.inherited
-        and ("._" in name or name.endswith("with_traceback"))
-    ) or any(what == a and name.endswith(b) for a, b in sdocs.NAMES_TO_SKIP):
+    _, sep, after = name.rpartition(".")
+    if obj.inherited and (
+        not obj.obj["inherited_from"]["full_name"].startswith(PKG_PREFIX)
+        or (what in sdocs.INHERITED_ELEMENTS_TO_SKIP and obj.name.startswith("_"))
+    ):
         return True
     return skip
 
@@ -140,45 +121,29 @@ def _docstring_match_score(obj, target):
     return len([line for line in target if line in candidate and line.strip()])
 
 
-def find_object_to_process(
-    pkg_index: dict[str, dict[str, Any]],
-    what: str,
-    name: str,
-    lines: list[str],
-):
-    """Find a package object by fully qualified or short name."""
+def find_object_to_process(pkg_index, what, name, lines):
+    """Find the package object whose docstring AutoAPI is rendering."""
     if what not in pkg_index or not any(
-        re.findall(sdocs._KwdocSubstitution.SUB_RE, line) for line in lines
+        sdocs._KwdocSubstitution.SUB_RE.search(line) for line in lines
     ):
-        return False
+        return None
     #
-    objects = pkg_index.get(what, {})
-    matches = (
-        [(qualname, obj) for qualname, obj in objects.items() if qualname.endswith("." + name)]
-        if name not in objects
-        else [(name, objects[name])]
-    )
-    #
-    if len(matches) == 0:
-        return False
-    if len(matches) == 1:
-        return matches[0][1]
-    #
-    if what != "method":
-        matches = ", ".join(qualname for qualname, _ in matches)
-        msg = f"Ambiguous {what} {name!r}; found: {matches!r}"
+    matches = {
+        qualname: obj
+        for qualname, obj in pkg_index[what].items()
+        if qualname.endswith(f".{name}")
+    }
+    if len(matches) > 1 and what != "method":
+        found = ", ".join(matches)
+        msg = f"Ambiguous {what} {name!r}; found: {found!r}"
         raise ValueError(msg)
     #
-    target = prepare_docstring("\n".join(lines or []))
-    scored = [
-        (_docstring_match_score(obj, target), qualname, obj) for qualname, obj in matches
-    ]
-    #
-    scored.sort(key=lambda item: item[0], reverse=True)
-    best_score = scored[0][0]
-    best_matches = [item for item in scored if item[0] == best_score]
-    #
-    return best_matches[0][2]
+    target = prepare_docstring("\n".join(lines))
+    return max(
+        matches.values(),
+        key=lambda obj: _docstring_match_score(obj, target),
+        default=None,
+    )
 
 
 VAR_ARGS = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
@@ -214,12 +179,7 @@ def _prepare_docstring(obj: Any) -> list[str]:
         if isinstance(arg_type, InitVar):
             arg_type = arg_type.type
         typestring = restify(arg_type, "smart")
-        type_aliases = {
-            full_name: short_name
-            for full_name, short_name in sdocs.TYPE_ALIASES.items()
-            if full_name in typestring
-        }
-        for full_name, short_name in type_aliases.items():
+        for full_name, short_name in sdocs.TYPE_ALIASES.items():
             typestring = typestring.replace(full_name, short_name)
         doc_lines[idx] = doc_lines[idx].replace(f"{arg_name}:", f"{arg_name} ({typestring}):")
     # remove kwargs section if it exists
@@ -229,14 +189,8 @@ def _prepare_docstring(obj: Any) -> list[str]:
     )
     if idx is None:
         return doc_lines
-    #
-    to_remove = []
-    for j in range(idx, len(doc_lines)):
-        if doc_lines[j] == "":
-            break
-        to_remove.append(j)
-    #
-    return [line for idx, line in enumerate(doc_lines) if idx not in to_remove]
+    end = next((j for j in range(idx, len(doc_lines)) if doc_lines[j] == ""), len(doc_lines))
+    return doc_lines[:idx] + doc_lines[end:]
 
 
 PKG_INDEX = sdocs.get_package_index(sidus)

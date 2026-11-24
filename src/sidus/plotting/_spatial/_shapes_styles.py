@@ -24,11 +24,11 @@ from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.shared._features import Annotation, Cell, SpatialFeature, Spot
 from sidus.shared._types import ColorInputType
 from sidus.tools._colors import validate_dataframe_cmap
+from sidus.tools._query._expr import Predicate, Projection, Where
+from sidus.tools._query._query import Query
+from sidus.tools._query._utils import walk_filtered
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query._expr import Predicate, Projection, Where
-from sidus.tools.query._query import Query
-from sidus.tools.query._utils import walk_filtered
-from sidus.tools.spatial import _geom_to_point, _is_point
+from sidus.tools.spatial import _is_point, _polygons_to_points
 from sidus.utils._utils import _column_to_category, _get_std_title, _safe_compute
 
 
@@ -209,7 +209,7 @@ class SpatialObjectStyle(SpatialStyleBase):
             #
             ganno_label = _get_std_title(element.element_id)
             #
-            if column is not None:
+            if column:
                 column_label = _get_std_title(", ".join(map(str, column)))
                 ganno_label += f" -\n color by: {column_label}"
             #
@@ -660,7 +660,7 @@ class CellsPointsGeomStyle(PointsGeomStyle):
         as_cells = not _is_point(data) and (
             len(data.index) <= SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD
         )
-        return data if as_cells else _geom_to_point(data)
+        return data if as_cells else _polygons_to_points(data)
 
     def resolve_geometries(self, data: GeoDataFrame) -> GeoDataFrame:
         """Resolve cell geometries and marker sizes.

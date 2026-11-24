@@ -9,11 +9,11 @@ from anndata import AnnData
 from pydantic import BaseModel, Field, PrivateAttr, computed_field, model_validator
 
 from sidus.logging.exceptions import SidusValueError
+from sidus.tools._query._expr import Column
+from sidus.tools._query._query import Query, QueryNormalizer
+from sidus.tools._query.backends._anndata_store import get_query_keys
 from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._expr import Column
-from sidus.tools.query._query import Query, QueryNormalizer
-from sidus.tools.query.backends._anndata import get_query_keys
 
 
 class ElementCandidate(BaseModel):
@@ -191,12 +191,15 @@ class ElementRequestSet(BaseModel):
         for sampleid in self.sample_base:
             if any(r.sampleid == sampleid for r in samples):
                 continue
-            sample_ids = {s.sampleid for s in self.sample}
-            element_ids = {e.sampleid for e in self.element}
-            sample_string = ", ".join(sorted(str(sid) for sid in sample_ids))
-            element_string = ", ".join(sorted(str(eid) for eid in element_ids))
-            base = (sampleid, sample_string, element_string)
-            raise SidusValueError(SAMPLE_MISMATCH_IN_SAMPLE_BASE, base)
+            sample_string = ", ".join(
+                sorted(str(sid) for sid in {s.sampleid for s in self.sample})
+            )
+            element_string = ", ".join(
+                sorted(str(eid) for eid in {e.sampleid for e in self.element})
+            )
+            raise SidusValueError(
+                SAMPLE_MISMATCH_IN_SAMPLE_BASE, sampleid, sample_string, element_string
+            )
         #
         self._samples_sampleids = {r.sampleid for r in self.sample if r.sampleid is not None}
         self._candidates = defaultdict(list)
@@ -216,7 +219,7 @@ class ElementRequestSet(BaseModel):
                 continue
             #
             base = (sample.sampleid, [generic_request[sample.sampleid], sample])
-            raise SidusValueError(SAMPLE_BASELINE_MISMATCH, base)
+            raise SidusValueError(SAMPLE_BASELINE_MISMATCH, *base)
         #
         generic_request.setdefault(None, ElementRequest())
         self._sample_defaults = generic_request
@@ -333,7 +336,7 @@ class ElementRequestSet(BaseModel):
         if not sets:
             sets = [e for e in elements if self._elements_match(e, sample, 2)]
         if len(sets) > 1:
-            raise SidusValueError(MULTIPLE_ELEMENT_MATCH, (sampleid, sets))
+            raise SidusValueError(MULTIPLE_ELEMENT_MATCH, sampleid, sets)
         base = sets[0] if sets else ElementRequest()
         merged = self.merge(base, sample, sampleid=sampleid)
         self._add_candidate(merged, sample, base)
@@ -484,7 +487,7 @@ class ResolvedValidator:
             missing = self._format_missing_queries(
                 self.request_set.candidate_query_index.items()
             )
-            raise SidusValueError(self.QUERIES_NO_ELEMENTS, (missing,))
+            raise SidusValueError(self.QUERIES_NO_ELEMENTS, missing)
 
     def _iter_resolution_keys(
         self,
@@ -510,8 +513,8 @@ class ResolvedValidator:
         if not missing:
             return
         if not resolved:
-            raise SidusValueError(self.NO_ELEMENTS, (missing,))
-        raise SidusValueError(self.MISSING_ELEMENTS, (missing, resolved))
+            raise SidusValueError(self.NO_ELEMENTS, missing)
+        raise SidusValueError(self.MISSING_ELEMENTS, missing, resolved)
 
     def _iter_resolved_queries(
         self,
@@ -535,7 +538,7 @@ class ResolvedValidator:
         )
         if not missing:
             return
-        raise SidusValueError(self.MISSING_QUERIES, (self._format_missing_queries(missing),))
+        raise SidusValueError(self.MISSING_QUERIES, self._format_missing_queries(missing))
 
     @classmethod
     def validate(cls, request_set: ElementRequestSet, resolved_keys: defaultdict) -> None:
@@ -547,15 +550,14 @@ class ResolvedValidator:
 
     def _missing_element_or_query(self, request: ElementRequest) -> None:
         """Validate that a single resolved request produced at least one element."""
-        key = request.resolution_key
         if not any(self._resolved_keys.values()):
-            raise SidusValueError(self.NO_ELEMENTS, (key,))
+            raise SidusValueError(self.NO_ELEMENTS, request.resolution_key)
         if not request.kwargs.query:
             return
         # if a query was added in the request, check that it resolved to an element
         requested = (ConfigurationSource.ELEMENT, request.kwargs.query.source_token)
         if not any(token == requested for token in self._iter_resolved_queries()):
-            raise SidusValueError(self.MISSING_QUERY, (request.resolution_key, requested))
+            raise SidusValueError(self.MISSING_QUERY, request.resolution_key, requested)
 
     @classmethod
     def validate_requested_element(

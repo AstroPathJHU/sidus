@@ -4,6 +4,7 @@ Most methods access shapes from geopandas.GeoDataFrame
 format from SpatialData instances.
 """
 
+from collections.abc import Callable
 from typing import ClassVar
 
 import dask.dataframe as dd
@@ -16,24 +17,34 @@ from spatialdata.transformations import Identity
 
 from sidus.shared._constants import SpatialCONST, SpatialDataCONST, SpatialImageCONST
 from sidus.shared._types import BBoxInputType
+from sidus.tools._query._coordinator import QueryCoordinator
+from sidus.tools._query.backends._anndata import AnnDataEngine
+from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
 from sidus.tools.apply_transforms import transform_bbox
 from sidus.tools.elements._request_parsers import _validate_table_name_consistency
 from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._handler_base import DataHandlerBase
-from sidus.tools.query._coordinator import QueryCoordinator
-from sidus.tools.query.backends._anndata import AnnDataEngine
-from sidus.tools.query.backends._spatial_frame import SpatialFrameEngine
 from sidus.utils._spatial import BBox, bbox_from_points_model, bbox_from_shapes_model
 
 
 class AnnotatedHandler(DataHandlerBase):
     """Handle the shapes when needed, mainly used by plotting methods."""
 
-    def _reset_index(self, anno: GeoDataFrame | dd.DataFrame) -> GeoDataFrame | dd.DataFrame:
-        """Reset the index if the index name is not in the columns."""
-        if anno.index.name and anno.index.name not in anno.columns:
-            return anno.reset_index(drop=False)
-        return anno
+    BBOX_FUNCS: ClassVar[dict[DataElementType, Callable[[GeoDataFrame], BBox]]] = {
+        DataElementType.SHAPES: bbox_from_shapes_model,
+        DataElementType.POINTS: bbox_from_points_model,
+    }
+
+    def _set_default_bounds(self, element_id: str | None = None) -> None:
+        #
+        if element_id is None:
+            self._set_spatial_extent()
+            return
+        bbox = transform_bbox(
+            self.BBOX_FUNCS.get(self.element_type)(self.get_element(element_id=element_id)),
+            self.get_transformation(element_id),
+        )
+        self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
 
     def _filter_by_bb(
         self,
@@ -43,75 +54,106 @@ class AnnotatedHandler(DataHandlerBase):
         scope: UpdateScope | str | None = None,
     ) -> GeoDataFrame | dd.DataFrame:
         """Filter the annotation by the bounding box."""
-        _ = self.get_transformed_bbox(
-            element_id, bbox=bbox, scope=scope, element_object=element_object
-        )
-        return element_object
+        raise NotImplementedError
 
-    def get_annotated_table(
+    def _annotated_frame(
         self,
         element_id: str,
         bbox: BBoxInputType | None = None,
         scope: UpdateScope | str | None = None,
-    ) -> GeoDataFrame | dd.DataFrame:
-        """Get the element's frame, annotated from its table when the element has one.
+    ) -> GeoDataFrame | dd.DataFrame | pd.DataFrame:
+        """Clip, filter, and annotate one element's frame by its query.
 
-        The frame is clipped to ``bbox`` (or the element's bounds) and filtered by the
-        element's query. When the query projects table labels, the frame is joined to the
-        table on the resolved binding: ``inner`` keeps the rows with an annotation and
-        ``left`` keeps every row, with unmatched labels missing. A table annotating
-        several samples or regions contributes only the rows of the element's own sample
-        and region, unless the query already filters that column. A filter through a
-        ragged table field needs an explicit ``any`` or ``all`` reduction; the table
-        engine refuses to reduce one implicitly. The result carries every
-        frame column followed by the labels, one key column when the binding's names match
-        and both when they differ. Labels keep their table dtypes, and a matched row whose
-        label is missing is kept. A named index that is not already a column becomes one.
+        See :meth:`~.AnnotatedHandler.query` for the frame's contract.
 
         Args:
             element_id: The element to read.
-            bbox: The bounding box to clip to, in the element's coordinate system.
+            bbox: The bounding box to clip to, in the element's coordinate system. When
+                omitted, the box configured at element or context scope is used; with
+                none, the frame is read whole.
             scope: The scope the bounding box is read from.
 
         Returns:
-            The annotated frame; a lazy dask frame for points.
-
-        Raises:
-            QueryCoordinationError: If the table holds several rows per binding value, or
-                the plan breaks the join contract.
+            The annotated frame, a lazy dask frame for points; or the computed grouped
+            relation when the query groups.
         """
         frame: GeoDataFrame | dd.DataFrame = self.get_element(element_id)
         element = self.get_element(element_id=element_id, as_object=False)
         #
-        frame = self._filter_by_bb(frame, element.element_id, bbox, scope)
+        bbox = self.get_bbox(element.element_id, bbox, scope or UpdateScope.BOTH)
+        if bbox:
+            frame = self._filter_by_bb(frame, element.element_id, bbox, scope)
+        #
         table_name = _validate_table_name_consistency(element.query)
         table_engine = (
             None if table_name is None else AnnDataEngine(self.sdata.tables[table_name])
         )
         #
-        out = QueryCoordinator(SpatialFrameEngine(frame), table_engine).execute(
+        return QueryCoordinator(SpatialFrameEngine(frame), table_engine).execute(
             element.query.map, sampleid=element.sampleid, region=element.element_id
         )
-        return self._reset_index(out)
+
+    def query(
+        self, element_id: str | None = None
+    ) -> (
+        GeoDataFrame
+        | dd.DataFrame
+        | pd.DataFrame
+        | dict[str, GeoDataFrame | dd.DataFrame | pd.DataFrame]
+    ):
+        """Select the elements' frames, annotated from their tables by their queries.
+
+        Each frame is clipped to the bounding box configured at element or context
+        scope, or read whole when none is, and filtered by the element's query. When
+        the query projects table labels, the frame is joined to the table on the
+        resolved binding: ``inner`` keeps the rows with an annotation and ``left`` keeps
+        every row, with unmatched labels missing. A table annotating several
+        samples or regions contributes only the rows of the element's own sample and
+        region, unless the query already filters that column. A filter through a ragged
+        table field needs an explicit ``any`` or ``all`` reduction; the table engine
+        refuses to reduce one implicitly. The result carries every frame column followed
+        by the labels, one key column when the binding's names match and both when they
+        differ. Labels keep their table dtypes, and a matched row whose label is missing
+        is kept. The frame keeps its source index, which may be the binding key; a
+        grouped query returns its grouped relation instead, which carries no geometry,
+        coordinates, instance index, transformations, or ``attrs``.
+
+        Args:
+            element_id: The element to select. When omitted, every element the handler
+                was resolved to is selected.
+
+        Returns:
+            The annotated frame for ``element_id``, or a dict of annotated frames keyed by
+            element id, smallest frame first, when no element is named. Shapes are
+            :class:`~geopandas.GeoDataFrame` frames; points are lazy
+            :class:`~dask.dataframe.DataFrame` frames. A grouped query returns its grouped
+            relation as a computed :class:`~pandas.DataFrame`, for points too, see the
+            Grouped plans section of :mod:`~sidus.tools.query_api`.
+
+        Raises:
+            ValueError: If ``element_id`` is not one of the handler's elements.
+            QueryCoordinationError: If the table holds several rows per binding value, or
+                the query breaks the join contract.
+            CompileError: If the frame or its table cannot serve a grouping key or a
+                reduced field, such as a floating-point or geometry key, or a spanning,
+                multi-column, or ragged read on the table side; the Grouped plans section
+                of :mod:`~sidus.tools.query_api` lists each refusal.
+        """
+        if element_id is None:
+            return {
+                element.element_id: self._annotated_frame(element.element_id)
+                for element in sorted(
+                    self.get_elements(as_objects=False),
+                    key=lambda item: len(self.sdata[item.element_id].index),
+                )
+            }
+        return self._annotated_frame(element_id)
 
 
 class ShapesHandler(AnnotatedHandler):
     """Handle the shapes when needed, mainly used by plotting methods."""
 
     element_type = DataElementType.SHAPES
-
-    def _set_default_bounds(self, element_id: str | None = None) -> None:
-        #
-        if element_id is None:
-            self._set_spatial_extent()
-            return
-        #
-        element: GeoDataFrame = self.get_element(element_id=element_id)
-        bbox = bbox_from_shapes_model(element)
-        transforms = self.get_transformation(element_id, element_object=element)
-        #
-        bbox = transform_bbox(bbox, transforms)
-        self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
 
     def _filter_by_bb(
         self,
@@ -127,46 +169,12 @@ class ShapesHandler(AnnotatedHandler):
         bbox = box(bbox.xmin, bbox.ymin, bbox.xmax, bbox.ymax)
         return element_object.loc[element_object.intersects(bbox)]
 
-    def get_shape(self, element_id: str) -> GeoDataFrame:
-        """Get the shape for the given element ID, annotated by its query.
-
-        See :meth:`~.get_annotated_table` for the annotated frame.
-        """
-        return self.get_annotated_table(element_id)
-
-    def get_shapes(self) -> dict[str, GeoDataFrame]:
-        """Get the shapes for the given element filters."""
-        out = {}
-        elements = self.get_elements(as_objects=False)
-        for element in sorted(
-            elements, key=lambda item: len(self.sdata[item.element_id].index)
-        ):
-            out[element.element_id] = self.get_shape(element.element_id)
-        return out
-
 
 class PointsHandler(AnnotatedHandler):
     """Handle the points when needed, mainly used by plotting methods."""
 
     element_type = DataElementType.POINTS
     axes: ClassVar[list[str]] = [SpatialCONST.Z, SpatialCONST.Y, SpatialCONST.X]
-
-    def _set_default_bounds(self, element_id: str | None = None) -> None:
-        #
-        if element_id is None:
-            self._set_spatial_extent()
-            return
-        #
-        element: dd.DataFrame = self.get_element(element_id=element_id)
-        #
-        bbox = bbox_from_points_model(element)
-        #
-        transforms = self.get_transformation(
-            element_id, self.get_coordinate_system(element_id=element_id)
-        )
-        #
-        bbox = transform_bbox(bbox, transforms)
-        self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
 
     def _filter_by_bb(
         self,
@@ -175,7 +183,7 @@ class PointsHandler(AnnotatedHandler):
         bbox: BBox | None = None,
         scope: UpdateScope | str | None = None,
     ) -> dd.DataFrame:
-        """Filter the shapes by the bounding box."""
+        """Filter the points by the bounding box."""
         bbox = self.get_transformed_bbox(
             element_id, bbox=bbox, scope=scope, element_object=element_object
         )
@@ -189,29 +197,7 @@ class PointsHandler(AnnotatedHandler):
             ax_mask = (element_object[ax] >= lower) & (element_object[ax] <= upper)
             mask = ax_mask if mask is None else mask & ax_mask
         #
-        if mask is None:
-            return element_object
-        #
-        return element_object.loc[mask]
-
-    def get_points_table(self, element_id: str) -> dd.DataFrame:
-        """Get the points for the given element ID, annotated by its query.
-
-        See :meth:`~.get_annotated_table` for the annotated frame; the result is a lazy
-        dask frame.
-        """
-        return self.get_annotated_table(element_id)
-
-    def get_points_tables(self) -> dict[str, dd.DataFrame]:
-        """Get the points for the given element filters."""
-        out = {}
-        elements = self.get_elements(as_objects=False)
-        for element in sorted(
-            elements, key=lambda item: len(self.sdata[item.element_id].index)
-        ):
-            panno = self.get_points_table(element.element_id)
-            out[element.element_id] = panno
-        return out
+        return element_object if mask is None else element_object.loc[mask]
 
 
 def add_shape(

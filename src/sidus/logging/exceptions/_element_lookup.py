@@ -69,9 +69,7 @@ class DirectElementAssignmentError(SidusValueError):
             if has_spatialdata
             else self.SPATIAL_DATA_NOT_PROVIDED
         )
-        #
-        base = (element_type, name)
-        super().__init__(message, base)
+        super().__init__(message, element_type, name)
 
 
 class InvalidTableNameConsistencyError(SidusValueError):
@@ -87,7 +85,7 @@ class InvalidTableNameConsistencyError(SidusValueError):
 
     def __init__(self, table_names: list[str], queries: list[str]) -> None:
         base = (", ".join(table_names), ", ".join(list(queries)))
-        super().__init__(self.INVALID_TABLE_NAME_CONSISTENCY, base)
+        super().__init__(self.INVALID_TABLE_NAME_CONSISTENCY, *base)
 
 
 class AnnotationTableLookupError(SidusValueError):
@@ -111,7 +109,7 @@ class AnnotationTableLookupError(SidusValueError):
 
     def __init__(self, element_id: str, table_names: str, queries: str) -> None:
         base = (element_id, table_names, queries)
-        super().__init__(self.ANNOTATION_TABLE_LOOKUP_AMBIGUOUS, base)
+        super().__init__(self.ANNOTATION_TABLE_LOOKUP_AMBIGUOUS, *base)
 
 
 class DirectTableDtypeMismatchError(SidusValueError):
@@ -126,7 +124,7 @@ class DirectTableDtypeMismatchError(SidusValueError):
 
     def __init__(self, element_id: str, dtype: str, datatype_key: str | None) -> None:
         msg = self.NONE if datatype_key is None else self.MISMATCH % datatype_key
-        super().__init__(self.DIRECT_TABLE_DTYPE_MISMATCH, (element_id, dtype, msg))
+        super().__init__(self.DIRECT_TABLE_DTYPE_MISMATCH, element_id, dtype, msg)
 
 
 class ElementLookupError(SidusValueError):
@@ -144,8 +142,7 @@ class ElementLookupError(SidusValueError):
         coordinate_system: str,
     ) -> None:
         base = (element_type, requested_ids, sampleid, coordinate_system)
-        #
-        super().__init__(self.ELEMENT_LOOKUP_MISSING, base)
+        super().__init__(self.ELEMENT_LOOKUP_MISSING, *base)
 
 
 class JoinResolutionError(SidusValueError):
@@ -206,4 +203,4 @@ class JoinResolutionError(SidusValueError):
     ) -> None:
         index_names, column_names = frame_names
         base = (element_id, table_name, instance_key, index_names, column_names, detail)
-        super().__init__(message, base)
+        super().__init__(message, *base)

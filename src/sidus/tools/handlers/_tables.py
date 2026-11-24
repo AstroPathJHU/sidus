@@ -7,16 +7,16 @@ from typing import Any, Literal
 
 import awkward as ak
 import numpy as np
-import pandas as pd
 from anndata import AnnData
 from spatialdata import SpatialData
 
 from sidus.logging.exceptions import SidusTypeError
 from sidus.shared._constants.pkgconst import SIDUSCONST, AnnDataCONST
 from sidus.shared._docs import _docstring
+from sidus.shared._types import QueryResultType
+from sidus.tools._query._query import Query
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers._handler_base import DataHandlerBase
-from sidus.tools.query._query import Query
+from sidus.tools.handlers._handler_base import DataHandlerBase, concat_grouped
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
 from sidus.utils.sdata_utils import lookup_element
 
@@ -193,8 +193,8 @@ class TablesHandler(DataHandlerBase):
             table_name: The table name to search for.
             sampleid: The sampleid to search for.
         """
-        if isinstance(table_name, AnnData):  # not implemented yet
-            return table_name.uns.get("table_name", None)
+        if isinstance(table_name, AnnData):
+            return table_name
         if isinstance(table_name, list):
             tables = table_name
         elif table_name is None or isinstance(table_name, str):
@@ -224,66 +224,6 @@ class TablesHandler(DataHandlerBase):
             return table_name
         table_name = self._resolve_table_name(table_name, sampleid)
         return self.sdata[table_name]
-
-    def masks_from_query(
-        self,
-        table_name: str | list[str] | AnnData | None = None,
-        sampleid: str | None = None,
-        where: str | None = None,
-        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-        **kwargs: Any,
-    ) -> np.ndarray | pd.Series | ak.Array | None:
-        """Get a :class:`~.Query` instance for the specified table and query it."""
-        table = self.table(table_name, sampleid)
-        preset_where = self.get_attr(
-            "query", element_id=self._resolve_table_name(table_name, sampleid)
-        )
-        return Query(preset_where).masks_from_query(
-            table=table, sampleid=sampleid, where=where, axis=axis, **kwargs
-        )
-
-    def get_data(
-        self,
-        table_name: str | list[str] | AnnData | None = None,
-        sampleid: str | None = None,
-        column: str | None = None,
-        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-        **kwargs,
-    ) -> np.ndarray | pd.Series | ak.Array | None:
-        """Query data from the specified table using the :class:`~.Query` class.
-
-        A query can be passed in two ways. First, it can be passed on construction
-        of the :class:`~.TablesHandler`. In that case, the query will be attached
-        to the table or tables that it applies to, according to the resolver workflow.
-
-        A query can also be passed directly to this method. Queries passed to the method
-        will be added as column clauses to those that are already attached to the table
-        and the data will be combined with the existing queries.
-
-        Args:
-            table_name: The name of the table to query. This will be used with the sampleid
-                to determine the specific table to query (in the case that the handler is
-                associated with multiple tables). If not provided, and multiple tables
-                exist in the SpatialData instance, the handler must have been constructed to
-                specify only a single table. In that case that table will be queried.
-            sampleid: The ID of the sample to query. If provided, the query will be filtered
-                to only include data from that sample. This may also be used to select the
-                element id of the table to query on, along with a passed table name.
-            column: The column to query.
-            axis: The axis along which to query (obs or var), this will
-                determine the orientation axis of the data.
-            **kwargs: Additional keyword arguments to pass to the query.
-
-        Returns:
-            The queried data aligned to the specified axis.
-        """
-        table = self.table(table_name, sampleid)
-        preset_column = self.get_attr(
-            "query", element_id=self._resolve_table_name(table_name, sampleid)
-        )
-        return Query(preset_column).data_from_query(
-            table=table, column=column, axis=axis, **kwargs
-        )
 
     def get_tables_to_iter(self, *, on_project: bool = True, on_samples: bool = True) -> list:
         """Builds a list of tables to iter on based on the input."""
@@ -379,8 +319,9 @@ class TablesHandler(DataHandlerBase):
         table_names = self.get_tables_to_iter(on_project=on_project, on_samples=on_samples)
         for c_table_name in table_names:
             #
-            table = self.table(c_table_name)
-            instance = cls(table=table, table_name=c_table_name, **cls_kwargs)
+            instance = cls(
+                table=self.table(c_table_name), table_name=c_table_name, **cls_kwargs
+            )
             func = getattr(instance, method.__name__)
             try:
                 func(*args, **kwargs)
@@ -434,6 +375,192 @@ class TablesHandler(DataHandlerBase):
                 combined_kwargs[key] = getattr(self, value[1:-1])
         #
         method(self.table(table_name), **combined_kwargs)
+
+    def _apply_query_to_tables(
+        self,
+        method: str,
+        element_id: str | list[str] | AnnData | None,
+        sampleid: str | None,
+        *args,
+        **kwargs,
+    ) -> None:
+        """Apply a method to a table.
+
+        Args:
+            method: The method to apply.
+            element_id: The table to apply the method to, by name or as an :class
+                :class:`~anndata.AnnData`.
+            sampleid: The ID of the sample to apply the method to.
+            *args: Positional arguments to pass to the method.
+            **kwargs: Keyword arguments to pass to the method.
+        """
+        method_func = getattr(self, method)
+        #
+        element_ids = self.element_ids(element_id=element_id, sampleid=sampleid)
+        if len(element_ids) == 1:
+            return method_func(element_ids[0], sampleid, *args, **kwargs)
+        return {
+            table_name: method_func(table_name, sampleid, *args, **kwargs)
+            for table_name in element_ids
+        }
+
+    def query_mask(
+        self,
+        element_id: str | list[str] | AnnData | None = None,
+        sampleid: str | None = None,
+        where: str | None = None,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        **kwargs: Any,
+    ) -> np.ndarray | ak.Array | dict[str, np.ndarray | ak.Array | None] | None:
+        """Return the boolean mask of the rows the tables' query filters keep.
+
+        The filter is the query attached to the table on construction of the
+        :class:`~.TablesHandler`, with one optional predicate added by this method.
+
+        Args:
+            element_id: The table to mask, by name or as an :class:`~anndata.AnnData`.
+                The name is used with ``sampleid`` to determine the specific table.
+                When omitted, every table the handler was resolved to is masked.
+            sampleid: The ID of the sample to mask. With a table named, this may select
+                the table along with the name. Without a table named, only this sample's
+                tables are masked. The mask keeps only this sample's rows when the table
+                carries the sample and the query does not already constrain it; a sample
+                the table does not carry restricts nothing and logs a warning.
+            where: The field of an added predicate, AND-joined onto the attached filter.
+            axis: The axis the mask aligns to (obs or var).
+            **kwargs: Further fields for the added predicate: ``value``, ``operator``,
+                an ``agg`` reduction, or column field inputs such as ``table_key``.
+
+        Returns:
+            The mask for ``element_id``, or a dict of masks keyed by table name when no
+            table is named. A mask is a plain boolean NumPy array with no missing entry,
+            or an ``ak.Array`` for a ragged predicate, where a missing element stays
+            missing. A mask has the shape of the table the same query returns: aligned to
+            ``axis``, and a filter across both axes or on a multi-column store covers only
+            the rows and features the sample or a filter on the other axis keeps. The mask
+            is ``None`` when nothing filters along ``axis``.
+
+        Raises:
+            QueryFormRefusalError: If the query groups; a grouped query returns its groups
+                through :meth:`~.TablesHandler.query`, see the Grouped plans section of
+                :mod:`~sidus.tools.query_api`.
+            ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
+                handler's tables.
+        """
+        if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
+            return self._apply_query_to_tables(
+                "query_mask", element_id, sampleid, where, axis, **kwargs
+            )
+        #
+        table_name = self._resolve_table_name(element_id, sampleid)
+        query = (
+            Query(self.get_attr("query", element_id=table_name))
+            if isinstance(table_name, str)
+            else Query()
+        )
+        #
+        return query.masks_from_query(
+            table=self.table(table_name), sampleid=sampleid, where=where, axis=axis, **kwargs
+        )
+
+    def query(
+        self,
+        element_id: str | list[str] | AnnData | None = None,
+        sampleid: str | None = None,
+        column: str | None = None,
+        axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        *,
+        as_table: bool = False,
+        **kwargs: Any,
+    ) -> QueryResultType | dict[str, QueryResultType]:
+        """Select data from the handler's tables by their queries.
+
+        A query can be passed in two ways. First, it can be passed on construction
+        of the :class:`~.TablesHandler`. In that case, the query will be attached
+        to the table or tables that it applies to, according to the resolver workflow.
+
+        A query can also be passed directly to this method. Fields passed to the method
+        are added to the query already attached to the table as a projection. For the
+        boolean mask of the rows the query's filter keeps, see
+        :meth:`~.TablesHandler.query_mask`.
+
+        Args:
+            element_id: The table to query, by name or as an :class:`~anndata.AnnData`.
+                The name is used with ``sampleid`` to determine the specific table to
+                query. When omitted, every table the handler was resolved to is queried.
+            sampleid: The ID of the sample to query. With a table named, this may select
+                the table along with the name. Without a table named, only this sample's
+                tables are queried. Every result form is restricted to this sample's rows
+                when the table carries the sample and the query does not already
+                constrain it; a sample the table does not carry restricts nothing and logs
+                a warning.
+            column: The field to project into the values.
+            axis: The axis the result aligns to (obs or var).
+            as_table: Whether to return a copy of the table subset by the query.
+            **kwargs: Further column fields for the added projection.
+
+        Returns:
+            The result for ``element_id``, or a dict of results keyed by table name when
+            no table is named. The sample restricts every form. A result is one of
+            four forms:
+
+            - With a projection, the projected values aligned to ``axis``, restricted
+              by the filter.
+            - With nothing projected, the table's ``X`` matrix cut to the rows the
+              filter keeps on ``obs`` or the columns it keeps on ``var``; a filter
+              spanning both axes returns the whole matrix as a masked array with the
+              failing entries masked.
+            - With ``as_table``, a copy of the table holding the rows the filter keeps
+              on ``axis``. Projected features of ``var`` narrow the variables and
+              projected ``obs`` columns narrow the observation columns; an axis with
+              nothing projected on it is kept whole, so a query with no filter and no
+              projection copies the whole table. The region, instance, and sampleid
+              key columns and ``uns`` are always kept, so the copy still annotates its
+              element.
+            - With a grouping, the grouped relation, a :class:`~pandas.DataFrame` with
+              one row per group of the rows the filter keeps, the grouping keys leading
+              and each reduction after. With no table named, the tables' relations are one
+              frame led by an ``element_id`` categorical of the table names. See the
+              Grouped plans section of :mod:`~sidus.tools.query_api`.
+
+        Raises:
+            CompileError: If a ragged, spanning, or wide filter is applied to a projection
+                it does not match, or the table's storage cannot serve a grouping key or a
+                reduced field, as the Grouped plans section of
+                :mod:`~sidus.tools.query_api` lists.
+            QueryFormRefusalError: If ``as_table`` is set and the query groups.
+            QueryMaskShapeError: If ``as_table`` is set and the mask was read from a
+                multi-column ``obsm`` or ``varm`` store that no projection reads.
+            ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
+                handler's tables.
+        """
+        if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
+            table_names = self.element_ids(element_id=element_id, sampleid=sampleid)
+            groupbys = [
+                Query(self.get_attr("query", element_id=name)).root.groupby
+                for name in table_names
+            ]
+            groupby = next((groupby for groupby in groupbys if groupby is not None), None)
+            if groupby is None or as_table:
+                return self._apply_query_to_tables(
+                    "query", element_id, sampleid, column, axis, as_table=as_table, **kwargs
+                )
+            relations = {
+                name: self.query(name, sampleid, column, axis, **kwargs)
+                for name in table_names
+            }
+            return concat_grouped(relations, groupby.order)
+        #
+        table_name = self._resolve_table_name(element_id, sampleid)
+        query = (
+            Query(self.get_attr("query", element_id=table_name))
+            if isinstance(table_name, str)
+            else Query()
+        )
+        form = query.table_from_query if as_table else query.data_from_query
+        return form(
+            table=self.table(table_name), sampleid=sampleid, column=column, axis=axis, **kwargs
+        )
 
 
 def _validate_tables_query_input(

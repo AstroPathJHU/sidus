@@ -9,7 +9,7 @@ from spatialdata_io._constants._constants import VisiumKeys
 from sidus.shared._constants.pkgconst import SIDUSCONST
 
 
-@dataclass
+@dataclass(frozen=True)
 class PathCONST:
     """Constants for general paths used in the code."""
 
@@ -33,7 +33,7 @@ class PathCONST:
     """The name of the default isgood column in the samples.csv file."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class VisiumCONST:
     """Constants for visium spatial paths used in the code."""
 
@@ -84,7 +84,7 @@ class VisiumCONST:
     BARCODE: ClassVar[str] = "barcode"
 
 
-@dataclass
+@dataclass(frozen=True)
 class XeniumCONST:
     """Constants for xenium spatial paths used in the code."""
 
@@ -108,7 +108,7 @@ class XeniumCONST:
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
 
 
-@dataclass
+@dataclass(frozen=True)
 class AstroPathCONST:
     """Constants for AstroPath spatial paths used in the code."""
 

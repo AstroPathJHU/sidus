@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from typing import Any
 
+import numpy as np
+
 from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.logging.sidus_logging import sidus_logger
 
@@ -40,7 +42,7 @@ class CoordinateSystemError(SidusValueError):
     )
 
     def __init__(self, msg: str, cs: str, element: str | list[str]) -> None:
-        super().__init__(msg, (cs, element))
+        super().__init__(msg, cs, element)
 
 
 class DeprecatedAndReplacementArgumentError(SidusValueError):
@@ -50,9 +52,8 @@ class DeprecatedAndReplacementArgumentError(SidusValueError):
         "Received both deprecated argument %r and new replacement argument %r."
     )
 
-    def __init__(self, deprecated_arg: str, replacement_arg: str) -> None:
-        base = (deprecated_arg, replacement_arg)
-        super().__init__(self.DEPRCATED_AND_REPLACEMENT_ARGUMENT, base)
+    def __init__(self, deprecated: str, replacement: str) -> None:
+        super().__init__(self.DEPRCATED_AND_REPLACEMENT_ARGUMENT, deprecated, replacement)
 
 
 class MalformedDocstringSubstitutionError(SidusValueError):
@@ -64,8 +65,7 @@ class MalformedDocstringSubstitutionError(SidusValueError):
 
     def __init__(self, obj: object, fragments: Sequence[str]) -> None:
         name = getattr(obj, "__qualname__", None) or repr(obj)
-        base = (name, ", ".join(fragments))
-        super().__init__(self.MALFORMED_SUBSTITUTION, base)
+        super().__init__(self.MALFORMED_SUBSTITUTION, name, ", ".join(fragments))
 
 
 class ImageDimensionalityError(SidusValueError):
@@ -77,3 +77,33 @@ class ImageDimensionalityError(SidusValueError):
 
     def __init__(self, ndim: Any) -> None:
         super().__init__(self.UNSUPPORTED_NDIM, ndim)
+
+
+class ChunkBatchSizeError(SidusValueError):
+    """Raised when a chunked raster pass is asked to compute a non-positive batch of chunks."""
+
+    NON_POSITIVE_BATCH_SIZE = "`batch_size` must be positive, got %r."
+
+    def __init__(self, batch_size: Any) -> None:
+        super().__init__(self.NON_POSITIVE_BATCH_SIZE, batch_size)
+
+
+class LabelDtypeRangeError(SidusValueError):
+    """Raised when label values do not fit the integer data type of a labels raster."""
+
+    LABEL_OUT_OF_RANGE = (
+        "Labels span %r to %r, which does not fit %s, whose range is %r to %r."
+    )
+
+    def __init__(self, low: Any, high: Any, dtype: Any) -> None:
+        info = np.iinfo(dtype)
+        super().__init__(self.LABEL_OUT_OF_RANGE, low, high, info.dtype, info.min, info.max)
+
+
+class RasterShapeUndefinedError(SidusValueError):
+    """Raised when a raster shape must be inferred from geometries that have no extent."""
+
+    NO_EXTENT = "The geometries have no extent to infer a raster shape from; give `shape`."
+
+    def __init__(self) -> None:
+        super().__init__(self.NO_EXTENT)

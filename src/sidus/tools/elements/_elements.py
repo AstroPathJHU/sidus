@@ -19,8 +19,8 @@ from spatialdata.transformations import Identity, get_transformation
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
 from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, ElementType
+from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._query import Query, QueryNormalizer
 from sidus.utils._spatial import (
     BBox,
     _validate_coordinate_system_consistency,

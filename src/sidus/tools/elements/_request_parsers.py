@@ -19,6 +19,9 @@ from sidus.logging.exceptions._element_lookup import JoinResolutionError
 from sidus.shared._constants.dataconst import DCONST, QueryCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
 from sidus.shared._types import ElementType
+from sidus.tools._query._expr import Column, Expr, Join
+from sidus.tools._query._query import Query
+from sidus.tools._query._utils import walk_filtered
 from sidus.tools.elements._elements import (
     BaseElement,
     ElementObjectType,
@@ -29,9 +32,6 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.query._expr import Column, Expr, Join
-from sidus.tools.query._query import Query
-from sidus.tools.query._utils import walk_filtered
 from sidus.utils._tables import get_sidus_keys, is_table_dtype, update_sidus_attrs
 from sidus.utils._utils import _as_list, _get_index_name
 from sidus.utils.sdata_utils import lookup_element
@@ -117,7 +117,7 @@ class _ElementSelector:
         #
         if strict and self.element_type is not None and element_type in self.element_type:
             msg = "Could not find any '%s' elements in the SpatialData input."
-            raise SidusValueError(msg, (element_type,))
+            raise SidusValueError(msg, element_type)
         #
         return []
 
@@ -176,12 +176,11 @@ class _ElementSelector:
             out.extend(self._safe_lookup_element(request, element_type=et, strict=False))
         #
         if self.strict and not out:
-            base = (request.element_id, request.sampleid)
             msg = (
                 "Could not find any matching elements for 'label': %r, "
                 "sampleid: %r in any element types."
             )
-            raise SidusValueError(msg, base)
+            raise SidusValueError(msg, request.element_id, request.sampleid)
         #
         return out
 
@@ -449,8 +448,8 @@ class _AnnotationParser:
     ) -> JoinResolutionError:
         """Build a ``JoinResolutionError`` naming the element, table, frame, and grain."""
         frame = self.sdata[element.element_id]
-        _, _, instance_key = get_table_keys(self.sdata[table_name])
         names = (_get_index_name(frame), list(frame.columns))
+        _, _, instance_key = get_table_keys(self.sdata[table_name])
         return JoinResolutionError(
             message, element.element_id, table_name, instance_key, names, detail
         )
@@ -582,7 +581,7 @@ class _AnnotationParser:
     def _split_direct_element_matches(
         self, element: ShapesElement | PointsElement, query: Query
     ) -> tuple[Column, ...]:
-        """Return the query's columns the element does not itself hold.
+        """Return the query's columns the element does not itself hold, once each.
 
         Walks every column the query references, not only its projection, so a
         field reached through ``where`` is resolved the same way as one named
@@ -593,9 +592,11 @@ class _AnnotationParser:
             *self.sdata[element.element_id].columns,
         }
         return tuple(
-            column
-            for column in query.walk_query(expr_type=Column)
-            if column.field is not None and column.field not in element_columns
+            dict.fromkeys(
+                column
+                for column in query.walk_query(expr_type=Column)
+                if column.field is not None and column.field not in element_columns
+            )
         )
 
     def _parse_queries(

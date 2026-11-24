@@ -1,7 +1,7 @@
 """utilities or common elements used primarily by tools module."""
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -24,8 +24,7 @@ from sidus.shared._constants import DCONST
 def _get_std_label(label_id: str, label_exten: str) -> str:
     """Return a convenient formatted label that is used for naming new fields.
 
-    Converts to lower case, spaces replaced with "_" and
-    appended with "_exten".
+    Converts to lower case, spaces replaced with "_" and  appended with "_exten".
     """
     clean_label = label_id.lower().strip().replace(" ", DCONST.LABEL_SPACER)
     #
@@ -35,8 +34,7 @@ def _get_std_label(label_id: str, label_exten: str) -> str:
 def _get_std_title(s: str) -> str:
     """Return a convenient formatted title for naming things like plots.
 
-    Removes "_" and white space. Also captializes words if they have no
-    capital letters.
+    Removes "_" and white space. Also captializes words if they have no capital letters.
     """
     if not isinstance(s, str):
         s = str(s)
@@ -73,7 +71,7 @@ def _is_seq(value: Any) -> bool:
         value: The value to check.
 
     Returns:
-        bool: ``True`` if the value is a sequence, ``False`` otherwise.
+        ``True`` if the value is a sequence, ``False`` otherwise.
     """
     return isinstance(value, Sequence) and not isinstance(
         value, str | bytes | bytearray | Mapping | DataTree
@@ -89,9 +87,8 @@ def _as_list(value: Any, *, allow_none: bool = False) -> list:
         an array input is wrapped as a single-element list (``[array]``)
         rather than being unpacked. The same holds for other non-``Sequence``
         containers such as mappings: since the emptiness check requires
-        :func:`_is_seq` to be ``True`` first, an *empty* mapping or ndarray
-        is still wrapped as a single item (e.g. ``[{}]``), not returned as
-        ``[]``.
+        :func:`~._is_seq` to be ``True`` first, an *empty* mapping or ndarray
+        is still wrapped as a single item (e.g. ``[{}]``), not returned as ``[]``.
     """
     if value is None or (_is_seq(value) and len(value) == 0):
         return [None] if allow_none else []
@@ -115,10 +112,10 @@ class SeriesUtils:
     """Utility methods for working with pandas, dask, and geopandas Series.
 
     Args:
-        data: A series, or a frame holding the series in column `col`.
-        col: The column to read when `data` is a frame.
+        data: A series, or a frame holding the series in column ``col``.
+        col: The column to read when ``data`` is a frame.
         dropna: Whether to exclude missing values before counting or collecting
-            categories. When `False`, a missing value counts as one category.
+            categories. When ``False``, a missing value counts as one category.
     """
 
     def __init__(
@@ -371,6 +368,30 @@ def _unique_categories(
     See :meth:`.SeriesUtils.unique_categories` for the ordering and the `limit` cap.
     """
     return SeriesUtils(series, col, dropna=dropna).unique_categories(limit)
+
+
+def number_groups(keys: Mapping[Hashable, Any]) -> tuple[np.ndarray, pd.DataFrame]:
+    """Number the groups the key values form, in first-seen order over observed categories.
+
+    A key that arrives as a series is grouped by its values.
+
+    Args:
+        keys: Each key's values by output label, one value per row.
+
+    Returns:
+        Each row's group code, ``-1`` for a row with any key missing, and the key relation,
+        one row per group in code order, each key column in its source dtype and categories.
+    """
+    frame = pd.DataFrame(
+        {
+            label: values.array if isinstance(values, pd.Series) else values
+            for label, values in keys.items()
+        }
+    )
+    grouped = frame.groupby(list(frame.columns), observed=True, sort=False, dropna=True)
+    # a row with a missing key numbers NaN
+    codes = grouped.ngroup().fillna(-1).to_numpy(dtype=np.intp)
+    return codes, grouped.head(1).reset_index(drop=True)
 
 
 def _get_index_name(data: pd.DataFrame | dd.DataFrame | GeoDataFrame) -> list[str]:

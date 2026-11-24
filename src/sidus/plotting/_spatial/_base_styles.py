@@ -15,9 +15,9 @@ from matplotlib.typing import ColorType
 
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
+from sidus.tools._query._expr import Expr
+from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import BaseElement, SpatialContext
-from sidus.tools.query._expr import Expr
-from sidus.tools.query._query import Query
 from sidus.utils._spatial import BBox
 from sidus.utils._utils import _parse_dataclass_fields
 

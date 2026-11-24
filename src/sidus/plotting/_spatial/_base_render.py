@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from typing import Any
 
+import dask.dataframe as dd
+
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.shared._types import SpatialElementType
 
@@ -61,3 +63,20 @@ class SpatialPlotRenderer[
     @abstractmethod
     def render(self) -> None:
         """Render the element to the spatial plot."""
+
+    def _resolve_data_column(
+        self, column: str | None = None, data: SpatialPlotDataGeneric | None = None
+    ) -> SpatialPlotDataGeneric:
+        """Return ``data`` with ``column`` readable as a column.
+
+        A frame that holds ``column`` as a named index level gets that level reset into
+        a column on a new frame; ``self.data`` is never changed. A dask frame resets its
+        one index. Nothing to resolve returns ``data`` as is.
+        """
+        data = self.data if data is None else data
+
+        if not column or column in data.columns:
+            return data
+        if isinstance(data, dd.DataFrame):
+            return data.reset_index()
+        return data.reset_index(level=column)

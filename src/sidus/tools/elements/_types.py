@@ -17,7 +17,6 @@ from spatialdata.models import (
 from sidus.logging.exceptions import ElementTypeError
 from sidus.shared._enums import BaseStrEnum
 from sidus.shared._types import ElementType
-from sidus.tools.query._query import Query
 from sidus.utils._spatial import BBox
 
 
@@ -193,7 +192,6 @@ ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
         name="coordinate_system", update_scope=UpdateScope.CONTEXT
     ),
     "scale": ElementProperty(name="scale", update_scope=UpdateScope.ELEMENT),
-    "query": ElementProperty(name="query", update_scope=UpdateScope.ELEMENT, parser=Query),
     "channels": ElementProperty(name="channels", update_scope=UpdateScope.ELEMENT),
     "use_autofluorescence": ElementProperty(
         name="use_autofluorescence", update_scope=UpdateScope.ELEMENT

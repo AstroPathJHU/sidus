@@ -20,7 +20,7 @@ from sidus.plotting._spatial._utils import _check_imvisible_deprecation
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
 from sidus.testing import SpatialDataConfig, create_sdata, scaled_cs
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers import _annotated
+from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.handlers._images import ImageHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
@@ -341,7 +341,7 @@ class TestSpatialPlotViewportUpdates:
         """Re-resolution with an unchanged element set reuses cached element bounds."""
         viz = SpatialPlot(data=sdata, points="test_points")
         viz.show()
-        bounds_spy = mocker.spy(_annotated, "bbox_from_points_model")
+        bounds_spy = mocker.spy(PointsHandler, "_set_default_bounds")
         #
         viz.show()
         bounds_spy.assert_not_called()
@@ -350,7 +350,7 @@ class TestSpatialPlotViewportUpdates:
         """Adding one element recomputes bounds for it alone; cached bounds are reused."""
         viz = SpatialPlot(data=sdata_image, images="test_hires_image")
         viz.show()
-        points_bounds_spy = mocker.spy(_annotated, "bbox_from_points_model")
+        points_bounds_spy = mocker.spy(PointsHandler, "_set_default_bounds")
         image_bounds_spy = mocker.spy(ImageHandler, "_set_default_bounds")
         viz.add_points("test_points")
         viz.show()
@@ -467,7 +467,7 @@ class TestSpatialPlotResolvedContext:
         viz.show()
         resolved = viz.plot_context.context.bounds
         #
-        bounds_spy = mocker.spy(_annotated, "bbox_from_shapes_model")
+        bounds_spy = mocker.spy(ShapesHandler, "_set_default_bounds")
         viz.add_shapes(self._add_distant_shapes(sdata))
         _ = viz.show()
         #
@@ -690,20 +690,20 @@ class TestSpatialPlotRepr:
 
     def test_pretty_repr_resolves_without_loading_image_data(self, sdata_image, mocker):
         """Pretty-printing should resolve elements without building renderers or images."""
-        get_image_spy = mocker.spy(ImageHandler, "get_image")
+        query_spy = mocker.spy(ImageHandler, "query")
         viz = SpatialPlot(data=sdata_image, images="test_hires_image")
         #
         pretty(viz)
         #
         assert not viz._images.renderers
-        get_image_spy.assert_not_called()
+        query_spy.assert_not_called()
         #
         viz.show()
         #
         pretty(viz)
         pretty(viz)
         #
-        get_image_spy.assert_called_once()
+        query_spy.assert_called_once()
 
     def test_reshows_and_reprints_points_without_recomputing_canvas_facts(self, sdata, mocker):
         """The interactive loop costs the aggregation and nothing else.

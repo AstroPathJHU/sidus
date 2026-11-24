@@ -7,7 +7,7 @@ import numpy as np
 import panel as pn
 
 
-@dataclass
+@dataclass(frozen=True)
 class SpatialPlotDefaults:
     """options for showing shapes."""
 
@@ -18,7 +18,7 @@ class SpatialPlotDefaults:
     DEGENERATE_EXTENT_EXPANDER: ClassVar[float] = 0.05
 
 
-@dataclass
+@dataclass(frozen=True)
 class PlotOptions:
     """dataclass for the metric plot option defaults."""
 
@@ -115,7 +115,7 @@ class PlotOptions:
     HEATMAP_VAR_MAX = 1000
 
 
-@dataclass
+@dataclass(frozen=True)
 class PlotWidgets:
     """define the widgets for the plotting."""
 
@@ -147,7 +147,7 @@ class PlotWidgets:
     CHECKBOX: ClassVar[dict[str, str | int]] = {"type": pn.widgets.Checkbox}
     FLOAT_INPUT: ClassVar[dict[str, str | int]] = {"type": pn.widgets.FloatInput, "width": 125}
     MULTI_CHOICE_PARAMS: ClassVar[dict[str, str | int]] = {
-        "name": "Column",
+        "label": "Column",
         "option_limit": 5,
         "search_option_limit": 5,
         "placeholder": "Select...",
@@ -164,7 +164,7 @@ class PlotWidgets:
     }
 
 
-@dataclass
+@dataclass(frozen=True)
 class MetricWidgets:
     """define the widgets for the metric plotting."""
 
@@ -173,7 +173,7 @@ class MetricWidgets:
         "basis": {
             "type": pn.widgets.RadioButtonGroup,
             "align": "center",
-            "button_type": "primary",
+            "color": "primary",
             "height": 30,
         },
     }
@@ -201,7 +201,7 @@ class MetricWidgets:
     }
 
 
-@dataclass
+@dataclass(frozen=True)
 class ScatterWidgets:
     """define the widgets for the scatter plotting."""
 
@@ -229,7 +229,7 @@ class ScatterWidgets:
     }
 
 
-@dataclass
+@dataclass(frozen=True)
 class HeatmapWidgets:
     """define the widgets for the heatmap plotting."""
 
@@ -258,7 +258,7 @@ class HeatmapWidgets:
     }
 
 
-@dataclass
+@dataclass(frozen=True)
 class PCAHeatmapWidgets:
     """define the widgets for the PCA heatmap plotting."""
 

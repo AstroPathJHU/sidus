@@ -18,11 +18,12 @@ from sidus.testing import (
     copy_and_update_anndata,
     create_polygons,
     create_sdata,
+    key_values,
     label_values,
     refuse_compute,
 )
+from sidus.tools import agg, where
 from sidus.tools.handlers import PointsHandler, ShapesHandler
-from sidus.tools.query import where
 
 
 class TestShapesHandler:
@@ -32,7 +33,7 @@ class TestShapesHandler:
     def test_shape_output_when_column_is_specified(self, sdata, column):
         """Test basic shape accessor."""
         shape_handler = ShapesHandler.from_inputs(sdata, "test", column=column)
-        shapes = shape_handler.get_shapes()
+        shapes = shape_handler.query()
         shape = shapes["test_shapes"]
         #
         bounds = shape_handler.get_bounds()
@@ -43,32 +44,34 @@ class TestShapesHandler:
             assert column in shape.columns
         #
         r, c = sdata["test_shapes"].shape
-        # index column should always be added
+        # the source index is kept, never promoted to a column
+        assert shape.index.name == "cell_id"
         if column == "total_counts":
             # also add the column input from table to the shape
             # only instance keys in the updated joined table
             # should be added as rows in the shape
-            assert shape.shape == (4, c + 2)
+            assert shape.shape == (4, c + 1)
         else:
-            assert shape.shape == (r, c + 1)
+            assert shape.shape == (r, c)
 
     def test_should_return_shape_outputs_when_multiple_shapes_are_selected(self, sdata):
-        """`get_shapes` returns output for each selected shape."""
-        sdata["other_shapes"] = sdata["test_shapes"].copy()
+        """`query` returns each selected shape by id, smallest first, as one id returns it."""
+        sdata["other_shapes"] = sdata["test_shapes"].iloc[:2].copy()
 
         shape_handler = ShapesHandler.from_inputs(
             sdata,
             shapes=["test_shapes", "other_shapes"],
             column="phenotype",
         )
-        shapes = shape_handler.get_shapes()
+        shapes = shape_handler.query()
 
+        assert list(shapes) == ["other_shapes", "test_shapes"]
         for element_id in ["test_shapes", "other_shapes"]:
-            assert element_id in shapes
             assert "phenotype" in shapes[element_id].columns
+            pd.testing.assert_frame_equal(shapes[element_id], shape_handler.query(element_id))
 
     def test_should_return_shape_outputs_under_each_resolved_sample(self, sdata):
-        """`get_shapes` returns results for each resolved sample scope."""
+        """`query` returns results for each resolved sample scope."""
         sdata["test2_shapes"] = create_polygons(
             CellPolygonConfig(sampleid="test2", offset=5.0)
         )
@@ -81,7 +84,7 @@ class TestShapesHandler:
             },
             column="phenotype",
         )
-        shapes = shape_handler.get_shapes()
+        shapes = shape_handler.query()
         extents = []
         #
         for sampleid in ["test", "test2"]:
@@ -118,7 +121,7 @@ class TestShapesHandler:
         assert "test2_shapes" not in shape_handler.element_ids(sampleid="test")
 
     def test_should_use_explicit_bbox_if_provided(self, sdata):
-        """`get_shapes` uses explicit bounding box if provided."""
+        """`query` uses explicit bounding box if provided."""
         bbox = (1, 3, 1, 3)
         shape_handler = ShapesHandler.from_inputs(
             sdata,
@@ -127,14 +130,14 @@ class TestShapesHandler:
             column="score",
             bbox=bbox,
         )
-        shapes = shape_handler.get_shapes()
+        shapes = shape_handler.query()
         shape = shapes["test_shapes"]
         #
         bbox_out = shape_handler.get_bbox("test_shapes", scope="both")
         bbox_out = tuple(a for a in tuple(bbox_out) if a is not None)
         assert bbox_out == bbox
         #
-        assert shape.shape == (3, 7)
+        assert shape.shape == (3, 6)
         bounds = shape_handler.get_attr("bounds", element_id="test_shapes")
         bounds = tuple(a for a in tuple(bounds) if a is not None)
         assert bounds == bbox
@@ -145,9 +148,9 @@ class TestPointsHandler:
     """Tests for `PointsHandler`."""
 
     def test_points_table_keeps_columns_and_transform_attrs(self, sdata):
-        """`get_points_tables` returns the points model with attrs and columns intact."""
+        """`query` returns the points model with attrs and columns intact."""
         points_handler = PointsHandler.from_inputs(sdata, points="test_points")
-        points = points_handler.get_points_tables()["test_points"]
+        points = points_handler.query()["test_points"]
         #
         assert set(points.columns) >= {"x", "y", "genes", "instance_id"}
         assert "global" in get_transformation(points, get_all=True)
@@ -158,7 +161,7 @@ class TestPointsHandler:
         points_handler = PointsHandler.from_inputs(
             sdata, points="test_points", bbox=(-1, 1, -1, 1)
         )
-        points = points_handler.get_points_tables()["test_points"].compute()
+        points = points_handler.query()["test_points"].compute()
         #
         assert 0 < len(points.index) < 100
         assert points["x"].between(-1, 1).all()
@@ -173,7 +176,7 @@ class TestPointsHandler:
             coordinate_system="scaled",
             bbox=(-10, 10, -10, 10),
         )
-        points = points_handler.get_points_tables()["test_points"].compute()
+        points = points_handler.query()["test_points"].compute()
         #
         assert 0 < len(points.index) < 100
         assert points["x"].between(-1, 1).all()
@@ -184,14 +187,14 @@ class TestPointsHandler:
         points_handler = PointsHandler.from_inputs(
             sdata, points="test_points", where={"genes": "CD8"}
         )
-        points = points_handler.get_points_tables()["test_points"].compute()
+        points = points_handler.query()["test_points"].compute()
         #
         assert 0 < len(points.index) < 100
         assert (points["genes"] == "CD8").all()
 
 
 class TestShapesAnnotatedFrame:
-    """The annotated frame ``get_shape`` returns when the query projects table labels."""
+    """The annotated frame ``query`` returns when the query projects table labels."""
 
     @pytest.fixture
     def obs(self, sdata) -> pd.DataFrame:
@@ -203,8 +206,8 @@ class TestShapesAnnotatedFrame:
         obs["lab"] = [1.5, np.nan, 3.5, 4.5]
         handler = ShapesHandler.from_inputs(sdata, "test", column="lab")
         #
-        out = handler.get_shape("test_shapes")
-        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        out = handler.query("test_shapes")
+        assert key_values(out, "cell_id") == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
         assert label_values(out["lab"]) == [1.5, None, 3.5, 4.5]
 
     def test_labels_keep_their_dtypes_when_the_join_is_inner(self, sdata, obs):
@@ -212,7 +215,7 @@ class TestShapesAnnotatedFrame:
         obs["kind"] = pd.Categorical(["a", "b", "a", "c"])
         handler = ShapesHandler.from_inputs(sdata, "test", column=["total_counts", "kind"])
         #
-        out = handler.get_shape("test_shapes")
+        out = handler.query("test_shapes")
         assert out["total_counts"].dtype == np.int64
         assert isinstance(out["kind"].dtype, pd.CategoricalDtype)
         assert out["kind"].cat.categories.tolist() == ["a", "b", "c"]
@@ -221,7 +224,7 @@ class TestShapesAnnotatedFrame:
         """The joined frame still carries the element's transformations for the renderer."""
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
         #
-        out = handler.get_shape("test_shapes")
+        out = handler.query("test_shapes")
         assert list(get_transformation(out, get_all=True)) == ["global"]
 
     def test_an_integer_label_becomes_float_when_a_row_is_unmatched_under_left(
@@ -229,11 +232,16 @@ class TestShapesAnnotatedFrame:
     ):
         """``left`` leaves unmatched rows with missing labels, which only a float column holds."""
         obs["cell_id"] = pd.Categorical(
-            ["test_cell_1", "test_cell_2", "test_cell_99", "test_cell_4"]
+            [
+                "test_cell_1",
+                "test_cell_2",
+                "test_cell_99",
+                "test_cell_4",
+            ]
         )
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how="left")
         #
-        out = handler.get_shape("test_shapes")
+        out = handler.query("test_shapes")
         assert out["total_counts"].dtype == np.float64
 
     def test_a_null_annotation_key_matches_nothing_when_the_frame_key_is_null(
@@ -249,7 +257,7 @@ class TestShapesAnnotatedFrame:
             join={"left_on": "link", "right_on": "cell_id", "how": "left"},
         )
         #
-        out = handler.get_shape("test_shapes")
+        out = handler.query("test_shapes")
         assert label_values(out["total_counts"]) == [5, None, 15, 20]
 
     def test_the_keys_are_promoted_when_their_integer_widths_differ(self, sdata, obs):
@@ -263,7 +271,7 @@ class TestShapesAnnotatedFrame:
             join={"left_on": "num", "right_on": "num"},
         )
         #
-        out = handler.get_shape("test_shapes")
+        out = handler.query("test_shapes")
         assert out["num"].dtype == np.int64
         assert out["total_counts"].tolist() == [5, 10, 15, 20]
 
@@ -279,26 +287,18 @@ class TestShapesAnnotatedFrame:
         )
         #
         with pytest.raises(MergeKeyTypeError, match="num"):
-            handler.get_shape("test_shapes")
+            handler.query("test_shapes")
 
-    def test_one_key_column_is_returned_when_the_binding_names_match(self, sdata):
-        """The frame keeps its columns, the key once, then the requested labels."""
+    def test_the_index_key_stays_the_index_when_the_binding_names_match(self, sdata):
+        """The frame keeps its index and columns, then the requested labels; no key column."""
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
         #
-        out = handler.get_shape("test_shapes")
-        assert out.columns.tolist() == [
-            "cell_id",
-            "geometry",
-            "sampleid",
-            "phenotype",
-            "immune",
-            "score",
-            "region",
-            "total_counts",
-        ]
+        out = handler.query("test_shapes")
+        assert out.index.name == "cell_id"
+        assert out.columns.tolist() == [*sdata["test_shapes"].columns, "total_counts"]
 
-    def test_both_key_columns_are_returned_when_the_binding_names_differ(self, sdata, obs):
-        """An explicit join across differing key names keeps the frame key and the table key."""
+    def test_the_table_key_is_a_column_when_the_binding_names_differ(self, sdata, obs):
+        """An explicit join across differing key names keeps the index key and adds the key."""
         obs["spot_id"] = obs["cell_id"].astype(str).to_numpy()
         handler = ShapesHandler.from_inputs(
             sdata,
@@ -307,19 +307,11 @@ class TestShapesAnnotatedFrame:
             join={"left_on": "cell_id", "right_on": "spot_id"},
         )
         #
-        out = handler.get_shape("test_shapes")
-        assert out.columns.tolist() == [
-            "cell_id",
-            "geometry",
-            "sampleid",
-            "phenotype",
-            "immune",
-            "score",
-            "region",
-            "spot_id",
-            "total_counts",
-        ]
-        assert out["spot_id"].tolist() == out["cell_id"].tolist()
+        out = handler.query("test_shapes")
+        assert out.index.name == "cell_id"
+        expected = [*sdata["test_shapes"].columns, "spot_id", "total_counts"]
+        assert out.columns.tolist() == expected
+        assert out["spot_id"].tolist() == out.index.tolist()
 
     def test_frame_row_order_is_kept_when_the_table_is_ordered_differently(self, sdata, obs):
         """Rows follow the frame, whatever order the table lists the instances in."""
@@ -327,8 +319,8 @@ class TestShapesAnnotatedFrame:
         obs["total_counts"] = [20, 15, 10, 5]
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
         #
-        out = handler.get_shape("test_shapes")
-        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        out = handler.query("test_shapes")
+        assert key_values(out, "cell_id") == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
         assert out["total_counts"].tolist() == [5, 10, 15, 20]
 
     @pytest.mark.parametrize(
@@ -360,7 +352,7 @@ class TestShapesAnnotatedFrame:
             join={"left_on": "link", "right_on": "cell_id", "how": how},
         )
         #
-        out = handler.get_shape("test_shapes")
+        out = handler.query("test_shapes")
         assert label_values(out["link"]) == links
         assert label_values(out["total_counts"]) == counts
 
@@ -376,11 +368,16 @@ class TestShapesAnnotatedFrame:
     ):
         """``left`` keeps every spatial row, with missing labels; ``inner`` keeps the matched."""
         obs["cell_id"] = pd.Categorical(
-            ["test_cell_1", "test_cell_2", "test_cell_99", "test_cell_4"]
+            [
+                "test_cell_1",
+                "test_cell_2",
+                "test_cell_99",
+                "test_cell_4",
+            ]
         )
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how=how)
         #
-        out = handler.get_shape("test_shapes")
+        out = handler.query("test_shapes")
         assert label_values(out["total_counts"]) == counts
 
     def test_labels_come_from_the_shared_key_table_when_only_the_index_key_matches(
@@ -408,19 +405,24 @@ class TestShapesAnnotatedFrame:
             sdata, "test", column={"total_counts": {"table_name": "test_2_rna"}}
         )
         #
-        out = handler.get_shape("test_shapes")
-        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
+        out = handler.query("test_shapes")
+        assert key_values(out, "cell_id") == [f"test_cell_{i}" for i in (1, 2, 3, 4)]
         assert out["total_counts"].tolist() == [50, 60, 70, 80]
 
     def test_the_grain_rule_raises_when_the_table_repeats_an_instance(self, sdata, obs):
         """A table with two rows for one instance refuses to annotate through the handler."""
         obs["cell_id"] = pd.Categorical(
-            ["test_cell_1", "test_cell_1", "test_cell_3", "test_cell_4"]
+            [
+                "test_cell_1",
+                "test_cell_1",
+                "test_cell_3",
+                "test_cell_4",
+            ]
         )
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
         #
         with pytest.raises(QueryCoordinationError, match="test_cell_1"):
-            handler.get_shape("test_shapes")
+            handler.query("test_shapes")
 
     @pytest.fixture
     def two_regions(self, sdata):
@@ -462,8 +464,8 @@ class TestShapesAnnotatedFrame:
         two_regions(own=2, other_ids=["test_cell_3", "test_cell_4"])
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts", how=how)
         #
-        out = handler.get_shape("test_shapes")
-        assert out["cell_id"].tolist() == [f"test_cell_{i}" for i in cells]
+        out = handler.query("test_shapes")
+        assert key_values(out, "cell_id") == [f"test_cell_{i}" for i in cells]
         assert label_values(out["total_counts"]) == counts
 
     def test_labels_come_from_the_element_region_when_ids_are_reused_across_regions(
@@ -473,19 +475,19 @@ class TestShapesAnnotatedFrame:
         two_regions(own=4, other_ids=[f"test_cell_{i}" for i in (1, 2, 3, 4)])
         handler = ShapesHandler.from_inputs(sdata, "test", column="total_counts")
         #
-        out = handler.get_shape("test_shapes")
+        out = handler.query("test_shapes")
         assert label_values(out["total_counts"]) == [5, 10, 15, 20]
 
     def test_the_rows_above_the_threshold_are_returned_when_where_is_a_comparison(self, sdata):
         """A comparison on a frame column filters the frame to the rows satisfying it."""
         handler = ShapesHandler.from_inputs(sdata, "test", where=where("score", 0.5, ">"))
         #
-        out = handler.get_shape("test_shapes")
-        assert out["cell_id"].tolist() == ["test_cell_2", "test_cell_3", "test_cell_4"]
+        out = handler.query("test_shapes")
+        assert key_values(out, "cell_id") == ["test_cell_2", "test_cell_3", "test_cell_4"]
 
 
 class TestPointsAnnotatedFrame:
-    """The annotated frame ``get_points_table`` returns on a multi-partition points element."""
+    """The annotated frame ``query`` returns on a multi-partition points element."""
 
     @pytest.fixture
     def points_sdata(self):
@@ -497,20 +499,16 @@ class TestPointsAnnotatedFrame:
         )
 
     def test_the_frame_stays_lazy_when_points_resolve_a_table_or_none(self, points_sdata):
-        """A dask frame comes back with no compute, annotated one label per matched point."""
+        """With no bbox a dask frame comes back uncomputed, one label per matched point."""
         annotated = PointsHandler.from_inputs(
-            points_sdata,
-            points="test_points",
-            column="total_counts",
-            bbox=(-100, 100, -100, 100),
+            points_sdata, points="test_points", column="total_counts"
         )
-        plain = PointsHandler.from_inputs(
-            points_sdata, points="test_points", bbox=(-100, 100, -100, 100)
-        )
+        plain = PointsHandler.from_inputs(points_sdata, points="test_points")
         #
         with dask.config.set(scheduler=refuse_compute):
-            out = annotated.get_points_table("test_points")
-            unannotated = plain.get_points_table("test_points")
+            out = annotated.query("test_points")
+            unannotated = plain.query("test_points")
+        assert annotated.get_element("test_points", as_object=False).bounds is None
         assert isinstance(out, dd.DataFrame)
         assert isinstance(unannotated, dd.DataFrame)
         assert (out.npartitions, unannotated.npartitions) == (3, 3)
@@ -521,3 +519,69 @@ class TestPointsAnnotatedFrame:
         assert len(result.index) == 38
         assert result["instance_id"].nunique() == 4
         assert (result["total_counts"] == (result["instance_id"] + 1) * 5).all()
+
+    def test_the_rows_without_a_bbox_equal_the_rows_clipped_to_the_points_extent(
+        self, points_sdata
+    ):
+        """Reading the frame whole selects the rows its own extent as the bbox selects."""
+        extent = get_extent(points_sdata["test_points"], "global")
+        bbox = (*extent["y"], *extent["x"])
+        #
+        whole = PointsHandler.from_inputs(
+            points_sdata, points="test_points", column="total_counts"
+        ).query("test_points")
+        clipped = PointsHandler.from_inputs(
+            points_sdata, points="test_points", column="total_counts", bbox=bbox
+        ).query("test_points")
+        #
+        pd.testing.assert_frame_equal(whole.compute(), clipped.compute())
+
+
+class TestShapesGroupedRelation:
+    """A grouped shapes query returns its grouped relation in place of the frame."""
+
+    def test_the_relation_carries_no_geometry_or_instance_index(self, sdata):
+        """Only the key and the reduced column remain, over a positional index."""
+        shapes = sdata["test_shapes"]
+        shapes["kind"] = pd.Categorical(["b", "a", "b", "a"], categories=["a", "b", "c"])
+        shapes["size"] = [1, 2, 3, 4]
+        handler = ShapesHandler.from_inputs(
+            sdata, "test", shapes="test_shapes", column=agg("size", "sum"), groupby="kind"
+        )
+        #
+        out = handler.query("test_shapes")
+        assert isinstance(out, pd.DataFrame)
+        assert (list(out.columns), out.index.tolist(), out.index.name, out.attrs) == (
+            ["kind", "size"],
+            [0, 1],
+            None,
+            {},
+        )
+        assert list(out.itertuples(index=False, name=None)) == [("a", 6), ("b", 4)]
+
+
+class TestPointsGroupedRelation:
+    """A grouped points query returns a computed grouped relation."""
+
+    def test_the_relation_is_computed_when_the_points_span_partitions(self):
+        """Three partitions reduce to one computed row per key."""
+        cols = {"kind": ["a"] * 30 + ["b"] * 70, "weight": list(range(100))}
+        points_sdata = create_sdata(
+            SpatialDataConfig(
+                points_table=True,
+                points_config=PointsConfig(count=100, npartitions=3, cols=cols),
+            )
+        )
+        handler = PointsHandler.from_inputs(
+            points_sdata,
+            points="test_points",
+            column=[agg("weight", "sum"), agg("x", "count")],
+            groupby="kind",
+        )
+        #
+        out = handler.query("test_points")
+        assert isinstance(out, pd.DataFrame)
+        assert list(out.itertuples(index=False, name=None)) == [
+            ("a", 435, 30),
+            ("b", 4515, 70),
+        ]

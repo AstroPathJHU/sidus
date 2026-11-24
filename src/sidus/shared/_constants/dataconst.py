@@ -28,6 +28,8 @@ class SpatialCONST:
     SPATIAL_AXES: ClassVar[tuple[str, str, str]] = (Z, Y, X)
     SPATIAL_NDIMS_ALLOW: ClassVar[tuple[int, int]] = (LABEL_NDIMS_2D, LABEL_NDIMS_3D)
     """Spatial dimensionality supported for an image, excluding the channel dimension."""
+    LABEL_TILE_SIZE: ClassVar[int] = 4096
+    """Pixels per tile side when rasterizing labels; a 4096² int32 tile is 64 MiB per task."""
     #
     IMAGE_DIMS_2D: ClassVar[tuple[str, str]] = (C, Y, X)
     NDIMS_2D: ClassVar[int] = 3
@@ -38,7 +40,6 @@ class SpatialCONST:
     TREE_SEP: ClassVar[str] = "/"
     DATATREE_SEPARATOR: ClassVar[str] = TREE_SEP
     #
-    MIN_POINTS_IN_POLYGON: ClassVar[int] = 4
     MASK: ClassVar[str] = "mask"
 
 
@@ -152,7 +153,7 @@ class QueryCONST:
     COLUMN: ClassVar[str] = "column"
     GROUPBY: ClassVar[str] = "groupby"
     #
-    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, WHERE, GROUPBY, JOIN)
+    CLAUSE_KEYS: ClassVar[tuple[str, ...]] = (COLUMN, WHERE, GROUPBY, JOIN, SELECT)
     """Clause names for the select clause keys.
 
     These will be replaced by the enums in ``expr`` when they are all implemented.
@@ -178,6 +179,8 @@ class QueryCONST:
     OBS_COLUMN: ClassVar[str] = "obs_column"
     COMPOUND_KEY_SIZE: ClassVar[int] = 2
     """The size of a compound join binding; a join binds on one name or a pair of names."""
+    TABLE_NAME: ClassVar[str] = "table_name"
+    INSTANCE_KEY: ClassVar[str] = "instance_key"
 
 
 @dataclass(frozen=True)
@@ -188,7 +191,7 @@ class DEFCONST:
     """Default size for small images, in pixels."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class MIFDEFCONST:
     """Default constants for multiplex immunofluorescence data."""
 
@@ -247,7 +250,7 @@ class MIFDEFCONST:
     )
 
 
-@dataclass
+@dataclass(frozen=True)
 class MIFCONST:
     """Constants for multiplex immunofluorescence data."""
 
@@ -257,14 +260,14 @@ class MIFCONST:
     AF: ClassVar[str] = "AF"
 
 
-@dataclass
+@dataclass(frozen=True)
 class RNADCONST:
     """constants used throughout the package for rna data methods."""
 
     GENE_SET_COUNTS: ClassVar[str] = "gene_set_counts"
 
 
-@dataclass
+@dataclass(frozen=True)
 class GENESETCONST:
     """Gene sets to use.
 

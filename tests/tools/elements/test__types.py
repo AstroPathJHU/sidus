@@ -12,7 +12,6 @@ from sidus.tools.elements._types import (
     ElementProperty,
     UpdateScope,
 )
-from sidus.tools.query._query import Query
 from sidus.utils._spatial import BBox
 
 
@@ -156,7 +155,6 @@ class TestElementPropertyRegistry:
             "bounds": "both",
             "coordinate_system": "context",
             "scale": "element",
-            "query": "element",
             "channels": "element",
             "use_autofluorescence": "element",
             "dtype": "element",
@@ -168,11 +166,10 @@ class TestElementPropertyRegistry:
         assert all(k == p.name for k, p in ELEMENT_PROPERTY_REGISTRY.items())
 
     def test_parsers_normalize_spatial_windows_and_queries_only(self):
-        """Spatial windows parse through BBox, query through Query, the rest pass through."""
+        """Spatial windows parse through BBox, the rest pass through."""
         value = object()
         plain = ["coordinate_system", "scale", "channels", "use_autofluorescence", "dtype"]
 
         assert ELEMENT_PROPERTY_REGISTRY["bbox"].parser == BBox.from_input
         assert ELEMENT_PROPERTY_REGISTRY["bounds"].parser == BBox.from_input
-        assert ELEMENT_PROPERTY_REGISTRY["query"].parser is Query
         assert all(ELEMENT_PROPERTY_REGISTRY[k].parser(value) is value for k in plain)

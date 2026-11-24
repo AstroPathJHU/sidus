@@ -46,8 +46,10 @@ from sidus.testing._factories import (
 from sidus.testing._helpers import (
     assert_fills_match_outlines,
     computed_values,
+    key_values,
     label_values,
     refuse_compute,
+    refuse_densify,
     scaled_cs,
     translated_cs,
 )
@@ -86,8 +88,10 @@ __all__ = (
     "create_polygons",
     "create_sdata",
     "create_transforms",
+    "key_values",
     "label_values",
     "refuse_compute",
+    "refuse_densify",
     "scaled_cs",
     "translated_cs",
 )

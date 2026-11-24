@@ -1,10 +1,13 @@
 """Tests for math utilities."""
 
+import awkward as ak
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.sparse import csr_array
 from scipy.spatial.distance import cdist
 
+from sidus.testing import refuse_densify
 from sidus.utils._math import (
     _average_degree,
     _estimate_points_per_bin,
@@ -15,7 +18,15 @@ from sidus.utils._math import (
     estimate_2d_grid_size,
     get_histogram,
     get_histogram_parameters,
+    nest_by_group,
     relative_error,
+    sparse_group_all,
+    sparse_group_any,
+    sparse_group_count,
+    sparse_group_max,
+    sparse_group_mean,
+    sparse_group_min,
+    sparse_group_sum,
 )
 
 
@@ -307,3 +318,96 @@ class TestClusterMeans:
         means = cluster_means(z, labels)
         expected = pd.DataFrame(z).groupby(labels).mean().to_numpy()
         assert np.allclose(means, expected)
+
+
+class TestSparseGroupReducers:
+    """Tests for the sparse grouped reducers, `sparse_group_count` and its siblings."""
+
+    # each cell's present entries, by predicate
+    #   none:          g0 c0 {2, 0}, c1 {0, 3}; g1 c0 {4, 1}, c1 {5, 0}; g2 none
+    #   `v > 2`:       g0 c0 {},     c1 {3};    g1 c0 {4},    c1 {5};    g2 none
+    #   `v != 5`:      g0 c0 {2, 0}, c1 {0, 3}; g1 c0 {4, 1}, c1 {0};    g2 none
+    @pytest.mark.parametrize(
+        ("reducer", "predicate", "expected"),
+        [
+            (sparse_group_count, None, [[2, 2], [2, 2], [0, 0]]),
+            (sparse_group_sum, None, [[2, 3], [5, 5], [0, 0]]),
+            (sparse_group_mean, None, [[1, 1.5], [2.5, 2.5], [np.nan, np.nan]]),
+            (sparse_group_any, None, [[True, True], [True, True], [False, False]]),
+            (sparse_group_all, None, [[False, False], [True, False], [False, False]]),
+            (sparse_group_min, None, [[0, 0], [1, 0], [np.nan, np.nan]]),
+            (sparse_group_max, None, [[2, 3], [4, 5], [np.nan, np.nan]]),
+            (sparse_group_count, "rejects_zero", [[0, 1], [1, 1], [0, 0]]),
+            (sparse_group_sum, "rejects_zero", [[0, 3], [4, 5], [0, 0]]),
+            (sparse_group_mean, "rejects_zero", [[np.nan, 3], [4, 5], [np.nan, np.nan]]),
+            (sparse_group_any, "rejects_zero", [[False, True], [True, True], [False, False]]),
+            (sparse_group_all, "rejects_zero", [[False, True], [True, True], [False, False]]),
+            (sparse_group_min, "rejects_zero", [[np.nan, 3], [4, 5], [np.nan, np.nan]]),
+            (sparse_group_max, "rejects_zero", [[np.nan, 3], [4, 5], [np.nan, np.nan]]),
+            (sparse_group_count, "keeps_zero", [[2, 2], [2, 1], [0, 0]]),
+            (sparse_group_sum, "keeps_zero", [[2, 3], [5, 0], [0, 0]]),
+            (sparse_group_mean, "keeps_zero", [[1, 1.5], [2.5, 0], [np.nan, np.nan]]),
+            (sparse_group_any, "keeps_zero", [[True, True], [True, False], [False, False]]),
+            (sparse_group_all, "keeps_zero", [[False, False], [True, False], [False, False]]),
+            (sparse_group_min, "keeps_zero", [[0, 0], [1, 0], [np.nan, np.nan]]),
+            (sparse_group_max, "keeps_zero", [[2, 3], [4, 0], [np.nan, np.nan]]),
+        ],
+    )
+    def test_reducer_reads_entries_by_predicate_when_block_holds_zeros_and_rejects(
+        self, reducer, predicate, expected
+    ):
+        """Implicit zeros follow the predicate at zero; a rejected stored value is no zero."""
+        # rows 0-1 are group 0, rows 2-3 group 1, row 4 names no group, group 2 owns no row
+        block = csr_array(
+            np.array([[2.0, 0.0], [0.0, 3.0], [4.0, 5.0], [1.0, 0.0], [9.0, 9.0]])
+        )
+        codes = np.array([0, 0, 1, 1, -1])
+        present = {
+            None: None,
+            "rejects_zero": lambda values: values > 2,
+            "keeps_zero": lambda values: values != 5,
+        }[predicate]
+        with refuse_densify():
+            out = reducer(block, codes, 3, present)
+        np.testing.assert_array_equal(out, np.array(expected))
+
+    @pytest.mark.parametrize(
+        ("reducer", "expected"),
+        [(sparse_group_sum, 16777217.0), (sparse_group_mean, 8388608.5)],
+        ids=["sum", "mean"],
+    )
+    def test_reducer_accumulates_in_float64_when_block_is_float32(self, reducer, expected):
+        """2**24 + 1 is not a float32, so the cell rounds unless it accumulates in float64."""
+        block = csr_array(np.array([[2.0**24], [1.0]], dtype=np.float32))
+        with refuse_densify():
+            out = reducer(block, np.array([0, 0]), 1)
+        assert out.dtype == np.float64
+        assert out[0, 0] == expected
+
+
+class TestNestByGroup:
+    """Tests for `nest_by_group`."""
+
+    @pytest.mark.parametrize(
+        ("members", "expected"),
+        [
+            (
+                np.ma.masked_array([1, 2, 3, 4, 5], mask=[0, 1, 0, 0, 0]),
+                [[1, None, 5], [], [3]],
+            ),
+            (
+                ak.Array([[1.0, 2.0], [], [3.0, None], [9.0], [4.0]]),
+                [[1.0, 2.0, 4.0], [], [3.0, None]],
+            ),
+            (
+                np.ma.masked_array(np.arange(10).reshape(5, 2)),
+                [[[0, 1], [2, 3], [8, 9]], [], [[4, 5]]],
+            ),
+        ],
+        ids=["flat", "pooled", "block"],
+    )
+    def test_members_follow_codes_when_a_row_names_no_group(self, members, expected):
+        """Codes ``0, 0, 2, -1, 0`` over three groups: row 3 drops and group 1 stays empty."""
+        out = nest_by_group(members, np.array([0, 0, 2, -1, 0]), 3)
+        assert isinstance(out, ak.Array)
+        assert out.to_list() == expected  # pylint: disable=no-member

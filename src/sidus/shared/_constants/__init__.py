@@ -23,6 +23,7 @@ from sidus.shared._constants.pkgconst import (
     MODALITYCONST,
     SIDUSCONST,
     AnnDataCONST,
+    GeoPandasCONST,
     SpatialDataCONST,
     SpatialImageCONST,
 )
@@ -40,6 +41,7 @@ __all__ = (
     "AstroPathCONST",
     "ColorCONST",
     "ColorShapes",
+    "GeoPandasCONST",
     "PathCONST",
     "QueryCONST",
     "SpatialCONST",

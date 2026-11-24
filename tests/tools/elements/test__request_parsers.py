@@ -16,6 +16,8 @@ from sidus.testing import (
     copy_and_update_anndata,
     create_sdata,
 )
+from sidus.tools._query._expr import Column, Join
+from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools.elements._elements import (
     ElementRequest,
     ImagesElement,
@@ -29,8 +31,6 @@ from sidus.tools.elements._request_parsers import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import ConfigurationSource, DataElementType
-from sidus.tools.query._expr import Column, Join
-from sidus.tools.query._query import Query, QueryNormalizer
 
 
 @pytest.fixture

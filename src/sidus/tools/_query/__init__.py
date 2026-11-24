@@ -1,0 +1,71 @@
+"""Data filters and queries for the sidus library.
+
+The package exposes two parts: the expression IR -- :class:`~.Expr` and its concrete
+nodes (:class:`~.Column`, :class:`~.Where`, :class:`~.Logical`, :class:`~.Agg`,
+:class:`~.Alias`, :class:`~.Join`, :class:`~.GroupBy`, :class:`~.Select`), plus the
+:data:`~.Predicate`, :data:`~.Projection`, and :data:`~.Expression` unions that type
+them; and :class:`~.Query`, the immutable, provenance-carrying wrapper around a
+:class:`~.Select` root. The lowercase factories :func:`~.col`, :func:`~.where`,
+:func:`~.select`, and the others in :mod:`~._query._dsl` build the IR programmatically.
+
+A :class:`~.Join` relates the spatial relation to an annotating table through five
+fields: ``left`` and ``right`` evaluate each side, ``left_on`` and ``right_on`` are the
+binding keys the sides align on, and ``how`` is the policy. Any subset is a valid partial
+join for the resolver to complete.
+"""
+
+from sidus.tools._query._dsl import (
+    agg,
+    alias,
+    and_,
+    col,
+    groupby,
+    join,
+    logical,
+    not_,
+    or_,
+    select,
+    where,
+)
+from sidus.tools._query._expr import (
+    Agg,
+    Alias,
+    Column,
+    Expr,
+    Expression,
+    GroupBy,
+    Join,
+    Logical,
+    Predicate,
+    Projection,
+    Select,
+    Where,
+)
+from sidus.tools._query._query import Query
+
+__all__ = [
+    "Agg",
+    "Alias",
+    "Column",
+    "Expr",
+    "Expression",
+    "GroupBy",
+    "Join",
+    "Logical",
+    "Predicate",
+    "Projection",
+    "Query",
+    "Select",
+    "Where",
+    "agg",
+    "alias",
+    "and_",
+    "col",
+    "groupby",
+    "join",
+    "logical",
+    "not_",
+    "or_",
+    "select",
+    "where",
+]

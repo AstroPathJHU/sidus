@@ -4,14 +4,17 @@ Also holds the ImageProperties class which is a useful utility to get the
 image origin, shape, spacing, etc. for an image.
 """
 
+from collections.abc import Callable, Generator
+from itertools import islice
 from typing import ClassVar, Self
 
 import cv2
+import dask
 import dask.array as da
 import numpy as np
 from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import ImageDimensionalityError
+from sidus.logging.exceptions import ChunkBatchSizeError, ImageDimensionalityError
 from sidus.shared._constants.dataconst import ColorShapes, SpatialCONST
 from sidus.utils._math import _deshear_affine
 from sidus.utils._utils import _as_2d
@@ -492,26 +495,115 @@ def cache_display_limits(image: DataArray) -> DataArray:
     )
 
 
-def mask_bbox(mask: np.ndarray) -> tuple[int, int, int, int] | None:
-    """Compute the bounding box of the non-zero region in a 2D boolean mask.
+type ChunkGeneric = type
+"""The type of a chunk, either a numpy array or a dask array."""
+
+
+# pylint: disable=redefined-outer-name
+def _map_chunks[ChunkGeneric: type](
+    labels: DataArray | da.Array,
+    func: Callable[..., ChunkGeneric],
+    *args: object,
+    batch_size: int = 8,
+) -> Generator[ChunkGeneric]:
+    """Yield ``func(chunk, y0, x0, *args)`` for each chunk, run as one dask task per chunk.
+
+    ``(y0, x0)`` is the chunk's pixel offset in the whole raster. Tasks are computed
+    ``batch_size`` at a time in one dask call, in row-major order.
+    """
+    labels = da.asarray(labels.data if isinstance(labels, DataArray) else labels)
+    #
+    if batch_size < 1:
+        raise ChunkBatchSizeError(batch_size)
+    #
+    blocks = labels.to_delayed()
+    ys = np.cumsum((0, *labels.chunks[0]))
+    xs = np.cumsum((0, *labels.chunks[1]))
+    tasks = (
+        dask.delayed(func)(blocks[i, j], int(ys[i]), int(xs[j]), *args)
+        for i, j in np.ndindex(blocks.shape)
+    )
+    #
+    while batch := list(islice(tasks, batch_size)):
+        yield from dask.compute(*batch)
+
+
+def mask_bbox(
+    chunk: np.ndarray, background: int = 0
+) -> dict[int, tuple[int, int, int, int, int]]:
+    """Compute the pixel count and bounding box of every label in one raster chunk.
 
     Args:
-        mask: A 2D boolean numpy array.
+        chunk: A 2-D integer array, such as one chunk of a labels element.
+        background: The label value that is not a region and is left out.
 
     Returns:
-        A tuple (ymin, xmin, ymax, xmax) representing the bounding box of the
-        non-zero region. Returns None if there is no foreground.
+        A mapping from label to ``(count, y0, x0, y1, x1)``: the number of pixels holding
+        the label and its bounding box in chunk-local pixel indices, with exclusive maxima.
+        A chunk holding only the background returns an empty mapping.
     """
+    ys, xs = np.nonzero(chunk != background)
+    if not ys.size:
+        return {}
     #
-    if not mask.any():
-        return None  # no foreground
-    ys = np.any(mask, axis=1)
-    xs = np.any(mask, axis=0)
-    ymin = ys.argmax()
-    ymax = len(ys) - ys[::-1].argmax()  # exclusive
-    xmin = xs.argmax()
-    xmax = len(xs) - xs[::-1].argmax()  # exclusive
-    return ymin, xmin, ymax, xmax
+    labels, inverse, counts = np.unique(chunk[ys, xs], return_inverse=True, return_counts=True)
+    #
+    n = len(labels)
+    ymin = np.full(n, chunk.shape[0], dtype=np.int64)
+    xmin = np.full(n, chunk.shape[1], dtype=np.int64)
+    ymax = np.zeros(n, dtype=np.int64)
+    xmax = np.zeros(n, dtype=np.int64)
+    #
+    np.minimum.at(ymin, inverse, ys)
+    np.minimum.at(xmin, inverse, xs)
+    np.maximum.at(ymax, inverse, ys + 1)
+    np.maximum.at(xmax, inverse, xs + 1)
+    #
+    return {
+        int(lab): (int(count), int(y0), int(x0), int(y1), int(x1))
+        for lab, count, y0, x0, y1, x1 in zip(
+            labels, counts, ymin, xmin, ymax, xmax, strict=True
+        )
+    }
+
+
+def _chunk_bounds(
+    chunk: np.ndarray, y0: int, x0: int, background: int
+) -> dict[int, tuple[int, int, int, int, int]]:
+    """Return :func:`mask_bbox` of one chunk with its boxes offset into whole-raster indices."""
+    return {
+        lab: (count, r0 + y0, c0 + x0, r1 + y0, c1 + x0)
+        for lab, (count, r0, c0, r1, c1) in mask_bbox(chunk, background).items()
+    }
+
+
+def label_bounds(
+    labels: DataArray | da.Array, background: int = 0, batch_size: int = 8
+) -> dict[int, tuple[int, int, int, int, int]]:
+    """Compute the pixel count and bounding box of every label in a raster.
+
+    The raster is visited one batch of chunks at a time, so a labels element larger than
+    memory is measured without being loaded whole.
+
+    Args:
+        labels: A 2-D integer raster, as a labels element or a dask array.
+        background: The label value that is not a region and is left out.
+        batch_size: The number of chunks computed together in one dask call.
+
+    Raises:
+        ChunkBatchSizeError: If ``batch_size`` is less than one.
+
+    Returns:
+        A mapping from label to ``(count, y0, x0, y1, x1)``: the number of pixels holding
+        the label and its bounding box in pixel indices, with exclusive maxima.
+    """
+    bounds = {}
+    for boxes in _map_chunks(labels, _chunk_bounds, background, batch_size=batch_size):
+        for lab, (count, r0, c0, r1, c1) in boxes.items():
+            n, y0, x0, y1, x1 = bounds.get(lab, (0, r0, c0, r1, c1))
+            bounds[lab] = (n + count, min(y0, r0), min(x0, c0), max(y1, r1), max(x1, c1))
+    #
+    return bounds
 
 
 def rgb_to_gray(image: np.ndarray) -> np.ndarray:

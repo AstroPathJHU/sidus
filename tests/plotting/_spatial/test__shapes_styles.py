@@ -28,9 +28,10 @@ from sidus.plotting._spatial._shapes_styles import (
     SpatialObjectStyle,
     SpotsGeomStyle,
 )
+from sidus.tools import alias, col
+from sidus.tools import where as dsl_where
+from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import ShapesElement
-from sidus.tools.query.dsl import alias, col, query
-from sidus.tools.query.dsl import where as dsl_where
 
 
 class TestSpatialObjectStyle:
@@ -40,7 +41,7 @@ class TestSpatialObjectStyle:
         """The title lists the element label, the colour column, and each filter."""
         element = ShapesElement(
             element_id="sampleid_test_shapes",
-            query=query(column={"phenotype": "T-cell"}, where={"region": ["tumor", "stroma"]}),
+            query=Query(column={"phenotype": "T-cell"}, where={"region": ["tumor", "stroma"]}),
         )
         #
         title = SpatialObjectStyle().plot_title([element])
@@ -54,14 +55,11 @@ class TestSpatialObjectStyle:
         """Without elements the sample ids name the plot."""
         assert SpatialObjectStyle().plot_title([], samples=["pt15"]) == "Sample ID: ['pt15']"
 
-    @pytest.mark.xfail(
-        strict=True, reason="a where-only element emits an empty 'color by' segment"
-    )
     def test_omits_the_colour_segment_when_only_a_filter_is_set(self):
         """A where-only element names its aliased filter once and no colour column."""
         element = ShapesElement(
             element_id="sampleid_test_shapes",
-            query=query(where=dsl_where(field=alias(col("region"), "Region"), value="tumor")),
+            query=Query(where=dsl_where(field=alias(col("region"), "Region"), value="tumor")),
         )
         #
         title = SpatialObjectStyle().plot_title([element])

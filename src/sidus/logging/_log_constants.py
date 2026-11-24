@@ -29,3 +29,8 @@ class WARN:
     SCHEME_CATEGORICAL_CONFLICT = (
         "'scheme' classifies '%s' regardless of 'categorical=False'; classifying anyway."
     )
+    QUERY_MULTIPLE_ELEMENTS = (
+        "The query resolved %d elements %r; returning a SpatialData holding each "
+        "result. Pass 'as_sdata=True' to request this form, or select one element to "
+        "return its result directly."
+    )

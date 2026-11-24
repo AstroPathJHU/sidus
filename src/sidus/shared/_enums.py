@@ -14,8 +14,6 @@ operations that require the string representation.
 
 :class:`~.BaseStrEnumWithAlias` adds to that behavior and allows for the definition
 of an alias for each enum member (e.g. EQUAL = "==", "eq").
-
-Tests for usage are in the implemented by the defined enums in :mod:`~.query._types`.
 """
 
 from enum import StrEnum

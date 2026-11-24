@@ -211,7 +211,7 @@ class ImageHandler(DataHandlerBase):
         )
         return transformer.transformed_xarray()
 
-    def get_image(
+    def query(
         self,
         element_id: str | None = None,
         channels: str | int | Sequence[str | int] | None = None,
@@ -219,14 +219,12 @@ class ImageHandler(DataHandlerBase):
         coordinate_system: str | None = None,
         bbox: BBox | BBoxInputType | None = None,
         **kwargs,
-    ) -> DataArray:
-        """Apply transformations to the image element.
+    ) -> DataArray | DataTree | dict[str, DataArray | DataTree]:
+        """Select the image elements, transformed into the target coordinate system.
 
         Args:
-            element_id: The element id for the image. This can be a
-                string, a list of strings, or a :class:`~xarray.DataArray`
-                containing the image data with an index that matches the
-                element id.
+            element_id: The image element to select. When omitted, every element the
+                handler was resolved to is selected.
             channels: The channels to select from the image.
             scale: The scale at which to retrieve the image.
             coordinate_system: Target coordinate system for transforms.
@@ -252,8 +250,20 @@ class ImageHandler(DataHandlerBase):
                 :class:`~sidus.tools.apply_transforms.ApplyTransformsToImages`.
 
         Returns:
-            The transformed image element.
+            The transformed image for ``element_id``, or a dict of transformed images
+            keyed by element id when no element is named. A multiscale element with no
+            scale given or set on the handler is returned as a :class:`~xarray.DataTree`
+            with every scale transformed.
+
+        Raises:
+            ValueError: If ``element_id`` is not one of the handler's elements.
         """
+        if element_id is None:
+            return {
+                eid: self.query(eid, channels, scale, coordinate_system, bbox, **kwargs)
+                for eid in self.element_ids()
+            }
+        #
         element = self.get_element(element_id)
         scale = self.get_scale(element_id, scale)
         # Apply lazily using the dask tiling path; compute optionally.

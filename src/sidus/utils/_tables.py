@@ -1,10 +1,9 @@
-"""tables utilities."""
+"""Table utilities: sidus table attrs, sampleids, table-key resolution, and concatenation."""
 
 import warnings
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
-import awkward as ak
 import numpy as np
 import pandas as pd
 from anndata import AnnData, acc
@@ -12,7 +11,7 @@ from anndata import concat as anndata_concat
 from geopandas import GeoDataFrame
 from pandas.api.types import is_string_dtype
 from spatialdata import SpatialData
-from spatialdata.models import TableModel, get_table_keys
+from spatialdata.models import TableModel
 
 from sidus.logging import LOGDEFS
 from sidus.logging.exceptions import SidusTypeError
@@ -570,9 +569,15 @@ def _verify_table_key(
     if column_key is None and resolved_key in (None, acc.A.layers):
         return acc.A.layers
     if resolved_key is not None:
+        # the whole key first, then a colon path's prefix, as the bare route below
         if (
             _names_axis_index(table, resolved_key, column_key)
             or resolved_key[column_key] in table
+            or (
+                column_key is not None
+                and ":" in column_key
+                and resolved_key[column_key.split(":", 1)[0]] in table
+            )
         ):
             return resolved_key
         return _fullfill_required_table_key(resolved_key, column_key, required=required)
@@ -737,6 +742,24 @@ def concat_tables(
     return None if inplace else table
 
 
+def _get_table_keys(table: AnnData) -> tuple[list[str] | None, str | None, str | None]:
+    """Get the spatialdata attrs from a table without raising an error if not present.
+
+    Convience function to model spatialdata's own without raising.
+
+    Returns:
+        A tuple of the region, region_key, and instance_key from the table's uns attributes.
+    """
+    attrs = table.uns.get(TableModel.ATTRS_KEY) or {}
+    regions = attrs.get(TableModel.REGION_KEY)
+    #
+    return (
+        [regions] if isinstance(regions, str) else list(regions or []),
+        attrs.get(TableModel.REGION_KEY_KEY),
+        attrs.get(TableModel.INSTANCE_KEY),
+    )
+
+
 def _get_regions_in_table(
     table: AnnData, ganno: GeoDataFrame, instance_key: str | None = None
 ) -> GeoDataFrame:
@@ -751,7 +774,7 @@ def _get_regions_in_table(
         A GeoDataFrame with regions present in the table.
     """
     if instance_key is None:
-        _, _, instance_key = get_table_keys(table)
+        _, _, instance_key = _get_table_keys(table)
     #
     if instance_key == ganno.index.name:
         common_mask = ganno.index.isin(table.obs.loc[:, instance_key])
@@ -759,109 +782,3 @@ def _get_regions_in_table(
         common_mask = ganno[instance_key].isin(table.obs.loc[:, instance_key])
     #
     return ganno.loc[common_mask, :]
-
-
-def _awkward_mask_like(
-    array: ak.Array, field: str | None = None, *, include: bool = True
-) -> ak.Array:
-    """Return a boolean mask with the same ragged shape as awkward rows.
-
-    Args:
-        array: The awkward array to create a mask for.
-        field: The field to use for the mask. If None, the mask will be created
-            for the entire array.
-        include: If True, the mask will be True for all elements. If False, the
-            mask will be False for all elements.
-
-    Returns:
-        A boolean mask with the same ragged shape as the input array.
-    """
-    op = np.ones_like if include else np.zeros_like
-    if field is not None:
-        return op(array[field], dtype=bool)
-    return op(array, dtype=bool)
-
-
-def _validate_awkward_field(array: ak.Array, field: str) -> None:
-    """Raise if ``field`` is not present in the Awkward array.
-
-    Args:
-        array: The Awkward array to validate.
-        field: The field to validate.
-
-    Raises:
-        KeyError: If the field is not present in the Awkward array.
-    """
-    if field is not None and field in ak.fields(array):
-        return
-    msg = f"Invalid Awkward field {field!r}. Expected one of {ak.fields(array)!r}."
-    raise KeyError(msg)
-
-
-def _get_awkward_field_from_iter(
-    field: str | list[str], table: AnnData | None = None, array: ak.Array | None = None
-) -> ak.Array:
-    """Get the awkward field from a table.obsm field or an array.
-
-    Args:
-        field: The field to get from the awkward array. Can be a string or a list
-            of strings for nested fields.
-        table: The AnnData table to get the field from.
-        array: The awkward array to get the field from.
-
-    Returns:
-        The awkward array with the requested field.
-
-    Raises:
-        ValueError: If both table and array are provided or if neither is provided.
-        KeyError: If the field is not found in the table.obsm or array.
-        KeyError: If the field is not found in the nested fields of the awkward array.
-    """
-    if (table is array is None) or (table is not None and array is not None):
-        msg = "Must provide either a table or an array, but not both."
-        raise ValueError(msg)
-    #
-    to_validate = field.split(":") if isinstance(field, str) else list(field)
-    #
-    if array is not None:
-        _validate_awkward_field(array, to_validate[0])
-        obsm_field = array[to_validate[0]]
-    elif to_validate[0] in table.obsm:
-        obsm_field = table.obsm[to_validate[0]]
-    else:
-        msg = (
-            f"Invalid Awkward field {field!r}. Field was not found in "
-            f"table.obsm. Available fields: {list(table.obsm.keys())!r}."
-        )
-        raise KeyError(msg)
-    #
-    if len(to_validate) == 1:
-        return obsm_field
-    #
-    for group in to_validate[1:]:
-        _validate_awkward_field(obsm_field, group)
-        obsm_field = obsm_field[group]
-    #
-    return obsm_field
-
-
-def _check_awkward_compatibility(array_fields: Sequence[ak.Array]) -> bool:
-    """Whether every ragged ``array`` has the same jagged layout.
-
-    Two obsm arrays under different names combine element-wise whenever
-    their rows line up -- per-element annotations of one neighbour list,
-    say. Names are not the question, layouts are, so this compares the
-    layouts rather than assuming a shared name implies a shared shape.
-
-    Compared against the schema, and against ``offsets`` where both are
-    ``ListOffsetArray``, which is the layout itself rather than a summary
-    of it. A table that diverges from the schema still fails at execution,
-    where awkward reports it as "cannot broadcast nested list".
-    """
-    layouts = [ak.to_layout(array) for array in array_fields]
-    if all(isinstance(layout, ak.contents.ListOffsetArray) for layout in layouts):
-        first = np.asarray(layouts[0].offsets)
-        return all(np.array_equal(first, np.asarray(other.offsets)) for other in layouts[1:])
-    #
-    counts = [ak.to_numpy(ak.num(array)) for array in array_fields]
-    return all(np.array_equal(counts[0], other) for other in counts[1:])

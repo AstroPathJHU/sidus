@@ -20,7 +20,7 @@ sys.path.insert(0, str(pathlib.Path().resolve()))  # For extensions
 info = metadata(pkg_name)
 project = info["name"]
 author = info["author"]
-tz = ZoneInfo("US/Eastern")
+tz = ZoneInfo("America/New_York")
 copyright = f"{datetime.now(tz=tz):%Y}, {author}"
 release = info["version"]
 version = release.split("+")[0]
@@ -58,7 +58,7 @@ templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
 intersphinx_mapping = {
-    "anndata": ("https://anndata.readthedocs.io/en/stable", None),
+    "anndata": ("https://anndata.scverse.org/en/stable/", None),
     "astropathdb": (
         "https://laughing-adventure-mzoz3p7.pages.github.io",
         "./_extens/astropath_objects.inv",

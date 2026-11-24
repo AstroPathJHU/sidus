@@ -39,6 +39,16 @@ Core Functionality of ``sidus``
       with ``sidus`` using the :mod:`.plotting`
       module.
 
+   .. grid-item-card::
+      :img-top: core/imgs/selecting.png
+      :link: core/selecting_data
+      :link-type: doc
+      :text-align: center
+
+      Learn how to select elements and query
+      their data with the :func:`~.sidus.tools.query_api.query`
+      function and the query factories.
+
 
 .. toctree::
    :hidden:
@@ -46,6 +56,7 @@ Core Functionality of ``sidus``
 
    core/loading_data
    core/plotting_elements
+   core/selecting_data
 
 
 Spatial Data Primers

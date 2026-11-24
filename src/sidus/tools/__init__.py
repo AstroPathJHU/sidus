@@ -1,6 +1,19 @@
 """Helper functions for handling data."""
 
 from sidus.tools import cluster, spatial
+from sidus.tools._query._dsl import (
+    agg,
+    alias,
+    and_,
+    col,
+    groupby,
+    join,
+    logical,
+    not_,
+    or_,
+    select,
+    where,
+)
 from sidus.tools.cluster.spagcn_method import spagcn
 from sidus.tools.handlers._annotated import ShapesHandler
 from sidus.tools.handlers._handler import ElementHandler
@@ -13,6 +26,7 @@ from sidus.tools.images import (
     get_image_mask,
     raised_cosine_weights,
 )
+from sidus.tools.query_api import query, query_mask
 
 __all__ = (
     "ElementHandler",
@@ -22,10 +36,23 @@ __all__ = (
     "ShapesHandler",
     "TablesAnalyzer",
     "TablesHandler",
+    "agg",
+    "alias",
+    "and_",
     "cluster",
+    "col",
     "distance_weights",
     "get_image_mask",
+    "groupby",
+    "join",
+    "logical",
+    "not_",
+    "or_",
+    "query",
+    "query_mask",
     "raised_cosine_weights",
+    "select",
     "spagcn",
     "spatial",
+    "where",
 )

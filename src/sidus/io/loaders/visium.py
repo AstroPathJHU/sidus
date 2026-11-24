@@ -89,7 +89,7 @@ class VisiumSample(PathUtils):
         table = sdata[SpatialDataCONST.TABLE_ID]
         region, _, instance_key = get_table_keys(table)
         #
-        sdata[region].set_index(sdata[region].index.astype(str), inplace=True)
+        sdata[region].index = sdata[region].index.astype(str)
         table.obs[instance_key] = table.obs[instance_key].astype(str)
 
     def _get_image_labels(self, sdata: SpatialData) -> tuple[str, str, str]:
@@ -182,9 +182,9 @@ class VisiumSample(PathUtils):
         instance_key = get_table_keys(sdata[table_name])[2]
         if instance_key not in annos.columns:
             if VisiumCONST.INSTANCE_KEY in annos.columns:
-                annos.rename(columns={VisiumCONST.INSTANCE_KEY: instance_key}, inplace=True)
+                annos = annos.rename(columns={VisiumCONST.INSTANCE_KEY: instance_key})
             elif VisiumCONST.BARCODE in annos.columns:
-                annos.rename(columns={VisiumCONST.BARCODE: instance_key}, inplace=True)
+                annos = annos.rename(columns={VisiumCONST.BARCODE: instance_key})
             else:
                 msg = (
                     f"Visium annotations file {self.paths.cell_annotations} "

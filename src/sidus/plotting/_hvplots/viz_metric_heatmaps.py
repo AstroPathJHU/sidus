@@ -99,9 +99,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         return self.var_names
 
     def _select_var_indices_rank_var_by(self) -> list[str]:
-        sorted_var = self.adata.var.sort_values(
-            self.rank_var_by, ascending=False, inplace=False
-        )
+        sorted_var = self.adata.var.sort_values(self.rank_var_by, ascending=False)
         if self.var_column not in (None, "None"):
             return sorted_var[self.var_column].iloc[: self.n_var].tolist()
         return sorted_var.index[: self.n_var].tolist()
@@ -121,9 +119,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         return self._select_var_indices_top_n()
 
     def _select_obs_indices_rank_obs_by(self) -> list[str]:
-        sorted_adata = self.adata.obs.sort_values(
-            self.rank_obs_by, ascending=False, inplace=False
-        )
+        sorted_adata = self.adata.obs.sort_values(self.rank_obs_by, ascending=False)
         return sorted_adata.index[: self.n_obs].tolist()
 
     def _select_obs_indices_random_n(self) -> list[str]:

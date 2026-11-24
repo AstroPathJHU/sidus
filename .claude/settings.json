@@ -7,14 +7,15 @@
         "Bash(uv remove:*)",
         "Bash(uv sync:*)",
         "Bash(uv lock:*)",
-        "Bash(uvx:*)"
+        "Bash(uvx:*)",
+        "EnterWorktree",
+        "ExitWorktree"
       ],
       "deny": [
         "Bash(pip install:*)",
         "Bash(pip3 install:*)",
         "Bash(python -m pip install:*)",
         "Bash(python3 -m pip install:*)",
-        "Bash(git push:*)",
         "Bash(pre-commit install:*)"
       ]
     },

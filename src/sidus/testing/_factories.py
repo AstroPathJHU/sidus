@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
+import anndata as ad
 import awkward as ak
 import dask.array as da
 import dask.dataframe as dd
@@ -536,7 +537,8 @@ class AnnDataConfig:
         obs_names: Names for the obs index.
         var_cols: Same as `obs_cols` but for the `var` DataFrame.
         var_names: Names for the var index.
-        obsm: Override field or mapping of names to fields for `obsm`.
+        obsm: Override field or mapping of names to fields for `obsm`. A field may be an
+            array, an Awkward array, or a `DataFrame` indexed like `obs`.
         varm: Override field or mapping of names to fields for `varm`.
         obsp: Override field or mapping of names to fields for `obsp`.
         varp: Override field or mapping of names to fields for `varp`.
@@ -568,7 +570,7 @@ class AnnDataConfig:
     var_cols: str | tuple | list | dict[str, list] = "var_col"
     var_names: list[str] | None = None
     #
-    obsm: Mapping[str, np.ndarray | ak.Array] | None = None
+    obsm: Mapping[str, np.ndarray | ak.Array | pd.DataFrame] | None = None
     varm: Mapping[str, np.ndarray | ak.Array] | None = None
     obsp: Mapping[str, np.ndarray | ak.Array] | None = None
     varp: Mapping[str, np.ndarray | ak.Array] | None = None
@@ -616,7 +618,7 @@ class AnnDataConfig:
         return self.var_names
 
     @property
-    def obsm_(self) -> Mapping[str, np.ndarray | ak.Array]:
+    def obsm_(self) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
         """Return the obsm, guard for None."""
         if self.obsm is None:
             return {"embedding": np.arange(2 * self.count).reshape(self.count, 2)}
@@ -800,6 +802,7 @@ class SpatialDataConfig:
           `{sampleid}_image` depending on `use_high_low_res`.
         - A table annotating the points element, when `points_table` is True.
         - Additional shapes if `with_annotation` or `with_spots` is True.
+        - A merged multi-sample table named `merged_{dtype}`, when `merged_samples` is set.
 
     Args:
         sampleid: Sample identifier for the data.
@@ -821,6 +824,12 @@ class SpatialDataConfig:
         with_spots: Include a spots shape element; saved as `{sampleid}_spots`.
         use_high_low_res: Copy image data to both `{sampleid}_high_res` and
             `{sampleid}_low_res` keys or store one at `{sampleid}_image`.
+        merged_samples: The samples of one merged table named `merged_{dtype}`, built from
+            the primary table's config: `count` rows per sample in the order given, each
+            sample's cells `{sampleid}_cell_<n>`, every row annotating the primary
+            sample's shapes, obs names suffixed `-<position>`, `X` numbered from 0 across
+            the samples unless the config sets `x`, and the first sample's `uns`. No table
+            when empty.
     """
 
     sampleid: str = "test"
@@ -835,6 +844,32 @@ class SpatialDataConfig:
     with_annotation: bool = False
     with_spots: bool = False
     use_high_low_res: bool = True
+    merged_samples: tuple[str, ...] = ()
+
+
+def _create_merged_table(config: AnnDataConfig, sampleids: tuple[str, ...]) -> AnnData:
+    """Concatenate one table per sample built from ``config``; see `SpatialDataConfig`."""
+    size = config.count * config.n_vars
+    samples = []
+    for position, sampleid in enumerate(sampleids):
+        x = config.x
+        if x is None:
+            x = np.arange(position * size, (position + 1) * size).reshape(
+                config.count, config.n_vars
+            )
+            x = csr_matrix(x) if config.as_csr_matrix else x
+        sample_config = replace(
+            config,
+            sampleid=sampleid,
+            instance_ids=None,
+            instance_prefix=f"{sampleid}_cell_",
+            x=x,
+        )
+        samples.append(create_anndata(sample_config))
+    #
+    merged = ad.concat(samples, index_unique="-")
+    merged.uns = samples[0].uns
+    return merged
 
 
 def create_sdata(config: SpatialDataConfig) -> SpatialData:
@@ -911,6 +946,11 @@ def create_sdata(config: SpatialDataConfig) -> SpatialData:
     if config.with_spots:
         elements[f"{config.sampleid}_spots"] = create_polygons(
             SpotPolygonConfig(sampleid=config.sampleid, count=config.count)
+        )
+    #
+    if config.merged_samples:
+        elements[f"merged_{adata_config.dtype}"] = _create_merged_table(
+            adata_config, config.merged_samples
         )
     #
     return SpatialData.init_from_elements(elements)

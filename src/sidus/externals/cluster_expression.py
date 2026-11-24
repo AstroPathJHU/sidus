@@ -22,7 +22,7 @@ class ClusterExprScanpy(TablesAnalyzer):
 
     Args:
         %{TablesAnalyzer:args}s
-        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+        **kwargs: Keyword arguments for :class:`~.TablesAnalyzer`.
     """
 
     methods: ClassVar[dict[str, Any]] = {
@@ -113,7 +113,7 @@ def cluster_leiden(
         neighbors: Keyword argument mapping for :func:`scanpy.pp.neighbors`.
         umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
         leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
-        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+        **kwargs: Keyword arguments for :class:`~.TablesAnalyzer`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project,
@@ -141,7 +141,7 @@ def apply_umap(
         %{on_project}s
         %{on_samples}s
         umap: Keyword argument mapping for :func:`scanpy.tl.umap`.
-        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+        **kwargs: Keyword arguments for :class:`~.TablesAnalyzer`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project, on_samples=on_samples, umap=umap
@@ -167,7 +167,7 @@ def apply_leiden(
         %{on_project}s
         %{on_samples}s
         leiden: Keyword argument mapping for :func:`scanpy.tl.leiden`.
-        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+        **kwargs: Keyword arguments for :class:`~.TablesAnalyzer`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
         on_project=on_project,
@@ -190,7 +190,7 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
 
     Args:
         %{TablesAnalyzer:args}s
-        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+        **kwargs: Keyword arguments for :class:`~.TablesAnalyzer`.
     """
 
     methods: ClassVar[dict[str, Any]] = {
@@ -220,8 +220,7 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
             %{on_samples}s
             rank_genes_groups: Keyword argument mapping for
                 :func:`scanpy.tl.rank_genes_groups`.
-            dendrogram: Keyword argument mapping for
-                :func:`scanpy.tl.dendrogram`.
+            dendrogram: Keyword argument mapping for :func:`scanpy.tl.dendrogram`.
         """
         table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
@@ -253,11 +252,9 @@ def rank_groups_and_get_dendrogram(
         %{TablesAnalyzer:args}s
         %{on_project}s
         %{on_samples}s
-        rank_genes_groups: Keyword argument mapping for
-                :func:`scanpy.tl.rank_genes_groups`.
-        dendrogram: Keyword argument mapping for
-            :func:`scanpy.tl.dendrogram`.
-        **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+        rank_genes_groups: Keyword argument mapping for :func:`scanpy.tl.rank_genes_groups`.
+        dendrogram: Keyword argument mapping for :func:`scanpy.tl.dendrogram`.
+        **kwargs: Keyword arguments for :class:`~.TablesAnalyzer`.
     """
     RankAndDendrogramScanpy(*args, **kwargs).rank_genes_groups(
         on_project=on_project,
