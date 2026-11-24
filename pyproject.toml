@@ -96,7 +96,7 @@ filterwarnings = [
     "error",
     'ignore:Call to deprecated class Scaler.', # ome_zarr
     'ignore:Support for Awkward Arrays is currently experimental', # anndata, obsm ragged fields
-    'ignore:option is deprecated and will be removed in pandas 4.0.', # geopandas
+    "ignore:The 'future.infer_string' option is deprecated", # geopandas, anndata on pandas >= 3.1
 ]
 log_cli = true
 log_cli_level = "INFO"
