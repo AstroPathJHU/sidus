@@ -1,5 +1,5 @@
-name: 'Setup sidus for tests and format checks'
-description: 'Sets up sidus for the checks to keep things in sync and clean up linux runners (only 15G of space on ubuntu-latest and I need ~5-15G for the test runs)'
+name: 'Setup repo for tests and format checks'
+description: 'Sets up repo for the checks to keep things in sync and clean up linux runners (only 15G of space on ubuntu-latest and I need ~5-15G for the test runs)'
 
 inputs:
   python-version:
