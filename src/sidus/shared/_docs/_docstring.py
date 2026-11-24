@@ -18,7 +18,6 @@ from sidus.shared._docs._substitutions import SUBSTITUTION_REFS
 
 MODULES_TO_SKIP = ["_docs", "_geoalchemy2_patch", "_spatialdata_patch"]
 INHERITED_ELEMENTS_TO_SKIP = ["attribute", "method", "data", "property"]
-NAMES_TO_SKIP = [("property", "param")]
 INDENT = 4
 NON_WRITABLE_TYPES = (
     GetSetDescriptorType,
@@ -242,22 +241,16 @@ type DocstringTarget = Callable[..., object] | type | classmethod | staticmethod
 class _KwdocSubstitution:
     """A `.Substitution` from ``matplotlib``, also includes type annotations.
 
-    Was specifically designed for argument documentation, but additional
-    subsitutions can be added by passing a named substitution to the
-    ``params`` dictionary.
+    Was originally designed for argument documentation, but additional subsitutions can be
+    added by passing a named substitution to the ``params`` dictionary.
 
-    The substitution is formatted as %{classname:args}s in the
-    target docstring. The lookup is for elements before ":args",
-    by default this looks up class docstrings but can also be used to lookup
-    method docstrings.
+    The substitution is formatted as %{classname:args}s in the target docstring. The lookup is
+    for elements before ":args", by default this looks up class docstrings but can also be
+    used to lookup method docstrings.
 
-    The class with the source documentation should inherit either
-    ``SciBase`` or ``VizBase``. The target just needs the substitution
-    reference and ``_docstring.interpd`` decorator. Any ``%{`` left after
-    substitution is a malformed placeholder and raises
-    :class:`~.MalformedDocstringSubstitutionError` at decoration time.
-    ``classmethod`` and ``staticmethod`` wrappers are unwrapped so the wrapped
-    function is rewritten regardless of decorator order.
+    The class with the source documentation should inherit from a parent defined in the
+    ``_base_class_ids`` in the ``_Kwdocloaders`` of the ``_docstring.interpd`` decorator
+    applied.
     """
 
     SUB_RE = re.compile(r"%\{(?P<key>[^}]+)\}s")

@@ -658,7 +658,7 @@ class VectorizeLabels:
         batch_size: The number of chunks converted together in one dask call.
 
     Raises:
-        :class:`~.ChunkBatchSizeError`: If ``batch_size`` is less than one.
+        ChunkBatchSizeError: If ``batch_size`` is less than one.
 
     Example:
         >>> import numpy as np

@@ -12,6 +12,7 @@
 
    :single-line-parameter-list:
    {% for (args, return_annotation) in obj.overloads %}
+   
                {%+ if is_own_page %}{{ obj.short_name }}{% else %}{{ obj.short_name }}{% endif %}({{ args }}){% if return_annotation is not none %} -> {{ return_annotation }}{% endif %}
    {% endfor %}
    {% for property in obj.properties %}

@@ -22,6 +22,7 @@ import sidus
 from sidus.shared._docs import _docstring as sdocs
 
 _original_resolve_annotation = _astroid_utils._resolve_annotation
+PKG_PREFIX = f"{sidus.__name__}."
 
 
 def _resolve_annotation(annotation: astroid.nodes.NodeNG) -> str:
@@ -85,7 +86,7 @@ def docs_logger(
     # worrying about circular imports and we can still see the logs if needed
 
     logger = logging.getLogger(__name__)
-    prefix = colorize("bold", "[sidus-docs] ")
+    prefix = colorize("bold", f"[{PKG_PREFIX}-docs] ")
     #
     qualname = getattr(obj, "__qualname__", None)
     obj = qualname or obj
@@ -121,11 +122,18 @@ def sphinx_elements_to_skip(app, what, name, obj, skip, options):  # noqa: ARG00
     ):
         docs_logger(f"Skipping module {name}", "info", what, name, obj)
         return True
-    if (
-        what in sdocs.INHERITED_ELEMENTS_TO_SKIP
-        and obj.inherited
-        and ("._" in name or name.endswith("with_traceback"))
-    ) or any(what == a and name.endswith(b) for a, b in sdocs.NAMES_TO_SKIP):
+    _, sep, after = name.rpartition(".")
+    if obj.inherited and (
+        not obj.obj["inherited_from"]["full_name"].startswith(PKG_PREFIX)
+        or (what in sdocs.INHERITED_ELEMENTS_TO_SKIP and obj.name.startswith("_"))
+    ):
+        if (
+            name.startswith("sidus.")
+            and sep == "."
+            and not after.startswith("_")
+            and not after == "with_traceback"
+        ):
+            docs_logger(f"Skipping {what} {name}", "info", what, name, obj)
         return True
     return skip
 

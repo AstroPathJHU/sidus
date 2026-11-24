@@ -46,9 +46,8 @@ Core Functionality of ``sidus``
       :text-align: center
 
       Learn how to select elements and query
-      their data with the :func:`~sidus.tools.query`
-      function and the query factories in
-      :mod:`sidus.tools`.
+      their data with the :func:`~.sidus.tools.query_api.query`
+      function and the query factories.
 
 
 .. toctree::

@@ -1,7 +1,7 @@
 """Helper functions for handling data."""
 
 from sidus.tools import cluster, spatial
-from sidus.tools._query import (
+from sidus.tools._query._dsl import (
     agg,
     alias,
     and_,

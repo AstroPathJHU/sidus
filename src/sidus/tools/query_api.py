@@ -1,11 +1,9 @@
 """Run queries on spatial data.
 
-:func:`~sidus.tools.query` executes a query against a :class:`~spatialdata.SpatialData`
-or a bare element and returns the selected data; :func:`~sidus.tools.query_mask` returns
+:func:`~.query` executes a query against a :class:`~spatialdata.SpatialData`
+or a bare element and returns the selected data; :func:`~.query_mask` returns
 the boolean mask of the table rows a filter keeps. Their clauses are written as raw
-grammar or as nodes built with the factories :func:`~sidus.tools.col`,
-:func:`~sidus.tools.where`, :func:`~sidus.tools.select`, and the others exported from
-:mod:`sidus.tools`.
+grammar or as nodes built with the factories :func:`~.col`, :func:`~.where`, :func:`~.select`.
 
 Every clause is written either as raw grammar -- strings, mappings, lists -- or as built
 nodes, never a mix of the two in one entry. A built node combined with field inputs, a
@@ -59,8 +57,7 @@ def query_mask(
 
     The table is selected by ``sampleid`` and ``tables`` the same way as across the
     package, and only tables are selected. The filter is written as raw grammar or as a
-    predicate built with the factories exported from :mod:`sidus.tools`, see
-    :func:`~sidus.tools.query` for the selected data itself.
+    predicate built with the dsl factories (:func:`~.col`, :func:`~.where`, :func:`~.select`).
 
     A table holding several samples, such as a merged project table, masks only the rows
     of the requested sample when it carries that sample and the filter does not already
@@ -72,18 +69,17 @@ def query_mask(
         %{sampleid}s
         %{tables}s
         %{where}s
-        select: A built plan from :func:`~sidus.tools.select` whose filter is masked.
+        select: A built plan from :func:`~.select` whose filter is masked.
             Given with ``where``, the plan's filter comes first and ``where`` merges
             after it.
         axis: The table axis the mask aligns to, ``"obs"`` for observations or ``"var"``
             for features.
-        **kwargs: Further element properties applied to the selected table, such as
-            ``dtype``.
+        **kwargs: Further element properties applied to the selected table, such as ``dtype``.
 
     Returns:
         The mask aligned to ``axis``: a plain boolean NumPy array with no missing entry,
         or an ``ak.Array`` for a ragged predicate, where a missing element stays missing.
-        The mask has the shape of the table :func:`~sidus.tools.query` returns for the
+        The mask has the shape of the table :func:`~.query` returns for the
         same filter, so a filter across both axes or on a multi-column store covers only
         the rows and features the sample or a filter on the other axis keeps. ``None``
         when nothing filters along ``axis``.
@@ -91,8 +87,8 @@ def query_mask(
     Raises:
         QueryMaskError: If the selection resolves to no table.
         QueryFormRefusalError: If ``select`` groups; a grouped plan returns its groups
-            through :func:`~sidus.tools.query`, see the Grouped plans section of
-            :mod:`~sidus.tools.query_api`.
+            through :func:`~.query`, see the Grouped plans section of
+            :mod:`~.query_api`.
 
     %{sample_elements_support}s
 
@@ -107,6 +103,11 @@ def query_mask(
             )
             plan = select(where=where("total_counts", 10, ">"))
             mask = query_mask(sdata, "pt15", tables="rna", select=plan)
+
+
+    .. see also::
+
+        :func:`~.query` for the selected data itself.
     """
     return TablesHandler.from_inputs(
         data, sampleid, tables=tables, where=where, select=select, **kwargs
@@ -145,10 +146,8 @@ def query(  # noqa: PLR0913
     ``tables="rna"``, queries only those kinds; ``element_type`` restricts the kinds
     without naming an element. Each element is queried by its kind:
     %{query_element_kinds}s
-    The clauses are written as raw grammar or as nodes built with the factories exported
-    from :mod:`sidus.tools`, see :mod:`~sidus.tools.query_api` for how the two forms
-    combine. For the boolean mask of the table rows a filter keeps, see
-    :func:`~sidus.tools.query_mask`.
+    The clauses are written as raw grammar or as nodes built with the dsl factories
+    (:func:`~.col`, :func:`~.where`, :func:`~.select`).
 
     A table holding several samples, such as a merged project table, returns only the rows
     of the requested sample when it carries that sample and the query does not already
@@ -197,14 +196,14 @@ def query(  # noqa: PLR0913
         and nothing is computed for the element. A grouped query returns one
         :class:`~pandas.DataFrame` of the elements' grouped relations led by an
         ``element_id`` categorical, see the Grouped plans section of
-        :mod:`~sidus.tools.query_api`.
+        :mod:`~.query_api`.
 
     Raises:
-        ValidationError: If the plan's shape gives it no single output per group or
-            label, wrapping :class:`~.QueryPlanShapeError`.
+        QueryPlanShapeError: If the plan's shape gives it no single output per group or
+            label, wrapped by ``pydantic.ValidationError``.
         QueryFormRefusalError: If ``as_sdata`` is set and the query groups.
         CompileError: If an element's storage cannot serve a grouping key or a reduced
-            field. The Grouped plans section of :mod:`~sidus.tools.query_api` lists each
+            field. The Grouped plans section of :mod:`~.query_api` lists each
             refusal.
 
     %{sample_elements_support}s
@@ -219,6 +218,10 @@ def query(  # noqa: PLR0913
             plan = select(column=col("leiden"), where=where("leiden", ["0", "1"]))
             spots = query(sdata, "pt15", shapes="spots", select=plan)
             sample = query(sdata, "pt15", where={"leiden": "0"}, as_sdata=True)
+
+    .. see also::
+
+        :func:`~.query_mask` for the boolean mask of the table rows a filter keeps.
     """
     if element_type is None:
         element_type = [

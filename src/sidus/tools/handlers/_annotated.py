@@ -4,6 +4,7 @@ Most methods access shapes from geopandas.GeoDataFrame
 format from SpatialData instances.
 """
 
+from collections.abc import Callable
 from typing import ClassVar
 
 import dask.dataframe as dd
@@ -29,7 +30,7 @@ from sidus.utils._spatial import BBox, bbox_from_points_model, bbox_from_shapes_
 class AnnotatedHandler(DataHandlerBase):
     """Handle the shapes when needed, mainly used by plotting methods."""
 
-    BBOX_FUNCS: ClassVar[dict[DataElementType, callable]] = {
+    BBOX_FUNCS: ClassVar[dict[DataElementType, Callable[[GeoDataFrame], BBox]]] = {
         DataElementType.SHAPES: bbox_from_shapes_model,
         DataElementType.POINTS: bbox_from_points_model,
     }
@@ -138,7 +139,6 @@ class AnnotatedHandler(DataHandlerBase):
                 multi-column, or ragged read on the table side; the Grouped plans section
                 of :mod:`~sidus.tools.query_api` lists each refusal.
         """
-        #
         if element_id is None:
             return {
                 element.element_id: self._annotated_frame(element.element_id)

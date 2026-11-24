@@ -1,11 +1,9 @@
 """The compiler interface between the query IR and its backends.
 
-A backend lowers an expression tree (:mod:`sidus.tools._query._expr`) into
-whatever artifact it executes: the AnnData backend produces a
-:class:`~.CompiledExpr` closure, a SQL backend would produce a statement. The
-tree is compiled once and the artifact reused, so per-backend configuration --
-axis, dialect, target table -- belongs on the compiler instance, never on the
-call.
+A backend lowers an expression tree into whatever artifact it executes (e.g. the AnnData
+backend produces a :class:`~.CompiledExpr` closure, a SQL backend would produce a statement).
+The tree is compiled once and the artifact reused, so per-backend configuration -- axis,
+dialect, target table -- belongs on the compiler instance, never on the acall.
 
 Like the IR, this module stays backend-neutral; :class:`~.CompiledExpr` is the
 one exception, and is documented below. A compiler is parametrized over its
@@ -122,7 +120,7 @@ class CompiledExpr:
 
     @property
     def output_label(self) -> str | None:
-        """The name this read is known by: its alias label, else its column's label.
+        """The name this read is known by as its alias label or its column's label.
 
         Mirrors :attr:`~.Expr.output_label`; the one name for output columns and messages.
         """

@@ -495,7 +495,7 @@ def cache_display_limits(image: DataArray) -> DataArray:
     )
 
 
-type ChunkGeneric = np.ndarray | da.Array
+type ChunkGeneric = type
 """The type of a chunk, either a numpy array or a dask array."""
 
 
