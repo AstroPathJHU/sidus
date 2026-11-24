@@ -172,18 +172,15 @@ class QueryCoordinator:
 
     def _execute_left_side(
         self,
-        plan: Select,
         columns: tuple[Expr, ...],
         where: tuple[Expr, ...],
         sampleid: str | None,
         region: str | None,
     ) -> pd.DataFrame | dd.DataFrame:
         """Return the filtered frame, of the engine's type, lazy when dask."""
-        for column in (*columns, plan.join.left):
+        for column in columns:
             self.left_engine.compile(column)
-        sampled = self.left_engine.on_sampleid(
-            Select(where=Logical.safe_join(where)), sampleid
-        )
+        sampled = self.left_engine.on_sampleid(Select(where=where), sampleid)
         return self.left_engine.select_data(self.left_engine.on_region(sampled, region))
 
     def _execute_right_side(
@@ -264,20 +261,20 @@ class QueryCoordinator:
         """Run a joined plan, returning the annotated frame or its grouped relation."""
         self._validate_join_is_resolved(plan.join)
         #
-        left_columns, right_columns = self._split(plan.column)
-        left_conjuncts, right_conjuncts = self._split(conjuncts(plan.where))
+        lf_columns, right_columns = self._split(plan.column)
+        lf_conjuncts, right_conjuncts = self._split(conjuncts(plan.where))
         #
         self._validate_join(plan, right_columns, right_conjuncts)
         #
-        left_side = self._execute_left_side(
-            plan, left_columns, left_conjuncts, sampleid, region
+        lf_side = self._execute_left_side(
+            (*lf_columns, plan.join.left), Logical.safe_join(lf_conjuncts), sampleid, region
         )
         right_side = self._execute_right_side(
             plan, right_columns, right_conjuncts, sampleid, region
         )
         #
         anno = self.left_engine.merge(
-            right_side, plan.join.left_on, plan.join.right_on, plan.join.how, left=left_side
+            right_side, plan.join.left_on, plan.join.right_on, plan.join.how, left=lf_side
         )
         if plan.groupby is None:
             return anno
@@ -306,4 +303,4 @@ class QueryCoordinator:
         if plan.groupby is not None:
             sampled = self.left_engine.on_sampleid(plan, sampleid)
             return self.left_engine.select_data(self.left_engine.on_region(sampled, region))
-        return self._execute_left_side(plan, plan.column, plan.where, sampleid, region)
+        return self._execute_left_side(plan.column, plan.where, sampleid, region)
