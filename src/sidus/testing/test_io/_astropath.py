@@ -354,10 +354,7 @@ def get_fields(
         np.array(new_data["py"]).astype(np.int64),
     )
     #
-    file = np.array(
-        [f"{config.sampleid}_[{x},{y}].im3" for x, y in zip(cx, cy, strict=True)],
-        dtype=np.bytes_,
-    )
+    file = [f"{config.sampleid}_[{x},{y}].im3" for x, y in zip(cx, cy, strict=True)]
     #
     return pa.table(
         {
