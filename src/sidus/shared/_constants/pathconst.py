@@ -101,10 +101,23 @@ class XeniumCONST:
     TRANSCRIPTS: ClassVar[str] = "transcripts"
     #
     NUCLEUS_BOUNDARIES_SPEC: ClassVar[str] = "nucleus_boundaries.parquet"
-    NUCLEUS_LABELS_SPEC: ClassVar[str] = "nucleus.zarr.zip"
     CELLS_BOUNDARIES_SPEC: ClassVar[str] = "cell_boundaries.parquet"
-    CELLS_LABELS_SPEC: ClassVar[str] = "cells.zarr.zip"
     TRANSCRIPTS_SPEC: ClassVar[str] = "transcripts.parquet"
+    #
+    CELLS_TABLE_SPEC: ClassVar[str] = "cell_feature_matrix.h5"
+    CELLS_SUMMARY_SPEC: ClassVar[str] = "cells.parquet"
+    CELLS_SEGMENTATION_SPEC: ClassVar[str] = "cells.zarr.zip"
+    MORPHOLOGY_FOCUS_SPEC: ClassVar[str] = "morphology_focus"
+    #
+    CELLS_TABLE: ClassVar[str] = "cells_table"
+    CELLS_SUMMARY: ClassVar[str] = "cells_summary"
+    CELLS_SEGMENTATION: ClassVar[str] = "cells_segmentation"
+    CELLS_TABLE_FILES: ClassVar[dict[str, str]] = {
+        CELLS_TABLE: CELLS_TABLE_SPEC,
+        CELLS_SUMMARY: CELLS_SUMMARY_SPEC,
+        CELLS_SEGMENTATION: CELLS_SEGMENTATION_SPEC,
+    }
+    """The cells table files' attribute names, mapped to their default file names."""
     #
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
 
