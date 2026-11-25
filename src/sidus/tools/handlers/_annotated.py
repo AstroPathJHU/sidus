@@ -15,7 +15,12 @@ from spatialdata import SpatialData
 from spatialdata.models import ShapesModel
 from spatialdata.transformations import Identity
 
-from sidus.shared._constants import SpatialCONST, SpatialDataCONST, SpatialImageCONST
+from sidus.shared._constants import (
+    SpatialCONST,
+    SpatialDataCONST,
+    SpatialImageCONST,
+    TransformCONST,
+)
 from sidus.shared._types import BBoxInputType
 from sidus.tools._query._coordinator import QueryCoordinator
 from sidus.tools._query.backends._anndata import AnnDataEngine
@@ -227,7 +232,7 @@ def add_shape(
     """
     kwargs = dict(kwargs)
     kwargs.setdefault(
-        SpatialCONST.TRANSFORMATIONS,
+        TransformCONST.TRANSFORMATIONS,
         {SpatialImageCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
     )
     if append and label in sdata.shapes:

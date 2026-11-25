@@ -21,14 +21,14 @@ from xarray import DataArray, Dataset, DataTree, open_zarr
 
 from sidus.io.loaders._transforms import _transform_from_xarray, validate_transform_dict
 from sidus.logging.exceptions import _image_io_errors
-from sidus.logging.warnings import sidus_warning
+from sidus.logging.warnings import WARN, sidus_warning
 from sidus.shared._constants import (
     AstroPathCONST,
     ImageIOCONST,
-    OMEZarrCONST,
     SpatialCONST,
     SpatialDataCONST,
     SpatialImageCONST,
+    TransformCONST,
 )
 from sidus.shared._types import ImageInputTypes
 from sidus.utils._images import (
@@ -184,8 +184,8 @@ class DataTreeImageReader(DataArrayImageReader):
         #
         if isinstance(self._image_path, DataTree):
             return [
-                self._parse_xarray(self._image_path[scale][SpatialImageCONST.IMAGE_KEY])
-                for scale in self._image_path.groups
+                self._parse_xarray(scale[SpatialImageCONST.IMAGE_KEY])
+                for scale in self._image_path.children.values()
             ]
         #
         z = zarr.open(Path(self._image_path), mode="r")
@@ -290,10 +290,7 @@ class NDPIImageReader(ImageReaderBase):
                 #
                 if len(level.pages) != 1:
                     with sidus_warning():
-                        msg = (
-                            f"NDPI level {i} has {len(level.pages)} pages, "
-                            "only the first page will be used."
-                        )
+                        msg = WARN.NDPI_LEVEL_PAGES % (i, len(level.pages))
                         warnings.warn(msg, UserWarning, stacklevel=2)
                 store = tifffile.imread(str(self._image_path), aszarr=True, series=0, level=i)
                 scale_data = da.moveaxis(da.from_zarr(store), 2, 0)
@@ -324,8 +321,8 @@ class NDPIImageReader(ImageReaderBase):
             self._validate_transform_dict(
                 image,
                 transform={
-                    OMEZarrCONST.TYPE: OMEZarrCONST.SCALE,
-                    OMEZarrCONST.SCALE: scale.tolist(),
+                    TransformCONST.TYPE: TransformCONST.SCALE,
+                    TransformCONST.SCALE: scale.tolist(),
                 },
                 output_name=SpatialCONST.PHYSICAL,
             ),
@@ -400,7 +397,7 @@ class OMEZarrImageReader(ImageReaderBase):
     def _get_multiscale_attrs(self) -> list[dict, dict]:
         #
         multiscale_attrs = self._loaded_node.zarr.root_attrs.get(
-            OMEZarrCONST.MULTISCALES, None
+            ImageIOCONST.MULTISCALES, None
         )
         #
         if len(multiscale_attrs) != 1:
@@ -411,23 +408,25 @@ class OMEZarrImageReader(ImageReaderBase):
         return multiscale_attrs
 
     def _get_coordinate_systems(self) -> dict:
-        coordinate_systems = self._multiscale_attrs[0].get(OMEZarrCONST.COORDINATE_SYSTEMS, [])
-        coordinate_systems = {cs[OMEZarrCONST.NAME]: cs for cs in coordinate_systems}
+        coordinate_systems = self._multiscale_attrs[0].get(
+            TransformCONST.COORDINATE_SYSTEMS, []
+        )
+        coordinate_systems = {cs[TransformCONST.NAME]: cs for cs in coordinate_systems}
         default_coordinate_system = coordinate_systems.get(SpatialCONST.INTRINSIC)
         #
-        axes = self._node.metadata.get(OMEZarrCONST.AXES, None)
+        axes = self._node.metadata.get(TransformCONST.AXES, None)
         #
         if axes is None and default_coordinate_system is None:
             error_type = "transform"
             raise _image_io_errors.OMEZarrReadError(self._image_path, (error_type, 0))
         #
         if axes is not None and default_coordinate_system is not None:
-            if default_coordinate_system[OMEZarrCONST.AXES] != axes:
+            if default_coordinate_system[TransformCONST.AXES] != axes:
                 raise _image_io_errors.OMEZarrTransformError(default_coordinate_system)
         elif axes is not None and default_coordinate_system is None:
             coordinate_systems[SpatialCONST.INTRINSIC] = {
-                OMEZarrCONST.NAME: SpatialCONST.INTRINSIC,
-                OMEZarrCONST.AXES: axes,
+                TransformCONST.NAME: SpatialCONST.INTRINSIC,
+                TransformCONST.AXES: axes,
             }
         return coordinate_systems
 
@@ -449,40 +448,42 @@ class OMEZarrImageReader(ImageReaderBase):
             self.coordinate_systems.get(name, {}) if isinstance(name, str) else name
         )
         #
-        axes = coordinate_system.get(OMEZarrCONST.AXES, [])
+        axes = coordinate_system.get(TransformCONST.AXES, [])
         #
         if not axes and fallback:
             coordinate_system = self.coordinate_systems.get(SpatialCONST.INTRINSIC, {})
-            axes = coordinate_system.get(OMEZarrCONST.AXES, [])
+            axes = coordinate_system.get(TransformCONST.AXES, [])
         #
         if not axes:
             raise _image_io_errors.OMEZarrTransformError(coordinate_system)
         #
         if spatial:
-            return [axis for axis in axes if axis[OMEZarrCONST.TYPE] == OMEZarrCONST.SPACE]
+            return [axis for axis in axes if axis[TransformCONST.TYPE] == TransformCONST.SPACE]
         #
         return axes
 
     def _get_transforms(self) -> dict:
         #
-        transforms = self._multiscale_attrs[0].get(OMEZarrCONST.COORDINATE_TRANSFORMATIONS, [])
+        transforms = self._multiscale_attrs[0].get(
+            TransformCONST.COORDINATE_TRANSFORMATIONS, []
+        )
         if len(transforms) == 1:
             transform = transforms[0]
-            transform.setdefault(OMEZarrCONST.INPUT, SpatialCONST.INTRINSIC)
-            transform.setdefault(OMEZarrCONST.OUTPUT, SpatialCONST.PHYSICAL)
+            transform.setdefault(TransformCONST.INPUT, SpatialCONST.INTRINSIC)
+            transform.setdefault(TransformCONST.OUTPUT, SpatialCONST.PHYSICAL)
             transforms = [transform]
         #
         new_transforms = []
         #
         for transform in transforms:
             #
-            if OMEZarrCONST.INPUT not in transform or OMEZarrCONST.OUTPUT not in transform:
+            if TransformCONST.INPUT not in transform or TransformCONST.OUTPUT not in transform:
                 raise _image_io_errors.OMEZarrTransformError(transform)
             #
-            input_axes = self._get_coordinate_system_axes(transform[OMEZarrCONST.INPUT])
+            input_axes = self._get_coordinate_system_axes(transform[TransformCONST.INPUT])
             output_axes = self._get_coordinate_system_axes(
-                transform[OMEZarrCONST.OUTPUT],
-                fallback=transform[OMEZarrCONST.OUTPUT] == SpatialCONST.PHYSICAL,
+                transform[TransformCONST.OUTPUT],
+                fallback=transform[TransformCONST.OUTPUT] == SpatialCONST.PHYSICAL,
             )
             #
             if len(input_axes) != len(output_axes):
@@ -504,7 +505,7 @@ class OMEZarrImageReader(ImageReaderBase):
         This is necessary because the output coordinate systems are used
         to define the coordinate system names.
         """
-        output_cs = [t[OMEZarrCONST.OUTPUT][OMEZarrCONST.NAME] for t in transforms]
+        output_cs = [t[TransformCONST.OUTPUT][TransformCONST.NAME] for t in transforms]
         #
         if output_cs.count(SpatialCONST.PHYSICAL) > 1 or len(set(output_cs)) != len(output_cs):
             raise _image_io_errors.OMEZarrTransformError(transforms)
@@ -520,14 +521,14 @@ class OMEZarrImageReader(ImageReaderBase):
 
     def _get_image_data(self) -> list[DataArray]:
         #
-        labels = self._node.metadata.get(OMEZarrCONST.CHANNEL_NAMES, None)
+        labels = self._node.metadata.get(ImageIOCONST.CHANNEL_NAMES, None)
         #
         axes = self._get_coordinate_system_axes()
-        dims = [axis[OMEZarrCONST.NAME] for axis in axes]
+        dims = [axis[TransformCONST.NAME] for axis in axes]
         units = {
-            axis[OMEZarrCONST.NAME]: axis.get(OMEZarrCONST.UNIT, None)
+            axis[TransformCONST.NAME]: axis.get(TransformCONST.UNIT, None)
             for axis in axes
-            if axis[OMEZarrCONST.TYPE] == OMEZarrCONST.SPACE
+            if axis[TransformCONST.TYPE] == TransformCONST.SPACE
         }
         #
         return [
@@ -564,11 +565,11 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         super().__init__(image_path)
         #
         array = zarr.open(Path(self._image_path), mode="r")
-        self.attrs = array.attrs.get(OMEZarrCONST.OME)
+        self.attrs = array.attrs.get(ImageIOCONST.OME)
 
     def _get_coordinate_system(self) -> tuple[str, list[dict]]:
         #
-        coordinate_systems = self.attrs.get(OMEZarrCONST.COORDINATE_SYSTEMS, [])
+        coordinate_systems = self.attrs.get(TransformCONST.COORDINATE_SYSTEMS, [])
         if not coordinate_systems or len(coordinate_systems) > 1:
             error_type = "one 'coordinateSystems' entry"
             raise _image_io_errors.DisplacementFieldReadError(
@@ -577,15 +578,15 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         #
         coordinate_system = coordinate_systems[0]
         # replace the displacement axis with name = 'c' and type = 'channel'
-        for axis in coordinate_system[OMEZarrCONST.AXES]:
-            if axis.get(OMEZarrCONST.TYPE) == OMEZarrCONST.DISPLACEMENT:
-                axis[OMEZarrCONST.NAME] = SpatialCONST.C
-                axis[OMEZarrCONST.TYPE] = OMEZarrCONST.CHANNEL
+        for axis in coordinate_system[TransformCONST.AXES]:
+            if axis.get(TransformCONST.TYPE) == TransformCONST.DISPLACEMENT:
+                axis[TransformCONST.NAME] = SpatialCONST.C
+                axis[TransformCONST.TYPE] = SpatialCONST.CHANNEL
         #
         displacement_axes = [
             axis
-            for axis in coordinate_system[OMEZarrCONST.AXES]
-            if axis.get(OMEZarrCONST.TYPE) == OMEZarrCONST.CHANNEL
+            for axis in coordinate_system[TransformCONST.AXES]
+            if axis.get(TransformCONST.TYPE) == SpatialCONST.CHANNEL
         ]
         #
         if len(displacement_axes) != 1:
@@ -597,7 +598,7 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
 
     def _get_transform_to_coordinate_system(self) -> list:
         #
-        transforms = self.attrs.get(OMEZarrCONST.COORDINATE_TRANSFORMATIONS, [])
+        transforms = self.attrs.get(TransformCONST.COORDINATE_TRANSFORMATIONS, [])
         #
         if len(transforms) > 1:
             error_type = "one 'coordinateTransformations' entry"
@@ -610,12 +611,12 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         #
         transform = transforms[0]
         #
-        if transform.get(OMEZarrCONST.TYPE) != OMEZarrCONST.SEQUENCE:
+        if transform.get(TransformCONST.TYPE) != TransformCONST.SEQUENCE:
             return [transform] if transform else []
         #
         return (
-            transform.get(OMEZarrCONST.TRANSFORMATIONS)
-            or transform.get(OMEZarrCONST.TRANSFORMATION)
+            transform.get(TransformCONST.TRANSFORMATIONS)
+            or transform.get(TransformCONST.TRANSFORMATION)
             or []
         )
 
@@ -626,13 +627,13 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         ndim = len(spatial_axes)
         #
         scale = [1.0] * ndim
-        translation = [0.5] * ndim
+        translation = [0.0] * ndim
         #
         for step in transform:
-            if step.get(OMEZarrCONST.TYPE) == OMEZarrCONST.SCALE:
-                scale = list(step[OMEZarrCONST.SCALE])
-            elif step.get(OMEZarrCONST.TYPE) == OMEZarrCONST.TRANSLATION:
-                translation = list(step[OMEZarrCONST.TRANSLATION])
+            if step.get(TransformCONST.TYPE) == TransformCONST.SCALE:
+                scale = list(step[TransformCONST.SCALE])
+            elif step.get(TransformCONST.TYPE) == TransformCONST.TRANSLATION:
+                translation = list(step[TransformCONST.TRANSLATION])
 
         if len(scale) != ndim or len(translation) != ndim:
             error_type = "scale and translation to match spatial axes"
@@ -641,8 +642,8 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
                 error_type, found, self._image_path
             )
         #
-        translation = [t + 0.5 for t in translation]
-        spatial_axes_names = [axis[OMEZarrCONST.NAME] for axis in spatial_axes]
+        translation = [t + SpatialCONST.PIXEL_CENTER for t in translation]
+        spatial_axes_names = [axis[TransformCONST.NAME] for axis in spatial_axes]
         #
         spacing = dict(zip(spatial_axes_names, scale, strict=True))
         origin = dict(zip(spatial_axes_names, translation, strict=True))
@@ -655,11 +656,11 @@ class OMEZarrDisplacementFieldReader(ImageReaderBase):
         #
         coordinate_system = self._get_coordinate_system()
         #
-        dims = [axis[OMEZarrCONST.NAME] for axis in coordinate_system[OMEZarrCONST.AXES]]
+        dims = [axis[TransformCONST.NAME] for axis in coordinate_system[TransformCONST.AXES]]
         spatial_axes = [
             axis
-            for axis in coordinate_system[OMEZarrCONST.AXES]
-            if axis.get(OMEZarrCONST.TYPE) == OMEZarrCONST.SPACE
+            for axis in coordinate_system[TransformCONST.AXES]
+            if axis.get(TransformCONST.TYPE) == TransformCONST.SPACE
         ]
         #
         if data.ndim != len(dims):

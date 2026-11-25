@@ -177,12 +177,26 @@ class AstroPathCONST:
 
 @dataclass(frozen=True)
 class ImageIOCONST:
-    """Constants for the image file formats the image readers accept."""
+    """Constants for the image file and store formats the image readers accept."""
 
     NIFTI_SUFFIXES: ClassVar[tuple[str, str]] = (".nii", ".nii.gz")
     NDPI_SUFFIX: ClassVar[str] = ".ndpi"
     ZARR_SUFFIX: ClassVar[str] = ".zarr"
+    NPY_SUFFIX: ClassVar[str] = ".npy"
+    MAT_SUFFIX: ClassVar[str] = ".mat"
     ZARR_METADATA_FILE: ClassVar[str] = "zarr.json"
+    #
+    OME: ClassVar[str] = "ome"
+    MULTISCALES: ClassVar[str] = "multiscales"
+    CHANNEL_NAMES: ClassVar[str] = "channel_names"
+    OMERO: ClassVar[str] = "omero"
+    OMERO_CHANNELS: ClassVar[str] = "channels"
+    OMERO_LABEL: ClassVar[str] = "label"
+    #
+    SOURCE_PATH: ClassVar[str] = "source_path"
+    """Image attribute recording the store an image was read from."""
+    GROUP: ClassVar[str] = "group"
+    """Image attribute recording the store group a scale was read from."""
     #
     NIFTI_NDIMS: ClassVar[int] = 5
     """Dimensionality of a NIfTI image stored with singleton axes, which the reader drops."""

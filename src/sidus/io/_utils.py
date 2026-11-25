@@ -14,7 +14,12 @@ from spatialdata.transformations import Identity, Scale, Sequence
 from spatialdata.transformations._utils import compute_coordinates
 from xarray import DataArray, DataTree, open_zarr
 
-from sidus.shared._constants import SpatialDataCONST
+from sidus.shared._constants import (
+    ImageIOCONST,
+    SpatialCONST,
+    SpatialDataCONST,
+    SpatialImageCONST,
+)
 
 
 def _readtsv(path: str | Path, **kwargs) -> pd.DataFrame:
@@ -156,10 +161,11 @@ def _get_data_from_ome_image(
 ) -> tuple[DataArray, list[str]]:
     """Get data and c_coords from a single OME image scale."""
     darr = dask.array.from_zarr(image_path, component=str(level))
-    xdata = DataArray(darr, dims=("c", "y", "x"), name="image")
+    xdata = DataArray(darr, dims=SpatialCONST.IMAGE_DIMS_2D, name=SpatialImageCONST.IMAGE_KEY)
     #
     z = zarr.open(image_path)
-    c_coords = [c["label"] for c in z.attrs["omero"]["channels"]]
+    channels = z.attrs[ImageIOCONST.OMERO][ImageIOCONST.OMERO_CHANNELS]
+    c_coords = [c[ImageIOCONST.OMERO_LABEL] for c in channels]
     #
     return xdata, c_coords
 
@@ -168,10 +174,16 @@ def _get_data_from_image(
     image_path: Path | str, scale_name: str
 ) -> tuple[DataArray, list[str]]:
     """Get data and c_coords from a single image scale."""
-    xdata = open_zarr(image_path, group=scale_name, chunks={"y": 2048, "x": 2048, "c": -1})
+    chunks = {
+        SpatialCONST.Y: ImageIOCONST.CHUNK_SIZE,
+        SpatialCONST.X: ImageIOCONST.CHUNK_SIZE,
+        SpatialCONST.C: -1,
+    }
+    xdata = open_zarr(image_path, group=scale_name, chunks=chunks)
     #
-    c_coords = xdata.coords["c"].array.tolist()
-    return xdata["image"].transpose("c", "y", "x"), c_coords
+    c_coords = xdata.coords[SpatialCONST.C].array.tolist()
+    image = xdata[SpatialImageCONST.IMAGE_KEY].transpose(*SpatialCONST.IMAGE_DIMS_2D)
+    return image, c_coords
 
 
 def _add_image_scale(
@@ -190,23 +202,27 @@ def _add_image_scale(
         xdata, c_coords = _get_data_from_image(image_path, scale_name)
     #
     _scale = pow(2, level)
-    im_scale = {"x": _scale, "y": _scale}
     #
     transform = Identity()
     if level == 0:
         transform = Identity()
     else:
-        transform = Sequence([Scale([_scale, _scale], axes=("x", "y")), Identity()])
+        transform = Sequence(
+            [
+                Scale([_scale, _scale], axes=(SpatialCONST.X, SpatialCONST.Y)),
+                Identity(),
+            ]
+        )
     #
     im = Image2DModel.parse(
         xdata,
-        scale=im_scale,
+        scale={SpatialCONST.X: _scale, SpatialCONST.Y: _scale},
         transformations={SpatialDataCONST.GLOBAL_CS: transform},
         c_coords=c_coords,
     )
-    im.attrs["source_path"] = str(image_path)
-    im.attrs["group"] = scale_name
-    return im.to_dataset(name="image", promote_attrs=True)
+    im.attrs[ImageIOCONST.SOURCE_PATH] = str(image_path)
+    im.attrs[ImageIOCONST.GROUP] = scale_name
+    return im.to_dataset(name=SpatialImageCONST.IMAGE_KEY, promote_attrs=True)
 
 
 def read_multiscale_image(image_path: Path | str) -> DataTree:
@@ -223,12 +239,14 @@ def read_multiscale_image(image_path: Path | str) -> DataTree:
         n_scales: The number of scales to generate from the image.
     """
     z = zarr.open(image_path, mode="r")
-    is_ome = "multiscales" in z.attrs
+    is_ome = ImageIOCONST.MULTISCALES in z.attrs
     #
     data_objects = {}
     for level, scale_name in enumerate(z.keys()):
-        scale_id = scale_name if "scale" in scale_name else f"scale{level}"
+        scale_id = scale_name
+        if SpatialCONST.SCALE not in scale_name:
+            scale_id = f"{SpatialCONST.SCALE}{level}"
         data_objects[scale_id] = _add_image_scale(image_path, level, scale_name, is_ome=is_ome)
     img = compute_coordinates(DataTree.from_dict(data_objects))
-    img.attrs["source_path"] = str(image_path)
+    img.attrs[ImageIOCONST.SOURCE_PATH] = str(image_path)
     return img
