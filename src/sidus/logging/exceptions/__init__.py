@@ -30,6 +30,7 @@ from sidus.logging.exceptions._paths import (
     InvalidInputPathError,
     MissingHighResImageError,
     MissingLowResImageError,
+    XOAOutputError,
 )
 from sidus.logging.exceptions._plotting import (
     AlphaOrderError,
@@ -98,4 +99,5 @@ __all__ = [
     "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",
+    "XOAOutputError",
 ]

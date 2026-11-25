@@ -18,6 +18,7 @@ from sidus.testing._data import (
     SyntheticTestData,
     TransformsTestData,
     VisiumData,
+    XeniumData,
 )
 from sidus.testing._factories import (
     AnnDataConfig,
@@ -75,6 +76,7 @@ __all__ = (
     "TransformConfig",
     "TransformsTestData",
     "VisiumData",
+    "XeniumData",
     "assert_fills_match_outlines",
     "computed_values",
     "copy_and_update_anndata",

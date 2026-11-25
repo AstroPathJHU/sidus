@@ -1,7 +1,9 @@
 """sidus logging exceptions."""
 
 from pathlib import Path
+from typing import ClassVar
 
+from sidus.logging.exceptions._base_exceptions import SidusValueError
 from sidus.logging.sidus_logging import sidus_logger
 
 
@@ -51,3 +53,17 @@ class InvalidAstroPathSampleIDError(ValueError):
     def __init__(self, sampleid: str) -> None:
         sidus_logger.error(self.INVALID_SAMPLEID, sampleid)
         super().__init__(self.INVALID_SAMPLEID % sampleid)
+
+
+class XOAOutputError(SidusValueError):
+    """Raised when a Xenium Onboard Analysis (XOA) output cannot be loaded."""
+
+    UNREADABLE_VERSION: ClassVar[str] = (
+        "The XOA version could not be read from the manifest '%s'; found %r. The manifest "
+        "must hold an 'analysis_sw_version' or a xeniumranger version of the form "
+        "'xenium-<major>.<minor>.<patch>'."
+    )
+    UNSUPPORTED_VERSION: ClassVar[str] = (
+        "The XOA output '%s' cannot be loaded: XOA version %s is below the oldest supported "
+        "version, %s."
+    )
