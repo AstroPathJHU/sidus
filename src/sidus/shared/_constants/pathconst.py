@@ -6,6 +6,7 @@ from typing import ClassVar
 from spatialdata.models import TableModel
 from spatialdata_io._constants._constants import VisiumKeys
 
+from sidus.shared._constants.dataconst import SpatialCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
 
 
@@ -165,3 +166,49 @@ class AstroPathCONST:
     OTHER: ClassVar[str] = "Other"
     #
     CELLID: ClassVar[str] = "cellid"
+    #
+    IMAGE_ATTRS: ClassVar[str] = "AstroPath"
+    """Attribute group an AstroPath image store keeps its metadata under."""
+    IMAGE_VERSION: ClassVar[str] = "ImageVersion"
+    IMAGE_VERSION_UNSET: ClassVar[str] = "0.0"
+    """Version reported for an image store that declares none."""
+    IMAGE_VERSION_SUPPORTED: ClassVar[str] = "1.0"
+
+
+@dataclass(frozen=True)
+class ImageIOCONST:
+    """Constants for the image file formats the image readers accept."""
+
+    NIFTI_SUFFIXES: ClassVar[tuple[str, str]] = (".nii", ".nii.gz")
+    NDPI_SUFFIX: ClassVar[str] = ".ndpi"
+    ZARR_SUFFIX: ClassVar[str] = ".zarr"
+    ZARR_METADATA_FILE: ClassVar[str] = "zarr.json"
+    #
+    NIFTI_NDIMS: ClassVar[int] = 5
+    """Dimensionality of a NIfTI image stored with singleton axes, which the reader drops."""
+    NIFTI_DIMS: ClassVar[tuple[str, str, str]] = (
+        SpatialCONST.Y,
+        SpatialCONST.X,
+        SpatialCONST.C,
+    )
+    """Dimension order the NIfTI reader assigns to the array it loads."""
+    DATAARRAY_ZARR_NARRAYS: ClassVar[int] = 4
+    """Arrays in a zarr store written from an image ``DataArray``, which are the image and
+    its ``c``, ``y`` and ``x`` coordinates."""
+    #
+    TIFF_XRESOLUTION: ClassVar[str] = "XResolution"
+    TIFF_YRESOLUTION: ClassVar[str] = "YResolution"
+    TIFF_RESOLUTION_UNIT: ClassVar[str] = "ResolutionUnit"
+    TIFF_RESOLUTION_UNIT_TO_UM: ClassVar[dict[int, float | None]] = {
+        1: None,
+        2: 25_400,  # inches
+        3: 10_000,  # centimeters
+    }
+    """Micrometers per TIFF ``ResolutionUnit`` value; ``None`` where the tag sets no unit."""
+    #
+    CHUNK_SIZE: ClassVar[int] = 2048
+    """Pixels per chunk side when an image is opened lazily."""
+    PYRAMID_SCALES: ClassVar[int] = 10
+    """Scales an image pyramid is extended to when its file holds fewer."""
+    PYRAMID_SCALE_FACTOR: ClassVar[int] = 2
+    """Downsampling factor between consecutive scales added to a pyramid."""

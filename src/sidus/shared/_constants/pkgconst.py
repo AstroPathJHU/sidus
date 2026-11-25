@@ -136,6 +136,36 @@ class SpatialImageCONST:
 
 
 @dataclass(frozen=True)
+class OMEZarrCONST:
+    """Constants for the keys and values OME-Zarr metadata uses to label things."""
+
+    OME: ClassVar[str] = "ome"
+    MULTISCALES: ClassVar[str] = "multiscales"
+    COORDINATE_SYSTEMS: ClassVar[str] = "coordinateSystems"
+    COORDINATE_TRANSFORMATIONS: ClassVar[str] = "coordinateTransformations"
+    CHANNEL_NAMES: ClassVar[str] = "channel_names"
+    #
+    AXES: ClassVar[str] = "axes"
+    NAME: ClassVar[str] = "name"
+    TYPE: ClassVar[str] = "type"
+    UNIT: ClassVar[str] = "unit"
+    INPUT: ClassVar[str] = "input"
+    OUTPUT: ClassVar[str] = "output"
+    #
+    SPACE: ClassVar[str] = "space"
+    CHANNEL: ClassVar[str] = "channel"
+    DISPLACEMENT: ClassVar[str] = "displacement"
+    #
+    SCALE: ClassVar[str] = "scale"
+    """Transformation type, and the key its parameters are stored under."""
+    TRANSLATION: ClassVar[str] = "translation"
+    SEQUENCE: ClassVar[str] = "sequence"
+    TRANSFORMATIONS: ClassVar[str] = "transformations"
+    TRANSFORMATION: ClassVar[str] = "transformation"
+    """Singular spelling of the sequence key, accepted on read."""
+
+
+@dataclass(frozen=True)
 class AnnDataCONST:
     """constants for working with AnnData elements."""
 

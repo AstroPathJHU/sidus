@@ -15,6 +15,7 @@ from sidus.shared._constants.dataconst import (
 )
 from sidus.shared._constants.pathconst import (
     AstroPathCONST,
+    ImageIOCONST,
     PathCONST,
     VisiumCONST,
     XeniumCONST,
@@ -24,6 +25,7 @@ from sidus.shared._constants.pkgconst import (
     SIDUSCONST,
     AnnDataCONST,
     GeoPandasCONST,
+    OMEZarrCONST,
     SpatialDataCONST,
     SpatialImageCONST,
 )
@@ -42,6 +44,8 @@ __all__ = (
     "ColorCONST",
     "ColorShapes",
     "GeoPandasCONST",
+    "ImageIOCONST",
+    "OMEZarrCONST",
     "PathCONST",
     "QueryCONST",
     "SpatialCONST",
