@@ -29,5 +29,6 @@
         //"comments": "#5C9148" // single-line comments
     },
     "editor.fontSize": 13,
+    "files.eol": "\n",
 }
    

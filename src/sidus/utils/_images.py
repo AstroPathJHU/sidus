@@ -6,7 +6,7 @@ image origin, shape, spacing, etc. for an image.
 
 from collections.abc import Callable, Generator
 from itertools import islice
-from typing import ClassVar, Self
+from typing import Self
 
 import cv2
 import dask
@@ -47,8 +47,6 @@ class ImageProperties:
         The 3D representation is not fully supported throughout the package. And
         support for 3D representations should be tested before trusted.
     """
-
-    AFFINE_SHAPES_ALLOW: ClassVar[tuple[tuple[int, int], ...]] = ((3, 3),)
 
     def __init__(
         self,

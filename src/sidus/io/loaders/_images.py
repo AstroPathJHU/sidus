@@ -22,6 +22,7 @@ from xarray import DataArray, Dataset, DataTree, open_zarr
 from sidus.io.loaders._transforms import _transform_from_xarray, validate_transform_dict
 from sidus.logging.exceptions import _image_io_errors
 from sidus.logging.warnings import sidus_warning
+from sidus.shared._constants.dataconst import SpatialCONST
 from sidus.shared._types import ImageInputTypes
 from sidus.utils._images import (
     ImageProperties,
@@ -197,8 +198,6 @@ class DataTreeImageReader(DataArrayImageReader):
         return self._to_data_tree(data, transforms=transforms)
 
 
-LABEL_NDIMS = 2
-IMAGE_DIMS = 3
 NIFTI_DIMS = 5
 
 
@@ -224,7 +223,7 @@ class NIFTIImageReader(ImageReaderBase):
         scale = dict(zip(["y", "x"], properties.spacing, strict=True))
         origin = dict(zip(["y", "x"], properties.origin, strict=True))
         #
-        dims = ("y", "x") if image.ndim == LABEL_NDIMS else ("c", "y", "x")
+        dims = ("y", "x") if image.ndim == SpatialCONST.LABEL_NDIMS_2D else ("c", "y", "x")
         #
         image: DataArray = to_spatial_image(image, dims=dims, scale=scale, translation=origin)
         #
@@ -237,7 +236,7 @@ class NIFTIImageReader(ImageReaderBase):
         nib_image: SpatialImage = nib.load(filepath)
         ndim = nib_image.ndim
         #
-        if ndim not in (IMAGE_DIMS, NIFTI_DIMS):
+        if ndim not in (SpatialCONST.NDIMS_2D, NIFTI_DIMS):
             msg = f"Conversion only supported for 3D or 5D images, got {ndim}D."
             raise NotImplementedError(msg)
         #
