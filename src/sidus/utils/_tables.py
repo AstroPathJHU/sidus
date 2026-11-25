@@ -281,8 +281,14 @@ def rename_table_with_sampleid(
     sampleid_key: str | None = None,
     *,
     force: bool = False,
+    sample_label: bool = False,
 ) -> None:
-    """Rename a table in the SpatialData instance to include the sampleid."""
+    """Rename a table to its element label after writing its sidus attrs.
+
+    The table is named ``<sampleid>_<datatype>``, or ``sampleid_<sampleid>_<datatype>``
+    when `sample_label` is True (default False). A table already named for its sampleid,
+    with or without the ``sampleid_`` prefix, keeps its name.
+    """
     if table_name is None or table_name not in sdata:
         msg = f"Table '{table_name}' not found in SpatialData instance."
         raise ValueError(msg)
@@ -321,13 +327,13 @@ def rename_table_with_sampleid(
     keys = get_sidus_keys(sdata[table_name])
     dtype, merged_key, sampleid_key, modality = keys
     #
-    unlabeled = sidus_element_label(sampleid, dtype)
     labeled = sidus_element_label(sampleid, dtype, sample_label=True)
+    target = sidus_element_label(sampleid, dtype, sample_label=sample_label)
     #
-    if table_name in (labeled, unlabeled):
+    if table_name in (labeled, target):
         return
     #
-    sdata[unlabeled] = sdata[table_name]
+    sdata[target] = sdata[table_name]
     del sdata[table_name]
 
 

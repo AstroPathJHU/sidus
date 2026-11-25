@@ -70,6 +70,7 @@ class SIDUSCONST:
     """
     Label used to identify a sample's cell geometry data.
     """
+    CELLS_LABELS: ClassVar[str] = f"{CELLS_LABEL}_labels"
     CELLS_POSITIONS: ClassVar[str] = f"{CELLS_LABEL}_positions"
     """
     Label used to identify a sample's cell geom point data.
@@ -82,6 +83,9 @@ class SIDUSCONST:
     """
     Label used to identify a sample's cell x,y point data.
     """
+    NUCLEUS_BOUNDARIES: ClassVar[str] = "nucleus_boundaries"
+    NUCLEUS_LABELS: ClassVar[str] = "nucleus_labels"
+    TRANSCRIPTS: ClassVar[str] = "transcripts"
     SPOTS_LABEL: ClassVar[str] = "spots"
     """
     Label used to identify a sample's spot data.

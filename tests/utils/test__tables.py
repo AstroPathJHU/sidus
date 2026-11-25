@@ -128,20 +128,26 @@ class TestSidusAttrsTools:
         assert isinstance(table.obs[sample_col].dtype, CategoricalDtype)
         assert list(table.obs[sample_col].cat.categories) == [sampleid]
 
-    def test_update_sidus_attrs_new_key(self, sdata):
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            pytest.param({}, "pt1_rna", id="default"),
+            pytest.param({"sample_label": True}, "sampleid_pt1_rna", id="sample_label"),
+        ],
+    )
+    def test_update_sidus_attrs_new_key(self, sdata, kwargs, expected):
         """If table_name differs from sampleid label, the table is renamed."""
         # create a table under a generic key so rename logic is exercised
         sdata["rna"] = sdata["test_rna"].copy()
         assert "rna" in sdata
 
-        # call update to rename "rna" -> "pt16_rna"
         rename_table_with_sampleid(
-            sdata, table_name="rna", datatype="rna", sampleid=["pt1"], force=True
+            sdata, table_name="rna", datatype="rna", sampleid=["pt1"], force=True, **kwargs
         )
         assert "rna" not in sdata
-        assert "pt1_rna" in sdata
+        assert expected in sdata
 
-        returned_table = sdata["pt1_rna"]
+        returned_table = sdata[expected]
         attrs = returned_table.uns[SIDUSCONST.ATTRS_KEY]
         sample_col = attrs[SIDUSCONST.SAMPLEID_KEY]
         assert sample_col in returned_table.obs.columns
