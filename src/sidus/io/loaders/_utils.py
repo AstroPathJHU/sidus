@@ -6,6 +6,7 @@ from xarray import DataTree
 
 from sidus.io.loaders._images import read_image
 from sidus.io.loaders._transforms import validate_transform_dict
+from sidus.shared._constants import SpatialCONST, SpatialDataCONST, SpatialImageCONST
 from sidus.shared._types import ImageInputTypes
 
 
@@ -23,11 +24,12 @@ def _read_as_spatialdata_image(
     image = read_image(image_path)
     #
     if isinstance(image, DataTree):
-        ome_dict = image["scale0"].image.attrs.get("transform_dict")
+        scale0 = image[SpatialImageCONST.SCALE0][SpatialImageCONST.IMAGE_KEY]
+        ome_dict = scale0.attrs.get(SpatialCONST.TRANSFORM_DICT)
         if ome_dict is None:
-            ome_dict = validate_transform_dict(image["scale0"].image)
+            ome_dict = validate_transform_dict(scale0)
     else:
-        ome_dict = image.attrs.get("transform_dict")
+        ome_dict = image.attrs.get(SpatialCONST.TRANSFORM_DICT)
         if ome_dict is None:
             ome_dict = validate_transform_dict(image)
     # need to first check for displacement fields in any transformations
@@ -38,7 +40,7 @@ def _read_as_spatialdata_image(
     if prefix is not None:
         new_tforms = {}
         for name, tform in tforms.items():
-            new_name = prefix if name == "global" else f"{prefix}_{name}"
+            new_name = prefix if name == SpatialDataCONST.GLOBAL_CS else f"{prefix}_{name}"
             new_tforms[new_name] = tform
         tforms = new_tforms
     #

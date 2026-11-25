@@ -14,7 +14,7 @@ from spatialdata.transformations import Identity
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
-from sidus.shared._constants import MIFCONST, SpatialCONST, SpatialDataCONST
+from sidus.shared._constants import MIFCONST, SpatialCONST, SpatialDataCONST, TransformCONST
 from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._types import BBoxInputType
 from sidus.tools.apply_transforms import ApplyTransformsToImages, apply_transforms_to_points
@@ -41,7 +41,7 @@ def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwa
     #
     kwargs = dict(kwargs)
     kwargs.setdefault(
-        SpatialCONST.TRANSFORMATIONS,
+        TransformCONST.TRANSFORMATIONS,
         {SpatialImageCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
     )
     if not isinstance(image, DataArray):

@@ -12,14 +12,25 @@ class SpatialCONST:
     """Constants for spatial use, for the codebase."""
 
     SCALE: ClassVar[str] = "scale"
+    """Prefix of the level names in a multiscale image."""
     PHYSICAL: ClassVar[str] = "physical"
     """Physical coordinates for spatial data."""
-    TRANSFORMATIONS: ClassVar[str] = "transformations"
-    """Transformations for spatial data."""
+    INTRINSIC: ClassVar[str] = "intrinsic"
+    """Coordinate system of an image's own pixel grid."""
+    TRANSFORM_DICT: ClassVar[str] = "transform_dict"
+    """Image attribute holding the transforms a loader read with the image."""
     X: ClassVar[str] = "x"
     Y: ClassVar[str] = "y"
     Z: ClassVar[str] = "z"
     C: ClassVar[str] = "c"
+    CHANNEL: ClassVar[str] = "channel"
+    """Axis type of the channel dimension."""
+    #
+    SPACING: ClassVar[str] = "spacing"
+    ORIGIN: ClassVar[str] = "origin"
+    DIRECTION: ClassVar[str] = "direction"
+    PIXEL_CENTER: ClassVar[float] = 0.5
+    """Intrinsic origin of an image, the center of its first pixel, in pixels."""
     #
     LABEL_DIMS_2D: ClassVar[tuple[str, str]] = (Y, X)
     LABEL_NDIMS_2D: ClassVar[int] = 2
@@ -41,6 +52,40 @@ class SpatialCONST:
     DATATREE_SEPARATOR: ClassVar[str] = TREE_SEP
     #
     MASK: ClassVar[str] = "mask"
+
+
+@dataclass(frozen=True)
+class TransformCONST:
+    """Constants for coordinate system and transformation metadata."""
+
+    COORDINATE_SYSTEMS: ClassVar[str] = "coordinateSystems"
+    COORDINATE_TRANSFORMATIONS: ClassVar[str] = "coordinateTransformations"
+    #
+    AXES: ClassVar[str] = "axes"
+    NAME: ClassVar[str] = "name"
+    TYPE: ClassVar[str] = "type"
+    UNIT: ClassVar[str] = "unit"
+    INPUT: ClassVar[str] = "input"
+    OUTPUT: ClassVar[str] = "output"
+    PATH: ClassVar[str] = "path"
+    #
+    SPACE: ClassVar[str] = "space"
+    DISPLACEMENT: ClassVar[str] = "displacement"
+    MICROMETER: ClassVar[str] = "micrometer"
+    #
+    IDENTITY: ClassVar[str] = "identity"
+    SCALE: ClassVar[str] = "scale"
+    """Transformation type, and the key its parameters are stored under."""
+    TRANSLATION: ClassVar[str] = "translation"
+    ROTATION: ClassVar[str] = "rotation"
+    AFFINE: ClassVar[str] = "affine"
+    SEQUENCE: ClassVar[str] = "sequence"
+    TRANSFORMATIONS: ClassVar[str] = "transformations"
+    TRANSFORMATION: ClassVar[str] = "transformation"
+    """Singular spelling of the sequence key, accepted on read."""
+    BIJECTION: ClassVar[str] = "bijection"
+    FORWARD: ClassVar[str] = "forward"
+    INVERSE: ClassVar[str] = "inverse"
 
 
 class ColorShapes(IntEnum):

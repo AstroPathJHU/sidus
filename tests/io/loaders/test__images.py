@@ -7,6 +7,14 @@ from xarray import DataArray, DataTree
 
 from sidus.io.loaders._images import ImageReader, read_image
 from sidus.logging.exceptions import _image_io_errors
+from sidus.shared._constants import (
+    ImageIOCONST,
+    SpatialCONST,
+    SpatialDataCONST,
+    SpatialImageCONST,
+    TransformCONST,
+)
+from sidus.testing import ImageConfig, create_image
 from sidus.testing.test_io import (
     create_displacement_zarr,
     create_ome_zarr,
@@ -37,55 +45,58 @@ class TestReadImage:
 
     def _coordinate_system_assertions(self, image, sf):
         #
-        assert "transform_dict" in image.attrs
-        assert isinstance(image.attrs["transform_dict"], list)
-        assert len(image.attrs["transform_dict"]) == 2
+        assert SpatialCONST.TRANSFORM_DICT in image.attrs
+        transforms = image.attrs[SpatialCONST.TRANSFORM_DICT]
+        assert isinstance(transforms, list)
+        assert len(transforms) == 2
         #
+        to_physical, to_global = transforms
         if sf:
-            assert image.attrs["transform_dict"][0]["type"] == "scale"
-            assert image.attrs["transform_dict"][0]["scale"] == sf
+            assert to_physical[TransformCONST.TYPE] == TransformCONST.SCALE
+            assert to_physical[TransformCONST.SCALE] == sf
         else:
-            assert image.attrs["transform_dict"][0]["type"] == "identity"
+            assert to_physical[TransformCONST.TYPE] == TransformCONST.IDENTITY
         #
-        assert image.attrs["transform_dict"][0]["output"]["name"] == "physical"
+        assert to_global[TransformCONST.TYPE] == TransformCONST.IDENTITY
         #
-        assert image.attrs["transform_dict"][1]["type"] == "identity"
-        assert image.attrs["transform_dict"][1]["output"]["name"] == "global"
+        outputs = [t[TransformCONST.OUTPUT][TransformCONST.NAME] for t in transforms]
+        assert outputs == [SpatialCONST.PHYSICAL, SpatialDataCONST.GLOBAL_CS]
         #
-        for t in image.attrs["transform_dict"]:
-            t["input"]["name"] = "intrinsic"
-            input_axes = t["input"]["axes"]
-            assert [axis["name"] for axis in input_axes] == ["y", "x"]
-            output_axes = t["output"]["axes"]
-            assert [axis["name"] for axis in output_axes] == ["y", "x"]
+        spatial_dims = list(SpatialCONST.LABEL_DIMS_2D)
+        for t in transforms:
+            assert t[TransformCONST.INPUT][TransformCONST.NAME] == SpatialCONST.INTRINSIC
+            input_axes = t[TransformCONST.INPUT][TransformCONST.AXES]
+            assert [axis[TransformCONST.NAME] for axis in input_axes] == spatial_dims
+            output_axes = t[TransformCONST.OUTPUT][TransformCONST.AXES]
+            assert [axis[TransformCONST.NAME] for axis in output_axes] == spatial_dims
 
     def _datatree_assertions(self, image: DataTree):
         #
         assert isinstance(image, DataTree)
-        assert image["scale0"].image.shape == (4, 512, 512)
-        assert image["scale1"].image.shape == (4, 256, 256)
-        assert image["scale2"].image.shape == (4, 128, 128)
+        shapes = [(4, 512, 512), (4, 256, 256), (4, 128, 128)]
+        for level, shape in enumerate(shapes):
+            scale = image[f"{SpatialCONST.SCALE}{level}"]
+            assert scale[SpatialImageCONST.IMAGE_KEY].shape == shape
         # check the y and x coordinates at index 0 are .5 * spacing
         for i, sc in enumerate(image):
-            y_coord = image[sc].image.coords["y"].values[0]
-            x_coord = image[sc].image.coords["x"].values[0]
-            assert np.isclose(y_coord, 0.5 * (2**i))
-            assert np.isclose(x_coord, 0.5 * (2**i))
+            coords = image[sc][SpatialImageCONST.IMAGE_KEY].coords
+            assert np.isclose(coords[SpatialCONST.Y].values[0], 0.5 * (2**i))
+            assert np.isclose(coords[SpatialCONST.X].values[0], 0.5 * (2**i))
 
     @pytest.mark.parametrize("transpose", [False, True])
-    @pytest.mark.parametrize("scale", [None, {"y": [0.49], "x": [0.49]}])
+    @pytest.mark.parametrize("scale", [None, {SpatialCONST.Y: [0.49], SpatialCONST.X: [0.49]}])
     def test_read_dataarray_image(self, tmp_path, transpose, scale):
         """Test reading an xarray DataArray image."""
         test_store = create_xarray_zarr(tmp_path, transpose_dims=transpose, scale=scale)
         image = read_image(test_store)
-        assert image.dims == ("c", "y", "x")
+        assert image.dims == SpatialCONST.IMAGE_DIMS_2D
         assert image.shape == (4, 512, 512)
         #
-        sf = [scale["y"][0], scale["x"][0]] if scale else None
+        sf = [scale[SpatialCONST.Y][0], scale[SpatialCONST.X][0]] if scale else None
         self._coordinate_system_assertions(image, sf)
 
     @pytest.mark.parametrize("transpose", [False, True])
-    @pytest.mark.parametrize("scale", [None, {"y": [0.49], "x": [0.49]}])
+    @pytest.mark.parametrize("scale", [None, {SpatialCONST.Y: [0.49], SpatialCONST.X: [0.49]}])
     def test_read_datatree_image(self, tmp_path, transpose, scale):
         """Test reading a multiscale xarray DataArray image."""
         #
@@ -95,8 +106,18 @@ class TestReadImage:
         image = read_image(test_store)
         self._datatree_assertions(image)
         #
-        sf = [scale["y"][0], scale["x"][0]] if scale else None
-        self._coordinate_system_assertions(image["scale0"].image, sf)
+        sf = [scale[SpatialCONST.Y][0], scale[SpatialCONST.X][0]] if scale else None
+        scale0 = image[SpatialImageCONST.SCALE0][SpatialImageCONST.IMAGE_KEY]
+        self._coordinate_system_assertions(scale0, sf)
+
+    def test_read_datatree_keeps_scales_when_given_in_memory(self):
+        """An in-memory multiscale image reads back with each scale and its transforms."""
+        tree = create_image(ImageConfig(n_channels=4, multiscale=True, transform=None))
+        image = read_image(tree)
+        self._datatree_assertions(image)
+        #
+        scale0 = image[SpatialImageCONST.SCALE0][SpatialImageCONST.IMAGE_KEY]
+        self._coordinate_system_assertions(scale0, None)
 
     def test_read_ome_zarr_image(self, tmp_path):
         """Test reading an OME-ZARR image."""
@@ -104,7 +125,8 @@ class TestReadImage:
         image = read_image(test_store)
         self._datatree_assertions(image)
         sf = [0.5, 0.5]
-        self._coordinate_system_assertions(image["scale0"].image, sf)
+        scale0 = image[SpatialImageCONST.SCALE0][SpatialImageCONST.IMAGE_KEY]
+        self._coordinate_system_assertions(scale0, sf)
 
     def test_read_displacement_field_ome_zarr(self, tmp_path):
         """Test reading an OME-ZARR image with displacement fields."""
@@ -113,18 +135,55 @@ class TestReadImage:
 
         assert isinstance(result, DataArray)
 
-        assert result.dims == ("c", "y", "x")
+        assert result.dims == SpatialCONST.IMAGE_DIMS_2D
         assert result.shape == (2, 512, 512)
 
-        assert len(result.coords["c"].values) == 2
+        coords = result.coords
+        assert len(coords[SpatialCONST.C].values) == 2
 
-        np.testing.assert_allclose(result.coords["y"].values[:3], np.array([2, 6, 10]))
+        np.testing.assert_allclose(coords[SpatialCONST.Y].values[:3], np.array([2, 6, 10]))
 
-        np.testing.assert_allclose(result.coords["x"].values[:4], np.array([2, 6, 10, 14]))
+        np.testing.assert_allclose(coords[SpatialCONST.X].values[:4], np.array([2, 6, 10, 14]))
 
-        assert result.attrs["transform_dict"][0]["type"] == "identity"
-        assert result.attrs["transform_dict"][0]["output"]["name"] == "global"
-        assert len(result.attrs["transform_dict"]) == 1
+        transforms = result.attrs[SpatialCONST.TRANSFORM_DICT]
+        assert len(transforms) == 1
+        assert transforms[0][TransformCONST.TYPE] == TransformCONST.IDENTITY
+        output = transforms[0][TransformCONST.OUTPUT]
+        assert output[TransformCONST.NAME] == SpatialDataCONST.GLOBAL_CS
+
+    @pytest.mark.parametrize(
+        ("scale", "translation", "y", "x"),
+        [
+            (None, None, [0.5, 1.5], [0.5, 1.5]),
+            ([4.0, 4.0], None, [0.5, 4.5], [0.5, 4.5]),
+            (None, [0.0, 0.0], [0.5, 1.5], [0.5, 1.5]),
+            ([4.0, 2.0], [1.5, 0.5], [2.0, 6.0], [1.0, 3.0]),
+        ],
+        ids=["no-steps", "scale-only", "zero-translation", "anisotropic"],
+    )
+    def test_displacement_origin_adds_translation_when_steps_vary(
+        self, tmp_path, scale, translation, y, x
+    ):
+        """A displacement field's coordinates start at the half pixel plus its translation."""
+        zarr_path = create_displacement_zarr(tmp_path)
+        store = zarr.open(zarr_path, mode="a")
+        steps = {TransformCONST.SCALE: scale, TransformCONST.TRANSLATION: translation}
+        sequence = {
+            TransformCONST.TYPE: TransformCONST.SEQUENCE,
+            TransformCONST.TRANSFORMATIONS: [
+                {TransformCONST.TYPE: kind, kind: values}
+                for kind, values in steps.items()
+                if values
+            ],
+        }
+        ome = store.attrs[ImageIOCONST.OME]
+        ome[TransformCONST.COORDINATE_TRANSFORMATIONS] = [sequence]
+        store.attrs[ImageIOCONST.OME] = ome
+
+        coords = read_image(zarr_path).coords
+
+        np.testing.assert_allclose(coords[SpatialCONST.Y].values[:2], y, rtol=1e-12)
+        np.testing.assert_allclose(coords[SpatialCONST.X].values[:2], x, rtol=1e-12)
 
 
 class TestReadImageErrors:
@@ -143,9 +202,10 @@ class TestReadImageErrors:
         """Should raise displacement metadata multiplicity error."""
         zarr_path = create_displacement_zarr(tmp_path)
         store = zarr.open_group(zarr_path.parent, mode="a")
-        ome = store["displacements"].attrs["ome"]
-        ome["coordinateSystems"] = [ome["coordinateSystems"][0], ome["coordinateSystems"][0]]
-        store["displacements"].attrs["ome"] = ome
+        ome = store["displacements"].attrs[ImageIOCONST.OME]
+        system = ome[TransformCONST.COORDINATE_SYSTEMS][0]
+        ome[TransformCONST.COORDINATE_SYSTEMS] = [system, system]
+        store["displacements"].attrs[ImageIOCONST.OME] = ome
 
         with pytest.raises(
             _image_io_errors.DisplacementFieldReadError, match="coordinateSystems"
@@ -156,12 +216,11 @@ class TestReadImageErrors:
         """Should include transform context when output/input is missing."""
         test_store = create_ome_zarr(tmp_path)
         root = zarr.open_group(test_store, mode="a")
-        ome = root.attrs["ome"]
-        ome["multiscales"][0]["coordinateTransformations"] = [
-            {"type": "scale", "scale": [2.0, 2.0]},
-            {"type": "scale", "scale": [2.0, 2.0]},
-        ]
-        root.attrs["ome"] = ome
+        ome = root.attrs[ImageIOCONST.OME]
+        step = {TransformCONST.TYPE: TransformCONST.SCALE, TransformCONST.SCALE: [2.0, 2.0]}
+        multiscale = ome[ImageIOCONST.MULTISCALES][0]
+        multiscale[TransformCONST.COORDINATE_TRANSFORMATIONS] = [step, step]
+        root.attrs[ImageIOCONST.OME] = ome
 
         with pytest.raises(
             _image_io_errors.OMEZarrTransformError, match="'Input' and 'output'"

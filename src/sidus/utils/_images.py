@@ -6,7 +6,7 @@ image origin, shape, spacing, etc. for an image.
 
 from collections.abc import Callable, Generator
 from itertools import islice
-from typing import ClassVar, Self
+from typing import Self
 
 import cv2
 import dask
@@ -15,7 +15,7 @@ import numpy as np
 from xarray import DataArray, DataTree
 
 from sidus.logging.exceptions import ChunkBatchSizeError, ImageDimensionalityError
-from sidus.shared._constants.dataconst import ColorShapes, SpatialCONST
+from sidus.shared._constants.dataconst import ColorShapes, SpatialCONST, TransformCONST
 from sidus.utils._math import _deshear_affine
 from sidus.utils._utils import _as_2d
 
@@ -47,8 +47,6 @@ class ImageProperties:
         The 3D representation is not fully supported throughout the package. And
         support for 3D representations should be tested before trusted.
     """
-
-    AFFINE_SHAPES_ALLOW: ClassVar[tuple[tuple[int, int], ...]] = ((3, 3),)
 
     def __init__(
         self,
@@ -172,7 +170,7 @@ class ImageProperties:
         ndim = len(dims)
         #
         if np.allclose(np.array(origin), np.array([0.0] * ndim)):
-            origin = [0.5] * ndim
+            origin = [SpatialCONST.PIXEL_CENTER] * ndim
         #
         shape = tuple(image.sizes[d] for d in dims)
         #
@@ -247,24 +245,29 @@ class ImageProperties:
     def as_dict(self) -> dict:
         """Get the image properties as a dictionary."""
         return {
-            "spacing": self.spacing.tolist(),
-            "origin": self.origin.tolist(),
-            "direction": self.direction.tolist(),
+            SpatialCONST.SPACING: self.spacing.tolist(),
+            SpatialCONST.ORIGIN: self.origin.tolist(),
+            SpatialCONST.DIRECTION: self.direction.tolist(),
         }
 
     @property
-    def axes(self) -> list[str]:
+    def axes(self) -> list[dict[str, str]]:
         """Get the axes names for the image properties."""
-        axes = [{"name": SpatialCONST.C, "type": "channel"}]
+        axes = [
+            {TransformCONST.NAME: SpatialCONST.C, TransformCONST.TYPE: SpatialCONST.CHANNEL}
+        ]
         #
+        spatial_dims = SpatialCONST.LABEL_DIMS_2D
         if self.ndim == SpatialCONST.NDIMS_3D - 1:
-            axes.append({"name": SpatialCONST.Z, "type": "space", "unit": "micrometer"})
-
+            spatial_dims = SpatialCONST.LABEL_DIMS_3D
+        #
         axes.extend(
-            [
-                {"name": SpatialCONST.Y, "type": "space", "unit": "micrometer"},
-                {"name": SpatialCONST.X, "type": "space", "unit": "micrometer"},
-            ]
+            {
+                TransformCONST.NAME: dim,
+                TransformCONST.TYPE: TransformCONST.SPACE,
+                TransformCONST.UNIT: TransformCONST.MICROMETER,
+            }
+            for dim in spatial_dims
         )
         #
         return axes
@@ -373,8 +376,8 @@ def _compute_coordinates(image: DataArray, reference_shape: tuple | None = None)
     """
     img_shape = image.shape[-2:]
     # default to 0.5 based coordinates
-    y_coords = (np.arange(img_shape[0]) + 0.5).astype(np.float64)
-    x_coords = (np.arange(img_shape[1]) + 0.5).astype(np.float64)
+    y_coords = (np.arange(img_shape[0]) + SpatialCONST.PIXEL_CENTER).astype(np.float64)
+    x_coords = (np.arange(img_shape[1]) + SpatialCONST.PIXEL_CENTER).astype(np.float64)
     # if a tuple was passed, use it as the original shape and compute
     # spacing then recompute coordinates
     if reference_shape is not None and len(reference_shape) == SpatialCONST.LABEL_NDIMS_2D:

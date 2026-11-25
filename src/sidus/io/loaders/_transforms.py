@@ -15,6 +15,12 @@ from scipy.io.matlab import matfile_version
 from xarray import DataArray
 
 from sidus.io._utils import _resolve_path
+from sidus.shared._constants import (
+    ImageIOCONST,
+    SpatialCONST,
+    SpatialDataCONST,
+    TransformCONST,
+)
 from sidus.shared._types import TransformInputTypes
 from sidus.utils._images import ImageProperties
 
@@ -122,7 +128,7 @@ class AffineFromPath(TransformFromPathBase):
         super().__init__(transform_path=transform_path)
         self._type = TransformFromPathType.AFFINE
         self._deshear = deshear
-        if isinstance(x, str) and x.lower() == "identity":
+        if isinstance(x, str) and x.lower() == TransformCONST.IDENTITY:
             a = np.eye(2, dtype=np.float64)
             t = np.zeros(2, dtype=np.float64)
             c = np.zeros(2, dtype=np.float64)
@@ -266,10 +272,10 @@ class AffineFromPath(TransformFromPathBase):
             p = Path(x)
             suf = "".join(p.suffixes).lower()
             #
-            if suf.endswith(".npy"):
+            if suf.endswith(ImageIOCONST.NPY_SUFFIX):
                 return self._coerce_affine(np.load(str(p)))
             #
-            if not suf.endswith(".mat"):
+            if not suf.endswith(ImageIOCONST.MAT_SUFFIX):
                 msg = f"Expected .mat or .npy for affine; got: {p}"
                 raise ValueError(msg)
             #
@@ -365,11 +371,12 @@ class TransformFromPath:
         """Infer transform type from file path."""
         p = Path(path)
         suf = "".join(p.suffixes).lower()
-        if suf.endswith(".mat"):
+        if suf.endswith(ImageIOCONST.MAT_SUFFIX):
             return TransformFromPathType.AFFINE
-        if suf.endswith((".nii", ".nii.gz", ".zarr")) or p.is_dir():
+        field_suffixes = (*ImageIOCONST.NIFTI_SUFFIXES, ImageIOCONST.ZARR_SUFFIX)
+        if suf.endswith(field_suffixes) or p.is_dir():
             return TransformFromPathType.DISPLACEMENT
-        if suf.endswith(".npy"):
+        if suf.endswith(ImageIOCONST.NPY_SUFFIX):
             # ambiguous; need to load to check shape
             arr = np.load(str(p), mmap_mode="r")
             shape = arr.shape
@@ -392,7 +399,7 @@ class TransformFromPath:
         """
         if input_transform_type is not None:
             return input_transform_type
-        if isinstance(x, str) and x.lower() == "identity":
+        if isinstance(x, str) and x.lower() == TransformCONST.IDENTITY:
             x = np.eye(3, dtype=np.float64)
 
         if isinstance(x, (str, Path)):
@@ -442,12 +449,19 @@ def _get_spatial_axes(
     if not isinstance(axes, list):
         axes = list(axes)
     #
-    axes = [axis if isinstance(axis, Mapping) else {"name": str(axis)} for axis in axes]
+    axes = [
+        axis if isinstance(axis, Mapping) else {TransformCONST.NAME: str(axis)}
+        for axis in axes
+    ]
     #
-    spatial_axes = [axis for axis in axes if axis.get("type") == "space"]
+    spatial_axes = [
+        axis for axis in axes if axis.get(TransformCONST.TYPE) == TransformCONST.SPACE
+    ]
     #
     if not spatial_axes:
-        spatial_axes = [axis for axis in axes if axis.get("name") != "c"]
+        spatial_axes = [
+            axis for axis in axes if axis.get(TransformCONST.NAME) != SpatialCONST.C
+        ]
     #
     if not spatial_axes:
         return axes
@@ -462,8 +476,8 @@ def _spatial_indices(
     """Get indices of spatial axes from a list of axis metadata."""
     if spatial_axes is None:
         spatial_axes = _get_spatial_axes(axes)
-    spatial_names = {axis.get("name") for axis in spatial_axes}
-    return [i for i, axis in enumerate(axes) if axis.get("name") in spatial_names]
+    spatial_names = {axis.get(TransformCONST.NAME) for axis in spatial_axes}
+    return [i for i, axis in enumerate(axes) if axis.get(TransformCONST.NAME) in spatial_names]
 
 
 def _normalize_transform_parameters(
@@ -473,10 +487,13 @@ def _normalize_transform_parameters(
 
     Path-valued transforms are handled elsewhere.
     """
-    if transform_type not in {"scale", "translation", "rotation", "affine"}:
+    vector_types = {TransformCONST.SCALE, TransformCONST.TRANSLATION}
+    matrix_types = {TransformCONST.ROTATION, TransformCONST.AFFINE}
+    #
+    if transform_type not in vector_types | matrix_types:
         return xform
     #
-    if transform_type in {"scale", "translation"}:
+    if transform_type in vector_types:
         idx = _spatial_indices(axes)
         if len(xform) == len(idx):
             return list(xform)
@@ -499,13 +516,13 @@ def _normalize_transform_parameters(
     dims = (len(matrix), len(matrix[0]) if matrix else 0)
 
     # Full-axis rotation: n x n -> spatial x spatial.
-    if transform_type == "rotation":
+    if transform_type == TransformCONST.ROTATION:
         if dims == (n_spatial, n_spatial):
             return matrix
         if dims == (n_all, n_all):
             return [[matrix[i][j] for j in keep] for i in keep]
     #
-    if transform_type == "affine":
+    if transform_type == TransformCONST.AFFINE:
         if dims == (n_spatial, n_spatial + 1):
             return matrix
         # homogeneous full-axis affine: (n_spatial + 1) x (n_spatial + 1) ->
@@ -527,26 +544,32 @@ def _normalize_transform_parameters(
 def _normalize_transform(
     axes: list[Mapping[str, Any]],
     transform: Mapping[str, Any],
-    input_name: str = "intrinsic",
-    output_name: str = "global",
+    input_name: str = SpatialCONST.INTRINSIC,
+    output_name: str = SpatialDataCONST.GLOBAL_CS,
     reference_path: str | Path | None = None,
 ) -> dict:
     """Normalize a transform dictionary."""
-    transform_type = transform.get("type")
+    transform_type = transform.get(TransformCONST.TYPE)
     #
-    input_name = transform.get("input", input_name)
-    output_name = transform.get("output", output_name)
+    input_name = transform.get(TransformCONST.INPUT, input_name)
+    output_name = transform.get(TransformCONST.OUTPUT, output_name)
     spatial_axes = _get_spatial_axes(axes)
     #
-    output_transform = {"type": transform_type}
-    output_transform["input"] = {"name": input_name, "axes": spatial_axes}
-    output_transform["output"] = {"name": output_name, "axes": spatial_axes}
+    output_transform = {TransformCONST.TYPE: transform_type}
+    output_transform[TransformCONST.INPUT] = {
+        TransformCONST.NAME: input_name,
+        TransformCONST.AXES: spatial_axes,
+    }
+    output_transform[TransformCONST.OUTPUT] = {
+        TransformCONST.NAME: output_name,
+        TransformCONST.AXES: spatial_axes,
+    }
     #
-    if transform_type == "identity":
+    if transform_type == TransformCONST.IDENTITY:
         return output_transform
 
-    if transform_type == "sequence":
-        output_transform["transformations"] = [
+    if transform_type == TransformCONST.SEQUENCE:
+        output_transform[TransformCONST.TRANSFORMATIONS] = [
             _normalize_transform(
                 axes=axes,
                 transform=t,
@@ -554,21 +577,21 @@ def _normalize_transform(
                 output_name=output_name,
                 reference_path=reference_path,
             )
-            for t in transform.get("transformations", [])
+            for t in transform.get(TransformCONST.TRANSFORMATIONS, [])
         ]
         return output_transform
 
-    if transform_type == "bijection":
-        output_transform["forward"] = _normalize_transform(
+    if transform_type == TransformCONST.BIJECTION:
+        output_transform[TransformCONST.FORWARD] = _normalize_transform(
             axes=axes,
-            transform=transform.get("forward", {}),
+            transform=transform.get(TransformCONST.FORWARD, {}),
             input_name=input_name,
             output_name=output_name,
             reference_path=reference_path,
         )
-        output_transform["inverse"] = _normalize_transform(
+        output_transform[TransformCONST.INVERSE] = _normalize_transform(
             axes=axes,
-            transform=transform.get("inverse", {}),
+            transform=transform.get(TransformCONST.INVERSE, {}),
             input_name=output_name,
             output_name=input_name,
             reference_path=reference_path,
@@ -576,19 +599,19 @@ def _normalize_transform(
         return output_transform
 
     #
-    path = transform.get("path")
+    path = transform.get(TransformCONST.PATH)
     input_transform = transform.get(transform_type)
     #
     if path is not None:
         resolved = _resolve_path(path, reference_path)
-        if transform_type == "rotation":
+        if transform_type == TransformCONST.ROTATION:
             msg = "Rotation from path not yet supported."
             raise NotImplementedError(msg)
-        if transform_type in {"rotation", "affine"}:
+        if transform_type in {TransformCONST.ROTATION, TransformCONST.AFFINE}:
             input_transform = parse_transform_path(resolved)
             input_transform = input_transform.affine_matrix.tolist()
         else:
-            output_transform["path"] = resolved
+            output_transform[TransformCONST.PATH] = resolved
     #
     if input_transform is not None:
         output_transform[transform_type] = _normalize_transform_parameters(
@@ -609,8 +632,8 @@ def validate_transform_dict(
     image: DataArray | None = None,
     axes: list[Mapping[str, Any]] | None = None,
     transform: Mapping[str, Any] | None = None,
-    input_name: str = "intrinsic",
-    output_name: str = "global",
+    input_name: str = SpatialCONST.INTRINSIC,
+    output_name: str = SpatialDataCONST.GLOBAL_CS,
     reference_path: str | Path | None = None,
 ) -> dict:
     """Normalize transform dictionary into a SpatialData transform dictionary.
@@ -634,7 +657,7 @@ def validate_transform_dict(
         axes = ImageProperties.from_spatial_image(image).axes
 
     if transform is None:
-        transform = {"type": "identity"}
+        transform = {TransformCONST.TYPE: TransformCONST.IDENTITY}
 
     return _normalize_transform(
         axes=axes,
@@ -656,25 +679,25 @@ def _transform_from_xarray(image: DataArray) -> dict:
     #
     transformations = []
     #
-    if prop_dict["spacing"] != [1.0] * properties.ndim:
+    if prop_dict[SpatialCONST.SPACING] != [1.0] * properties.ndim:
         transform = {
-            "type": "scale",
-            "scale": [properties.spacing[i] for i in range(properties.ndim)],
+            TransformCONST.TYPE: TransformCONST.SCALE,
+            TransformCONST.SCALE: [properties.spacing[i] for i in range(properties.ndim)],
         }
         transformations.append(transform)
     #
-    if prop_dict["origin"] != [0.5] * properties.ndim:
+    if prop_dict[SpatialCONST.ORIGIN] != [SpatialCONST.PIXEL_CENTER] * properties.ndim:
         transform = {
-            "type": "translation",
-            "translation": [properties.origin[i] for i in range(properties.ndim)],
+            TransformCONST.TYPE: TransformCONST.TRANSLATION,
+            TransformCONST.TRANSLATION: [properties.origin[i] for i in range(properties.ndim)],
         }
         transformations.append(transform)
     #
     if not transformations:
-        return {"type": "identity"}
+        return {TransformCONST.TYPE: TransformCONST.IDENTITY}
     if len(transformations) > 1:
         return {
-            "type": "sequence",
-            "transformations": transformations,
+            TransformCONST.TYPE: TransformCONST.SEQUENCE,
+            TransformCONST.TRANSFORMATIONS: transformations,
         }
     return transformations[0]
