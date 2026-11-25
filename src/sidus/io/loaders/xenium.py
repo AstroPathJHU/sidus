@@ -153,7 +153,7 @@ class XeniumSample(PathUtils):
         )
         labels = Labels2DModel.parse(
             from_zarr(
-                self.paths.spatial_rna / XeniumCONST.CELLS_LABELS_SPEC,
+                self.paths.spatial_rna / XeniumCONST.CELLS_SEGMENTATION_SPEC,
                 component=f"masks/{mask_id}",
             ),
             dims=("y", "x"),
@@ -231,7 +231,7 @@ class XeniumSample(PathUtils):
                 return
             return
         store = zarr.storage.ZipStore(
-            self.paths.spatial_rna / XeniumCONST.CELLS_LABELS_SPEC,
+            self.paths.spatial_rna / XeniumCONST.CELLS_SEGMENTATION_SPEC,
             read_only=True,
         )
         zgroup = zarr.open(store, mode="r")
