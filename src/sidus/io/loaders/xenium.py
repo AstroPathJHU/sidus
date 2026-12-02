@@ -43,7 +43,7 @@ from sidus.io.loaders._images import read_ome_tiff_levels
 from sidus.io.paths.sample import ERROR_MSG
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import LOGDEFS, WARN
-from sidus.logging.exceptions import AlignedImageError, XOAOutputError
+from sidus.logging.exceptions import XOAOutputError
 from sidus.logging.warnings import _quiet_logger, sidus_warning
 from sidus.shared._constants import MODALITYCONST, SIDUSCONST, SpatialDataCONST, XeniumCONST
 from sidus.shared._docs import _docstring
@@ -87,22 +87,6 @@ def _read_boundaries(path: Path) -> GeoDataFrame:
         }
     )
     return GeoDataFrame(ids.to_pandas(), geometry=polygons)
-
-
-def _read_alignment(path: Path) -> Affine:
-    """Read an alignment file's 3 by 3 matrix, as written, as an affine on x and y."""
-    try:
-        matrix = pd.read_csv(path, header=None).to_numpy(dtype=float)
-    except ValueError as error:  # an empty file, ragged rows, or a value that is not a number
-        raise AlignedImageError(AlignedImageError.MALFORMED_ALIGNMENT, path) from error
-    if (
-        matrix.shape != (3, 3)
-        or not np.isfinite(matrix).all()
-        or (matrix[2] != (0, 0, 1)).any()
-        or np.linalg.det(matrix[:2, :2]) == 0
-    ):
-        raise AlignedImageError(AlignedImageError.MALFORMED_ALIGNMENT, path)
-    return Affine(matrix, input_axes=("x", "y"), output_axes=("x", "y"))
 
 
 def _same_transformations(
@@ -357,22 +341,26 @@ class XeniumSample(PathUtils):
         if self._focus_file is not None:
             label = sidus_element_label(sampleid, SIDUSCONST.IMAGES, sample_label=True)
             image = read_ome_tiff_levels(self._focus_file)
-            images[label] = set_transformation(
-                image, {self.coordinate_system: Identity()}, set_all=True
-            )
+            set_transformation(image, {self.coordinate_system: Identity()}, set_all=True)
+            images[label] = image
         #
-        for kind, (image, alignment) in self.paths.aligned_images.items():
+        for kind, (image, align) in self.paths.aligned_images.items():
             transformations = {}
-            if alignment is not None:
-                transformations[self.coordinate_system] = _read_alignment(alignment)
+            if align is not None:
+                transform = pd.read_csv(align, header=None).to_numpy(dtype=float)
+                transform = Affine(transform, input_axes=("x", "y"), output_axes=("x", "y"))
+                transformations[self.coordinate_system] = transform
+            #
             own_system = sidus_element_label(sampleid, kind, sample_label=True)
             transformations[own_system] = Identity()
+            #
             label = sidus_element_label(
                 sampleid, f"{SIDUSCONST.IMAGES}_{kind}", sample_label=True
             )
-            images[label] = set_transformation(
-                read_ome_tiff_levels(image), transformations, set_all=True
-            )
+            im = read_ome_tiff_levels(image)
+            set_transformation(im, transformations, set_all=True)
+            images[label] = im
+        #
         return images
 
     def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:

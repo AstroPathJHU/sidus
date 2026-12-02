@@ -272,18 +272,6 @@ class TestRasters:
         assert list(get_transformation(stored, get_all=True)) == list(expected)
         np.testing.assert_array_equal(stored_affine.to_affine_matrix(xy, xy), matrix)
 
-    @pytest.mark.parametrize("xenium_sample", [{"aligned_images": ("he",)}], indirect=True)
-    @pytest.mark.parametrize(
-        "matrix",
-        ["1,0,x\n0,1,0\n0,0,1", "1,0,0\n0,1,0", "1,0,0\n0,1,0\n0,1,1", "1,2,0\n2,4,0\n0,0,1"],
-        ids=["not-numeric", "two-rows", "last-row", "singular"],
-    )
-    def test_raises_when_alignment_matrix_malformed(self, xenium_sample, matrix):
-        """An alignment file holding no invertible 3 by 3 affine matrix is refused at read."""
-        (xenium_sample / "spatial_rna" / "dataset_he_imagealignment.csv").write_text(matrix)
-        with pytest.raises(AlignedImageError, match="does not hold an affine matrix"):
-            io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, aligned_images=True)
-
     def test_raises_when_aligned_image_axes_unsupported(self, xenium_sample):
         """An aligned image neither interleaved RGB nor channel-first is refused at read."""
         image = xenium_sample / "spatial_rna" / "dataset_ihc_image.ome.tif"

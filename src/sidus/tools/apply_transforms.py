@@ -1,8 +1,6 @@
 """sidus.tools.transforms.apply_transforms.
 
-This module contains legacy transform application utilities plus a newer
-SpatialData-oriented entrypoint that resolves image elements via Sidus
-handlers and retrieves transforms via SpatialData coordinate systems.
+This module applies spatial transforms to elements in the sidus library.
 """
 
 from collections.abc import Mapping

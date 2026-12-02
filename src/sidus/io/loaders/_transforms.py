@@ -239,11 +239,11 @@ class AffineFromPath(TransformFromPathBase):
         transform_keys = set(xform.keys())
         #
         if not transform_keys.issubset(
-            set(
+            {
                 "AffineTransform_double_2_2",
                 "AffineTransform_float_2_2",
                 "fixed",
-            )
+            }
         ):
             msg = (
                 "Expected 'AffineTransform_double_2_2' or "
