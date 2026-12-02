@@ -532,6 +532,9 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     XOA versions 2.0.0 through major 4 are supported. A newer major version logs a warning
     and loads as an XOA 4 output.
 
+    By default the cells table, the cell boundaries, and the focus image load, and the raster
+    store is on. Each other element loads when its keyword is on.
+
     With ``morphology_focus`` on, the focus image loads as ``sampleid_<id>_image``, mapped by
     identity into the sample's coordinate system ``sampleid_<id>``. Its levels are the pyramid
     levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.

@@ -22,6 +22,9 @@
 .. |black| replace:: `black`_
 .. _black: https://black.readthedocs.io/en/stable
 
+.. |cc_by_4| replace:: `Creative Commons Attribution 4.0 International (CC BY 4.0)`_
+.. _Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
 .. |circuss_issue| replace:: `ISSUE in circuss`_
 .. _ISSUE in circuss: https://github.com/FertigLab/circuss/issues
 
@@ -104,3 +107,12 @@
 
 .. |xarray| replace:: `xarray`_
 .. _xarray: https://docs.xarray.dev/en/stable/
+
+.. |xenium_ileum_tiny| replace:: `Xenium Prime Fresh Frozen Mouse Ileum`_
+.. _Xenium Prime Fresh Frozen Mouse Ileum: https://www.10xgenomics.com/datasets/xenium-prime-fresh-frozen-mouse-ileum-tiny
+
+.. |xenium_ileum_tiny_zip| replace:: `Xenium_Prime_Mouse_Ileum_tiny_outs.zip`_
+.. _Xenium_Prime_Mouse_Ileum_tiny_outs.zip: https://cf.10xgenomics.com/samples/xenium/3.0.0/Xenium_Prime_Mouse_Ileum_tiny/Xenium_Prime_Mouse_Ileum_tiny_outs.zip
+
+.. |xoa| replace:: `Xenium Onboard Analysis`_
+.. _Xenium Onboard Analysis: https://www.10xgenomics.com/support/software/xenium-onboard-analysis/latest
