@@ -99,12 +99,18 @@ class XeniumConfig:
         multinucleate: Whether the cell :attr:`~.XeniumData.MULTINUCLEATE_CELL` has two
             nuclei.
         nucleus_free: Whether the cell :attr:`~.XeniumData.NUCLEUS_FREE_CELL` has no nucleus.
+        protein: Whether the feature matrix holds the :attr:`~.XeniumData.PROTEINS` features,
+            their counts stored multiplied by the scaling factor the file records.
         analysis_sw_version: The original run's analysis software version, written raw into
             the manifest. ``None`` omits the key.
         xenium_ranger_version: The version of a xeniumranger rerun, written raw as the
             manifest's rerun entry. ``None`` omits the entry.
         focus_channels: The focus image's channel count. Each channel is one file, named as
             the stamped XOA major names it, and the files are linked through their OME XML.
+        cells_table: Whether to write the *cell_feature_matrix.h5* feature matrix.
+        cells_summary: Whether to write the *cells.parquet* cell summary.
+        cells_segmentation: Whether to write the *cells.zarr.zip* cell segmentation, which
+            holds both masks.
         aligned_images: The kinds of the aligned images written at the top of the XOA output,
             each mapped onto the focus image by :attr:`~.XeniumData.ALIGNMENT`. ``"he"`` and
             ``"ihc"`` are interleaved RGB ``uint8``, and ``"if"`` is channel-first ``uint16``
@@ -115,9 +121,13 @@ class XeniumConfig:
 
     multinucleate: bool = False
     nucleus_free: bool = False
+    protein: bool = False
     analysis_sw_version: str | None = XeniumData.ANALYSIS_SW_VERSION
     xenium_ranger_version: str | None = None
     focus_channels: Literal[1, 4] = 1
+    cells_table: bool = True
+    cells_summary: bool = True
+    cells_segmentation: bool = True
     aligned_images: tuple[Literal["he", "if", "ihc"], ...] = ()
     alignment_files: bool = True
     aligned_levels: int = 3
@@ -144,13 +154,16 @@ class _XeniumGrid:
     """The string form of each cell id."""
     counts: np.ndarray
     """The counts of each cell, one column per feature of ``XeniumData.FEATURES``."""
+    proteins: np.ndarray
+    """The unscaled protein counts of each cell, one column per ``XeniumData.PROTEINS``."""
 
 
 def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
     """Lay out one cell per grid slot, row-major, with a nucleus inset in each cell.
 
     The multinucleate cell's two nuclei are the top and bottom thirds of its inset nucleus.
-    Cell ``i`` counts ``(i + 2j) % 5`` of feature ``j``.
+    Cell ``i`` counts ``(i + 2j) % 5`` of feature ``j`` and ``(i + k) % 4 + 0.5`` of protein
+    ``k``.
     """
     rows, cols = XeniumData.CELL_GRID
     slot_y = XeniumData.IMAGE_SHAPE[0] // rows
@@ -173,6 +186,7 @@ def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
     #
     prefix = np.arange(1, rows * cols + 1, dtype=np.uint32)
     suffix = np.full_like(prefix, XeniumData.CELL_ID_SUFFIX)
+    cell_rows = np.arange(rows * cols)[:, None]
     features = np.arange(len(XeniumData.FEATURES))
     return _XeniumGrid(
         cells=cells,
@@ -180,7 +194,8 @@ def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
         nucleus_cells=nucleus_cells,
         cell_id_pairs=np.stack([prefix, suffix], 1),
         cell_ids=cell_id_str_from_prefix_suffix_uint32(prefix, suffix),
-        counts=(np.arange(rows * cols)[:, None] + 2 * features) % 5,
+        counts=(cell_rows + 2 * features) % 5,
+        proteins=(cell_rows + np.arange(len(XeniumData.PROTEINS))) % 4 + 0.5,
     )
 
 
@@ -251,14 +266,24 @@ def _measure_cells(grid: _XeniumGrid) -> dict[str, np.ndarray]:
     }
 
 
-def _write_feature_matrix(spatial_rna: Path, grid: _XeniumGrid) -> None:
+def _write_feature_matrix(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfig) -> None:
     """Write *cell_feature_matrix.h5*, the features by barcodes counts as sparse columns.
 
-    A barcode is a cell id, and each feature's id is its name.
+    A barcode is a cell id, and each feature's id is its name. The protein features follow the
+    panel, their counts stored multiplied by the scaling factor written on the file.
     """
-    names = np.array(list(XeniumData.FEATURES), dtype="S")
-    matrix = csc_array(grid.counts.T.astype(np.int32))
+    names, feature_types, counts = list(XeniumData.FEATURES), _FEATURE_TYPES, grid.counts
+    attrs = {}
+    if config.protein:
+        names += XeniumData.PROTEINS
+        protein_types = [XeniumCONST.PROTEIN_EXPRESSION] * len(XeniumData.PROTEINS)
+        feature_types = np.concatenate([feature_types, protein_types])
+        counts = np.hstack([counts, grid.proteins * XeniumData.PROTEIN_SCALING_FACTOR])
+        attrs[XeniumCONST.PROTEIN_SCALING_FACTOR] = XeniumData.PROTEIN_SCALING_FACTOR
+    names = np.array(names, dtype="S")
+    matrix = csc_array(counts.T.astype(np.int32))
     with h5py.File(spatial_rna / XeniumCONST.CELLS_TABLE_SPEC, "w") as h5:
+        h5.attrs.update(attrs)
         group = h5.create_group("matrix")
         group["barcodes"] = grid.cell_ids.astype("S")
         group["data"] = matrix.data
@@ -267,7 +292,7 @@ def _write_feature_matrix(spatial_rna: Path, grid: _XeniumGrid) -> None:
         group["shape"] = np.array(matrix.shape, dtype=np.int32)
         features = group.create_group("features")
         features["_all_tag_keys"] = np.array([b"genome"])
-        features["feature_type"] = _FEATURE_TYPES.astype("S")
+        features["feature_type"] = feature_types.astype("S")
         features["genome"] = np.full(len(names), b"Unknown")
         features["id"] = names
         features["name"] = names
@@ -542,9 +567,12 @@ def create_xenium_sample(
     #
     grid = _layout_grid(config)
     _write_manifest(spatial_rna, config)
-    _write_feature_matrix(spatial_rna, grid)
-    _write_cells_summary(spatial_rna, grid)
-    _write_cells_segmentation(spatial_rna, grid)
+    if config.cells_table:
+        _write_feature_matrix(spatial_rna, grid, config)
+    if config.cells_summary:
+        _write_cells_summary(spatial_rna, grid)
+    if config.cells_segmentation:
+        _write_cells_segmentation(spatial_rna, grid)
     _write_boundaries(spatial_rna, grid)
     _write_focus_image(spatial_rna, grid, config)
     _write_aligned_images(spatial_rna, grid, config)

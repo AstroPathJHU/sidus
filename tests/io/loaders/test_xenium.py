@@ -18,11 +18,13 @@ from spatialdata.transformations import Affine, Identity, Scale, get_transformat
 from sidus import io
 from sidus.logging.exceptions import AlignedImageError, XOAOutputError
 from sidus.testing import Data, refuse_compute
+from sidus.testing.test_io import create_xenium_sample
 from sidus.utils.sdata_utils import lookup_element
 
 ELEMENTS_OFF = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
 UNSTORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True, "raster_store": False}
 STORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True}
+TABLE_ONLY = {"cells_boundaries": False, "morphology_focus": False}
 
 
 class TestLoadXenium:
@@ -413,7 +415,7 @@ class TestTranscripts:
 
 
 class TestTable:
-    """The cells table built from the feature matrix, the cell summary, and the zarr."""
+    """The cells table built from any of the feature matrix, the cell summary, and the zarr."""
 
     def test_holds_rna_table_of_gene_counts_when_loaded_by_default(self, xenium_sample):
         """A default load holds the rna table, with its attrs, of each cell's gene counts."""
@@ -483,6 +485,173 @@ class TestTable:
         np.testing.assert_allclose(table.obsm["spatial"].T, [x, y])
 
     @pytest.mark.parametrize(
+        "xenium_sample",
+        [{}, {"cells_table": False}],
+        indirect=True,
+        ids=["with-matrix", "obs-only"],
+    )
+    def test_holds_summary_and_zarr_columns_when_written(self, xenium_sample):
+        """With the cell summary and zarr written, obs holds both files' columns."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        columns = [
+            "cell_id",
+            "transcript_counts",
+            "control_probe_counts",
+            "genomic_control_counts",
+            "control_codeword_counts",
+            "unassigned_codeword_counts",
+            "deprecated_codeword_counts",
+            "total_counts",
+            "cell_area",
+            "nucleus_area",
+            "nucleus_count",
+            "segmentation_method",
+            "z_level",
+            "cells_labels",
+            "sampleid",
+        ]
+        assert list(table.obs.columns) == columns
+        assert list(table.obsm) == ["spatial"]
+
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [{"cells_segmentation": False}, {"cells_table": False, "cells_segmentation": False}],
+        indirect=True,
+        ids=["with-matrix", "obs-only"],
+    )
+    def test_lacks_zarr_columns_when_segmentation_omitted(self, xenium_sample):
+        """Without the zarr, obs holds the cell summary's columns and no zarr column."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        columns = [
+            "cell_id",
+            "transcript_counts",
+            "control_probe_counts",
+            "genomic_control_counts",
+            "control_codeword_counts",
+            "unassigned_codeword_counts",
+            "deprecated_codeword_counts",
+            "total_counts",
+            "cell_area",
+            "nucleus_area",
+            "nucleus_count",
+            "segmentation_method",
+            "sampleid",
+        ]
+        assert list(table.obs.columns) == columns
+        assert list(table.obsm) == ["spatial"]
+
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [{"cells_summary": False}, {"cells_table": False, "cells_summary": False}],
+        indirect=True,
+        ids=["with-matrix", "obs-only"],
+    )
+    def test_takes_sizes_from_zarr_when_summary_omitted(self, xenium_sample):
+        """Without the cell summary, the zarr gives the areas, nucleus count, and centroids."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        columns = [
+            "cell_id",
+            "cell_area",
+            "nucleus_area",
+            "nucleus_count",
+            "z_level",
+            "cells_labels",
+            "sampleid",
+        ]
+        dtypes = {"cell_area": "float64", "nucleus_area": "float64", "nucleus_count": "int64"}
+        cell_area = [1109.76, 1109.76, 1109.76, 1109.76, 1109.76, 1109.76, 1109.76, 1109.76]
+        nucleus_area = [138.72, 138.72, 138.72, 138.72, 138.72, 138.72, 138.72, 138.72]
+        x = [20.4, 61.2, 102.0, 142.8, 20.4, 61.2, 102.0, 142.8]
+        y = [27.2, 27.2, 27.2, 27.2, 81.6, 81.6, 81.6, 81.6]
+        assert list(table.obs.columns) == columns
+        assert table.obs[list(dtypes)].dtypes.astype(str).to_dict() == dtypes
+        np.testing.assert_allclose(table.obs["cell_area"], cell_area)
+        np.testing.assert_allclose(table.obs["nucleus_area"], nucleus_area)
+        assert list(table.obs["nucleus_count"]) == [1, 1, 1, 1, 1, 1, 1, 1]
+        np.testing.assert_allclose(table.obsm["spatial"].T, [x, y])
+
+    @pytest.mark.parametrize(
+        "xenium_sample", [{"cells_summary": False, "cells_segmentation": False}], indirect=True
+    )
+    def test_holds_cell_ids_alone_when_feature_matrix_alone_written(self, xenium_sample):
+        """From the feature matrix alone, obs holds the cell ids and obsm holds nothing."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        assert list(table.obs.columns) == ["cell_id", "sampleid"]
+        assert not table.obsm
+        assert table.shape == (8, 6)
+
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [
+            {"cells_table": False},
+            {"cells_table": False, "cells_segmentation": False},
+            {"cells_table": False, "cells_summary": False},
+        ],
+        indirect=True,
+        ids=["summary-and-zarr", "summary", "zarr"],
+    )
+    def test_is_obs_only_when_feature_matrix_absent(self, xenium_sample):
+        """Without the feature matrix, ``X`` is None and another file names the cells."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        cell_ids = [
+            "aaaaaaab-1",
+            "aaaaaaac-1",
+            "aaaaaaad-1",
+            "aaaaaaae-1",
+            "aaaaaaaf-1",
+            "aaaaaaag-1",
+            "aaaaaaah-1",
+            "aaaaaaai-1",
+        ]
+        assert table.X is None
+        assert table.shape == (8, 0)
+        assert list(table.obs_names) == list(table.obs["cell_id"]) == cell_ids
+
+    @pytest.mark.parametrize("xenium_sample", [{"protein": True}], indirect=True)
+    def test_keeps_gene_features_only_when_gex_only(self, xenium_sample):
+        """Only the gene expression features are kept, the protein features dropped too."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY, gex_only=True)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        assert list(table.var_names) == ["Vim", "Epcam", "Actb", "Ptprc", "Cd3e", "Krt20"]
+
+    @pytest.mark.parametrize("xenium_sample", [{"protein": True}], indirect=True)
+    def test_keeps_every_feature_unscaled_when_not_gex_only(self, xenium_sample):
+        """Every feature is kept, the protein counts unscaled from their fixed-point form."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY, gex_only=False)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        features = [
+            "Vim",
+            "Epcam",
+            "Actb",
+            "Ptprc",
+            "Cd3e",
+            "Krt20",
+            "UnassignedCodeword_0007",
+            "NegControlProbe_00042",
+            "NegControlCodeword_0500",
+            "CD45",
+            "PanCK",
+        ]
+        first_cell = [0, 2, 4, 1, 3, 0, 2, 4, 1, 0.5, 1.5]
+        cd45 = [0.5, 1.5, 2.5, 3.5, 0.5, 1.5, 2.5, 3.5]
+        panck = [1.5, 2.5, 3.5, 0.5, 1.5, 2.5, 3.5, 0.5]
+        assert list(table.var_names) == features
+        np.testing.assert_array_equal(table.X[0].toarray(), [first_cell])
+        np.testing.assert_array_equal(table[:, ["CD45", "PanCK"]].X.toarray().T, [cd45, panck])
+
+    @pytest.mark.parametrize(
         ("boundaries", "store", "region", "key", "dtype"),
         [
             (True, True, "sampleid_test_sample_cells_boundaries", "cell_id", "str"),
@@ -513,6 +682,20 @@ class TestTable:
         assert "spatialdata_attrs" not in table.uns
         assert "region" not in table.obs
         assert {"cell_id", "cells_labels"} <= set(table.obs.columns)
+
+    @pytest.mark.parametrize("xenium_sample", [{"cells_segmentation": False}], indirect=True)
+    def test_is_unannotated_when_table_lacks_cells_labels(self, xenium_sample, tmp_path):
+        """A loaded cells label image is no target for a table built without the zarr."""
+        sample = create_xenium_sample(tmp_path, "labelled")
+        flags = {**TABLE_ONLY, "cells_labels": True, "raster_store": False}
+        cells_table = xenium_sample / "spatial_rna"
+        sdata = io.load_xenium(Data.SAMPLEID, sample, cells_table=cells_table, **flags)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        assert list(sdata.labels) == ["sampleid_test_sample_cells_labels"]
+        assert "spatialdata_attrs" not in table.uns
+        assert "region" not in table.obs
+        assert "cells_labels" not in table.obs
 
     def test_raises_when_cell_ids_disagree_across_files(self, xenium_sample):
         """A cell summary listing the cells in another order is refused."""

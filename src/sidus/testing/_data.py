@@ -141,6 +141,10 @@ class XeniumData:
         "NegControlCodeword_0500": "negative_control_codeword",
     }
     """The panel's features out of sorted order, each mapped to its codeword category."""
+    PROTEINS: ClassVar[tuple[str, str]] = ("CD45", "PanCK")
+    """The protein features ``XeniumConfig.protein`` appends to the feature matrix."""
+    PROTEIN_SCALING_FACTOR = 1000.0
+    """The fixed-point factor the feature matrix stores the protein counts multiplied by."""
     TRANSCRIPT_SPOTS: ClassVar[tuple[tuple[float, float], ...]] = (
         (0.5, 0.5),
         (0.25, 0.25),
