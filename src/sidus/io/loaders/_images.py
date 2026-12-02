@@ -32,6 +32,7 @@ from sidus.shared._constants import (
     SpatialImageCONST,
     TransformCONST,
 )
+from sidus.shared._constants.dataconst import ColorShapes
 from sidus.shared._types import ImageInputTypes
 from sidus.utils._images import ImageProperties, _compute_coordinates, _validate_image_dims
 
@@ -386,9 +387,7 @@ def read_ome_tiff_levels(image_path: Path) -> DataTree:
     with tifffile.TiffFile(image_path) as tiff:
         n_levels = len(tiff.series[0].levels)
         axes = tiff.series[0].axes
-        if axes == ImageIOCONST.TIFF_RGB_AXES and tiff.series[0].shape[-1] == len(
-            ColorCONST.RGB
-        ):
+        if axes == ImageIOCONST.TIFF_RGB_AXES and tiff.series[0].shape[-1] == ColorShapes.RGB:
             channels = list(ColorCONST.RGB)
         elif axes in ImageIOCONST.TIFF_CHANNEL_FIRST_AXES:
             channels = tiff.series(squeeze=False)[0].coords[ImageIOCONST.TIFF_CHANNEL_AXIS]
