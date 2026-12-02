@@ -55,7 +55,3 @@ Used by `integration-branch`. Every run opens an integration branch.
 - **Land** (the work in scope is finished), by the route Open recorded:
   - **Merge**: merge the work in as a single unit, `git -C <primary-checkout> merge --no-ff <integration-branch>`. Then `git -C <primary-checkout> push origin <landing-branch>`. Close the issues the work finishes as under **Close**.
   - **Pull request**: `git push origin <integration-branch>`, then `gh pr create --head <integration-branch> --base <landing-branch> --title "<title>" --body-file <file>`, where `<file>` is a scratch file you write. When the tracker repo is the code repo, the file carries one `Closes #<n>` line for each open issue the work finishes; with a separate tracker repo it describes the work alone, and each of those issues is closed as under **Close**, with the pull request's URL as the explanation. Land is complete with the pull request open and, on a separate tracker repo, those issues closed.
-
-## Post-build pass
-
-**Post-build pass: craft:cleanup.** _(Set to the skill `/orchestrate-spec` runs over the code its build changed, written as the skill catalog lists it.)_
