@@ -4,7 +4,13 @@ import dask
 import numpy as np
 import pandas as pd
 import pytest
-from spatialdata import SpatialData, transform
+from spatialdata import (
+    SpatialData,
+    get_dask_backing_files,
+    get_element_instances,
+    read_zarr,
+    transform,
+)
 from spatialdata.models import get_axes_names
 from spatialdata.transformations import Identity, Scale, get_transformation
 
@@ -14,6 +20,7 @@ from sidus.testing import Data, refuse_compute
 
 ELEMENTS_OFF = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
 UNSTORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True, "raster_store": False}
+STORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True}
 
 
 class TestLoadXenium:
@@ -30,6 +37,12 @@ class TestLoadXenium:
 class TestRasters:
     """The rasters `io.load_xenium` returns from an XOA output."""
 
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [{}, {"analysis_sw_version": "xenium-4.0.0.1"}],
+        indirect=True,
+        ids=["xoa3", "xoa4"],
+    )
     def test_focus_image_holds_stored_levels_when_flag_on(self, xenium_sample):
         """The focus image holds the file's stored levels as the image model shapes them."""
         sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
@@ -45,6 +58,31 @@ class TestRasters:
         np.testing.assert_array_equal(scale1[0, 40:42, 40:42].values, [[13000, 13000]] * 2)
         np.testing.assert_array_equal(scale2[0, :2, :2].values, [[20100, 20100]] * 2)
         assert get_transformation(image, get_all=True) == {"sampleid_test_sample": Identity()}
+
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [
+            {"focus_channels": 4},
+            {"analysis_sw_version": "xenium-4.0.0.1", "focus_channels": 4},
+        ],
+        indirect=True,
+        ids=["xoa3", "xoa4"],
+    )
+    def test_focus_image_holds_one_channel_per_file_when_four_linked(self, xenium_sample):
+        """Four linked focus files load as one image of their named, stamped channels."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
+        image = sdata.images["sampleid_test_sample_image"]
+        scale1, scale2 = image["scale1"]["image"], image["scale2"]["image"]
+        channels = ["DAPI", "ATP1A1/CD45/E-Cadherin", "18S", "AlphaSMA/Vimentin"]
+
+        assert list(image.children) == ["scale0", "scale1", "scale2"]
+        assert [list(level.data_vars) for level in image.children.values()] == [["image"]] * 3
+        assert scale1.dims == ("c", "y", "x")
+        assert scale1.coords["c"].values.tolist() == channels
+        np.testing.assert_array_equal(scale1.coords["y"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1.coords["x"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1[:, 40, 40].values, [13000, 13001, 13002, 13003])
+        np.testing.assert_array_equal(scale2[:, 0, 0].values, [20100, 20101, 20102, 20103])
 
     @pytest.mark.parametrize(
         ("flags", "expected"),
@@ -87,11 +125,63 @@ class TestRasters:
         assert get_transformation(labels, get_all=True) == {"sampleid_test_sample": Identity()}
         np.testing.assert_array_equal(scale0[100, ::48], row)
 
-    def test_load_computes_nothing_when_raster_store_off(self, xenium_sample):
-        """With the raster store, the table, and the boundaries off, a load computes nothing."""
+    def test_load_computes_and_writes_nothing_when_raster_store_off(self, xenium_sample):
+        """With the raster store, table, and boundaries off, a load computes and writes nothing."""
         flags = {"cells_labels": True, "nucleus_labels": True, "transcripts": True}
         with dask.config.set(scheduler=refuse_compute):
             io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, **flags)
+
+        assert not (xenium_sample / "spatial_rna" / "spatial_data.zarr").exists()
+
+    def test_first_load_writes_requested_rasters_as_built_when_store_on(self, xenium_sample):
+        """A first load writes only its rasters, as built, and returns the store's copies."""
+        kwargs = {"chunks": (256, 256), "scale_factors": [2]}
+        flags = {"cells_labels": True, "transcripts": True, "labels_models_kwargs": kwargs}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
+        store = xenium_sample / "spatial_rna" / "spatial_data.zarr"
+        image = sdata["sampleid_test_sample_image"]
+        labels = sdata["sampleid_test_sample_cells_labels"]
+        scale1 = image["scale1"]["image"]
+
+        written = [
+            "images/sampleid_test_sample_image",
+            "labels/sampleid_test_sample_cells_labels",
+        ]
+        assert read_zarr(store).elements_paths_on_disk() == written
+        assert get_dask_backing_files(image) == [str(store / written[0])]
+        assert get_dask_backing_files(labels) == [str(store / written[1])]
+        np.testing.assert_array_equal(scale1[0, 40:42, 40:42].values, [[13000, 13000]] * 2)
+        assert list(labels) == ["scale0", "scale1"]
+        assert labels["scale0"]["image"].data.chunks == ((256, 256), (256, 256, 256))
+
+    def test_later_load_returns_requested_rasters_when_store_exists(self, xenium_sample):
+        """A later load returns only its rasters from the store, adding one the store lacks."""
+        io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, cells_labels=True)
+        sdata = io.load_xenium(
+            Data.SAMPLEID, xenium_sample, **STORED_FOCUS, nucleus_labels=True
+        )
+        store = xenium_sample / "spatial_rna" / "spatial_data.zarr"
+        image = sdata["sampleid_test_sample_image"]
+        labels = sdata["sampleid_test_sample_nucleus_labels"]
+
+        written = [
+            "images/sampleid_test_sample_image",
+            "labels/sampleid_test_sample_cells_labels",
+            "labels/sampleid_test_sample_nucleus_labels",
+        ]
+        assert read_zarr(store).elements_paths_on_disk() == written
+        assert list(sdata.images) == ["sampleid_test_sample_image"]
+        assert list(sdata.labels) == ["sampleid_test_sample_nucleus_labels"]
+        assert get_dask_backing_files(image) == [str(store / written[0])]
+        assert get_dask_backing_files(labels) == [str(store / written[2])]
+        np.testing.assert_array_equal(labels["scale0"]["image"][100, 96:192:48], [1, 0])
+
+    def test_load_computes_nothing_when_store_holds_its_rasters(self, xenium_sample):
+        """A load whose rasters the store already holds computes nothing."""
+        flags = {"cells_labels": True, "nucleus_labels": True}
+        io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
+        with dask.config.set(scheduler=refuse_compute):
+            io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
 
 
 class TestShapes:
@@ -284,18 +374,19 @@ class TestTable:
         np.testing.assert_allclose(table.obsm["spatial"].T, [x, y])
 
     @pytest.mark.parametrize(
-        ("boundaries", "region", "key", "dtype"),
+        ("boundaries", "store", "region", "key", "dtype"),
         [
-            (True, "sampleid_test_sample_cells_boundaries", "cell_id", "str"),
-            (False, "sampleid_test_sample_cells_labels", "cells_labels", "int64"),
+            (True, True, "sampleid_test_sample_cells_boundaries", "cell_id", "str"),
+            (False, True, "sampleid_test_sample_cells_labels", "cells_labels", "int64"),
+            (False, False, "sampleid_test_sample_cells_labels", "cells_labels", "int64"),
         ],
-        ids=["cells-boundaries", "cells-labels"],
+        ids=["cells-boundaries", "stored-cells-labels", "unstored-cells-labels"],
     )
     def test_annotates_boundaries_when_loaded_and_labels_otherwise(
-        self, xenium_sample, boundaries, region, key, dtype
+        self, xenium_sample, boundaries, store, region, key, dtype
     ):
         """The table annotates the cell boundaries, else the cells label image, by its key."""
-        flags = {"cells_boundaries": boundaries, "cells_labels": True}
+        flags = {"cells_boundaries": boundaries, "cells_labels": True, "raster_store": store}
         sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
 
         table = sdata.tables["sampleid_test_sample_rna"]
@@ -303,6 +394,7 @@ class TestTable:
         assert table.uns["spatialdata_attrs"] == attrs
         assert list(table.obs["region"].cat.categories) == [region]
         assert str(table.obs[key].dtype) == dtype
+        assert list(get_element_instances(sdata[region])) == list(table.obs[key])
 
     def test_is_unannotated_when_no_cell_element_loaded(self, xenium_sample):
         """Without a loaded cell element the table annotates nothing and keeps both keys."""

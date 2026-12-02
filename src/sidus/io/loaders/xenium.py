@@ -22,7 +22,7 @@ from pyarrow.parquet import ParquetFile
 from pyarrow.parquet import read_table as pq_read_table
 from scanpy import read_10x_h5
 from shapely import GeometryType, from_ragged_array
-from spatialdata import SpatialData
+from spatialdata import SpatialData, read_zarr
 from spatialdata.models import Labels2DModel, PointsModel, ShapesModel, TableModel
 from spatialdata.transformations import Identity, Scale
 from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
@@ -32,15 +32,10 @@ from zarr.storage import ZipStore
 from sidus.io._utils import PathUtils
 from sidus.io.loaders._images import read_ome_tiff_levels
 from sidus.io.paths.xenium import XeniumSpatialPaths
-from sidus.logging._log_constants import WARN
+from sidus.logging._log_constants import LOGDEFS, WARN
 from sidus.logging.exceptions import XOAOutputError
-from sidus.logging.warnings import sidus_warning
-from sidus.shared._constants import (
-    MODALITYCONST,
-    SIDUSCONST,
-    SpatialDataCONST,
-    XeniumCONST,
-)
+from sidus.logging.warnings import _quiet_logger, sidus_warning
+from sidus.shared._constants import MODALITYCONST, SIDUSCONST, SpatialDataCONST, XeniumCONST
 from sidus.shared._docs import _docstring
 from sidus.utils._tables import rename_table_with_sampleid
 from sidus.utils.sdata_utils import sidus_element_label
@@ -225,7 +220,13 @@ class XeniumSample(PathUtils):
         if self.paths.morphology_focus is None:
             return {}
         label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True)
-        focus = self.paths.morphology_focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        # the first channel's file, through whose OME XML the other channels' files are read
+        name = (
+            XeniumCONST.MORPHOLOGY_FOCUS_XOA4_FILE_SPEC
+            if self.xoa_version.major >= XeniumCONST.MORPHOLOGY_FOCUS_XOA4_MAJOR
+            else XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        )
+        focus = self.paths.morphology_focus / name
         return {label: read_ome_tiff_levels(focus, {self.coordinate_system: Identity()})}
 
     def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
@@ -254,6 +255,36 @@ class XeniumSample(PathUtils):
             for label, (segmentation, mask) in masks.items()
             if segmentation is not None
         }
+
+    def __read_raster_store(self) -> SpatialData:
+        """Read the raster store's images and label images, quieting ome-zarr's reader log."""
+        with _quiet_logger(LOGDEFS.OME_ZARR_READER_LOGGER):
+            return read_zarr(
+                self.paths.raster_store,
+                selection=(SpatialDataCONST.IMAGES, SpatialDataCONST.LABELS),
+            )
+
+    def __store_rasters(self, rasters: SpatialData) -> SpatialData:
+        """Write the rasters the raster store lacks and return the store's copy of each.
+
+        A raster the store holds is trusted by element label; with the store off, or no raster
+        requested, ``rasters`` is returned as given.
+        """
+        store = self.paths.raster_store
+        names = [name for _, name, _ in rasters.gen_elements()]
+        if store is None or not names:
+            return rasters
+        if not store.exists():
+            rasters.write(store)
+        #
+        stored = self.__read_raster_store()
+        missing = [name for name in names if name not in stored]
+        if missing:
+            for name in missing:
+                stored[name] = rasters[name]
+            stored.write_element(missing)
+            stored = self.__read_raster_store()
+        return stored.subset(names)
 
     def __read_shapes(self) -> dict[str, GeoDataFrame]:
         """Read the requested cell and nucleus boundaries, keyed by element label."""
@@ -350,9 +381,12 @@ class XeniumSample(PathUtils):
 
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
+        rasters = self.__store_rasters(
+            SpatialData(images=self.__read_images(), labels=self.__read_label_images())
+        )
         sdata = SpatialData(
-            images=self.__read_images(),
-            labels=self.__read_label_images(),
+            images=rasters.images,
+            labels=rasters.labels,
             points=self.__read_points(),
             shapes=self.__read_shapes(),
             tables=self.__read_tables(),
@@ -380,6 +414,13 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     With ``morphology_focus`` on, the focus image loads as ``sampleid_<id>_image``, mapped by
     identity into the sample's coordinate system ``sampleid_<id>``. Its levels are the pyramid
     levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.
+    It holds every channel the output stores, one for a DAPI-only output and four for a
+    segmentation-kit output, under the channel names its files carry.
+
+    With ``raster_store`` on, the default, the requested images and label images are returned
+    from the raster store, so later full-resolution reads are faster. A load writes the
+    requested rasters the store lacks and returns only the rasters it requests. The store
+    holds rasters only.
 
     With ``transcripts`` on, the transcripts load lazily as the points
     ``sampleid_<id>_transcripts``: every row and column of *transcripts.parquet*, with
