@@ -73,7 +73,10 @@ def _read_boundaries(path: Path) -> GeoDataFrame:
             first_row = end_row
     #
     coords = np.column_stack(
-        [vertices[XeniumCONST.VERTEX_X].to_numpy(), vertices[XeniumCONST.VERTEX_Y].to_numpy()]
+        [
+            vertices[XeniumCONST.VERTEX_X].to_numpy(),
+            vertices[XeniumCONST.VERTEX_Y].to_numpy(),
+        ]
     )
     offsets = (np.r_[starts, label_id.size], np.arange(starts.size + 1))
     polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
@@ -353,8 +356,9 @@ class XeniumSample(PathUtils):
         images = {}
         if self._focus_file is not None:
             label = sidus_element_label(sampleid, SIDUSCONST.IMAGES, sample_label=True)
-            images[label] = read_ome_tiff_levels(
-                self._focus_file, {self.coordinate_system: Identity()}
+            image = read_ome_tiff_levels(self._focus_file)
+            images[label] = set_transformation(
+                image, {self.coordinate_system: Identity()}, set_all=True
             )
         #
         for kind, (image, alignment) in self.paths.aligned_images.items():
@@ -363,22 +367,25 @@ class XeniumSample(PathUtils):
                 transformations[self.coordinate_system] = _read_alignment(alignment)
             own_system = sidus_element_label(sampleid, kind, sample_label=True)
             transformations[own_system] = Identity()
-            element = f"{SIDUSCONST.IMAGES}_{kind}"
-            label = sidus_element_label(sampleid, element, sample_label=True)
-            images[label] = read_ome_tiff_levels(image, transformations)
+            label = sidus_element_label(
+                sampleid, f"{SIDUSCONST.IMAGES}_{kind}", sample_label=True
+            )
+            images[label] = set_transformation(
+                read_ome_tiff_levels(image), transformations, set_all=True
+            )
         return images
 
     def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
         """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
         array = zarr.open_array(ZipStore(segmentation, read_only=True), path=mask, mode="r")
-        defaults = {
-            "chunks": array.chunks,
-            "scale_factors": list(XeniumCONST.LABELS_SCALE_FACTORS),
-        }
         return Labels2DModel.parse(
             from_zarr(array),
             transformations={self.coordinate_system: Identity()},
-            **{**defaults, **self._labels_models_kwargs},
+            **{
+                "chunks": array.chunks,
+                "scale_factors": list(XeniumCONST.LABELS_SCALE_FACTORS),
+                **self._labels_models_kwargs,
+            },
         )
 
     def __read_label_images(self) -> dict[str, DataTree]:
