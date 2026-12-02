@@ -84,6 +84,10 @@ class XeniumData:
     """Pixels between a cell rectangle's edge and its nucleus rectangle."""
     CELL_ID_SUFFIX = 1
     """The dataset suffix shared by every cell id."""
+    MULTINUCLEATE_CELL = 1
+    """The row of the cell that ``multinucleate`` gives two nuclei."""
+    NUCLEUS_FREE_CELL = 2
+    """The row of the cell that ``nucleus_free`` leaves without a nucleus."""
 
 
 class AxesTestData:

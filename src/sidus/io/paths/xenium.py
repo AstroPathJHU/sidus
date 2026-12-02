@@ -39,10 +39,15 @@ class XeniumSpatialPaths(SampleSpatialPaths):
             ``"cells_summary"``, or ``"cells_segmentation"``. Each path, absolute or relative
             to the :term:`sample_path`, replaces the search for its file while
             ``cells_table`` is on.
-        cells_boundaries: The cell boundaries file. ``True`` uses
-            *cell_boundaries.parquet* in :term:`spatial_rna`; a path names the file.
-        nucleus_boundaries: The nucleus boundaries file. ``True`` uses
-            *nucleus_boundaries.parquet* in :term:`spatial_rna`; a path names the file.
+        cells_boundaries: The cell boundaries file, loaded as the
+            ``sampleid_<sampleid>_cells_boundaries`` shapes, one polygon per cell indexed by
+            its string ``cell_id``. ``True`` uses *cell_boundaries.parquet* in
+            :term:`spatial_rna`; a path names the file.
+        nucleus_boundaries: The nucleus boundaries file, loaded as the
+            ``sampleid_<sampleid>_nucleus_boundaries`` shapes, one polygon per nucleus indexed
+            by its integer ``label_index``, the nucleus label image's value, with its cell's
+            ``cell_id`` as a column. ``True`` uses *nucleus_boundaries.parquet* in
+            :term:`spatial_rna`; a path names the file.
         transcripts: The transcripts file. ``True`` uses *transcripts.parquet* in
             :term:`spatial_rna`; a path names the file.
         cells_labels: Whether to load the cells label image from *cells.zarr.zip* in

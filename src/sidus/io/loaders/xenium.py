@@ -2,10 +2,16 @@
 
 import re
 import warnings
+from pathlib import Path
 
+import numpy as np
+from geopandas import GeoDataFrame
 from orjson import loads
 from packaging.version import Version
+from pyarrow.parquet import read_table as pq_read_table
+from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData
+from spatialdata.models import ShapesModel
 from spatialdata.transformations import Scale
 
 from sidus.io._utils import PathUtils
@@ -15,6 +21,33 @@ from sidus.logging.exceptions import XOAOutputError
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import MODALITYCONST, SIDUSCONST, XeniumCONST
 from sidus.shared._docs import _docstring
+from sidus.utils.sdata_utils import sidus_element_label
+
+
+def _read_boundaries(path: Path) -> GeoDataFrame:
+    """Read a boundary file as one polygon per run of vertex rows sharing a ``label_id``.
+
+    Each row holds a polygon, assembled from the file's ragged vertex arrays, beside its
+    ``cell_id`` and ``label_id``.
+    """
+    vertices = pq_read_table(
+        path,
+        columns=[
+            XeniumCONST.CELL_ID,
+            XeniumCONST.LABEL_ID,
+            XeniumCONST.VERTEX_X,
+            XeniumCONST.VERTEX_Y,
+        ],
+    )
+    label_id = vertices[XeniumCONST.LABEL_ID].to_numpy()
+    starts = np.flatnonzero(np.r_[True, label_id[1:] != label_id[:-1]])
+    coords = np.column_stack(
+        [vertices[XeniumCONST.VERTEX_X].to_numpy(), vertices[XeniumCONST.VERTEX_Y].to_numpy()]
+    )
+    offsets = (np.r_[starts, label_id.size], np.arange(starts.size + 1))
+    polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
+    ids = vertices.select([XeniumCONST.CELL_ID, XeniumCONST.LABEL_ID]).take(starts)
+    return GeoDataFrame(ids.to_pandas(), geometry=polygons)
 
 
 @_docstring.interpd
@@ -93,9 +126,32 @@ class XeniumSample(PathUtils):
                 )
         return version
 
+    def __load_boundaries(self, sdata: SpatialData) -> None:
+        """Add the requested cell and nucleus boundaries to ``sdata``."""
+        if self.paths.cells_boundaries is not None:
+            cells = _read_boundaries(self.paths.cells_boundaries)
+            label = sidus_element_label(
+                self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, sample_label=True
+            )
+            sdata[label] = ShapesModel.parse(
+                cells.set_index(XeniumCONST.CELL_ID).drop(columns=XeniumCONST.LABEL_ID),
+                transformations=self.pixel_scale,
+            )
+        if self.paths.nucleus_boundaries is not None:
+            nuclei = _read_boundaries(self.paths.nucleus_boundaries)
+            label = sidus_element_label(
+                self.paths.sampleid, SIDUSCONST.NUCLEUS_BOUNDARIES, sample_label=True
+            )
+            sdata[label] = ShapesModel.parse(
+                nuclei.set_index(XeniumCONST.LABEL_ID).rename_axis(XeniumCONST.LABEL_INDEX),
+                transformations=self.pixel_scale,
+            )
+
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
-        return SpatialData()
+        sdata = SpatialData()
+        self.__load_boundaries(sdata)
+        return sdata
 
 
 @_docstring.interpd
