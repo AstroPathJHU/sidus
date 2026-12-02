@@ -10,12 +10,14 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import tifffile
 import zarr
 from orjson import dumps
+from scipy.sparse import csc_array
 from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
 from zarr.storage import ZipStore
 
@@ -31,6 +33,25 @@ _XENIUM_TREE_FILES = (
     XeniumCONST.NUCLEUS_BOUNDARIES_SPEC,
     XeniumCONST.TRANSCRIPTS_SPEC,
 )
+# the feature matrix's feature type of each codeword category, and of each panel feature
+_CATEGORY_FEATURE_TYPES = {
+    XeniumData.GENE_CATEGORY: "Gene Expression",
+    "unassigned_codeword": "Unassigned Codeword",
+    "negative_control_probe": "Negative Control Probe",
+    "negative_control_codeword": "Negative Control Codeword",
+}
+_FEATURE_TYPES = np.array(
+    [_CATEGORY_FEATURE_TYPES[category] for category in XeniumData.FEATURES.values()]
+)
+# the cells.parquet count columns, each summing one feature type; total_counts sums them all
+_COUNT_COLUMNS = {
+    "transcript_counts": "Gene Expression",
+    "control_probe_counts": "Negative Control Probe",
+    "genomic_control_counts": "Genomic Control",
+    "control_codeword_counts": "Negative Control Codeword",
+    "unassigned_codeword_counts": "Unassigned Codeword",
+    "deprecated_codeword_counts": "Deprecated Codeword",
+}
 
 
 def create_xenium_tree(tmp_path: Path, sampleid: str, omit: Collection[str] = ()) -> Path:
@@ -104,12 +125,15 @@ class _XeniumGrid:
     """The ``(prefix, suffix)`` ``uint32`` pair of each cell id."""
     cell_ids: np.ndarray
     """The string form of each cell id."""
+    counts: np.ndarray
+    """The counts of each cell, one column per feature of ``XeniumData.FEATURES``."""
 
 
 def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
     """Lay out one cell per grid slot, row-major, with a nucleus inset in each cell.
 
     The multinucleate cell's two nuclei are the top and bottom thirds of its inset nucleus.
+    Cell ``i`` counts ``(i + 2j) % 5`` of feature ``j``.
     """
     rows, cols = XeniumData.CELL_GRID
     slot_y = XeniumData.IMAGE_SHAPE[0] // rows
@@ -132,12 +156,14 @@ def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
     #
     prefix = np.arange(1, rows * cols + 1, dtype=np.uint32)
     suffix = np.full_like(prefix, XeniumData.CELL_ID_SUFFIX)
+    features = np.arange(len(XeniumData.FEATURES))
     return _XeniumGrid(
         cells=cells,
         nuclei=nuclei,
         nucleus_cells=nucleus_cells,
         cell_id_pairs=np.stack([prefix, suffix], 1),
         cell_ids=cell_id_str_from_prefix_suffix_uint32(prefix, suffix),
+        counts=(np.arange(rows * cols)[:, None] + 2 * features) % 5,
     )
 
 
@@ -161,11 +187,100 @@ def _paint_mask(rectangles: np.ndarray) -> np.ndarray:
     return mask
 
 
+def _measure_cells(grid: _XeniumGrid) -> dict[str, np.ndarray]:
+    """Measure each cell in microns, under the eight ``cell_summary`` column names in order.
+
+    Every nucleus is centred in its cell, so a nucleus centroid is its cell's, or NaN.
+    """
+    y0, x0, y1, x1 = (grid.cells * XeniumData.PIXEL_SIZE).T
+    ny0, nx0, ny1, nx1 = (grid.nuclei * XeniumData.PIXEL_SIZE).T
+    x, y = (x0 + x1) / 2, (y0 + y1) / 2
+    nucleus_count = np.bincount(grid.nucleus_cells, minlength=len(grid.cells))
+    nucleus_area = (ny1 - ny0) * (nx1 - nx0)
+    return {
+        "cell_centroid_x": x,
+        "cell_centroid_y": y,
+        "cell_area": (y1 - y0) * (x1 - x0),
+        "nucleus_centroid_x": np.where(nucleus_count > 0, x, np.nan),
+        "nucleus_centroid_y": np.where(nucleus_count > 0, y, np.nan),
+        "nucleus_area": np.bincount(
+            grid.nucleus_cells, weights=nucleus_area, minlength=len(grid.cells)
+        ),
+        XeniumCONST.Z_LEVEL: np.full(len(grid.cells), 4.0),
+        "nucleus_count": nucleus_count,
+    }
+
+
+def _write_feature_matrix(spatial_rna: Path, grid: _XeniumGrid) -> None:
+    """Write *cell_feature_matrix.h5*, the features by barcodes counts as sparse columns.
+
+    A barcode is a cell id, and each feature's id is its name.
+    """
+    names = np.array(list(XeniumData.FEATURES), dtype="S")
+    matrix = csc_array(grid.counts.T.astype(np.int32))
+    with h5py.File(spatial_rna / XeniumCONST.CELLS_TABLE_SPEC, "w") as h5:
+        group = h5.create_group("matrix")
+        group["barcodes"] = grid.cell_ids.astype("S")
+        group["data"] = matrix.data
+        group["indices"] = matrix.indices.astype(np.int64)
+        group["indptr"] = matrix.indptr.astype(np.int64)
+        group["shape"] = np.array(matrix.shape, dtype=np.int32)
+        features = group.create_group("features")
+        features["_all_tag_keys"] = np.array([b"genome"])
+        features["feature_type"] = _FEATURE_TYPES.astype("S")
+        features["genome"] = np.full(len(names), b"Unknown")
+        features["id"] = names
+        features["name"] = names
+
+
+def _write_cells_summary(spatial_rna: Path, grid: _XeniumGrid) -> None:
+    """Write *cells.parquet* with the fourteen XOA columns, its counts summed by feature type.
+
+    Its centroids are the cell segmentation's cell centroids, and its sizes the same columns.
+    """
+    measures = _measure_cells(grid)
+    x, y = XeniumCONST.CENTROIDS
+    counts = {
+        column: grid.counts[:, feature_type == _FEATURE_TYPES].sum(axis=1)
+        for column, feature_type in _COUNT_COLUMNS.items()
+    }
+    sizes = {name: measures[name] for name in ("cell_area", "nucleus_area", "nucleus_count")}
+    method = "Segmented by boundary stain (ATP1A1+CD45+E-Cadherin)"
+    summary = pa.table(
+        {
+            XeniumCONST.CELL_ID: pa.array(grid.cell_ids, pa.string()),
+            x: measures["cell_centroid_x"],
+            y: measures["cell_centroid_y"],
+            **counts,
+            "total_counts": grid.counts.sum(axis=1),
+            **sizes,
+            XeniumCONST.SEGMENTATION_METHOD: pa.array([method] * len(grid.cells), pa.string()),
+        }
+    )
+    pq.write_table(summary, spatial_rna / XeniumCONST.CELLS_SUMMARY_SPEC)
+
+
 def _write_cells_segmentation(spatial_rna: Path, grid: _XeniumGrid) -> None:
-    """Write *cells.zarr.zip*, a zarr v2 zip store, holding the nucleus and cells masks."""
+    """Write *cells.zarr.zip*, a zarr v2 zip store, holding the cells table arrays and masks.
+
+    The table arrays are the cell id pairs, ``cell_summary``, and each polygon set's cell rows.
+    """
+    summary = _measure_cells(grid)
     masks = {XeniumCONST.NUCLEUS_MASK: grid.nuclei, XeniumCONST.CELLS_MASK: grid.cells}
     with ZipStore(spatial_rna / XeniumCONST.CELLS_SEGMENTATION_SPEC, mode="w") as store:
         root = zarr.open_group(store, mode="w", zarr_format=2)
+        root.create_array(XeniumCONST.CELL_ID, data=grid.cell_id_pairs)
+        root.create_array(
+            XeniumCONST.CELL_SUMMARY,
+            data=np.column_stack(list(summary.values())),
+            attributes={XeniumCONST.CELL_SUMMARY_NAMES: list(summary)},
+        )
+        root.create_array(
+            XeniumCONST.NUCLEUS_POLYGON_CELLS, data=grid.nucleus_cells.astype(np.uint32)
+        )
+        root.create_array(
+            XeniumCONST.CELLS_POLYGON_CELLS, data=np.arange(len(grid.cells), dtype=np.uint32)
+        )
         for key, rectangles in masks.items():
             root.create_array(key, data=_paint_mask(rectangles), chunks=XeniumData.MASK_CHUNKS)
 
@@ -281,6 +396,8 @@ def create_xenium_sample(
     #
     grid = _layout_grid(config)
     _write_manifest(spatial_rna, config)
+    _write_feature_matrix(spatial_rna, grid)
+    _write_cells_summary(spatial_rna, grid)
     _write_cells_segmentation(spatial_rna, grid)
     _write_boundaries(spatial_rna, grid)
     _write_focus_image(spatial_rna, grid)

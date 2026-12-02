@@ -3,6 +3,8 @@
 import re
 import warnings
 from collections.abc import Mapping
+from functools import partial
+from itertools import combinations
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -11,16 +13,19 @@ import dask.dataframe as dd
 import numpy as np
 import pandas as pd
 import zarr
+from anndata import AnnData
 from dask.array import from_zarr
 from geopandas import GeoDataFrame
 from orjson import loads
 from packaging.version import Version
 from pyarrow.parquet import ParquetFile
 from pyarrow.parquet import read_table as pq_read_table
+from scanpy import read_10x_h5
 from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData
-from spatialdata.models import Labels2DModel, PointsModel, ShapesModel
+from spatialdata.models import Labels2DModel, PointsModel, ShapesModel, TableModel
 from spatialdata.transformations import Identity, Scale
+from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
 from xarray import DataTree
 from zarr.storage import ZipStore
 
@@ -30,8 +35,14 @@ from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import WARN
 from sidus.logging.exceptions import XOAOutputError
 from sidus.logging.warnings import sidus_warning
-from sidus.shared._constants import MODALITYCONST, SIDUSCONST, XeniumCONST
+from sidus.shared._constants import (
+    MODALITYCONST,
+    SIDUSCONST,
+    SpatialDataCONST,
+    XeniumCONST,
+)
 from sidus.shared._docs import _docstring
+from sidus.utils._tables import rename_table_with_sampleid
 from sidus.utils.sdata_utils import sidus_element_label
 
 
@@ -72,6 +83,57 @@ def _read_feature_names(path: Path) -> list[str]:
     return sorted(names)
 
 
+def _read_cells_summary(path: Path) -> AnnData:
+    """Read the cell summary's columns, its centroids into ``obsm["spatial"]``, by cell id."""
+    obs = pq_read_table(path).to_pandas().set_index(XeniumCONST.CELL_ID)
+    centroids = list(XeniumCONST.CENTROIDS)
+    obs[XeniumCONST.SEGMENTATION_METHOD] = obs[XeniumCONST.SEGMENTATION_METHOD].astype(
+        "category"
+    )
+    return AnnData(
+        obs=obs.drop(columns=centroids),
+        obsm={SpatialDataCONST.SPATIAL: obs[centroids].to_numpy()},
+    )
+
+
+def _read_cells_segmentation(path: Path) -> AnnData:
+    """Read the cell segmentation's ``z_level`` and cells label image value, by cell id.
+
+    The cells polygon at row ``p`` is painted ``p + 1`` in the cells mask, so its cell takes
+    that value.
+    """
+    with ZipStore(path, read_only=True) as store:
+        root = zarr.open_group(store, mode="r")
+        prefix, suffix = root[XeniumCONST.CELL_ID][...].T
+        summary = root[XeniumCONST.CELL_SUMMARY]
+        z_level = summary.attrs[XeniumCONST.CELL_SUMMARY_NAMES].index(XeniumCONST.Z_LEVEL)
+        z_levels = summary[:, z_level]
+        polygon_cells = root[XeniumCONST.CELLS_POLYGON_CELLS][...]
+    labels = np.zeros(prefix.size, dtype=np.int64)
+    labels[polygon_cells] = np.arange(1, polygon_cells.size + 1)
+    obs = pd.DataFrame(
+        {XeniumCONST.Z_LEVEL: z_levels, SIDUSCONST.CELLS_LABELS: labels},
+        index=cell_id_str_from_prefix_suffix_uint32(prefix, suffix),
+    )
+    return AnnData(obs=obs)
+
+
+def _join_cells_table_files(parts: list[tuple[Path, AnnData]]) -> AnnData:
+    """Join each file's table into a new one, ``X`` and ``var`` the first's, ``cell_id`` first.
+
+    Every pair of files must list the same cell ids in the same order.
+    """
+    for (path, part), (other_path, other) in combinations(parts, 2):
+        if not part.obs_names.equals(other.obs_names):
+            raise XOAOutputError(XOAOutputError.CELL_ID_MISMATCH, path, other_path)
+    #
+    tables = [part for _, part in parts]
+    obs = pd.concat([table.obs for table in tables], axis=1).rename_axis(index=None)
+    obs.insert(0, XeniumCONST.CELL_ID, obs.index)
+    obsm = {key: value for table in tables for key, value in table.obsm.items()}
+    return AnnData(X=tables[0].X, obs=obs, var=tables[0].var, obsm=obsm)
+
+
 @_docstring.interpd
 class XeniumSample(PathUtils):
     """One sample's Xenium Onboard Analysis (XOA) output.
@@ -84,6 +146,7 @@ class XeniumSample(PathUtils):
 
     Args:
         %{XeniumSpatialPaths:args}s
+        gex_only: Whether the cells table keeps only the gene expression features.
         labels_models_kwargs: Keyword arguments for
             :meth:`~spatialdata.models.Labels2DModel.parse`, applied to both label images.
             Each key replaces one of two defaults. ``chunks`` defaults to the chunking the
@@ -103,6 +166,7 @@ class XeniumSample(PathUtils):
         *args,
         datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
+        gex_only: bool = True,
         labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> None:
@@ -111,6 +175,7 @@ class XeniumSample(PathUtils):
         """The resolved paths of the sample's XOA output."""
         self._datatype = datatype
         self._merged_key = merged_key
+        self._gex_only = gex_only
         self._labels_models_kwargs = labels_models_kwargs
         manifest = loads(self.paths.manifest.read_bytes())
         self.xoa_version: Version = self.__read_xoa_version(manifest)
@@ -244,14 +309,65 @@ class XeniumSample(PathUtils):
             )
         }
 
+    def __annotation_target(self, table: AnnData) -> tuple[str | None, str | None]:
+        """Return the first loaded cell element the table can annotate and its instance key.
+
+        Both are ``None`` when no such element is loaded.
+        """
+        targets = (
+            (self.paths.cells_boundaries, SIDUSCONST.CELLS_BOUNDARIES, XeniumCONST.CELL_ID),
+            (self.paths.cells_labels, SIDUSCONST.CELLS_LABELS, SIDUSCONST.CELLS_LABELS),
+        )
+        for path, label, instance_key in targets:
+            if path is not None and instance_key in table.obs:
+                region = sidus_element_label(self.paths.sampleid, label, sample_label=True)
+                return region, instance_key
+        return None, None
+
+    def __read_tables(self) -> dict[str, AnnData]:
+        """Read the cells table from the cells table files present, under its default name."""
+        readers = (
+            (self.paths.cells_table, partial(read_10x_h5, gex_only=self._gex_only)),
+            (self.paths.cells_summary, _read_cells_summary),
+            (self.paths.cells_segmentation, _read_cells_segmentation),
+        )
+        parts = [(path, read(path)) for path, read in readers if path is not None]
+        if not parts:
+            return {}
+        table = _join_cells_table_files(parts)
+        #
+        region, instance_key = self.__annotation_target(table)
+        region_key = None
+        if region is not None:
+            region_key = TableModel.REGION_KEY
+            table.obs[region_key] = pd.Categorical.from_codes(
+                np.zeros(table.n_obs, dtype=np.int8), categories=[region]
+            )
+        table = TableModel.parse(
+            table, region=region, region_key=region_key, instance_key=instance_key
+        )
+        return {SpatialDataCONST.TABLE_ID: table}
+
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
-        return SpatialData(
+        sdata = SpatialData(
             images=self.__read_images(),
             labels=self.__read_label_images(),
             points=self.__read_points(),
             shapes=self.__read_shapes(),
+            tables=self.__read_tables(),
         )
+        if sdata.tables:
+            rename_table_with_sampleid(
+                sdata,
+                table_name=SpatialDataCONST.TABLE_ID,
+                sampleid=self.paths.sampleid,
+                datatype=self._datatype,
+                modality=MODALITYCONST.XENIUM_MODALITY_ID,
+                merged_key=self._merged_key,
+                sample_label=True,
+            )
+        return sdata
 
 
 @_docstring.interpd
@@ -270,6 +386,13 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     ``feature_name`` categorical. A transcript outside every cell keeps the ``cell_id``
     ``"UNASSIGNED"``, and ``cell_id`` is the only link to the cells table.
 
+    With ``cells_table`` on, the cells table loads as ``sampleid_<id>_rna``, one row per cell
+    named by its ``cell_id``: the counts of each feature, the cell summary's columns,
+    ``z_level``, the cell's value in the cells label image as ``cells_labels``, and the
+    centroids in ``obsm["spatial"]``. The table annotates the first of these elements that
+    is loaded: the cell boundaries, keyed by ``cell_id``, then the cells label image, keyed
+    by ``cells_labels``. With neither loaded the table annotates no element.
+
     Args:
         %{XeniumSample:args}s
         datatype: the data type for the spatial sample. Options are 'rna'.
@@ -279,8 +402,8 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
         The requested elements of the XOA output.
 
     Raises:
-        XOAOutputError: If the manifest holds no readable XOA version, or the version is
-            below 2.0.0.
+        XOAOutputError: If the manifest holds no readable XOA version, if the version is
+            below 2.0.0, or if the cells table files disagree on their cell ids.
 
     %{path_io_note}s
     """

@@ -67,6 +67,10 @@ class XOAOutputError(SidusValueError):
         "The XOA output '%s' cannot be loaded: XOA version %s is below the oldest supported "
         "version, %s."
     )
+    CELL_ID_MISMATCH: ClassVar[str] = (
+        "The cells table files '%s' and '%s' disagree on their cell ids; both must list the "
+        "same cells in the same order."
+    )
 
 
 class AlignedImageError(SidusValueError):
