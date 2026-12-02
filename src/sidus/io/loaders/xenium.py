@@ -22,6 +22,7 @@ from xarray import DataTree
 from zarr.storage import ZipStore
 
 from sidus.io._utils import PathUtils
+from sidus.io.loaders._images import read_ome_tiff_levels
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import WARN
 from sidus.logging.exceptions import XOAOutputError
@@ -140,6 +141,14 @@ class XeniumSample(PathUtils):
                 )
         return version
 
+    def __read_images(self) -> dict[str, DataTree]:
+        """Read the requested images, keyed by element label."""
+        if self.paths.morphology_focus is None:
+            return {}
+        label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True)
+        focus = self.paths.morphology_focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        return {label: read_ome_tiff_levels(focus, {self.coordinate_system: Identity()})}
+
     def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
         """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
         array = zarr.open_array(ZipStore(segmentation, read_only=True), path=mask, mode="r")
@@ -189,7 +198,11 @@ class XeniumSample(PathUtils):
 
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
-        return SpatialData(labels=self.__read_label_images(), shapes=self.__read_shapes())
+        return SpatialData(
+            images=self.__read_images(),
+            labels=self.__read_label_images(),
+            shapes=self.__read_shapes(),
+        )
 
 
 @_docstring.interpd
@@ -198,6 +211,10 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
 
     XOA versions 2.0.0 through major 4 are supported. A newer major version logs a warning
     and loads as an XOA 4 output.
+
+    With ``morphology_focus`` on, the focus image loads as ``sampleid_<id>_image``, mapped by
+    identity into the sample's coordinate system ``sampleid_<id>``. Its levels are the pyramid
+    levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.
 
     Args:
         %{XeniumSample:args}s

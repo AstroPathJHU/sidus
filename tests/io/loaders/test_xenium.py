@@ -12,6 +12,7 @@ from sidus.logging.exceptions import XOAOutputError
 from sidus.testing import Data, refuse_compute
 
 ELEMENTS_OFF = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+UNSTORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True, "raster_store": False}
 
 
 class TestLoadXenium:
@@ -27,6 +28,22 @@ class TestLoadXenium:
 
 class TestRasters:
     """The rasters `io.load_xenium` returns from an XOA output."""
+
+    def test_focus_image_holds_stored_levels_when_flag_on(self, xenium_sample):
+        """The focus image holds the file's stored levels as the image model shapes them."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
+        image = sdata.images["sampleid_test_sample_image"]
+        scale1, scale2 = image["scale1"]["image"], image["scale2"]["image"]
+
+        assert list(image.children) == ["scale0", "scale1", "scale2"]
+        assert [list(level.data_vars) for level in image.children.values()] == [["image"]] * 3
+        assert scale1.dims == ("c", "y", "x")
+        assert scale1.coords["c"].values.tolist() == ["DAPI"]
+        np.testing.assert_array_equal(scale1.coords["y"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1.coords["x"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1[0, 40:42, 40:42].values, [[13000, 13000]] * 2)
+        np.testing.assert_array_equal(scale2[0, :2, :2].values, [[20100, 20100]] * 2)
+        assert get_transformation(image, get_all=True) == {"sampleid_test_sample": Identity()}
 
     @pytest.mark.parametrize(
         ("flags", "expected"),
@@ -73,9 +90,7 @@ class TestRasters:
         """With the raster store, the table, and the boundaries off, a load computes nothing."""
         flags = {"cells_labels": True, "nucleus_labels": True}
         with dask.config.set(scheduler=refuse_compute):
-            io.load_xenium(
-                Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, raster_store=False, **flags
-            )
+            io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, **flags)
 
 
 class TestShapes:
