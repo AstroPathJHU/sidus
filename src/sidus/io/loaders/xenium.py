@@ -7,16 +7,19 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+import dask.dataframe as dd
 import numpy as np
+import pandas as pd
 import zarr
 from dask.array import from_zarr
 from geopandas import GeoDataFrame
 from orjson import loads
 from packaging.version import Version
+from pyarrow.parquet import ParquetFile
 from pyarrow.parquet import read_table as pq_read_table
 from shapely import GeometryType, from_ragged_array
-from spatialdata import SpatialData
-from spatialdata.models import Labels2DModel, ShapesModel
+from spatialdata import SpatialData, read_zarr
+from spatialdata.models import Labels2DModel, PointsModel, ShapesModel
 from spatialdata.transformations import Identity, Scale
 from xarray import DataTree
 from zarr.storage import ZipStore
@@ -24,10 +27,10 @@ from zarr.storage import ZipStore
 from sidus.io._utils import PathUtils
 from sidus.io.loaders._images import read_ome_tiff_levels
 from sidus.io.paths.xenium import XeniumSpatialPaths
-from sidus.logging._log_constants import WARN
+from sidus.logging._log_constants import LOGDEFS, WARN
 from sidus.logging.exceptions import XOAOutputError
-from sidus.logging.warnings import sidus_warning
-from sidus.shared._constants import MODALITYCONST, SIDUSCONST, XeniumCONST
+from sidus.logging.warnings import _quiet_logger, sidus_warning
+from sidus.shared._constants import MODALITYCONST, SIDUSCONST, SpatialDataCONST, XeniumCONST
 from sidus.shared._docs import _docstring
 from sidus.utils.sdata_utils import sidus_element_label
 
@@ -56,6 +59,17 @@ def _read_boundaries(path: Path) -> GeoDataFrame:
     polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
     ids = vertices.select([XeniumCONST.CELL_ID, XeniumCONST.LABEL_ID]).take(starts)
     return GeoDataFrame(ids.to_pandas(), geometry=polygons)
+
+
+def _read_feature_names(path: Path) -> list[str]:
+    """Read the sorted ``feature_name`` values of a transcripts file, one row group at a time."""
+    names = set()
+    with ParquetFile(path, read_dictionary=[XeniumCONST.FEATURE_NAME]) as parquet:
+        for group in range(parquet.num_row_groups):
+            column = parquet.read_row_group(group, columns=[XeniumCONST.FEATURE_NAME])
+            for chunk in column[XeniumCONST.FEATURE_NAME].chunks:
+                names.update(chunk.dictionary.to_pylist())
+    return sorted(names)
 
 
 @_docstring.interpd
@@ -182,6 +196,36 @@ class XeniumSample(PathUtils):
             if segmentation is not None
         }
 
+    def __read_raster_store(self) -> SpatialData:
+        """Read the raster store's images and label images, quieting ome-zarr's reader log."""
+        with _quiet_logger(LOGDEFS.OME_ZARR_READER_LOGGER):
+            return read_zarr(
+                self.paths.raster_store,
+                selection=(SpatialDataCONST.IMAGES, SpatialDataCONST.LABELS),
+            )
+
+    def __store_rasters(self, rasters: SpatialData) -> SpatialData:
+        """Write the rasters the raster store lacks and return the store's copy of each.
+
+        A raster the store holds is trusted by element label; with the store off, or no raster
+        requested, ``rasters`` is returned as given.
+        """
+        store = self.paths.raster_store
+        names = [name for _, name, _ in rasters.gen_elements()]
+        if store is None or not names:
+            return rasters
+        if not store.exists():
+            rasters.write(store)
+        #
+        stored = self.__read_raster_store()
+        missing = [name for name in names if name not in stored]
+        if missing:
+            for name in missing:
+                stored[name] = rasters[name]
+            stored.write_element(missing)
+            stored = self.__read_raster_store()
+        return stored.subset(names)
+
     def __read_shapes(self) -> dict[str, GeoDataFrame]:
         """Read the requested cell and nucleus boundaries, keyed by element label."""
         boundaries = {}
@@ -202,11 +246,49 @@ class XeniumSample(PathUtils):
             for label, frame in boundaries.items()
         }
 
+    def __read_points(self) -> dict[str, dd.DataFrame]:
+        """Read the requested transcripts, lazily and whole, keyed by element label.
+
+        The columns are renamed and ordered here because the parse keeps the input order only
+        when it renames nothing.
+        """
+        if self.paths.transcripts is None:
+            return {}
+        frame = dd.read_parquet(self.paths.transcripts)
+        frame = frame.rename(columns=XeniumCONST.TRANSCRIPTS_COORDINATES)
+        leading = [
+            *XeniumCONST.TRANSCRIPTS_COORDINATES.values(),
+            XeniumCONST.FEATURE_NAME,
+            XeniumCONST.CELL_ID,
+        ]
+        rest = [column for column in frame.columns if column not in leading]
+        frame = frame[[*leading, *rest]]
+        frame[XeniumCONST.FEATURE_NAME] = frame[XeniumCONST.FEATURE_NAME].astype(
+            pd.CategoricalDtype(_read_feature_names(self.paths.transcripts))
+        )
+        #
+        label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.TRANSCRIPTS, sample_label=True
+        )
+        return {
+            label: PointsModel.parse(
+                frame,
+                feature_key=XeniumCONST.FEATURE_NAME,
+                instance_key=XeniumCONST.CELL_ID,
+                sort=True,
+                transformations=self.pixel_scale,
+            )
+        }
+
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
+        rasters = self.__store_rasters(
+            SpatialData(images=self.__read_images(), labels=self.__read_label_images())
+        )
         return SpatialData(
-            images=self.__read_images(),
-            labels=self.__read_label_images(),
+            images=rasters.images,
+            labels=rasters.labels,
+            points=self.__read_points(),
             shapes=self.__read_shapes(),
         )
 
@@ -223,6 +305,16 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.
     It holds every channel the output stores, one for a DAPI-only output and four for a
     segmentation-kit output, under the channel names its files carry.
+
+    With ``raster_store`` on, the default, the requested images and label images are returned
+    from the raster store, so later full-resolution reads are faster. A load writes the
+    requested rasters the store lacks and returns only the rasters it requests. The store
+    holds rasters only.
+
+    With ``transcripts`` on, the transcripts load lazily as the points
+    ``sampleid_<id>_transcripts``: every row and column of *transcripts.parquet*, with
+    ``feature_name`` categorical. A transcript outside every cell keeps the ``cell_id``
+    ``"UNASSIGNED"``, and ``cell_id`` is the only link to the cells table.
 
     Args:
         %{XeniumSample:args}s

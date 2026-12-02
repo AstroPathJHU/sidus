@@ -113,18 +113,24 @@ def deprecated_class(new_class: type, _logger: logging.Logger = sidus_logger) ->
 
 
 @contextmanager
+def _quiet_logger(logger_name: str, level: int = logging.ERROR) -> Generator[None, None, None]:
+    """Raise a logger's level to ``level`` for the block and restore it after."""
+    logger = logging.getLogger(logger_name)
+    old_level = logger.level
+    logger.setLevel(level)
+    try:
+        yield
+    finally:
+        logger.setLevel(old_level)
+
+
+@contextmanager
 def _suppress_spatialdata_warnings(
     logger_name: str = LOGDEFS.SPATIAL_DATA_LOGGER,
     level: int = logging.ERROR,
     warning_action: str = LOGDEFS.IGNORE,
 ) -> Generator[None, None, None]:
     """Context manager to suppress warnings from SpatialData logger."""
-    logger = logging.getLogger(logger_name)
-    old_level = logger.level
-    logger.setLevel(level)
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter(warning_action)
-            yield
-    finally:
-        logger.setLevel(old_level)
+    with _quiet_logger(logger_name, level), warnings.catch_warnings():
+        warnings.simplefilter(warning_action)
+        yield
