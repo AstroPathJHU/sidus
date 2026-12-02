@@ -34,12 +34,9 @@ class TestXeniumSpatialPaths:
         assert s.transcripts is None
         assert s.cells_labels is None
         assert s.nucleus_labels is None
-        assert s.aligned_images == {}
-        resolved = [
-            getattr(s, f.name)
-            for f in fields(s)
-            if f.name not in {"sampleid", "aligned_images"}
-        ]
+        assert not s.aligned_images
+        skip = {"sampleid", "aligned_images"}
+        resolved = [getattr(s, f.name) for f in fields(s) if f.name not in skip]
         assert all(v is None or isinstance(v, Path) for v in resolved)
 
     @pytest.mark.parametrize(
@@ -51,7 +48,7 @@ class TestXeniumSpatialPaths:
         """A bool-or-path flag given anything else is refused."""
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
 
-        with pytest.raises(InvalidInputPathError):
+        with pytest.raises(InvalidInputPathError, match="Invalid input path"):
             XeniumSpatialPaths(Data.SAMPLEID, sample_path, **{flag: 1})
 
     @pytest.mark.parametrize(
@@ -259,14 +256,15 @@ class TestXeniumAlignedImages:
         s = XeniumSpatialPaths(Data.SAMPLEID, sample_path, aligned_images=aligned_images)
 
         root = sample_path / folder
-        assert s.aligned_images == {
+        expected = {
             "he": (root / "x_he_image.ome.tif", root / "x_he_imagealignment.csv"),
             "if": (root / "x_if_image.ome.tiff", root / "x_if_imagealignment.csv"),
             "ihc": (root / "x_ihc_image.ome.tif", None),
         }
+        assert s.aligned_images == expected
 
     def test_pin_replaces_kind_search_when_flag_on_and_is_ignored_otherwise(self, tmp_path):
-        """A relative pin resolves against the sample path, its alignment pinned or beside it."""
+        """A relative pin resolves against the sample, its alignment pinned or beside it."""
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
         spatial_rna, other = sample_path / "spatial_rna", sample_path / "other"
         other.mkdir()
@@ -276,18 +274,18 @@ class TestXeniumAlignedImages:
             (other / name).touch()
         dapi = {"image": "other/dapi.tif", "alignment": "other/matrix.csv"}
         pins = {"he": {"image": "other/stain.ome.tif"}, "dapi": dapi}
+        flags = {"aligned_images": True, "aligned_images_kwargs_io": pins}
 
-        on = XeniumSpatialPaths(
-            Data.SAMPLEID, sample_path, aligned_images=True, aligned_images_kwargs_io=pins
-        )
+        on = XeniumSpatialPaths(Data.SAMPLEID, sample_path, **flags)
         off = XeniumSpatialPaths(Data.SAMPLEID, sample_path, aligned_images_kwargs_io=pins)
 
-        assert on.aligned_images == {
+        expected = {
             "ihc": (spatial_rna / "x_ihc_image.ome.tif", None),
             "he": (other / "stain.ome.tif", other / "stainalignment.csv"),
             "dapi": (other / "dapi.tif", other / "matrix.csv"),
         }
-        assert off.aligned_images == {}
+        assert on.aligned_images == expected
+        assert not off.aligned_images
 
     @pytest.mark.parametrize(
         ("aligned_images", "pin"),
@@ -320,11 +318,10 @@ class TestXeniumAlignedImages:
         spatial_rna = sample_path / "spatial_rna"
         for name in ("a_he_image.ome.tif", "b_he_image.ome.tiff"):
             (spatial_rna / name).touch()
-        kwargs_io = {"he": {"image": "spatial_rna/b_he_image.ome.tiff"}}
+        pin = {"he": {"image": "spatial_rna/b_he_image.ome.tiff"}}
+        flags = {"aligned_images": True, "aligned_images_kwargs_io": pin}
 
-        pinned = XeniumSpatialPaths(
-            Data.SAMPLEID, sample_path, aligned_images=True, aligned_images_kwargs_io=kwargs_io
-        )
+        pinned = XeniumSpatialPaths(Data.SAMPLEID, sample_path, **flags)
 
         assert pinned.aligned_images == {"he": (spatial_rna / "b_he_image.ome.tiff", None)}
         with pytest.raises(AlignedImageError, match="more than one image of kind"):

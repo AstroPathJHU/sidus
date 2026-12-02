@@ -102,7 +102,7 @@ class TestLoadXeniumProject:
         return project
 
     def test_csv_row_becomes_loader_keywords_when_cells_mix_kinds(self, project, tmp_path):
-        """A column mixes a path and a bool, an empty cell keeps the default, JSON is a mapping."""
+        """A column mixes a path and a bool, an empty cell keeps its default, JSON maps."""
         samples_csv = tmp_path / "samples.csv"
         columns = {
             "sampleid": [Data.SAMPLEID, Data.SAMPLEID_2],
@@ -138,7 +138,7 @@ class TestLoadXeniumProject:
         ids=["unparsable", "not-an-object"],
     )
     def test_raises_when_mapping_cell_not_json_object(self, project, tmp_path, column, cell):
-        """A `_kwargs` or `_kwargs_io` cell that does not parse as a JSON object is refused."""
+        """A ``_kwargs`` or ``_kwargs_io`` cell that is not a JSON object is refused."""
         samples_csv = tmp_path / "samples.csv"
         columns = {"sampleid": [Data.SAMPLEID], column: [cell]}
         pd.DataFrame(columns).to_csv(samples_csv, index=False)
@@ -147,17 +147,12 @@ class TestLoadXeniumProject:
             io.load_project(project, samples_csv_path=samples_csv, modality="xenium")
 
     def test_merged_table_lists_each_sample_region_when_merge_tables(self, project, tmp_path):
-        """Two default samples' tables merge into one annotating both samples' cell boundaries."""
+        """Two default samples' tables merge into one annotating both samples' boundaries."""
         samples_csv = tmp_path / "samples.csv"
         columns = {"sampleid": [Data.SAMPLEID, Data.SAMPLEID_2]}
         pd.DataFrame(columns).to_csv(samples_csv, index=False)
-        sdata = io.load_project(
-            project,
-            samples_csv_path=samples_csv,
-            modality="xenium",
-            merge_tables=True,
-            raster_store=False,
-        )
+        flags = {"modality": "xenium", "merge_tables": True, "raster_store": False}
+        sdata = io.load_project(project, samples_csv_path=samples_csv, **flags)
         merged = sdata.tables["merged_rna"]
         tables = ["sampleid_test_sample_rna", "sampleid_second_sample_rna", "merged_rna"]
         regions = {
