@@ -527,8 +527,9 @@ def _write_transcripts(spatial_rna: Path, grid: _XeniumGrid) -> None:
     cell_ids = np.repeat(grid.cell_ids, len(spots)).tolist()
     cell_ids += [XeniumCONST.UNASSIGNED] * len(unassigned)
     #
-    before, after = grid.nuclei[:, :2] - points[:, None], points[:, None] - grid.nuclei[:, 2:]
-    gaps = np.maximum(before, after).clip(min=0)
+    gaps = np.maximum(
+        grid.nuclei[:, :2] - points[:, None], points[:, None] - grid.nuclei[:, 2:]
+    ).clip(min=0)
     nucleus_distance = np.linalg.norm(gaps, axis=2).min(axis=1)
     codewords = np.arange(count, dtype=np.int32) % len(XeniumData.FEATURES)
     features = np.array(list(XeniumData.FEATURES))[codewords]
