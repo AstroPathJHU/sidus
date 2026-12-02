@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 from orjson import dumps
 from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
 
@@ -128,6 +130,50 @@ def _write_manifest(spatial_rna: Path, config: XeniumConfig) -> None:
     (spatial_rna / XeniumCONST.XENIUM_SPECS).write_bytes(dumps(manifest))
 
 
+def _write_transcripts(spatial_rna: Path, grid: _XeniumGrid) -> None:
+    """Write *transcripts.parquet* with the thirteen XOA columns, as one row group.
+
+    Every cell holds a transcript at each spot, the first inside its nucleus, and the
+    unassigned transcripts sit in the margin beside the first cells' corners. Features cycle
+    through the panel in its written order, so ``feature_name`` is out of sorted order.
+    """
+    spots = np.array(XeniumData.TRANSCRIPT_SPOTS)
+    origins, sizes = grid.cells[:, :2], grid.cells[:, 2:] - grid.cells[:, :2]
+    assigned = (origins[:, None] + spots * sizes[:, None]).reshape(-1, 2)
+    unassigned = origins[: XeniumData.UNASSIGNED_TRANSCRIPTS] - XeniumData.CELL_MARGIN / 2
+    points = np.concatenate([assigned, unassigned])
+    count = len(points)
+    cell_ids = np.repeat(grid.cell_ids, len(spots)).tolist()
+    cell_ids += [XeniumCONST.UNASSIGNED] * len(unassigned)
+    #
+    before, after = grid.nuclei[:, :2] - points[:, None], points[:, None] - grid.nuclei[:, 2:]
+    gaps = np.maximum(before, after).clip(min=0)
+    nucleus_distance = np.linalg.norm(gaps, axis=2).min(axis=1)
+    codewords = np.arange(count, dtype=np.int32) % len(XeniumData.FEATURES)
+    features = np.array(list(XeniumData.FEATURES))[codewords]
+    categories = np.array([XeniumData.FEATURES[name] for name in features])
+    microns = points * XeniumData.PIXEL_SIZE
+    #
+    table = pa.table(
+        {
+            "transcript_id": np.arange(count, dtype=np.uint64),
+            "cell_id": pa.array(cell_ids, pa.string()),
+            "overlaps_nucleus": (nucleus_distance == 0).astype(np.uint8),
+            "feature_name": pa.array(features, pa.string()),
+            "x_location": microns[:, 1].astype(np.float32),
+            "y_location": microns[:, 0].astype(np.float32),
+            "z_location": np.full(count, 10.0, np.float32),
+            "qv": np.full(count, 40.0, np.float32),
+            "fov_name": pa.array(["A1"] * count, pa.string()),
+            "nucleus_distance": (nucleus_distance * XeniumData.PIXEL_SIZE).astype(np.float32),
+            "codeword_index": codewords,
+            "codeword_category": pa.array(categories, pa.string()),
+            "is_gene": categories == XeniumData.GENE_CATEGORY,
+        }
+    )
+    pq.write_table(table, spatial_rna / XeniumCONST.TRANSCRIPTS_SPEC, row_group_size=count)
+
+
 def create_xenium_sample(
     tmp_path: Path, sampleid: str, config: XeniumConfig | None = None
 ) -> Path:
@@ -146,5 +192,7 @@ def create_xenium_sample(
     spatial_rna = sample_path / PathCONST.SPATIAL_RNA
     spatial_rna.mkdir(parents=True)
     #
+    grid = _layout_grid()
     _write_manifest(spatial_rna, config)
+    _write_transcripts(spatial_rna, grid)
     return sample_path

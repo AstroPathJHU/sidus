@@ -84,6 +84,29 @@ class XeniumData:
     """Pixels between a cell rectangle's edge and its nucleus rectangle."""
     CELL_ID_SUFFIX = 1
     """The dataset suffix shared by every cell id."""
+    GENE_CATEGORY = "predesigned_gene"
+    """The codeword category of a gene."""
+    FEATURES: ClassVar[dict[str, str]] = {
+        "Vim": GENE_CATEGORY,
+        "Epcam": GENE_CATEGORY,
+        "Actb": GENE_CATEGORY,
+        "Ptprc": GENE_CATEGORY,
+        "Cd3e": GENE_CATEGORY,
+        "Krt20": GENE_CATEGORY,
+        "UnassignedCodeword_0007": "unassigned_codeword",
+        "NegControlProbe_00042": "negative_control_probe",
+        "NegControlCodeword_0500": "negative_control_codeword",
+    }
+    """The panel's features out of sorted order, each mapped to its codeword category."""
+    TRANSCRIPT_SPOTS: ClassVar[tuple[tuple[float, float], ...]] = (
+        (0.5, 0.5),
+        (0.25, 0.25),
+        (0.25, 0.75),
+        (0.875, 0.5),
+    )
+    """Where each cell's transcripts sit, as ``(y, x)`` fractions of its rectangle."""
+    UNASSIGNED_TRANSCRIPTS = 3
+    """Transcripts written outside every cell."""
 
 
 class AxesTestData:
