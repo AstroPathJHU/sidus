@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 import zarr
 from orjson import dumps
 from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
@@ -96,6 +98,8 @@ class _XeniumGrid:
     """The cell rectangles, one row per cell."""
     nuclei: np.ndarray
     """The nucleus rectangles, one row per nucleus, each inside its cell's rectangle."""
+    nucleus_cells: np.ndarray
+    """The cell row of each nucleus."""
     cell_id_pairs: np.ndarray
     """The ``(prefix, suffix)`` ``uint32`` pair of each cell id."""
     cell_ids: np.ndarray
@@ -131,6 +135,7 @@ def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
     return _XeniumGrid(
         cells=cells,
         nuclei=nuclei,
+        nucleus_cells=nucleus_cells,
         cell_id_pairs=np.stack([prefix, suffix], 1),
         cell_ids=cell_id_str_from_prefix_suffix_uint32(prefix, suffix),
     )
@@ -165,6 +170,29 @@ def _write_cells_segmentation(spatial_rna: Path, grid: _XeniumGrid) -> None:
             root.create_array(key, data=_paint_mask(rectangles), chunks=XeniumData.MASK_CHUNKS)
 
 
+def _write_boundaries(spatial_rna: Path, grid: _XeniumGrid) -> None:
+    """Write both boundary parquets, one closed rectangle in microns per cell and nucleus.
+
+    A polygon's ``label_id`` is its row + 1, the value the masks paint it with.
+    """
+    cell_rows = np.arange(len(grid.cells))
+    for name, rectangles, cells in (
+        (XeniumCONST.CELLS_BOUNDARIES_SPEC, grid.cells, cell_rows),
+        (XeniumCONST.NUCLEUS_BOUNDARIES_SPEC, grid.nuclei, grid.nucleus_cells),
+    ):
+        y0, x0, y1, x1 = (rectangles * XeniumData.PIXEL_SIZE).astype(np.float32).T
+        label_id = np.arange(1, len(rectangles) + 1, dtype=np.uint32)
+        boundaries = pa.table(
+            {
+                XeniumCONST.CELL_ID: np.repeat(grid.cell_ids[cells], 5),
+                XeniumCONST.VERTEX_X: np.stack([x0, x1, x1, x0, x0], 1).ravel(),
+                XeniumCONST.VERTEX_Y: np.stack([y0, y0, y1, y1, y0], 1).ravel(),
+                XeniumCONST.LABEL_ID: np.repeat(label_id, 5),
+            }
+        )
+        pq.write_table(boundaries, spatial_rna / name)
+
+
 def create_xenium_sample(
     tmp_path: Path, sampleid: str, config: XeniumConfig | None = None
 ) -> Path:
@@ -186,4 +214,5 @@ def create_xenium_sample(
     grid = _layout_grid(config)
     _write_manifest(spatial_rna, config)
     _write_cells_segmentation(spatial_rna, grid)
+    _write_boundaries(spatial_rna, grid)
     return sample_path

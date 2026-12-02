@@ -105,6 +105,14 @@ class XeniumCONST:
     CELLS_BOUNDARIES_SPEC: ClassVar[str] = "cell_boundaries.parquet"
     TRANSCRIPTS_SPEC: ClassVar[str] = "transcripts.parquet"
     #
+    CELL_ID: ClassVar[str] = "cell_id"
+    LABEL_ID: ClassVar[str] = "label_id"
+    """A boundary polygon's id, the label image's value inside that polygon."""
+    VERTEX_X: ClassVar[str] = "vertex_x"
+    VERTEX_Y: ClassVar[str] = "vertex_y"
+    LABEL_INDEX: ClassVar[str] = "label_index"
+    """The index name of the nucleus boundaries element."""
+    #
     CELLS_TABLE_SPEC: ClassVar[str] = "cell_feature_matrix.h5"
     CELLS_SUMMARY_SPEC: ClassVar[str] = "cells.parquet"
     CELLS_SEGMENTATION_SPEC: ClassVar[str] = "cells.zarr.zip"
