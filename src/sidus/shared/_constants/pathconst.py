@@ -120,6 +120,13 @@ class XeniumCONST:
     }
     """The cells table files' attribute names, mapped to their default file names."""
     #
+    NUCLEUS_MASK: ClassVar[str] = "masks/0"
+    """The nucleus mask's key inside the cell segmentation."""
+    CELLS_MASK: ClassVar[str] = "masks/1"
+    """The cells mask's key inside the cell segmentation."""
+    LABELS_SCALE_FACTORS: ClassVar[tuple[int, ...]] = (2, 2, 2, 2)
+    """The label images' default pyramid, five levels like the focus image."""
+    #
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
 
 
