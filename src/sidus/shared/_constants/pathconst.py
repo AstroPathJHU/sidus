@@ -32,6 +32,10 @@ class PathCONST:
     """The name of the default sample_path directory for a sample."""
     IS_GOOD: ClassVar[str] = "isgood"
     """The name of the default isgood column in the samples.csv file."""
+    MAPPING_COLUMN_SUFFIXES: ClassVar[tuple[str, ...]] = ("_kwargs", "_kwargs_io")
+    """The samples.csv column name endings whose cells hold a JSON object."""
+    BOOL_CELLS: ClassVar[dict[str, bool]] = {"true": True, "false": False}
+    """The samples.csv text cells read as a bool, once stripped and lowercased."""
 
 
 @dataclass(frozen=True)
