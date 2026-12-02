@@ -120,6 +120,19 @@ class XeniumCONST:
     }
     """The cells table files' attribute names, mapped to their default file names."""
     #
+    ALIGNED_IMAGE_KINDS: ClassVar[tuple[str, ...]] = ("he", "if", "ihc")
+    """The aligned image kinds a search recognises; a pin may name any other kind."""
+    ALIGNED_IMAGE_SPEC: ClassVar[str] = "*_{kind}_image{ending}"
+    """The glob a search matches for one kind and one of the aligned image endings."""
+    ALIGNED_IMAGE_ENDINGS: ClassVar[tuple[str, ...]] = (".ome.tif", ".ome.tiff")
+    """The endings an aligned image's file name carries, for the search and the pairing."""
+    ALIGNMENT_ENDING: ClassVar[str] = "alignment.csv"
+    """Replaces an aligned image's ending to name its alignment file."""
+    ALIGNED_IMAGE_KEY: ClassVar[str] = "image"
+    """The key of the image file in one kind's ``aligned_images_kwargs_io`` entry."""
+    ALIGNMENT_KEY: ClassVar[str] = "alignment"
+    """The key of the optional alignment file in one kind's ``aligned_images_kwargs_io`` entry."""
+    #
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
 
 
