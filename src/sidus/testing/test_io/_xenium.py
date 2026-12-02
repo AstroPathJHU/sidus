@@ -1,14 +1,18 @@
 """Test I/O factories for Xenium data.
 
 `create_xenium_sample` writes a synthetic Xenium Onboard Analysis (XOA) output whose layout
-mirrors XOA 3.0.0. Every file it writes is drawn from one deterministic grid of cells, so the
-files agree with each other by construction. `create_xenium_tree` writes a touch-only stand-in
-for path tests.
+mirrors XOA 3.0.0, its focus files named as the stamped XOA major names them. Every file it
+writes is drawn from one deterministic grid of cells, so the files agree with each other by
+construction. `create_xenium_tree` writes a touch-only stand-in for path tests.
 """
 
+import re
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+from uuid import UUID
+from xml.sax.saxutils import quoteattr
 
 import numpy as np
 import pyarrow as pa
@@ -16,6 +20,7 @@ import pyarrow.parquet as pq
 import tifffile
 import zarr
 from orjson import dumps
+from packaging.version import Version
 from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
 from zarr.storage import ZipStore
 
@@ -77,12 +82,15 @@ class XeniumConfig:
             the manifest. ``None`` omits the key.
         xenium_ranger_version: The version of a xeniumranger rerun, written raw as the
             manifest's rerun entry. ``None`` omits the entry.
+        focus_channels: The focus image's channel count. Each channel is one file, named as
+            the stamped XOA major names it, and the files are linked through their OME XML.
     """
 
     multinucleate: bool = False
     nucleus_free: bool = False
     analysis_sw_version: str | None = XeniumData.ANALYSIS_SW_VERSION
     xenium_ranger_version: str | None = None
+    focus_channels: Literal[1, 4] = 1
 
 
 @dataclass(frozen=True)
@@ -193,11 +201,59 @@ def _write_boundaries(spatial_rna: Path, grid: _XeniumGrid) -> None:
         pq.write_table(boundaries, spatial_rna / name)
 
 
-def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid) -> None:
-    """Write the focus image, drawn from the masks, as a tiled OME-TIFF storing its pyramid.
+def _focus_file_names(config: XeniumConfig) -> list[str]:
+    """Name one focus file per channel as the stamped XOA major names them.
 
-    Level ``n`` subsamples level 0 by ``2**n`` and adds ``n`` stamps, so its values differ from
-    any pyramid computed from level 0.
+    XOA 4 and later name a file by channel index and name; an earlier or unreadable stamp names
+    it by channel index alone.
+    """
+    channels = XeniumData.FOCUS_CHANNELS[: config.focus_channels]
+    stamp = config.xenium_ranger_version or config.analysis_sw_version
+    match = re.match(XeniumCONST.XOA_VERSION_PATTERN, str(stamp))
+    if match is None or Version(match[1]).major < XeniumData.FOCUS_XOA4_MAJOR:
+        return [f"morphology_focus_{index:04d}.ome.tif" for index in range(len(channels))]
+    # only ch0000_dapi is a known XOA 4 name; the others are invented from the channel names
+    return [
+        f"ch{index:04d}_{name.lower().replace('/', '_')}.ome.tif"
+        for index, name in enumerate(channels)
+    ]
+
+
+def _focus_ome_xml(files: list[str]) -> list[str]:
+    """Build each focus file's OME XML, linking the files into one channel-first series.
+
+    The elements follow XOA 3.0.0's own focus file, with a UUID per file linking file ``c`` as
+    the single plane of channel ``c``; the files differ only in their own UUID.
+    """
+    uuids = [f"urn:uuid:{UUID(int=index + 1)}" for index in range(len(files))]
+    channels = "".join(
+        f'<Channel ID="Channel:{index}" Name={quoteattr(name)} SamplesPerPixel="1"/>'
+        for index, name in enumerate(XeniumData.FOCUS_CHANNELS[: len(files)])
+    )
+    planes = "".join(
+        f'<TiffData FirstZ="0" FirstT="0" FirstC="{index}" PlaneCount="1">'
+        f"<UUID FileName={quoteattr(name)}>{uuid}</UUID></TiffData>"
+        for index, (name, uuid) in enumerate(zip(files, uuids, strict=True))
+    )
+    size_y, size_x = XeniumData.IMAGE_SHAPE
+    pixels = (
+        f'<Pixels ID="Pixels:0" DimensionOrder="XYZCT" Type="uint16" SizeX="{size_x}" '
+        f'SizeY="{size_y}" SizeZ="1" SizeC="{len(files)}" SizeT="1">{channels}{planes}</Pixels>'
+    )
+    schema = "http://www.openmicroscopy.org/Schemas/OME/2016-06"
+    return [
+        f'<?xml version="1.0" encoding="UTF-8"?><OME xmlns="{schema}" UUID="{uuid}">'
+        f'<Image ID="Image:0">{pixels}</Image></OME>'
+        for uuid in uuids
+    ]
+
+
+def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfig) -> None:
+    """Write the focus image, drawn from the masks, as one tiled OME-TIFF per channel.
+
+    Each file stores its channel's pyramid. Level ``n`` subsamples level 0 by ``2**n`` and adds
+    ``n`` stamps, so its values differ from any pyramid computed from level 0; channel ``c``
+    adds ``c``, so the channels differ from each other.
     """
     # 0 is background, 1 cytoplasm, and 2 nucleus, since every nucleus lies inside its cell
     region = np.sign(_paint_mask(grid.cells)) + np.sign(_paint_mask(grid.nuclei))
@@ -205,14 +261,17 @@ def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid) -> None:
     #
     focus = spatial_rna / XeniumCONST.MORPHOLOGY_FOCUS_SPEC
     focus.mkdir()
+    files = _focus_file_names(config)
     options = {"tile": (XeniumData.FOCUS_TILE,) * 2, "compression": "zlib"}
-    metadata = {"axes": "YX", "Channel": {"Name": XeniumData.FOCUS_CHANNEL}}
-    path = focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
-    with tifffile.TiffWriter(path, kind="ome") as tiff:
-        tiff.write(level0, subifds=XeniumData.FOCUS_LEVELS - 1, metadata=metadata, **options)
-        for level in range(1, XeniumData.FOCUS_LEVELS):
-            stamped = level0[:: 2**level, :: 2**level] + level * XeniumData.FOCUS_LEVEL_STAMP
-            tiff.write(stamped, subfiletype=1, **options)
+    for channel, (name, xml) in enumerate(zip(files, _focus_ome_xml(files), strict=True)):
+        levels = [
+            level0[:: 2**level, :: 2**level] + level * XeniumData.FOCUS_LEVEL_STAMP + channel
+            for level in range(XeniumData.FOCUS_LEVELS)
+        ]
+        with tifffile.TiffWriter(focus / name, kind="generic") as tiff:
+            tiff.write(levels[0], subifds=len(levels) - 1, description=xml, **options)
+            for level in levels[1:]:
+                tiff.write(level, subfiletype=1, **options)
 
 
 def _write_transcripts(spatial_rna: Path, grid: _XeniumGrid) -> None:
@@ -283,6 +342,6 @@ def create_xenium_sample(
     _write_manifest(spatial_rna, config)
     _write_cells_segmentation(spatial_rna, grid)
     _write_boundaries(spatial_rna, grid)
-    _write_focus_image(spatial_rna, grid)
+    _write_focus_image(spatial_rna, grid, config)
     _write_transcripts(spatial_rna, grid)
     return sample_path

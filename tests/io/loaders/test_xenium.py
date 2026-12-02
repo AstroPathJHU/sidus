@@ -31,6 +31,12 @@ class TestLoadXenium:
 class TestRasters:
     """The rasters `io.load_xenium` returns from an XOA output."""
 
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [{}, {"analysis_sw_version": "xenium-4.0.0.1"}],
+        indirect=True,
+        ids=["xoa3", "xoa4"],
+    )
     def test_focus_image_holds_stored_levels_when_flag_on(self, xenium_sample):
         """The focus image holds the file's stored levels as the image model shapes them."""
         sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
@@ -46,6 +52,31 @@ class TestRasters:
         np.testing.assert_array_equal(scale1[0, 40:42, 40:42].values, [[13000, 13000]] * 2)
         np.testing.assert_array_equal(scale2[0, :2, :2].values, [[20100, 20100]] * 2)
         assert get_transformation(image, get_all=True) == {"sampleid_test_sample": Identity()}
+
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [
+            {"focus_channels": 4},
+            {"analysis_sw_version": "xenium-4.0.0.1", "focus_channels": 4},
+        ],
+        indirect=True,
+        ids=["xoa3", "xoa4"],
+    )
+    def test_focus_image_holds_one_channel_per_file_when_four_linked(self, xenium_sample):
+        """Four linked focus files load as one image of their named, stamped channels."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
+        image = sdata.images["sampleid_test_sample_image"]
+        scale1, scale2 = image["scale1"]["image"], image["scale2"]["image"]
+        channels = ["DAPI", "ATP1A1/CD45/E-Cadherin", "18S", "AlphaSMA/Vimentin"]
+
+        assert list(image.children) == ["scale0", "scale1", "scale2"]
+        assert [list(level.data_vars) for level in image.children.values()] == [["image"]] * 3
+        assert scale1.dims == ("c", "y", "x")
+        assert scale1.coords["c"].values.tolist() == channels
+        np.testing.assert_array_equal(scale1.coords["y"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1.coords["x"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1[:, 40, 40].values, [13000, 13001, 13002, 13003])
+        np.testing.assert_array_equal(scale2[:, 0, 0].values, [20100, 20101, 20102, 20103])
 
     @pytest.mark.parametrize(
         ("flags", "expected"),

@@ -90,7 +90,15 @@ class XeniumData:
     """The cell given no nucleus by ``XeniumConfig.nucleus_free``."""
     MASK_CHUNKS: ClassVar[tuple[int, int]] = (200, 300)
     """The masks' ``(y, x)`` chunks, which do not divide :attr:`IMAGE_SHAPE` evenly."""
-    FOCUS_CHANNEL = "DAPI"
+    FOCUS_CHANNELS: ClassVar[tuple[str, ...]] = (
+        "DAPI",
+        "ATP1A1/CD45/E-Cadherin",
+        "18S",
+        "AlphaSMA/Vimentin",
+    )
+    """The focus image's channel names in channel order; a one-channel image holds the first."""
+    FOCUS_XOA4_MAJOR = 4
+    """The first stamped XOA major given focus files named by channel index and name."""
     FOCUS_TILE = 256
     """The edge in pixels of the focus image's square tiles."""
     FOCUS_LEVELS = 3

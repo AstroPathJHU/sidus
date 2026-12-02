@@ -160,7 +160,13 @@ class XeniumSample(PathUtils):
         if self.paths.morphology_focus is None:
             return {}
         label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True)
-        focus = self.paths.morphology_focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        # the first channel's file, through whose OME XML the other channels' files are read
+        name = (
+            XeniumCONST.MORPHOLOGY_FOCUS_XOA4_FILE_SPEC
+            if self.xoa_version.major >= XeniumCONST.MORPHOLOGY_FOCUS_XOA4_MAJOR
+            else XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        )
+        focus = self.paths.morphology_focus / name
         return {label: read_ome_tiff_levels(focus, {self.coordinate_system: Identity()})}
 
     def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
@@ -297,6 +303,8 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     With ``morphology_focus`` on, the focus image loads as ``sampleid_<id>_image``, mapped by
     identity into the sample's coordinate system ``sampleid_<id>``. Its levels are the pyramid
     levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.
+    It holds every channel the output stores, one for a DAPI-only output and four for a
+    segmentation-kit output, under the channel names its files carry.
 
     With ``raster_store`` on, the default, the requested images and label images are returned
     from the raster store, so later full-resolution reads are faster. A load writes the
