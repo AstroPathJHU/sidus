@@ -4,6 +4,7 @@ import dask
 import numpy as np
 import pandas as pd
 import pytest
+import tifffile
 from spatialdata import (
     SpatialData,
     get_dask_backing_files,
@@ -12,11 +13,12 @@ from spatialdata import (
     transform,
 )
 from spatialdata.models import get_axes_names
-from spatialdata.transformations import Identity, Scale, get_transformation
+from spatialdata.transformations import Affine, Identity, Scale, get_transformation
 
 from sidus import io
-from sidus.logging.exceptions import XOAOutputError
+from sidus.logging.exceptions import AlignedImageError, XOAOutputError
 from sidus.testing import Data, refuse_compute
+from sidus.utils.sdata_utils import lookup_element
 
 ELEMENTS_OFF = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
 UNSTORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True, "raster_store": False}
@@ -182,6 +184,113 @@ class TestRasters:
         io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
         with dask.config.set(scheduler=refuse_compute):
             io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
+
+    @pytest.mark.parametrize("xenium_sample", [{"aligned_images": ("he",)}], indirect=True)
+    def test_aligned_image_maps_into_sample_first_when_registered(self, xenium_sample):
+        """A registered image maps first into the sample by its alignment, then its own."""
+        sdata = io.load_xenium(
+            Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, aligned_images=True
+        )
+        image = sdata["sampleid_test_sample_image_he"]
+        images = ["sampleid_test_sample_image", "sampleid_test_sample_image_he"]
+        affine = Affine([[0, 2, -16], [2, 0, -8], [0, 0, 1]], ("x", "y"), ("x", "y"))
+        expected = {"sampleid_test_sample": affine, "sampleid_test_sample_he": Identity()}
+
+        assert list(sdata.images) == images
+        assert lookup_element(sdata.images, label="image") == ["sampleid_test_sample_image"]
+        assert list(get_transformation(image, get_all=True).items()) == list(expected.items())
+        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
+
+    @pytest.mark.parametrize(
+        ("xenium_sample", "channels", "scale1", "scale2"),
+        [
+            ({"aligned_images": ("he",)}, ["r", "g", "b"], [80, 81, 82], [110, 111, 112]),
+            ({"aligned_images": ("if",)}, ["DAPI", "CD20"], [80, 81], [110, 111]),
+        ],
+        indirect=["xenium_sample"],
+        ids=["rgb", "channel-first"],
+    )
+    def test_aligned_image_holds_stored_levels_and_file_channels(
+        self, xenium_sample, channels, scale1, scale2
+    ):
+        """An aligned image holds its stored levels; RGB channels are r, g, b, others named."""
+        flags = {"aligned_images": True, "raster_store": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, **flags)
+        (image,) = sdata.images.values()
+
+        assert list(image.children) == ["scale0", "scale1", "scale2"]
+        assert image["scale1"]["image"].dims == ("c", "y", "x")
+        assert image["scale1"]["image"].coords["c"].values.tolist() == channels
+        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, scale1)
+        np.testing.assert_array_equal(image["scale2"]["image"][:, 0, 0].values, scale2)
+
+    @pytest.mark.parametrize(
+        "xenium_sample", [{"aligned_images": ("he",), "alignment_files": False}], indirect=True
+    )
+    def test_aligned_image_maps_into_own_system_alone_when_unregistered(self, xenium_sample):
+        """An image without an alignment file maps by identity into its own system alone."""
+        flags = {"aligned_images": True, "raster_store": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, **flags)
+        image = sdata["sampleid_test_sample_image_he"]
+        expected = {"sampleid_test_sample_he": Identity()}
+
+        assert get_transformation(image, get_all=True) == expected
+        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
+
+    @pytest.mark.parametrize(
+        "xenium_sample", [{"aligned_images": ("ihc",), "aligned_levels": 1}], indirect=True
+    )
+    def test_aligned_image_holds_one_level_when_file_stores_one(self, xenium_sample):
+        """A single-level aligned image loads with that level alone, no pyramid computed."""
+        flags = {"aligned_images": True, "raster_store": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, **flags)
+        image = sdata["sampleid_test_sample_image_ihc"]
+
+        assert list(image.children) == ["scale0"]
+        np.testing.assert_array_equal(image["scale0"]["image"][:, 56, 80].values, [30, 31, 32])
+
+    @pytest.mark.parametrize("xenium_sample", [{"aligned_images": ("he",)}], indirect=True)
+    def test_stored_aligned_image_takes_alignment_when_file_changes(self, xenium_sample):
+        """A stored image keeps its pixels and takes a changed alignment, as the store does."""
+        flags = {**ELEMENTS_OFF, "aligned_images": True}
+        io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
+        spatial_rna = xenium_sample / "spatial_rna"
+        (spatial_rna / "dataset_he_imagealignment.csv").write_text("1,0,5\n0,1,7\n0,0,1\n")
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
+        image = sdata["sampleid_test_sample_image_he"]
+        store = spatial_rna / "spatial_data.zarr"
+        written = store / "images" / "sampleid_test_sample_image_he"
+        stored = read_zarr(store)["sampleid_test_sample_image_he"]
+        xy, matrix = ("x", "y"), [[1, 0, 5], [0, 1, 7], [0, 0, 1]]
+        affine = Affine(matrix, xy, xy)
+        expected = {"sampleid_test_sample": affine, "sampleid_test_sample_he": Identity()}
+        stored_affine = get_transformation(stored, "sampleid_test_sample")
+
+        assert get_dask_backing_files(image) == [str(written)]
+        assert image["scale1"]["image"].coords["c"].values.tolist() == ["r", "g", "b"]
+        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
+        assert get_transformation(image, get_all=True) == expected
+        assert list(get_transformation(stored, get_all=True)) == list(expected)
+        np.testing.assert_array_equal(stored_affine.to_affine_matrix(xy, xy), matrix)
+
+    @pytest.mark.parametrize("xenium_sample", [{"aligned_images": ("he",)}], indirect=True)
+    @pytest.mark.parametrize(
+        "matrix",
+        ["1,0,x\n0,1,0\n0,0,1", "1,0,0\n0,1,0", "1,0,0\n0,1,0\n0,1,1", "1,2,0\n2,4,0\n0,0,1"],
+        ids=["not-numeric", "two-rows", "last-row", "singular"],
+    )
+    def test_raises_when_alignment_matrix_malformed(self, xenium_sample, matrix):
+        """An alignment file holding no invertible 3 by 3 affine matrix is refused at read."""
+        (xenium_sample / "spatial_rna" / "dataset_he_imagealignment.csv").write_text(matrix)
+        with pytest.raises(AlignedImageError, match="does not hold an affine matrix"):
+            io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, aligned_images=True)
+
+    def test_raises_when_aligned_image_axes_unsupported(self, xenium_sample):
+        """An aligned image neither interleaved RGB nor channel-first is refused at read."""
+        image = xenium_sample / "spatial_rna" / "dataset_ihc_image.ome.tif"
+        tifffile.imwrite(image, np.zeros((2, 8, 8), np.uint8), metadata={"axes": "ZYX"})
+        with pytest.raises(AlignedImageError, match="neither interleaved RGB"):
+            io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, aligned_images=True)
 
 
 class TestShapes:

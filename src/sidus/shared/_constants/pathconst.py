@@ -305,6 +305,10 @@ class ImageIOCONST:
     """Micrometers per TIFF ``ResolutionUnit`` value; ``None`` where the tag sets no unit."""
     TIFF_CHANNEL_AXIS: ClassVar[str] = "C"
     """The axis code tifffile gives a series' channel dimension."""
+    TIFF_CHANNEL_FIRST_AXES: ClassVar[tuple[str, str]] = ("CYX", "YX")
+    """The axes tifffile gives a channel-first series; it squeezes out a lone channel."""
+    TIFF_RGB_AXES: ClassVar[str] = "YXS"
+    """The axes tifffile gives an interleaved RGB series, its samples last."""
     #
     CHUNK_SIZE: ClassVar[int] = 2048
     """Pixels per chunk side when an image is opened lazily."""

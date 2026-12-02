@@ -80,6 +80,14 @@ class AlignedImageError(SidusValueError):
         "The aligned image search in '%s' found more than one image of kind '%s': %s. Pin the "
         "image to load under that kind in 'aligned_images_kwargs_io'."
     )
+    MALFORMED_ALIGNMENT: ClassVar[str] = (
+        "The alignment file '%s' does not hold an affine matrix: it must be a 3 by 3 numeric "
+        "matrix whose last row is [0, 0, 1] and whose linear part is invertible."
+    )
+    UNSUPPORTED_AXES: ClassVar[str] = (
+        "The image '%s' has axes '%s' of shape %s, which are neither interleaved RGB, 'YXS' "
+        "with three samples, nor channel-first, 'CYX'."
+    )
 
 
 class SamplesCsvError(SidusValueError):
