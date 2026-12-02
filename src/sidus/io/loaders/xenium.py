@@ -2,18 +2,30 @@
 
 import re
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
+from typing import Any
 
 import dask.dataframe as dd
+import numpy as np
 import pandas as pd
-import pyarrow.parquet as pq
+import zarr
+from dask.array import from_zarr
+from geopandas import GeoDataFrame
 from orjson import loads
 from packaging.version import Version
+from pyarrow.parquet import ParquetFile
+from pyarrow.parquet import read_table as pq_read_table
+from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData
-from spatialdata.models import PointsModel
-from spatialdata.transformations import Scale
+from spatialdata.models import Labels2DModel, PointsModel, ShapesModel
+from spatialdata.transformations import Identity, Scale
+from xarray import DataTree
+from zarr.storage import ZipStore
 
 from sidus.io._utils import PathUtils
+from sidus.io.loaders._images import read_ome_tiff_levels
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import WARN
 from sidus.logging.exceptions import XOAOutputError
@@ -23,10 +35,36 @@ from sidus.shared._docs import _docstring
 from sidus.utils.sdata_utils import sidus_element_label
 
 
+def _read_boundaries(path: Path) -> GeoDataFrame:
+    """Read a boundary file as one polygon per run of vertex rows sharing a ``label_id``.
+
+    Each row holds a polygon, assembled from the file's ragged vertex arrays, beside its
+    ``cell_id`` and ``label_id``.
+    """
+    vertices = pq_read_table(
+        path,
+        columns=[
+            XeniumCONST.CELL_ID,
+            XeniumCONST.LABEL_ID,
+            XeniumCONST.VERTEX_X,
+            XeniumCONST.VERTEX_Y,
+        ],
+    )
+    label_id = vertices[XeniumCONST.LABEL_ID].to_numpy()
+    starts = np.flatnonzero(np.r_[True, label_id[1:] != label_id[:-1]])
+    coords = np.column_stack(
+        [vertices[XeniumCONST.VERTEX_X].to_numpy(), vertices[XeniumCONST.VERTEX_Y].to_numpy()]
+    )
+    offsets = (np.r_[starts, label_id.size], np.arange(starts.size + 1))
+    polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
+    ids = vertices.select([XeniumCONST.CELL_ID, XeniumCONST.LABEL_ID]).take(starts)
+    return GeoDataFrame(ids.to_pandas(), geometry=polygons)
+
+
 def _read_feature_names(path: Path) -> list[str]:
     """Read the sorted ``feature_name`` values of a transcripts file, one row group at a time."""
     names = set()
-    with pq.ParquetFile(path, read_dictionary=[XeniumCONST.FEATURE_NAME]) as parquet:
+    with ParquetFile(path, read_dictionary=[XeniumCONST.FEATURE_NAME]) as parquet:
         for group in range(parquet.num_row_groups):
             column = parquet.read_row_group(group, columns=[XeniumCONST.FEATURE_NAME])
             for chunk in column[XeniumCONST.FEATURE_NAME].chunks:
@@ -46,6 +84,11 @@ class XeniumSample(PathUtils):
 
     Args:
         %{XeniumSpatialPaths:args}s
+        labels_models_kwargs: Keyword arguments for
+            :meth:`~spatialdata.models.Labels2DModel.parse`, applied to both label images.
+            Each key replaces one of two defaults. ``chunks`` defaults to the chunking the
+            masks are stored with, and ``scale_factors`` to ``[2, 2, 2, 2]``, which gives
+            five levels.
         **kwargs: keyword arguments for the :class:`.XeniumSpatialPaths`.
 
     Raises:
@@ -60,6 +103,7 @@ class XeniumSample(PathUtils):
         *args,
         datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
+        labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> None:
         super().__init__()
@@ -67,6 +111,7 @@ class XeniumSample(PathUtils):
         """The resolved paths of the sample's XOA output."""
         self._datatype = datatype
         self._merged_key = merged_key
+        self._labels_models_kwargs = labels_models_kwargs
         manifest = loads(self.paths.manifest.read_bytes())
         self.xoa_version: Version = self.__read_xoa_version(manifest)
         """The XOA version of the output."""
@@ -110,13 +155,71 @@ class XeniumSample(PathUtils):
                 )
         return version
 
-    def __read_transcripts(self, path: Path) -> dd.DataFrame:
-        """Read the transcripts file as a points element, lazily and whole.
+    def __read_images(self) -> dict[str, DataTree]:
+        """Read the requested images, keyed by element label."""
+        if self.paths.morphology_focus is None:
+            return {}
+        label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True)
+        focus = self.paths.morphology_focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        return {label: read_ome_tiff_levels(focus, {self.coordinate_system: Identity()})}
+
+    def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
+        """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
+        array = zarr.open_array(ZipStore(segmentation, read_only=True), path=mask, mode="r")
+        defaults = {
+            "chunks": array.chunks,
+            "scale_factors": list(XeniumCONST.LABELS_SCALE_FACTORS),
+        }
+        return Labels2DModel.parse(
+            from_zarr(array),
+            transformations={self.coordinate_system: Identity()},
+            **{**defaults, **self._labels_models_kwargs},
+        )
+
+    def __read_label_images(self) -> dict[str, DataTree]:
+        """Read the requested label images, keyed by element label."""
+        masks = {
+            SIDUSCONST.CELLS_LABELS: (self.paths.cells_labels, XeniumCONST.CELLS_MASK),
+            SIDUSCONST.NUCLEUS_LABELS: (self.paths.nucleus_labels, XeniumCONST.NUCLEUS_MASK),
+        }
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                self.__read_label_image(segmentation, mask)
+            )
+            for label, (segmentation, mask) in masks.items()
+            if segmentation is not None
+        }
+
+    def __read_shapes(self) -> dict[str, GeoDataFrame]:
+        """Read the requested cell and nucleus boundaries, keyed by element label."""
+        boundaries = {}
+        if self.paths.cells_boundaries is not None:
+            cells = _read_boundaries(self.paths.cells_boundaries)
+            boundaries[SIDUSCONST.CELLS_BOUNDARIES] = cells.set_index(
+                XeniumCONST.CELL_ID
+            ).drop(columns=XeniumCONST.LABEL_ID)
+        if self.paths.nucleus_boundaries is not None:
+            nuclei = _read_boundaries(self.paths.nucleus_boundaries)
+            boundaries[SIDUSCONST.NUCLEUS_BOUNDARIES] = nuclei.set_index(
+                XeniumCONST.LABEL_ID
+            ).rename_axis(XeniumCONST.LABEL_INDEX)
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                ShapesModel.parse(frame, transformations=self.pixel_scale)
+            )
+            for label, frame in boundaries.items()
+        }
+
+    def __read_points(self) -> dict[str, dd.DataFrame]:
+        """Read the requested transcripts, lazily and whole, keyed by element label.
 
         The columns are renamed and ordered here because the parse keeps the input order only
         when it renames nothing.
         """
-        frame = dd.read_parquet(path).rename(columns=XeniumCONST.TRANSCRIPTS_COORDINATES)
+        if self.paths.transcripts is None:
+            return {}
+        frame = dd.read_parquet(self.paths.transcripts)
+        frame = frame.rename(columns=XeniumCONST.TRANSCRIPTS_COORDINATES)
         leading = [
             *XeniumCONST.TRANSCRIPTS_COORDINATES.values(),
             XeniumCONST.FEATURE_NAME,
@@ -125,26 +228,30 @@ class XeniumSample(PathUtils):
         rest = [column for column in frame.columns if column not in leading]
         frame = frame[[*leading, *rest]]
         frame[XeniumCONST.FEATURE_NAME] = frame[XeniumCONST.FEATURE_NAME].astype(
-            pd.CategoricalDtype(_read_feature_names(path))
+            pd.CategoricalDtype(_read_feature_names(self.paths.transcripts))
         )
         #
-        return PointsModel.parse(
-            frame,
-            feature_key=XeniumCONST.FEATURE_NAME,
-            instance_key=XeniumCONST.CELL_ID,
-            sort=True,
-            transformations=self.pixel_scale,
+        label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.TRANSCRIPTS, sample_label=True
         )
+        return {
+            label: PointsModel.parse(
+                frame,
+                feature_key=XeniumCONST.FEATURE_NAME,
+                instance_key=XeniumCONST.CELL_ID,
+                sort=True,
+                transformations=self.pixel_scale,
+            )
+        }
 
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
-        sdata = SpatialData()
-        if self.paths.transcripts is not None:
-            label = sidus_element_label(
-                self.paths.sampleid, SIDUSCONST.TRANSCRIPTS, sample_label=True
-            )
-            sdata[label] = self.__read_transcripts(self.paths.transcripts)
-        return sdata
+        return SpatialData(
+            images=self.__read_images(),
+            labels=self.__read_label_images(),
+            points=self.__read_points(),
+            shapes=self.__read_shapes(),
+        )
 
 
 @_docstring.interpd
@@ -154,13 +261,14 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     XOA versions 2.0.0 through major 4 are supported. A newer major version logs a warning
     and loads as an XOA 4 output.
 
-    Each element flag that is on adds one element:
+    With ``morphology_focus`` on, the focus image loads as ``sampleid_<id>_image``, mapped by
+    identity into the sample's coordinate system ``sampleid_<id>``. Its levels are the pyramid
+    levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.
 
-    - ``transcripts``, off by default, adds the points element
-      ``sampleid_<sampleid>_transcripts``, read lazily: every row and column of
-      *transcripts.parquet*, with ``feature_name`` categorical. A transcript outside every
-      cell keeps the ``cell_id`` ``"UNASSIGNED"``, and ``cell_id`` is the only link to the
-      cells table.
+    With ``transcripts`` on, the transcripts load lazily as the points
+    ``sampleid_<id>_transcripts``: every row and column of *transcripts.parquet*, with
+    ``feature_name`` categorical. A transcript outside every cell keeps the ``cell_id``
+    ``"UNASSIGNED"``, and ``cell_id`` is the only link to the cells table.
 
     Args:
         %{XeniumSample:args}s

@@ -106,6 +106,12 @@ class XeniumCONST:
     TRANSCRIPTS_SPEC: ClassVar[str] = "transcripts.parquet"
     #
     CELL_ID: ClassVar[str] = "cell_id"
+    LABEL_ID: ClassVar[str] = "label_id"
+    """A boundary polygon's id, the label image's value inside that polygon."""
+    VERTEX_X: ClassVar[str] = "vertex_x"
+    VERTEX_Y: ClassVar[str] = "vertex_y"
+    LABEL_INDEX: ClassVar[str] = "label_index"
+    """The index name of the nucleus boundaries element."""
     UNASSIGNED: ClassVar[str] = "UNASSIGNED"
     """The ``cell_id`` of a transcript outside every cell."""
     FEATURE_NAME: ClassVar[str] = "feature_name"
@@ -120,6 +126,8 @@ class XeniumCONST:
     CELLS_SUMMARY_SPEC: ClassVar[str] = "cells.parquet"
     CELLS_SEGMENTATION_SPEC: ClassVar[str] = "cells.zarr.zip"
     MORPHOLOGY_FOCUS_SPEC: ClassVar[str] = "morphology_focus"
+    MORPHOLOGY_FOCUS_FILE_SPEC: ClassVar[str] = "morphology_focus_0000.ome.tif"
+    """The XOA 2 and 3 focus image file inside the focus directory."""
     #
     CELLS_TABLE: ClassVar[str] = "cells_table"
     CELLS_SUMMARY: ClassVar[str] = "cells_summary"
@@ -130,6 +138,26 @@ class XeniumCONST:
         CELLS_SEGMENTATION: CELLS_SEGMENTATION_SPEC,
     }
     """The cells table files' attribute names, mapped to their default file names."""
+    #
+    NUCLEUS_MASK: ClassVar[str] = "masks/0"
+    """The nucleus mask's key inside the cell segmentation."""
+    CELLS_MASK: ClassVar[str] = "masks/1"
+    """The cells mask's key inside the cell segmentation."""
+    LABELS_SCALE_FACTORS: ClassVar[tuple[int, ...]] = (2, 2, 2, 2)
+    """The label images' default pyramid, five levels like the focus image."""
+    #
+    ALIGNED_IMAGE_KINDS: ClassVar[tuple[str, ...]] = ("he", "if", "ihc")
+    """The aligned image kinds a search recognises; a pin may name any other kind."""
+    ALIGNED_IMAGE_SPEC: ClassVar[str] = "*_{kind}_image{ending}"
+    """The glob a search matches for one kind and one of the aligned image endings."""
+    ALIGNED_IMAGE_ENDINGS: ClassVar[tuple[str, ...]] = (".ome.tif", ".ome.tiff")
+    """The endings an aligned image's file name carries, for the search and the pairing."""
+    ALIGNMENT_ENDING: ClassVar[str] = "alignment.csv"
+    """Replaces an aligned image's ending to name its alignment file."""
+    ALIGNED_IMAGE_KEY: ClassVar[str] = "image"
+    """The key of the image file in one kind's ``aligned_images_kwargs_io`` entry."""
+    ALIGNMENT_KEY: ClassVar[str] = "alignment"
+    """The key of the optional alignment file in one kind's ``aligned_images_kwargs_io`` entry."""
     #
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
 
@@ -244,6 +272,8 @@ class ImageIOCONST:
         3: 10_000,  # centimeters
     }
     """Micrometers per TIFF ``ResolutionUnit`` value; ``None`` where the tag sets no unit."""
+    TIFF_CHANNEL_AXIS: ClassVar[str] = "C"
+    """The axis code tifffile gives a series' channel dimension."""
     #
     CHUNK_SIZE: ClassVar[int] = 2048
     """Pixels per chunk side when an image is opened lazily."""

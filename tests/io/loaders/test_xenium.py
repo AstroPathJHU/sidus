@@ -1,17 +1,19 @@
 """Tests for loading Xenium Onboard Analysis (XOA) outputs."""
 
 import dask
+import numpy as np
 import pandas as pd
 import pytest
-from spatialdata import SpatialData
+from spatialdata import SpatialData, transform
 from spatialdata.models import get_axes_names
-from spatialdata.transformations import Scale, get_transformation
+from spatialdata.transformations import Identity, Scale, get_transformation
 
 from sidus import io
 from sidus.logging.exceptions import XOAOutputError
 from sidus.testing import Data, refuse_compute
 
 ELEMENTS_OFF = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+UNSTORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True, "raster_store": False}
 
 
 class TestLoadXenium:
@@ -24,13 +26,151 @@ class TestLoadXenium:
         assert isinstance(sdata, SpatialData)
         assert not list(sdata.gen_elements())
 
-    def test_computes_nothing_when_raster_store_off(self, xenium_sample):
-        """With the raster store off, loading the lazy elements runs no dask computation."""
-        flags = {**ELEMENTS_OFF, "raster_store": False, "transcripts": True}
-        with dask.config.set(scheduler=refuse_compute):
-            sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
 
-        assert list(sdata.points) == [f"sampleid_{Data.SAMPLEID}_transcripts"]
+class TestRasters:
+    """The rasters `io.load_xenium` returns from an XOA output."""
+
+    def test_focus_image_holds_stored_levels_when_flag_on(self, xenium_sample):
+        """The focus image holds the file's stored levels as the image model shapes them."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
+        image = sdata.images["sampleid_test_sample_image"]
+        scale1, scale2 = image["scale1"]["image"], image["scale2"]["image"]
+
+        assert list(image.children) == ["scale0", "scale1", "scale2"]
+        assert [list(level.data_vars) for level in image.children.values()] == [["image"]] * 3
+        assert scale1.dims == ("c", "y", "x")
+        assert scale1.coords["c"].values.tolist() == ["DAPI"]
+        np.testing.assert_array_equal(scale1.coords["y"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1.coords["x"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1[0, 40:42, 40:42].values, [[13000, 13000]] * 2)
+        np.testing.assert_array_equal(scale2[0, :2, :2].values, [[20100, 20100]] * 2)
+        assert get_transformation(image, get_all=True) == {"sampleid_test_sample": Identity()}
+
+    @pytest.mark.parametrize(
+        ("flags", "expected"),
+        [
+            ({"cells_labels": True}, ["sampleid_test_sample_cells_labels"]),
+            ({"nucleus_labels": True}, ["sampleid_test_sample_nucleus_labels"]),
+        ],
+        ids=["cells", "nucleus"],
+    )
+    def test_holds_label_image_when_flag_on_and_omits_it_otherwise(
+        self, xenium_sample, flags, expected
+    ):
+        """A label image is loaded under its element label only when its flag is on."""
+        sdata = io.load_xenium(
+            Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, raster_store=False, **flags
+        )
+
+        assert list(sdata.labels) == expected
+
+    @pytest.mark.parametrize(
+        ("flag", "row"),
+        [
+            ("cells_labels", [0, 1, 1, 1, 0, 2, 2, 2, 0, 3, 3, 3, 0, 4, 4, 4]),
+            ("nucleus_labels", [0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0]),
+        ],
+        ids=["cells", "nucleus"],
+    )
+    def test_label_image_is_multiscale_of_its_mask_when_loaded(self, xenium_sample, flag, row):
+        """A label image is a five-level integer multiscale of its mask, in the mask's chunks."""
+        sdata = io.load_xenium(
+            Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, raster_store=False, **{flag: True}
+        )
+        (labels,) = sdata.labels.values()
+        scale0 = labels["scale0"]["image"]
+
+        assert list(labels) == ["scale0", "scale1", "scale2", "scale3", "scale4"]
+        assert scale0.dims == ("y", "x")
+        assert np.issubdtype(scale0.dtype, np.integer)
+        assert scale0.data.chunks == ((200, 200, 112), (300, 300, 168))
+        assert get_transformation(labels, get_all=True) == {"sampleid_test_sample": Identity()}
+        np.testing.assert_array_equal(scale0[100, ::48], row)
+
+    def test_load_computes_nothing_when_raster_store_off(self, xenium_sample):
+        """With the raster store, the table, and the boundaries off, a load computes nothing."""
+        flags = {"cells_labels": True, "nucleus_labels": True, "transcripts": True}
+        with dask.config.set(scheduler=refuse_compute):
+            io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, **flags)
+
+
+class TestShapes:
+    """The cell and nucleus boundaries load as shapes elements."""
+
+    def test_boundaries_index_cells_by_id_and_nuclei_by_label_when_on(self, xenium_sample):
+        """Cells are indexed by string cell id; nuclei by integer label id, beside a cell id."""
+        sdata = io.load_xenium(
+            Data.SAMPLEID,
+            xenium_sample,
+            cells_table=False,
+            morphology_focus=False,
+            nucleus_boundaries=True,
+        )
+        cells = sdata["sampleid_test_sample_cells_boundaries"]
+        nuclei = sdata["sampleid_test_sample_nucleus_boundaries"]
+
+        cell_ids = [
+            "aaaaaaab-1",
+            "aaaaaaac-1",
+            "aaaaaaad-1",
+            "aaaaaaae-1",
+            "aaaaaaaf-1",
+            "aaaaaaag-1",
+            "aaaaaaah-1",
+            "aaaaaaai-1",
+        ]
+        assert list(cells.index) == cell_ids
+        assert cells.index.name == "cell_id"
+        assert pd.api.types.is_string_dtype(cells.index)
+        assert list(nuclei.index) == [1, 2, 3, 4, 5, 6, 7, 8]
+        assert nuclei.index.name == "label_index"
+        assert pd.api.types.is_integer_dtype(nuclei.index)
+        assert list(nuclei["cell_id"]) == cell_ids
+
+    @pytest.mark.parametrize(
+        ("xenium_sample", "cell_id", "labels", "rows"),
+        [
+            ({"multinucleate": True}, "aaaaaaab-1", [1, 2], 9),
+            ({"nucleus_free": True}, "aaaaaaac-1", [], 7),
+        ],
+        indirect=["xenium_sample"],
+        ids=["multinucleate", "nucleus-free"],
+    )
+    def test_one_row_per_nucleus_when_cell_has_two_or_none(
+        self, xenium_sample, cell_id, labels, rows
+    ):
+        """A multinucleate cell has one row per nucleus, and a nucleus-free cell has none."""
+        sdata = io.load_xenium(
+            Data.SAMPLEID,
+            xenium_sample,
+            cells_table=False,
+            morphology_focus=False,
+            nucleus_boundaries=True,
+        )
+        nuclei = sdata["sampleid_test_sample_nucleus_boundaries"]
+
+        assert list(nuclei.index[nuclei["cell_id"] == cell_id]) == labels
+        assert len(nuclei) == rows
+
+    @pytest.mark.parametrize(
+        ("element", "bounds"),
+        [("cells_boundaries", [32, 32, 160, 224]), ("nucleus_boundaries", [80, 80, 112, 176])],
+        ids=["cells", "nucleus"],
+    )
+    def test_boundaries_load_alone_in_sample_pixels_when_flag_on(
+        self, xenium_sample, element, bounds
+    ):
+        """One boundary flag loads only its element, scaled from microns into sample pixels."""
+        flags = {"cells_boundaries": False, element: True}
+        sdata = io.load_xenium(
+            Data.SAMPLEID, xenium_sample, cells_table=False, morphology_focus=False, **flags
+        )
+        shapes = sdata[f"sampleid_test_sample_{element}"]
+        pixels = transform(shapes, to_coordinate_system="sampleid_test_sample")
+
+        assert list(sdata.shapes) == [f"sampleid_test_sample_{element}"]
+        assert list(get_transformation(shapes, get_all=True)) == ["sampleid_test_sample"]
+        np.testing.assert_allclose(pixels.geometry.iloc[0].bounds, bounds, atol=1e-4)
 
 
 class TestTranscripts:
