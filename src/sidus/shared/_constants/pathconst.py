@@ -106,6 +106,11 @@ class XeniumCONST:
     TRANSCRIPTS_SPEC: ClassVar[str] = "transcripts.parquet"
     #
     CELL_ID: ClassVar[str] = "cell_id"
+    """The cell id's key in every XOA file holding one.
+
+    It names a string column in the parquets and the ``(prefix, suffix)`` ``uint32`` pairs in
+    the cell segmentation.
+    """
     LABEL_ID: ClassVar[str] = "label_id"
     """A boundary polygon's id, the label image's value inside that polygon."""
     VERTEX_X: ClassVar[str] = "vertex_x"
@@ -143,10 +148,28 @@ class XeniumCONST:
     }
     """The cells table files' attribute names, mapped to their default file names."""
     #
+    CENTROIDS: ClassVar[tuple[str, str]] = ("x_centroid", "y_centroid")
+    """The cell summary's centroid columns, in microns."""
+    SEGMENTATION_METHOD: ClassVar[str] = "segmentation_method"
+    """The cell summary's column naming how each cell was segmented."""
+    #
+    CELL_SUMMARY: ClassVar[str] = "cell_summary"
+    """The per-cell measurements array inside the cell segmentation."""
+    CELL_SUMMARY_NAMES: ClassVar[str] = "column_names"
+    """The ``cell_summary`` attribute that names its columns."""
+    Z_LEVEL: ClassVar[str] = "z_level"
+    """The ``cell_summary`` column holding each cell's z level."""
     NUCLEUS_MASK: ClassVar[str] = "masks/0"
     """The nucleus mask's key inside the cell segmentation."""
     CELLS_MASK: ClassVar[str] = "masks/1"
     """The cells mask's key inside the cell segmentation."""
+    NUCLEUS_POLYGON_CELLS: ClassVar[str] = "polygon_sets/0/cell_index"
+    """The cell row of each nucleus polygon.
+
+    In both polygon sets, the polygon at row ``p`` is painted ``p + 1`` in its mask.
+    """
+    CELLS_POLYGON_CELLS: ClassVar[str] = "polygon_sets/1/cell_index"
+    """The cell row of each cells polygon."""
     LABELS_SCALE_FACTORS: ClassVar[tuple[int, ...]] = (2, 2, 2, 2)
     """The label images' default pyramid, five levels like the focus image."""
     #
