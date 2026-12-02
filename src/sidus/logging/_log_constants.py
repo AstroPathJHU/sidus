@@ -10,6 +10,7 @@ class LOGDEFS:
     PACKAGE_NAME = "sidus"
     LOGGING_FORMAT = "%(name)s; %(levelname)s: %(message)s; %(asctime)s"
     SPATIAL_DATA_LOGGER = "spatialdata._logging"
+    OME_ZARR_READER_LOGGER = "ome_zarr.reader"
     IGNORE = "ignore"
 
 

@@ -26,10 +26,12 @@ from sidus.logging.exceptions._misc import (
     RasterShapeUndefinedError,
 )
 from sidus.logging.exceptions._paths import (
+    AlignedImageError,
     InvalidAstroPathSampleIDError,
     InvalidInputPathError,
     MissingHighResImageError,
     MissingLowResImageError,
+    SamplesCsvError,
     XOAOutputError,
 )
 from sidus.logging.exceptions._plotting import (
@@ -57,6 +59,7 @@ from sidus.logging.exceptions._query import (
 )
 
 __all__ = [
+    "AlignedImageError",
     "AlphaOrderError",
     "AlphaRangeError",
     "AnnotationTableLookupError",
@@ -96,6 +99,7 @@ __all__ = [
     "QueryPlanTypeError",
     "RNAAnalysisInputError",
     "RasterShapeUndefinedError",
+    "SamplesCsvError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",

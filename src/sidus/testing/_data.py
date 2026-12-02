@@ -84,6 +84,72 @@ class XeniumData:
     """Pixels between a cell rectangle's edge and its nucleus rectangle."""
     CELL_ID_SUFFIX = 1
     """The dataset suffix shared by every cell id."""
+    MULTINUCLEATE_CELL = 0
+    """The cell given two nuclei by :attr:`~.XeniumConfig.multinucleate`."""
+    NUCLEUS_FREE_CELL = 1
+    """The cell given no nucleus by :attr:`~.XeniumConfig.nucleus_free`."""
+    MASK_CHUNKS: ClassVar[tuple[int, int]] = (200, 300)
+    """The masks' ``(y, x)`` chunks, uneven against :attr:`~.XeniumData.IMAGE_SHAPE`."""
+    FOCUS_CHANNELS: ClassVar[tuple[str, ...]] = (
+        "DAPI",
+        "ATP1A1/CD45/E-Cadherin",
+        "18S",
+        "AlphaSMA/Vimentin",
+    )
+    """The focus image's channel names in order; a one-channel image holds the first."""
+    FOCUS_XOA4_MAJOR = 4
+    """The first stamped XOA major given focus files named by channel index and name."""
+    FOCUS_TILE = 256
+    FOCUS_LEVELS = 3
+    """The pyramid levels the focus image stores, level 0 included."""
+    FOCUS_INTENSITIES: ClassVar[tuple[int, int, int]] = (100, 1000, 3000)
+    """The focus image's background, cytoplasm, and nucleus values at level 0."""
+    FOCUS_LEVEL_STAMP = 10000
+    """The offset each stored level adds per level, above every value level 0 holds."""
+    ALIGNED_DATASET = "dataset"
+    """The dataset name that begins an aligned image's file names."""
+    ALIGNMENT: ClassVar[tuple[tuple[int, ...], ...]] = ((0, 2, -16), (2, 0, -8), (0, 0, 1))
+    """The ``(x, y)`` affine from aligned-image pixels to focus-image pixels.
+
+    It swaps the axes, scales by 2, and translates by whole pixels, so its determinant is
+    negative and every cell edge maps to a whole aligned-image pixel.
+    """
+    ALIGNED_SHAPE: ClassVar[tuple[int, int]] = (384, 256)
+    """The ``(y, x)`` pixel shape of an aligned image, which holds every cell."""
+    ALIGNED_CHANNEL_FIRST_KIND = "if"
+    """The aligned image kind written channel-first; every other kind is interleaved RGB."""
+    ALIGNED_IF_CHANNELS: ClassVar[tuple[str, str]] = ("DAPI", "CD20")
+    ALIGNED_RGB_SAMPLES = 3
+    ALIGNED_INTENSITIES: ClassVar[tuple[int, int, int]] = (10, 20, 30)
+    """An aligned image's background, cytoplasm, and nucleus values at level 0."""
+    ALIGNED_LEVEL_STAMP = 50
+    """The offset each stored aligned level adds per level, above every value level 0 holds."""
+    GENE_CATEGORY = "predesigned_gene"
+    FEATURES: ClassVar[dict[str, str]] = {
+        "Vim": GENE_CATEGORY,
+        "Epcam": GENE_CATEGORY,
+        "Actb": GENE_CATEGORY,
+        "Ptprc": GENE_CATEGORY,
+        "Cd3e": GENE_CATEGORY,
+        "Krt20": GENE_CATEGORY,
+        "UnassignedCodeword_0007": "unassigned_codeword",
+        "NegControlProbe_00042": "negative_control_probe",
+        "NegControlCodeword_0500": "negative_control_codeword",
+    }
+    """The panel's features out of sorted order, each mapped to its codeword category."""
+    PROTEINS: ClassVar[tuple[str, str]] = ("CD45", "PanCK")
+    """The protein features :attr:`~.XeniumConfig.protein` appends to the feature matrix."""
+    PROTEIN_SCALING_FACTOR = 1000.0
+    """The fixed-point factor the feature matrix stores the protein counts multiplied by."""
+    TRANSCRIPT_SPOTS: ClassVar[tuple[tuple[float, float], ...]] = (
+        (0.5, 0.5),
+        (0.25, 0.25),
+        (0.25, 0.75),
+        (0.875, 0.5),
+    )
+    """Where each cell's transcripts sit, as ``(y, x)`` fractions of its rectangle."""
+    UNASSIGNED_TRANSCRIPTS = 3
+    """Transcripts written outside every cell."""
 
 
 class AxesTestData:
