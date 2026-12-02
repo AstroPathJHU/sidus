@@ -13,8 +13,10 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
+import zarr
 from orjson import dumps
 from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
+from zarr.storage import ZipStore
 
 from sidus.shared._constants import PathCONST, XeniumCONST
 from sidus.testing._data import XeniumData
@@ -68,35 +70,34 @@ class XeniumConfig:
     """Configuration for a synthetic XOA output.
 
     Args:
+        multinucleate: Whether the cell :attr:`~.XeniumData.MULTINUCLEATE_CELL` has two
+            nuclei.
+        nucleus_free: Whether the cell :attr:`~.XeniumData.NUCLEUS_FREE_CELL` has no nucleus.
         analysis_sw_version: The original run's analysis software version, written raw into
             the manifest. ``None`` omits the key.
         xenium_ranger_version: The version of a xeniumranger rerun, written raw as the
             manifest's rerun entry. ``None`` omits the entry.
-        multinucleate: Whether the cell in row :attr:`~.XeniumData.MULTINUCLEATE_CELL` has
-            two nuclei.
-        nucleus_free: Whether the cell in row :attr:`~.XeniumData.NUCLEUS_FREE_CELL` has no
-            nucleus.
     """
 
-    analysis_sw_version: str | None = XeniumData.ANALYSIS_SW_VERSION
-    xenium_ranger_version: str | None = None
     multinucleate: bool = False
     nucleus_free: bool = False
+    analysis_sw_version: str | None = XeniumData.ANALYSIS_SW_VERSION
+    xenium_ranger_version: str | None = None
 
 
 @dataclass(frozen=True)
 class _XeniumGrid:
     """The cells every file of a synthetic XOA output is drawn from.
 
-    Rectangles are ``(y0, x0, y1, x1)`` rows in pixel space, half-open. The values are pixel
-    edges: a mask paints ``[y0:y1, x0:x1]`` and a polygon vertex in microns is the edge times
-    the pixel size.
+    Rectangles are ``(y0, x0, y1, x1)`` rows in pixel space, half-open, in cell order. The
+    values are pixel edges: a mask paints ``[y0:y1, x0:x1]`` and a polygon vertex in microns
+    is the edge times the pixel size.
     """
 
     cells: np.ndarray
-    """The cell rectangles, one row per cell in cell order."""
+    """The cell rectangles, one row per cell."""
     nuclei: np.ndarray
-    """The nucleus rectangles in nucleus order, each inside its cell's rectangle."""
+    """The nucleus rectangles, one row per nucleus, each inside its cell's rectangle."""
     nucleus_cells: np.ndarray
     """The cell row of each nucleus."""
     cell_id_pairs: np.ndarray
@@ -105,27 +106,11 @@ class _XeniumGrid:
     """The string form of each cell id."""
 
 
-def _alter_nuclei(nuclei: np.ndarray, config: XeniumConfig) -> tuple[np.ndarray, np.ndarray]:
-    """Apply the nucleus options to one nucleus per cell; return the nuclei and their cell rows.
-
-    ``multinucleate`` splits its cell's nucleus into the top and bottom thirds.
-    """
-    nucleus_cells = np.arange(len(nuclei))
-    if config.multinucleate:
-        cell = XeniumData.MULTINUCLEATE_CELL
-        y0, x0, y1, x1 = nuclei[cell]
-        third = (y1 - y0) // 3
-        nuclei = np.insert(nuclei, cell + 1, [y1 - third, x0, y1, x1], axis=0)
-        nuclei[cell] = [y0, x0, y0 + third, x1]
-        nucleus_cells = np.insert(nucleus_cells, cell + 1, cell)
-    if config.nucleus_free:
-        keep = nucleus_cells != XeniumData.NUCLEUS_FREE_CELL
-        nuclei, nucleus_cells = nuclei[keep], nucleus_cells[keep]
-    return nuclei, nucleus_cells
-
-
 def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
-    """Lay out one cell per grid slot, row-major, with a nucleus inset in each cell."""
+    """Lay out one cell per grid slot, row-major, with a nucleus inset in each cell.
+
+    The multinucleate cell's two nuclei are the top and bottom thirds of its inset nucleus.
+    """
     rows, cols = XeniumData.CELL_GRID
     slot_y = XeniumData.IMAGE_SHAPE[0] // rows
     slot_x = XeniumData.IMAGE_SHAPE[1] // cols
@@ -133,7 +118,17 @@ def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
     slots = np.stack([row * slot_y, col * slot_x, (row + 1) * slot_y, (col + 1) * slot_x], 1)
     inset = np.array([1, 1, -1, -1])
     cells = slots + inset * XeniumData.CELL_MARGIN
-    nuclei, nucleus_cells = _alter_nuclei(cells + inset * XeniumData.NUCLEUS_MARGIN, config)
+    #
+    nucleus_count = np.ones(rows * cols, dtype=int)
+    nucleus_count[XeniumData.MULTINUCLEATE_CELL] += config.multinucleate
+    nucleus_count[XeniumData.NUCLEUS_FREE_CELL] -= config.nucleus_free
+    nucleus_cells = np.repeat(np.arange(rows * cols), nucleus_count)
+    nuclei = cells[nucleus_cells] + inset * XeniumData.NUCLEUS_MARGIN
+    if config.multinucleate:
+        top, bottom = np.flatnonzero(nucleus_cells == XeniumData.MULTINUCLEATE_CELL)
+        two_thirds = (nuclei[top, 2] - nuclei[top, 0]) * 2 // 3
+        nuclei[top, 2] -= two_thirds
+        nuclei[bottom, 0] += two_thirds
     #
     prefix = np.arange(1, rows * cols + 1, dtype=np.uint32)
     suffix = np.full_like(prefix, XeniumData.CELL_ID_SUFFIX)
@@ -156,6 +151,23 @@ def _write_manifest(spatial_rna: Path, config: XeniumConfig) -> None:
             XeniumCONST.XENIUM_RANGER_VERSION: config.xenium_ranger_version
         }
     (spatial_rna / XeniumCONST.XENIUM_SPECS).write_bytes(dumps(manifest))
+
+
+def _paint_mask(rectangles: np.ndarray) -> np.ndarray:
+    """Paint each rectangle with its row + 1 over a background of 0."""
+    mask = np.zeros(XeniumData.IMAGE_SHAPE, dtype=np.uint32)
+    for value, (y0, x0, y1, x1) in enumerate(rectangles, start=1):
+        mask[y0:y1, x0:x1] = value
+    return mask
+
+
+def _write_cells_segmentation(spatial_rna: Path, grid: _XeniumGrid) -> None:
+    """Write *cells.zarr.zip*, a zarr v2 zip store, holding the nucleus and cells masks."""
+    masks = {XeniumCONST.NUCLEUS_MASK: grid.nuclei, XeniumCONST.CELLS_MASK: grid.cells}
+    with ZipStore(spatial_rna / XeniumCONST.CELLS_SEGMENTATION_SPEC, mode="w") as store:
+        root = zarr.open_group(store, mode="w", zarr_format=2)
+        for key, rectangles in masks.items():
+            root.create_array(key, data=_paint_mask(rectangles), chunks=XeniumData.MASK_CHUNKS)
 
 
 def _write_boundaries(spatial_rna: Path, grid: _XeniumGrid) -> None:
@@ -201,5 +213,6 @@ def create_xenium_sample(
     #
     grid = _layout_grid(config)
     _write_manifest(spatial_rna, config)
+    _write_cells_segmentation(spatial_rna, grid)
     _write_boundaries(spatial_rna, grid)
     return sample_path

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from sidus.io.paths.xenium import XeniumSpatialPaths
-from sidus.logging.exceptions import InvalidInputPathError
+from sidus.logging.exceptions import AlignedImageError, InvalidInputPathError
 from sidus.shared._constants import XeniumCONST
 from sidus.testing import Data
 from sidus.testing.test_io import create_xenium_tree
@@ -34,7 +34,7 @@ class TestXeniumSpatialPaths:
         assert s.transcripts is None
         assert s.cells_labels is None
         assert s.nucleus_labels is None
-        assert s.aligned_images is False
+        assert s.aligned_images == {}
         resolved = [
             getattr(s, f.name)
             for f in fields(s)
@@ -42,9 +42,13 @@ class TestXeniumSpatialPaths:
         ]
         assert all(v is None or isinstance(v, Path) for v in resolved)
 
-    @pytest.mark.parametrize("flag", ["cells_table", "raster_store"], ids=["table", "store"])
+    @pytest.mark.parametrize(
+        "flag",
+        ["cells_table", "aligned_images", "raster_store"],
+        ids=["table", "aligned", "store"],
+    )
     def test_raises_when_flag_neither_bool_nor_path(self, tmp_path, flag):
-        """A cells table or raster store input that is neither a bool nor a path is refused."""
+        """A bool-or-path flag given anything else is refused."""
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
 
         with pytest.raises(InvalidInputPathError):
@@ -232,3 +236,96 @@ class TestXeniumSpatialPaths:
 
         with pytest.raises(FileNotFoundError, match=r"experiment\.xenium"):
             XeniumSpatialPaths(Data.SAMPLEID, sample_path)
+
+
+class TestXeniumAlignedImages:
+    """Each aligned image resolves by kind to its image file and alignment file or ``None``."""
+
+    @pytest.mark.parametrize(
+        ("aligned_images", "folder"),
+        [(True, "spatial_rna"), ("spatial_rna/nested", "spatial_rna/nested")],
+        ids=["true", "directory"],
+    )
+    def test_search_pairs_each_kind_when_true_or_dir(self, tmp_path, aligned_images, folder):
+        """A search reads only its folder's top level and pairs each image by name."""
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
+        (sample_path / "spatial_rna" / "nested").mkdir()
+        names = ("morphology.ome.tif", "x_he_image.ome.tif", "x_he_imagealignment.csv")
+        names += ("x_if_image.ome.tiff", "x_if_imagealignment.csv", "x_ihc_image.ome.tif")
+        for parent in ("spatial_rna", "spatial_rna/nested"):
+            for name in names:
+                (sample_path / parent / name).touch()
+
+        s = XeniumSpatialPaths(Data.SAMPLEID, sample_path, aligned_images=aligned_images)
+
+        root = sample_path / folder
+        assert s.aligned_images == {
+            "he": (root / "x_he_image.ome.tif", root / "x_he_imagealignment.csv"),
+            "if": (root / "x_if_image.ome.tiff", root / "x_if_imagealignment.csv"),
+            "ihc": (root / "x_ihc_image.ome.tif", None),
+        }
+
+    def test_pin_replaces_kind_search_when_flag_on_and_is_ignored_otherwise(self, tmp_path):
+        """A relative pin resolves against the sample path, its alignment pinned or beside it."""
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
+        spatial_rna, other = sample_path / "spatial_rna", sample_path / "other"
+        other.mkdir()
+        for name in ("x_he_image.ome.tif", "x_ihc_image.ome.tif"):
+            (spatial_rna / name).touch()
+        for name in ("stain.ome.tif", "stainalignment.csv", "dapi.tif", "matrix.csv"):
+            (other / name).touch()
+        dapi = {"image": "other/dapi.tif", "alignment": "other/matrix.csv"}
+        pins = {"he": {"image": "other/stain.ome.tif"}, "dapi": dapi}
+
+        on = XeniumSpatialPaths(
+            Data.SAMPLEID, sample_path, aligned_images=True, aligned_images_kwargs_io=pins
+        )
+        off = XeniumSpatialPaths(Data.SAMPLEID, sample_path, aligned_images_kwargs_io=pins)
+
+        assert on.aligned_images == {
+            "ihc": (spatial_rna / "x_ihc_image.ome.tif", None),
+            "he": (other / "stain.ome.tif", other / "stainalignment.csv"),
+            "dapi": (other / "dapi.tif", other / "matrix.csv"),
+        }
+        assert off.aligned_images == {}
+
+    @pytest.mark.parametrize(
+        ("aligned_images", "pin"),
+        [
+            ("missing", {"image": "he.ome.tif"}),
+            (True, {"image": "missing.ome.tif"}),
+            (True, {"image": "he.ome.tif", "alignment": "missing.csv"}),
+        ],
+        ids=["directory", "image", "alignment"],
+    )
+    def test_raises_when_named_path_missing(self, tmp_path, aligned_images, pin):
+        """A missing search directory, pinned image, or pinned alignment file is refused."""
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
+        (sample_path / "he.ome.tif").touch()
+        flags = {"aligned_images": aligned_images, "aligned_images_kwargs_io": {"he": pin}}
+
+        with pytest.raises(FileNotFoundError, match="Could not find path"):
+            XeniumSpatialPaths(Data.SAMPLEID, sample_path, **flags)
+
+    def test_raises_when_flag_on_and_no_image_found_or_pinned(self, tmp_path):
+        """A flag that is on refuses a search that finds no image when nothing is pinned."""
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
+
+        with pytest.raises(FileNotFoundError, match="could not be found"):
+            XeniumSpatialPaths(Data.SAMPLEID, sample_path, aligned_images=True)
+
+    def test_raises_when_kind_found_twice_and_resolves_pin_otherwise(self, tmp_path):
+        """Two images of one kind found by a search are refused until that kind is pinned."""
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
+        spatial_rna = sample_path / "spatial_rna"
+        for name in ("a_he_image.ome.tif", "b_he_image.ome.tiff"):
+            (spatial_rna / name).touch()
+        kwargs_io = {"he": {"image": "spatial_rna/b_he_image.ome.tiff"}}
+
+        pinned = XeniumSpatialPaths(
+            Data.SAMPLEID, sample_path, aligned_images=True, aligned_images_kwargs_io=kwargs_io
+        )
+
+        assert pinned.aligned_images == {"he": (spatial_rna / "b_he_image.ome.tiff", None)}
+        with pytest.raises(AlignedImageError, match="more than one image of kind"):
+            XeniumSpatialPaths(Data.SAMPLEID, sample_path, aligned_images=True)

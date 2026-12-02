@@ -67,3 +67,12 @@ class XOAOutputError(SidusValueError):
         "The XOA output '%s' cannot be loaded: XOA version %s is below the oldest supported "
         "version, %s."
     )
+
+
+class AlignedImageError(SidusValueError):
+    """Raised when an image aligned to a Xenium sample cannot be loaded."""
+
+    DUPLICATE_KIND: ClassVar[str] = (
+        "The aligned image search in '%s' found more than one image of kind '%s': %s. Pin the "
+        "image to load under that kind in 'aligned_images_kwargs_io'."
+    )

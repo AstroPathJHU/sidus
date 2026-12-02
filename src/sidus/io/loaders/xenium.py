@@ -2,17 +2,24 @@
 
 import re
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
+from types import MappingProxyType
+from typing import Any
 
 import numpy as np
+import zarr
+from dask.array import from_zarr
 from geopandas import GeoDataFrame
 from orjson import loads
 from packaging.version import Version
 from pyarrow.parquet import read_table as pq_read_table
 from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData
-from spatialdata.models import ShapesModel
-from spatialdata.transformations import Scale
+from spatialdata.models import Labels2DModel, ShapesModel
+from spatialdata.transformations import Identity, Scale
+from xarray import DataTree
+from zarr.storage import ZipStore
 
 from sidus.io._utils import PathUtils
 from sidus.io.paths.xenium import XeniumSpatialPaths
@@ -62,6 +69,11 @@ class XeniumSample(PathUtils):
 
     Args:
         %{XeniumSpatialPaths:args}s
+        labels_models_kwargs: Keyword arguments for
+            :meth:`~spatialdata.models.Labels2DModel.parse`, applied to both label images.
+            Each key replaces one of two defaults. ``chunks`` defaults to the chunking the
+            masks are stored with, and ``scale_factors`` to ``[2, 2, 2, 2]``, which gives
+            five levels.
         **kwargs: keyword arguments for the :class:`.XeniumSpatialPaths`.
 
     Raises:
@@ -76,6 +88,7 @@ class XeniumSample(PathUtils):
         *args,
         datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
+        labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> None:
         super().__init__()
@@ -83,6 +96,7 @@ class XeniumSample(PathUtils):
         """The resolved paths of the sample's XOA output."""
         self._datatype = datatype
         self._merged_key = merged_key
+        self._labels_models_kwargs = labels_models_kwargs
         manifest = loads(self.paths.manifest.read_bytes())
         self.xoa_version: Version = self.__read_xoa_version(manifest)
         """The XOA version of the output."""
@@ -126,32 +140,56 @@ class XeniumSample(PathUtils):
                 )
         return version
 
-    def __load_boundaries(self, sdata: SpatialData) -> None:
-        """Add the requested cell and nucleus boundaries to ``sdata``."""
+    def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
+        """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
+        array = zarr.open_array(ZipStore(segmentation, read_only=True), path=mask, mode="r")
+        defaults = {
+            "chunks": array.chunks,
+            "scale_factors": list(XeniumCONST.LABELS_SCALE_FACTORS),
+        }
+        return Labels2DModel.parse(
+            from_zarr(array),
+            transformations={self.coordinate_system: Identity()},
+            **{**defaults, **self._labels_models_kwargs},
+        )
+
+    def __read_label_images(self) -> dict[str, DataTree]:
+        """Read the requested label images, keyed by element label."""
+        masks = {
+            SIDUSCONST.CELLS_LABELS: (self.paths.cells_labels, XeniumCONST.CELLS_MASK),
+            SIDUSCONST.NUCLEUS_LABELS: (self.paths.nucleus_labels, XeniumCONST.NUCLEUS_MASK),
+        }
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                self.__read_label_image(segmentation, mask)
+            )
+            for label, (segmentation, mask) in masks.items()
+            if segmentation is not None
+        }
+
+    def __read_shapes(self) -> dict[str, GeoDataFrame]:
+        """Read the requested cell and nucleus boundaries, keyed by element label."""
+        boundaries = {}
         if self.paths.cells_boundaries is not None:
             cells = _read_boundaries(self.paths.cells_boundaries)
-            label = sidus_element_label(
-                self.paths.sampleid, SIDUSCONST.CELLS_BOUNDARIES, sample_label=True
-            )
-            sdata[label] = ShapesModel.parse(
-                cells.set_index(XeniumCONST.CELL_ID).drop(columns=XeniumCONST.LABEL_ID),
-                transformations=self.pixel_scale,
-            )
+            boundaries[SIDUSCONST.CELLS_BOUNDARIES] = cells.set_index(
+                XeniumCONST.CELL_ID
+            ).drop(columns=XeniumCONST.LABEL_ID)
         if self.paths.nucleus_boundaries is not None:
             nuclei = _read_boundaries(self.paths.nucleus_boundaries)
-            label = sidus_element_label(
-                self.paths.sampleid, SIDUSCONST.NUCLEUS_BOUNDARIES, sample_label=True
+            boundaries[SIDUSCONST.NUCLEUS_BOUNDARIES] = nuclei.set_index(
+                XeniumCONST.LABEL_ID
+            ).rename_axis(XeniumCONST.LABEL_INDEX)
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                ShapesModel.parse(frame, transformations=self.pixel_scale)
             )
-            sdata[label] = ShapesModel.parse(
-                nuclei.set_index(XeniumCONST.LABEL_ID).rename_axis(XeniumCONST.LABEL_INDEX),
-                transformations=self.pixel_scale,
-            )
+            for label, frame in boundaries.items()
+        }
 
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
-        sdata = SpatialData()
-        self.__load_boundaries(sdata)
-        return sdata
+        return SpatialData(labels=self.__read_label_images(), shapes=self.__read_shapes())
 
 
 @_docstring.interpd
