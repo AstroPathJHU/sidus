@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from typing import Any, ClassVar
 
-from pandas import isna, read_csv
+from pandas import isna, read_csv, to_numeric
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 
@@ -71,23 +71,29 @@ LOADERS_ALLOWED_KWARGS = {
 def _read_samples_csv_cell(sampleid: str, column: str, cell: Any) -> Any:
     """Read a non-empty samples.csv cell as the value its sample's loader receives.
 
-    A mapping column's cell is a JSON object, a ``true`` or ``false`` text cell is a bool, and
-    any other cell is kept as pandas read it.
+    A mapping column's cell is a JSON object, a ``true`` or ``false`` text cell is a bool, a
+    text cell holding a number is that number, and any other cell is kept as pandas read it.
+    pandas reads a column holding any text as text, so a number is read again here.
     """
     if column.endswith(PathCONST.MAPPING_COLUMN_SUFFIXES):
-        mapping = error = None
         try:
             mapping = json.loads(cell)
-        except (TypeError, json.JSONDecodeError) as decode_error:
-            error = decode_error
-        if not isinstance(mapping, dict):
+        except (TypeError, json.JSONDecodeError) as error:
             raise SamplesCsvError(
                 SamplesCsvError.NOT_A_JSON_OBJECT, sampleid, column
             ) from error
+        if not isinstance(mapping, dict):
+            raise SamplesCsvError(SamplesCsvError.NOT_A_JSON_OBJECT, sampleid, column)
         return mapping
-    if isinstance(cell, str):
-        return PathCONST.BOOL_CELLS.get(cell.strip().lower(), cell)
-    return cell
+    if not isinstance(cell, str):
+        return cell
+    text = cell.strip().lower()
+    if text in PathCONST.BOOL_CELLS:
+        return PathCONST.BOOL_CELLS[text]
+    try:
+        return to_numeric(cell).item()
+    except ValueError:
+        return cell
 
 
 @_docstring.interpd
@@ -145,22 +151,14 @@ class BaseProject:
         """Process samples from the samples file.
 
         The cells of every row that loads are read before any sample loads, and an empty cell
-        is dropped so the loader's default applies.
+        is dropped so the loader's default applies. Nullable dtypes keep an integer column with
+        an empty cell integer.
         """
         rows = []
         #
-        samples_df = read_csv(self.paths.samples)
+        samples_df = read_csv(self.paths.samples, dtype_backend="numpy_nullable")
         samples_df.columns = map(str.lower, samples_df.columns)
         samples_df[PathCONST.SAMPLEID] = samples_df[PathCONST.SAMPLEID].astype(str)
-        #
-        if self.sampleids:
-            total_samples = len(self.sampleids)
-        elif PathCONST.IS_GOOD in samples_df.columns:
-            total_samples = samples_df[PathCONST.IS_GOOD].sum()
-        else:
-            total_samples = len(samples_df.index)
-        #
-        sidus_logger.debug("Processing %d samples", total_samples)
         #
         samples_dict = samples_df.to_dict(orient="records")
         #
@@ -180,6 +178,8 @@ class BaseProject:
                 for column, cell in cells.items()
             }
             rows.append((sampleid, sample_kwargs))
+        #
+        sidus_logger.debug("Processing %d samples", len(rows))
         return [self._process_sample(sampleid, **kwargs, **row) for sampleid, row in rows]
 
     def _process_samples(self, **kwargs) -> list[SpatialData]:

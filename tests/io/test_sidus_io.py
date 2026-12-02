@@ -121,6 +121,17 @@ class TestLoadXeniumProject:
         assert list(sdata.labels) == ["sampleid_test_sample_cells_labels"]
         assert list(sdata.labels["sampleid_test_sample_cells_labels"]) == ["scale0", "scale1"]
 
+    def test_skips_sample_marked_bad_when_isgood_column_mixes_kinds(self, project, tmp_path):
+        """An ``isgood`` cell of ``0`` skips its sample in a column that also holds a bool."""
+        samples_csv = tmp_path / "samples.csv"
+        columns = {"sampleid": [Data.SAMPLEID, Data.SAMPLEID_2], "isgood": ["0", "true"]}
+        pd.DataFrame(columns).to_csv(samples_csv, index=False)
+        sdata = io.load_project(
+            project, samples_csv_path=samples_csv, modality="xenium", raster_store=False
+        )
+
+        assert list(sdata.images) == ["sampleid_second_sample_image"]
+
     @pytest.mark.parametrize(
         ("column", "cell"),
         [("labels_models_kwargs", "{scale_factors: [2]}"), ("cells_table_kwargs_io", "[2]")],

@@ -91,7 +91,7 @@ class VisiumCONST:
 
 @dataclass(frozen=True)
 class XeniumCONST:
-    """Constants for xenium spatial paths used in the code."""
+    """The names an XOA output fixes, and the xenium loader's keys, versions, and defaults."""
 
     XENIUM_SPECS: ClassVar[str] = "experiment.xenium"
     PIXEL_SIZE: ClassVar[str] = "pixel_size"
@@ -135,10 +135,10 @@ class XeniumCONST:
     CELLS_SUMMARY_SPEC: ClassVar[str] = "cells.parquet"
     CELLS_SEGMENTATION_SPEC: ClassVar[str] = "cells.zarr.zip"
     MORPHOLOGY_FOCUS_SPEC: ClassVar[str] = "morphology_focus"
-    MORPHOLOGY_FOCUS_FILE_SPEC: ClassVar[str] = "morphology_focus_0000.ome.tif"
-    """The XOA 2 and 3 focus file of the first channel, inside the focus directory."""
-    MORPHOLOGY_FOCUS_XOA4_FILE_SPEC: ClassVar[str] = "ch0000_dapi.ome.tif"
-    """The XOA 4 focus file of the first channel, assuming XOA 4 always names it ``dapi``."""
+    MORPHOLOGY_FOCUS_FILE_SPEC: ClassVar[str] = "morphology_focus_{index:04d}.ome.tif"
+    """The XOA 2 and 3 focus file of the channel ``index``, inside the focus directory."""
+    MORPHOLOGY_FOCUS_XOA4_FILE_SPEC: ClassVar[str] = "ch{index:04d}_{name}.ome.tif"
+    """The XOA 4 focus file of the channel ``index``, which carries the channel's ``name``."""
     MORPHOLOGY_FOCUS_XOA4_MAJOR: ClassVar[int] = 4
     """The first XOA major naming the focus files by channel index and name."""
     #
@@ -168,7 +168,7 @@ class XeniumCONST:
     NUCLEUS_COUNT: ClassVar[str] = "nucleus_count"
     """The cell summary's integer nucleus count, which ``cell_summary`` holds as a float."""
     #
-    CELL_SUMMARY: ClassVar[str] = "cell_summary"
+    CELL_SUMMARY_ARRAY: ClassVar[str] = "cell_summary"
     """The per-cell measurements array inside the cell segmentation."""
     CELL_SUMMARY_NAMES: ClassVar[str] = "column_names"
     """The ``cell_summary`` attribute that names its columns."""
@@ -180,13 +180,11 @@ class XeniumCONST:
     """The nucleus mask's key inside the cell segmentation."""
     CELLS_MASK: ClassVar[str] = "masks/1"
     """The cells mask's key inside the cell segmentation."""
-    NUCLEUS_POLYGON_CELLS: ClassVar[str] = "polygon_sets/0/cell_index"
-    """The cell row of each nucleus polygon.
-
-    In both polygon sets, the polygon at row ``p`` is painted ``p + 1`` in its mask.
-    """
     CELLS_POLYGON_CELLS: ClassVar[str] = "polygon_sets/1/cell_index"
-    """The cell row of each cells polygon."""
+    """The cell row of each cells polygon.
+
+    The polygon at row ``p`` is painted ``p + 1`` in the cells mask.
+    """
     LABELS_SCALE_FACTORS: ClassVar[tuple[int, ...]] = (2, 2, 2, 2)
     """The label images' default pyramid, five levels like the focus image."""
     #
