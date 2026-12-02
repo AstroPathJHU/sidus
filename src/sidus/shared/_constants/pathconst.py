@@ -112,6 +112,15 @@ class XeniumCONST:
     VERTEX_Y: ClassVar[str] = "vertex_y"
     LABEL_INDEX: ClassVar[str] = "label_index"
     """The index name of the nucleus boundaries element."""
+    UNASSIGNED: ClassVar[str] = "UNASSIGNED"
+    """The ``cell_id`` of a transcript outside every cell."""
+    FEATURE_NAME: ClassVar[str] = "feature_name"
+    TRANSCRIPTS_COORDINATES: ClassVar[dict[str, str]] = {
+        "x_location": "x",
+        "y_location": "y",
+        "z_location": "z",
+    }
+    """The transcripts file's coordinate columns, mapped to the points axes they become."""
     #
     CELLS_TABLE_SPEC: ClassVar[str] = "cell_feature_matrix.h5"
     CELLS_SUMMARY_SPEC: ClassVar[str] = "cells.parquet"

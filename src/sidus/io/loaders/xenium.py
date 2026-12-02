@@ -7,16 +7,19 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+import dask.dataframe as dd
 import numpy as np
+import pandas as pd
 import zarr
 from dask.array import from_zarr
 from geopandas import GeoDataFrame
 from orjson import loads
 from packaging.version import Version
+from pyarrow.parquet import ParquetFile
 from pyarrow.parquet import read_table as pq_read_table
 from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData
-from spatialdata.models import Labels2DModel, ShapesModel
+from spatialdata.models import Labels2DModel, PointsModel, ShapesModel
 from spatialdata.transformations import Identity, Scale
 from xarray import DataTree
 from zarr.storage import ZipStore
@@ -56,6 +59,17 @@ def _read_boundaries(path: Path) -> GeoDataFrame:
     polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
     ids = vertices.select([XeniumCONST.CELL_ID, XeniumCONST.LABEL_ID]).take(starts)
     return GeoDataFrame(ids.to_pandas(), geometry=polygons)
+
+
+def _read_feature_names(path: Path) -> list[str]:
+    """Read the sorted ``feature_name`` values of a transcripts file, one row group at a time."""
+    names = set()
+    with ParquetFile(path, read_dictionary=[XeniumCONST.FEATURE_NAME]) as parquet:
+        for group in range(parquet.num_row_groups):
+            column = parquet.read_row_group(group, columns=[XeniumCONST.FEATURE_NAME])
+            for chunk in column[XeniumCONST.FEATURE_NAME].chunks:
+                names.update(chunk.dictionary.to_pylist())
+    return sorted(names)
 
 
 @_docstring.interpd
@@ -196,11 +210,46 @@ class XeniumSample(PathUtils):
             for label, frame in boundaries.items()
         }
 
+    def __read_points(self) -> dict[str, dd.DataFrame]:
+        """Read the requested transcripts, lazily and whole, keyed by element label.
+
+        The columns are renamed and ordered here because the parse keeps the input order only
+        when it renames nothing.
+        """
+        if self.paths.transcripts is None:
+            return {}
+        frame = dd.read_parquet(self.paths.transcripts)
+        frame = frame.rename(columns=XeniumCONST.TRANSCRIPTS_COORDINATES)
+        leading = [
+            *XeniumCONST.TRANSCRIPTS_COORDINATES.values(),
+            XeniumCONST.FEATURE_NAME,
+            XeniumCONST.CELL_ID,
+        ]
+        rest = [column for column in frame.columns if column not in leading]
+        frame = frame[[*leading, *rest]]
+        frame[XeniumCONST.FEATURE_NAME] = frame[XeniumCONST.FEATURE_NAME].astype(
+            pd.CategoricalDtype(_read_feature_names(self.paths.transcripts))
+        )
+        #
+        label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.TRANSCRIPTS, sample_label=True
+        )
+        return {
+            label: PointsModel.parse(
+                frame,
+                feature_key=XeniumCONST.FEATURE_NAME,
+                instance_key=XeniumCONST.CELL_ID,
+                sort=True,
+                transformations=self.pixel_scale,
+            )
+        }
+
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
         return SpatialData(
             images=self.__read_images(),
             labels=self.__read_label_images(),
+            points=self.__read_points(),
             shapes=self.__read_shapes(),
         )
 
@@ -215,6 +264,11 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     With ``morphology_focus`` on, the focus image loads as ``sampleid_<id>_image``, mapped by
     identity into the sample's coordinate system ``sampleid_<id>``. Its levels are the pyramid
     levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.
+
+    With ``transcripts`` on, the transcripts load lazily as the points
+    ``sampleid_<id>_transcripts``: every row and column of *transcripts.parquet*, with
+    ``feature_name`` categorical. A transcript outside every cell keeps the ``cell_id``
+    ``"UNASSIGNED"``, and ``cell_id`` is the only link to the cells table.
 
     Args:
         %{XeniumSample:args}s
