@@ -57,6 +57,8 @@ _COUNT_COLUMNS = {
     "unassigned_codeword_counts": "Unassigned Codeword",
     "deprecated_codeword_counts": "Deprecated Codeword",
 }
+# the cell row of each nucleus polygon, the polygon at row p painted p + 1 in the nucleus mask
+_NUCLEUS_POLYGON_CELLS = "polygon_sets/0/cell_index"
 
 
 def create_xenium_tree(tmp_path: Path, sampleid: str, omit: Collection[str] = ()) -> Path:
@@ -86,7 +88,7 @@ def create_xenium_tree(tmp_path: Path, sampleid: str, omit: Collection[str] = ()
     if XeniumCONST.MORPHOLOGY_FOCUS_SPEC not in omit:
         focus = spatial_rna / XeniumCONST.MORPHOLOGY_FOCUS_SPEC
         focus.mkdir()
-        (focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC).touch()
+        (focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC.format(index=0)).touch()
     #
     return sample_path
 
@@ -251,18 +253,20 @@ def _measure_cells(grid: _XeniumGrid) -> dict[str, np.ndarray]:
     ny0, nx0, ny1, nx1 = (grid.nuclei * XeniumData.PIXEL_SIZE).T
     x, y = (x0 + x1) / 2, (y0 + y1) / 2
     nucleus_count = np.bincount(grid.nucleus_cells, minlength=len(grid.cells))
-    nucleus_area = (ny1 - ny0) * (nx1 - nx0)
+    nucleus_areas = (ny1 - ny0) * (nx1 - nx0)
+    centroid_x, centroid_y = XeniumCONST.CELL_SUMMARY_CENTROIDS
+    cell_area, nucleus_area = XeniumCONST.CELL_AREAS
     return {
-        "cell_centroid_x": x,
-        "cell_centroid_y": y,
-        "cell_area": (y1 - y0) * (x1 - x0),
+        centroid_x: x,
+        centroid_y: y,
+        cell_area: (y1 - y0) * (x1 - x0),
         "nucleus_centroid_x": np.where(nucleus_count > 0, x, np.nan),
         "nucleus_centroid_y": np.where(nucleus_count > 0, y, np.nan),
-        "nucleus_area": np.bincount(
-            grid.nucleus_cells, weights=nucleus_area, minlength=len(grid.cells)
+        nucleus_area: np.bincount(
+            grid.nucleus_cells, weights=nucleus_areas, minlength=len(grid.cells)
         ),
         XeniumCONST.Z_LEVEL: np.full(len(grid.cells), 4.0),
-        "nucleus_count": nucleus_count,
+        XeniumCONST.NUCLEUS_COUNT: nucleus_count,
     }
 
 
@@ -305,17 +309,20 @@ def _write_cells_summary(spatial_rna: Path, grid: _XeniumGrid) -> None:
     """
     measures = _measure_cells(grid)
     x, y = XeniumCONST.CENTROIDS
+    centroid_x, centroid_y = XeniumCONST.CELL_SUMMARY_CENTROIDS
     counts = {
         column: grid.counts[:, feature_type == _FEATURE_TYPES].sum(axis=1)
         for column, feature_type in _COUNT_COLUMNS.items()
     }
-    sizes = {name: measures[name] for name in ("cell_area", "nucleus_area", "nucleus_count")}
+    sizes = {
+        name: measures[name] for name in (*XeniumCONST.CELL_AREAS, XeniumCONST.NUCLEUS_COUNT)
+    }
     method = "Segmented by boundary stain (ATP1A1+CD45+E-Cadherin)"
     summary = pa.table(
         {
             XeniumCONST.CELL_ID: pa.array(grid.cell_ids, pa.string()),
-            x: measures["cell_centroid_x"],
-            y: measures["cell_centroid_y"],
+            x: measures[centroid_x],
+            y: measures[centroid_y],
             **counts,
             "total_counts": grid.counts.sum(axis=1),
             **sizes,
@@ -336,13 +343,11 @@ def _write_cells_segmentation(spatial_rna: Path, grid: _XeniumGrid) -> None:
         root = zarr.open_group(store, mode="w", zarr_format=2)
         root.create_array(XeniumCONST.CELL_ID, data=grid.cell_id_pairs)
         root.create_array(
-            XeniumCONST.CELL_SUMMARY,
+            XeniumCONST.CELL_SUMMARY_ARRAY,
             data=np.column_stack(list(summary.values())),
             attributes={XeniumCONST.CELL_SUMMARY_NAMES: list(summary)},
         )
-        root.create_array(
-            XeniumCONST.NUCLEUS_POLYGON_CELLS, data=grid.nucleus_cells.astype(np.uint32)
-        )
+        root.create_array(_NUCLEUS_POLYGON_CELLS, data=grid.nucleus_cells.astype(np.uint32))
         root.create_array(
             XeniumCONST.CELLS_POLYGON_CELLS, data=np.arange(len(grid.cells), dtype=np.uint32)
         )
@@ -383,10 +388,12 @@ def _focus_file_names(config: XeniumConfig) -> list[str]:
     stamp = config.xenium_ranger_version or config.analysis_sw_version
     match = re.match(XeniumCONST.XOA_VERSION_PATTERN, str(stamp))
     if match is None or Version(match[1]).major < XeniumData.FOCUS_XOA4_MAJOR:
-        return [f"morphology_focus_{index:04d}.ome.tif" for index in range(len(channels))]
+        spec = XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        return [spec.format(index=index) for index in range(len(channels))]
     # only ch0000_dapi is a known XOA 4 name; the others are invented from the channel names
+    spec = XeniumCONST.MORPHOLOGY_FOCUS_XOA4_FILE_SPEC
     return [
-        f"ch{index:04d}_{name.lower().replace('/', '_')}.ome.tif"
+        spec.format(index=index, name=name.lower().replace("/", "_"))
         for index, name in enumerate(channels)
     ]
 
@@ -492,12 +499,12 @@ def _write_aligned_images(spatial_rna: Path, grid: _XeniumGrid, config: XeniumCo
         ]
         #
         name = f"{XeniumData.ALIGNED_DATASET}_{kind}_image"
-        image = spatial_rna / f"{name}.ome.tif"
+        image = spatial_rna / f"{name}{XeniumCONST.ALIGNED_IMAGE_ENDINGS[0]}"
         _write_pyramid(
             image, levels, tiff_kind="ome", photometric=photometric, metadata=metadata
         )
         if config.alignment_files:
-            alignment = spatial_rna / f"{name}alignment.csv"
+            alignment = spatial_rna / f"{name}{XeniumCONST.ALIGNMENT_ENDING}"
             np.savetxt(alignment, XeniumData.ALIGNMENT, fmt="%.6f", delimiter=",")
 
 
@@ -526,16 +533,17 @@ def _write_transcripts(spatial_rna: Path, grid: _XeniumGrid) -> None:
     features = np.array(list(XeniumData.FEATURES))[codewords]
     categories = np.array([XeniumData.FEATURES[name] for name in features])
     microns = points * XeniumData.PIXEL_SIZE
+    x, y, z = XeniumCONST.TRANSCRIPTS_COORDINATES
     #
     table = pa.table(
         {
             "transcript_id": np.arange(count, dtype=np.uint64),
-            "cell_id": pa.array(cell_ids, pa.string()),
+            XeniumCONST.CELL_ID: pa.array(cell_ids, pa.string()),
             "overlaps_nucleus": (nucleus_distance == 0).astype(np.uint8),
-            "feature_name": pa.array(features, pa.string()),
-            "x_location": microns[:, 1].astype(np.float32),
-            "y_location": microns[:, 0].astype(np.float32),
-            "z_location": np.full(count, 10.0, np.float32),
+            XeniumCONST.FEATURE_NAME: pa.array(features, pa.string()),
+            x: microns[:, 1].astype(np.float32),
+            y: microns[:, 0].astype(np.float32),
+            z: np.full(count, 10.0, np.float32),
             "qv": np.full(count, 40.0, np.float32),
             "fov_name": pa.array(["A1"] * count, pa.string()),
             "nucleus_distance": (nucleus_distance * XeniumData.PIXEL_SIZE).astype(np.float32),

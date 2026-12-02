@@ -13,6 +13,7 @@ import dask.dataframe as dd
 import h5py
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import zarr
 from anndata import AnnData
 from dask.array import from_zarr
@@ -39,6 +40,7 @@ from zarr.storage import ZipStore
 
 from sidus.io._utils import PathUtils
 from sidus.io.loaders._images import read_ome_tiff_levels
+from sidus.io.paths.sample import ERROR_MSG
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import LOGDEFS, WARN
 from sidus.logging.exceptions import AlignedImageError, XOAOutputError
@@ -53,25 +55,35 @@ def _read_boundaries(path: Path) -> GeoDataFrame:
     """Read a boundary file as one polygon per run of vertex rows sharing a ``label_id``.
 
     Each row holds a polygon, assembled from the file's ragged vertex arrays, beside its
-    ``cell_id`` and ``label_id``.
+    ``cell_id`` and ``label_id``. ``cell_id`` repeats on every vertex row, so it is read one
+    batch at a time and kept at each run's first row only.
     """
-    vertices = pq_read_table(
-        path,
-        columns=[
-            XeniumCONST.CELL_ID,
-            XeniumCONST.LABEL_ID,
-            XeniumCONST.VERTEX_X,
-            XeniumCONST.VERTEX_Y,
-        ],
-    )
-    label_id = vertices[XeniumCONST.LABEL_ID].to_numpy()
-    starts = np.flatnonzero(np.r_[True, label_id[1:] != label_id[:-1]])
+    with ParquetFile(path) as parquet:
+        columns = [XeniumCONST.LABEL_ID, XeniumCONST.VERTEX_X, XeniumCONST.VERTEX_Y]
+        vertices = parquet.read(columns=columns)
+        label_id = vertices[XeniumCONST.LABEL_ID].to_numpy()
+        if not label_id.size:
+            raise XOAOutputError(XOAOutputError.EMPTY_BOUNDARIES, path)
+        starts = np.flatnonzero(np.r_[True, label_id[1:] != label_id[:-1]])
+        #
+        cell_ids, first_row = [], 0
+        for batch in parquet.iter_batches(columns=[XeniumCONST.CELL_ID]):
+            end_row = first_row + batch.num_rows
+            low, high = np.searchsorted(starts, [first_row, end_row])
+            cell_ids.append(batch[XeniumCONST.CELL_ID].take(starts[low:high] - first_row))
+            first_row = end_row
+    #
     coords = np.column_stack(
         [vertices[XeniumCONST.VERTEX_X].to_numpy(), vertices[XeniumCONST.VERTEX_Y].to_numpy()]
     )
     offsets = (np.r_[starts, label_id.size], np.arange(starts.size + 1))
     polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
-    ids = vertices.select([XeniumCONST.CELL_ID, XeniumCONST.LABEL_ID]).take(starts)
+    ids = pa.table(
+        {
+            XeniumCONST.CELL_ID: pa.chunked_array(cell_ids),
+            XeniumCONST.LABEL_ID: vertices[XeniumCONST.LABEL_ID].take(starts),
+        }
+    )
     return GeoDataFrame(ids.to_pandas(), geometry=polygons)
 
 
@@ -132,7 +144,7 @@ def _read_feature_matrix(path: Path, *, gex_only: bool) -> AnnData:
         factor = h5.attrs.get(XeniumCONST.PROTEIN_SCALING_FACTOR)
     if factor is not None:
         # X is cells by features in CSR, so each stored value's column index is its feature
-        table.X.data /= np.where(proteins, factor, 1.0)[table.X.indices]
+        table.X.data[proteins.to_numpy()[table.X.indices]] /= factor
     return table
 
 
@@ -149,42 +161,47 @@ def _read_cells_summary(path: Path) -> AnnData:
     )
 
 
-def _read_cell_summary_columns(root: zarr.Group, names: list[str]) -> pd.DataFrame:
-    """Read the named ``cell_summary`` columns of an open cell segmentation, by cell id.
+def _read_segmentation_obs(path: Path, names: list[str]) -> pd.DataFrame:
+    """Read the named ``cell_summary`` columns and the cells label image value, by cell id.
 
     XOA chunks ``cell_summary`` by column, so only the named columns are read.
     """
-    prefix, suffix = root[XeniumCONST.CELL_ID][...].T
-    summary = root[XeniumCONST.CELL_SUMMARY]
-    stored = summary.attrs[XeniumCONST.CELL_SUMMARY_NAMES]
-    return pd.DataFrame(
-        {name: summary[:, stored.index(name)] for name in names},
-        index=cell_id_str_from_prefix_suffix_uint32(prefix, suffix),
-    )
-
-
-def _read_cells_segmentation(path: Path) -> AnnData:
-    """Read the cell segmentation's ``z_level`` and cells label image value, by cell id."""
     with ZipStore(path, read_only=True) as store:
         root = zarr.open_group(store, mode="r")
-        obs = _read_cell_summary_columns(root, [XeniumCONST.Z_LEVEL])
+        prefix, suffix = root[XeniumCONST.CELL_ID][...].T
+        summary = root[XeniumCONST.CELL_SUMMARY_ARRAY]
+        stored = summary.attrs[XeniumCONST.CELL_SUMMARY_NAMES]
+        obs = pd.DataFrame(
+            {name: summary[:, stored.index(name)] for name in names},
+            index=cell_id_str_from_prefix_suffix_uint32(prefix, suffix),
+        )
         polygon_cells = root[XeniumCONST.CELLS_POLYGON_CELLS][...]
     # the cells polygon at row p is painted p + 1 in the cells mask, the value its cell takes
     labels = np.zeros(len(obs), dtype=np.int64)
     labels[polygon_cells] = np.arange(1, polygon_cells.size + 1)
     obs[SIDUSCONST.CELLS_LABELS] = labels
-    return AnnData(obs=obs)
+    return obs
 
 
-def _read_cell_measures(path: Path) -> AnnData:
-    """Read the cell segmentation's areas, ``nucleus_count``, and centroids, by cell id.
+def _read_cells_segmentation(path: Path) -> AnnData:
+    """Read the cell segmentation's ``z_level`` and cells label image value, by cell id."""
+    return AnnData(obs=_read_segmentation_obs(path, [XeniumCONST.Z_LEVEL]))
 
-    They take the cell summary's names and dtypes, and the centroids go into ``obsm``.
+
+def _read_cells_segmentation_with_measures(path: Path) -> AnnData:
+    """Read the cell segmentation for a table without the cell summary, by cell id.
+
+    Beside ``z_level`` and the cells label image value, it gives the areas, ``nucleus_count``,
+    and centroids under the cell summary's names and dtypes, the centroids into ``obsm``.
     """
     centroids = list(XeniumCONST.CELL_SUMMARY_CENTROIDS)
-    names = [*XeniumCONST.CELL_AREAS, XeniumCONST.NUCLEUS_COUNT, *centroids]
-    with ZipStore(path, read_only=True) as store:
-        obs = _read_cell_summary_columns(zarr.open_group(store, mode="r"), names)
+    names = [
+        *XeniumCONST.CELL_AREAS,
+        XeniumCONST.NUCLEUS_COUNT,
+        *centroids,
+        XeniumCONST.Z_LEVEL,
+    ]
+    obs = _read_segmentation_obs(path, names)
     obs = obs.astype({XeniumCONST.NUCLEUS_COUNT: np.int64})
     return AnnData(
         obs=obs.drop(columns=centroids),
@@ -232,6 +249,8 @@ class XeniumSample(PathUtils):
     Raises:
         XOAOutputError: If the manifest holds no readable XOA version, or the version is
             below 2.0.0.
+        FileNotFoundError: If ``morphology_focus`` is on and the focus directory lacks the
+            first channel's file as the XOA version names it.
         AlignedImageError: If an aligned image search finds two images of one kind.
             :meth:`~.XeniumSample.load_xenium` raises it for an alignment file or an aligned
             image that cannot be read.
@@ -259,6 +278,7 @@ class XeniumSample(PathUtils):
         self.xoa_version: Version = self.__read_xoa_version(manifest)
         """The XOA version of the output."""
         self._pixel_size: float = manifest[XeniumCONST.PIXEL_SIZE]
+        self._focus_file: Path | None = self.__find_focus_file()
 
     @property
     def coordinate_system(self) -> str:
@@ -298,6 +318,30 @@ class XeniumSample(PathUtils):
                 )
         return version
 
+    def __find_focus_file(self) -> Path | None:
+        """Find the first channel's focus file, as the XOA version names it, if requested.
+
+        Its OME XML links the other channels' files. XOA 4 names the file by channel index and
+        name, so it is matched by index alone.
+        """
+        focus = self.paths.morphology_focus
+        if focus is None:
+            return None
+        spec = XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        if self.xoa_version.major >= XeniumCONST.MORPHOLOGY_FOCUS_XOA4_MAJOR:
+            spec = XeniumCONST.MORPHOLOGY_FOCUS_XOA4_FILE_SPEC
+        pattern = focus / spec.format(index=0, name="*")
+        found = self._search_default_paths([pattern])
+        if found is None:
+            raise FileNotFoundError(
+                ERROR_MSG.format(
+                    sampleid=self.paths.sampleid,
+                    sample_path=self.paths.sample,
+                    default_paths=[pattern],
+                )
+            )
+        return found
+
     def __read_images(self) -> dict[str, DataTree]:
         """Read the requested focus image and aligned images, keyed by element label.
 
@@ -306,16 +350,10 @@ class XeniumSample(PathUtils):
         """
         sampleid = self.paths.sampleid
         images = {}
-        if self.paths.morphology_focus is not None:
-            # the first channel's file, whose OME XML links the other channels' files
-            name = (
-                XeniumCONST.MORPHOLOGY_FOCUS_XOA4_FILE_SPEC
-                if self.xoa_version.major >= XeniumCONST.MORPHOLOGY_FOCUS_XOA4_MAJOR
-                else XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
-            )
+        if self._focus_file is not None:
             label = sidus_element_label(sampleid, SIDUSCONST.IMAGES, sample_label=True)
             images[label] = read_ome_tiff_levels(
-                self.paths.morphology_focus / name, {self.coordinate_system: Identity()}
+                self._focus_file, {self.coordinate_system: Identity()}
             )
         #
         for kind, (image, alignment) in self.paths.aligned_images.items():
@@ -468,13 +506,13 @@ class XeniumSample(PathUtils):
 
         Without the cell summary, the cell segmentation gives the measures in its place.
         """
-        summary, read_summary = self.paths.cells_summary, _read_cells_summary
-        if summary is None:
-            summary, read_summary = self.paths.cells_segmentation, _read_cell_measures
+        read_segmentation = _read_cells_segmentation
+        if self.paths.cells_summary is None:
+            read_segmentation = _read_cells_segmentation_with_measures
         readers = (
             (self.paths.cells_table, partial(_read_feature_matrix, gex_only=self._gex_only)),
-            (summary, read_summary),
-            (self.paths.cells_segmentation, _read_cells_segmentation),
+            (self.paths.cells_summary, _read_cells_summary),
+            (self.paths.cells_segmentation, read_segmentation),
         )
         parts = [(path, read(path)) for path, read in readers if path is not None]
         if not parts:
@@ -497,7 +535,8 @@ class XeniumSample(PathUtils):
         """Load the requested elements of the XOA output.
 
         Raises:
-            XOAOutputError: If the cells table files disagree on their cell ids.
+            XOAOutputError: If the cells table files disagree on their cell ids, or a
+                requested boundary file holds no polygons.
             AlignedImageError: If an alignment file holds no 3 by 3 affine matrix with an
                 invertible linear part, or an aligned image is neither interleaved RGB nor
                 channel-first.
@@ -549,8 +588,9 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     ``sampleid_<id>``, listed first, so it overlays the cells: the file's 3 by 3 matrix is
     stored as written, as the affine from the image's pixels to the focus image's pixels.
     Xenium Explorer's pixel-origin convention is unverified, so this placement may be off by
-    up to half a pixel of each image. An image without an alignment file loads unregistered,
-    in its own coordinate system alone.
+    an amount not bounded here, in the sample's pixels; on 10x's public breast cancer H&E
+    image the error can reach 1.35 pixels. An image without an alignment file loads
+    unregistered, in its own coordinate system alone.
 
     With ``raster_store`` on, the default, the requested images and label images are returned
     from the raster store, so later full-resolution reads are faster. A load writes the
@@ -586,7 +626,8 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
 
     Raises:
         XOAOutputError: If the manifest holds no readable XOA version, if the version is
-            below 2.0.0, or if the cells table files disagree on their cell ids.
+            below 2.0.0, if the cells table files disagree on their cell ids, or if a
+            requested boundary file holds no polygons.
         AlignedImageError: If an aligned image search finds two images of one kind, an
             alignment file holds no 3 by 3 affine matrix with an invertible linear part, or an
             aligned image is neither interleaved RGB nor channel-first.
@@ -594,6 +635,6 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     %{path_io_note}s
     """
     if datatype == MODALITYCONST.RNA_DATATYPE:
-        return XeniumSample(*args, **kwargs).load_xenium()
+        return XeniumSample(*args, datatype=datatype, **kwargs).load_xenium()
     msg = f"{datatype} not valid"
     raise ValueError(msg)

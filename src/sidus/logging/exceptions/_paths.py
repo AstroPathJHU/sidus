@@ -71,6 +71,10 @@ class XOAOutputError(SidusValueError):
         "The cells table files '%s' and '%s' disagree on their cell ids; both must list the "
         "same cells in the same order."
     )
+    EMPTY_BOUNDARIES: ClassVar[str] = (
+        "The boundary file '%s' holds no polygons, and a shapes element cannot be empty; turn "
+        "its flag off to load the rest of the XOA output."
+    )
 
 
 class AlignedImageError(SidusValueError):
