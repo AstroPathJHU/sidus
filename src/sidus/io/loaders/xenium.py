@@ -2,11 +2,20 @@
 
 import re
 import warnings
+from collections.abc import Mapping
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
 
+import zarr
+from dask.array import from_zarr
 from orjson import loads
 from packaging.version import Version
 from spatialdata import SpatialData
-from spatialdata.transformations import Scale
+from spatialdata.models import Labels2DModel
+from spatialdata.transformations import Identity, Scale
+from xarray import DataTree
+from zarr.storage import ZipStore
 
 from sidus.io._utils import PathUtils
 from sidus.io.paths.xenium import XeniumSpatialPaths
@@ -15,6 +24,7 @@ from sidus.logging.exceptions import XOAOutputError
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import MODALITYCONST, SIDUSCONST, XeniumCONST
 from sidus.shared._docs import _docstring
+from sidus.utils.sdata_utils import sidus_element_label
 
 
 @_docstring.interpd
@@ -29,6 +39,11 @@ class XeniumSample(PathUtils):
 
     Args:
         %{XeniumSpatialPaths:args}s
+        labels_models_kwargs: Keyword arguments for
+            :meth:`~spatialdata.models.Labels2DModel.parse`, applied to both label images.
+            Each key replaces one of two defaults. ``chunks`` defaults to the chunking the
+            masks are stored with, and ``scale_factors`` to ``[2, 2, 2, 2]``, which gives
+            five levels.
         **kwargs: keyword arguments for the :class:`.XeniumSpatialPaths`.
 
     Raises:
@@ -43,6 +58,7 @@ class XeniumSample(PathUtils):
         *args,
         datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
+        labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> None:
         super().__init__()
@@ -50,6 +66,7 @@ class XeniumSample(PathUtils):
         """The resolved paths of the sample's XOA output."""
         self._datatype = datatype
         self._merged_key = merged_key
+        self._labels_models_kwargs = labels_models_kwargs
         manifest = loads(self.paths.manifest.read_bytes())
         self.xoa_version: Version = self.__read_xoa_version(manifest)
         """The XOA version of the output."""
@@ -93,9 +110,36 @@ class XeniumSample(PathUtils):
                 )
         return version
 
+    def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
+        """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
+        array = zarr.open_array(ZipStore(segmentation, read_only=True), path=mask, mode="r")
+        defaults = {
+            "chunks": array.chunks,
+            "scale_factors": list(XeniumCONST.LABELS_SCALE_FACTORS),
+        }
+        return Labels2DModel.parse(
+            from_zarr(array),
+            transformations={self.coordinate_system: Identity()},
+            **{**defaults, **self._labels_models_kwargs},
+        )
+
+    def __read_label_images(self) -> dict[str, DataTree]:
+        """Read the requested label images, keyed by element label."""
+        masks = {
+            SIDUSCONST.CELLS_LABELS: (self.paths.cells_labels, XeniumCONST.CELLS_MASK),
+            SIDUSCONST.NUCLEUS_LABELS: (self.paths.nucleus_labels, XeniumCONST.NUCLEUS_MASK),
+        }
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                self.__read_label_image(segmentation, mask)
+            )
+            for label, (segmentation, mask) in masks.items()
+            if segmentation is not None
+        }
+
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
-        return SpatialData()
+        return SpatialData(labels=self.__read_label_images())
 
 
 @_docstring.interpd
