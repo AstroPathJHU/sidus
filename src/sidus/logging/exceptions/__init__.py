@@ -31,6 +31,7 @@ from sidus.logging.exceptions._paths import (
     InvalidInputPathError,
     MissingHighResImageError,
     MissingLowResImageError,
+    SamplesCsvError,
     XOAOutputError,
 )
 from sidus.logging.exceptions._plotting import (
@@ -98,6 +99,7 @@ __all__ = [
     "QueryPlanTypeError",
     "RNAAnalysisInputError",
     "RasterShapeUndefinedError",
+    "SamplesCsvError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",

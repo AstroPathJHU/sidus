@@ -80,3 +80,12 @@ class AlignedImageError(SidusValueError):
         "The aligned image search in '%s' found more than one image of kind '%s': %s. Pin the "
         "image to load under that kind in 'aligned_images_kwargs_io'."
     )
+
+
+class SamplesCsvError(SidusValueError):
+    """Raised when a cell of a samples.csv cannot be read."""
+
+    NOT_A_JSON_OBJECT: ClassVar[str] = (
+        "The samples.csv cell of sample '%s' in column '%s' is not a JSON object. A column "
+        "whose name ends in '_kwargs' or '_kwargs_io' holds a JSON object in each cell."
+    )
