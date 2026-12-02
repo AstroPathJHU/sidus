@@ -2,12 +2,24 @@
 
 import re
 import warnings
+from collections.abc import Mapping
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
 
+import numpy as np
+import zarr
+from dask.array import from_zarr
+from geopandas import GeoDataFrame
 from orjson import loads
 from packaging.version import Version
+from pyarrow.parquet import read_table as pq_read_table
+from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData
+from spatialdata.models import Labels2DModel, ShapesModel
 from spatialdata.transformations import Identity, Scale
 from xarray import DataTree
+from zarr.storage import ZipStore
 
 from sidus.io._utils import PathUtils
 from sidus.io.loaders._images import read_ome_tiff_levels
@@ -18,6 +30,32 @@ from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import MODALITYCONST, SIDUSCONST, XeniumCONST
 from sidus.shared._docs import _docstring
 from sidus.utils.sdata_utils import sidus_element_label
+
+
+def _read_boundaries(path: Path) -> GeoDataFrame:
+    """Read a boundary file as one polygon per run of vertex rows sharing a ``label_id``.
+
+    Each row holds a polygon, assembled from the file's ragged vertex arrays, beside its
+    ``cell_id`` and ``label_id``.
+    """
+    vertices = pq_read_table(
+        path,
+        columns=[
+            XeniumCONST.CELL_ID,
+            XeniumCONST.LABEL_ID,
+            XeniumCONST.VERTEX_X,
+            XeniumCONST.VERTEX_Y,
+        ],
+    )
+    label_id = vertices[XeniumCONST.LABEL_ID].to_numpy()
+    starts = np.flatnonzero(np.r_[True, label_id[1:] != label_id[:-1]])
+    coords = np.column_stack(
+        [vertices[XeniumCONST.VERTEX_X].to_numpy(), vertices[XeniumCONST.VERTEX_Y].to_numpy()]
+    )
+    offsets = (np.r_[starts, label_id.size], np.arange(starts.size + 1))
+    polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
+    ids = vertices.select([XeniumCONST.CELL_ID, XeniumCONST.LABEL_ID]).take(starts)
+    return GeoDataFrame(ids.to_pandas(), geometry=polygons)
 
 
 @_docstring.interpd
@@ -32,6 +70,11 @@ class XeniumSample(PathUtils):
 
     Args:
         %{XeniumSpatialPaths:args}s
+        labels_models_kwargs: Keyword arguments for
+            :meth:`~spatialdata.models.Labels2DModel.parse`, applied to both label images.
+            Each key replaces one of two defaults. ``chunks`` defaults to the chunking the
+            masks are stored with, and ``scale_factors`` to ``[2, 2, 2, 2]``, which gives
+            five levels.
         **kwargs: keyword arguments for the :class:`.XeniumSpatialPaths`.
 
     Raises:
@@ -46,6 +89,7 @@ class XeniumSample(PathUtils):
         *args,
         datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
+        labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> None:
         super().__init__()
@@ -53,6 +97,7 @@ class XeniumSample(PathUtils):
         """The resolved paths of the sample's XOA output."""
         self._datatype = datatype
         self._merged_key = merged_key
+        self._labels_models_kwargs = labels_models_kwargs
         manifest = loads(self.paths.manifest.read_bytes())
         self.xoa_version: Version = self.__read_xoa_version(manifest)
         """The XOA version of the output."""
@@ -104,9 +149,60 @@ class XeniumSample(PathUtils):
         focus = self.paths.morphology_focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
         return {label: read_ome_tiff_levels(focus, {self.coordinate_system: Identity()})}
 
+    def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
+        """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
+        array = zarr.open_array(ZipStore(segmentation, read_only=True), path=mask, mode="r")
+        defaults = {
+            "chunks": array.chunks,
+            "scale_factors": list(XeniumCONST.LABELS_SCALE_FACTORS),
+        }
+        return Labels2DModel.parse(
+            from_zarr(array),
+            transformations={self.coordinate_system: Identity()},
+            **{**defaults, **self._labels_models_kwargs},
+        )
+
+    def __read_label_images(self) -> dict[str, DataTree]:
+        """Read the requested label images, keyed by element label."""
+        masks = {
+            SIDUSCONST.CELLS_LABELS: (self.paths.cells_labels, XeniumCONST.CELLS_MASK),
+            SIDUSCONST.NUCLEUS_LABELS: (self.paths.nucleus_labels, XeniumCONST.NUCLEUS_MASK),
+        }
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                self.__read_label_image(segmentation, mask)
+            )
+            for label, (segmentation, mask) in masks.items()
+            if segmentation is not None
+        }
+
+    def __read_shapes(self) -> dict[str, GeoDataFrame]:
+        """Read the requested cell and nucleus boundaries, keyed by element label."""
+        boundaries = {}
+        if self.paths.cells_boundaries is not None:
+            cells = _read_boundaries(self.paths.cells_boundaries)
+            boundaries[SIDUSCONST.CELLS_BOUNDARIES] = cells.set_index(
+                XeniumCONST.CELL_ID
+            ).drop(columns=XeniumCONST.LABEL_ID)
+        if self.paths.nucleus_boundaries is not None:
+            nuclei = _read_boundaries(self.paths.nucleus_boundaries)
+            boundaries[SIDUSCONST.NUCLEUS_BOUNDARIES] = nuclei.set_index(
+                XeniumCONST.LABEL_ID
+            ).rename_axis(XeniumCONST.LABEL_INDEX)
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                ShapesModel.parse(frame, transformations=self.pixel_scale)
+            )
+            for label, frame in boundaries.items()
+        }
+
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
-        return SpatialData(images=self.__read_images())
+        return SpatialData(
+            images=self.__read_images(),
+            labels=self.__read_label_images(),
+            shapes=self.__read_shapes(),
+        )
 
 
 @_docstring.interpd
