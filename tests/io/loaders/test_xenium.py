@@ -5,7 +5,13 @@ import numpy as np
 import pandas as pd
 import pytest
 import tifffile
-from spatialdata import SpatialData, get_dask_backing_files, read_zarr, transform
+from spatialdata import (
+    SpatialData,
+    get_dask_backing_files,
+    get_element_instances,
+    read_zarr,
+    transform,
+)
 from spatialdata.models import get_axes_names
 from spatialdata.transformations import Affine, Identity, Scale, get_transformation
 
@@ -404,6 +410,125 @@ class TestTranscripts:
         assert isinstance(computed["cell_id"].dtype, pd.StringDtype)
         assert (computed["cell_id"] == "UNASSIGNED").sum() == 3
         assert len(computed) == 35
+
+
+class TestTable:
+    """The cells table built from the feature matrix, the cell summary, and the zarr."""
+
+    def test_holds_rna_table_of_gene_counts_when_loaded_by_default(self, xenium_sample):
+        """A default load holds the rna table, with its attrs, of each cell's gene counts."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        sidus_attrs = {
+            "datatype_key": "rna",
+            "modality_key": "xenium",
+            "merged_key": "merged_rna",
+            "sampleid_key": "sampleid",
+        }
+        sdata_attrs = {
+            "region": "sampleid_test_sample_cells_boundaries",
+            "region_key": "region",
+            "instance_key": "cell_id",
+        }
+        counts = [[0, 2, 4, 1, 3, 0], [1, 3, 0, 2, 4, 1]]
+        assert list(sdata.tables) == ["sampleid_test_sample_rna"]
+        assert table.uns["sidus_attrs"] == sidus_attrs
+        assert table.uns["spatialdata_attrs"] == sdata_attrs
+        assert set(table.uns) == {"sidus_attrs", "spatialdata_attrs"}
+        assert table.shape == (8, 6)
+        assert list(table.var_names) == ["Vim", "Epcam", "Actb", "Ptprc", "Cd3e", "Krt20"]
+        assert list(table.var.columns) == ["gene_ids", "feature_types", "genome"]
+        np.testing.assert_array_equal(table.X[:2].toarray(), counts)
+
+    def test_obs_holds_each_cell_summary_when_loaded_by_default(self, xenium_sample):
+        """Each cell's obs row holds its summary, z level, and label value; obsm its centroid."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        dtypes = {
+            "cell_id": "str",
+            "transcript_counts": "int64",
+            "control_probe_counts": "int64",
+            "genomic_control_counts": "int64",
+            "control_codeword_counts": "int64",
+            "unassigned_codeword_counts": "int64",
+            "deprecated_codeword_counts": "int64",
+            "total_counts": "int64",
+            "cell_area": "float64",
+            "nucleus_area": "float64",
+            "nucleus_count": "int64",
+            "segmentation_method": "category",
+            "z_level": "float64",
+            "cells_labels": "int64",
+            "region": "category",
+            "sampleid": "category",
+        }
+        cell_ids = [
+            "aaaaaaab-1",
+            "aaaaaaac-1",
+            "aaaaaaad-1",
+            "aaaaaaae-1",
+            "aaaaaaaf-1",
+            "aaaaaaag-1",
+            "aaaaaaah-1",
+            "aaaaaaai-1",
+        ]
+        x = [20.4, 61.2, 102.0, 142.8, 20.4, 61.2, 102.0, 142.8]
+        y = [27.2, 27.2, 27.2, 27.2, 81.6, 81.6, 81.6, 81.6]
+        assert table.obs.dtypes.astype(str).to_dict() == dtypes
+        assert list(table.obs_names) == list(table.obs["cell_id"]) == cell_ids
+        assert list(table.obs["z_level"]) == [4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0, 4.0]
+        assert list(table.obs["cells_labels"]) == [1, 2, 3, 4, 5, 6, 7, 8]
+        np.testing.assert_allclose(table.obsm["spatial"].T, [x, y])
+
+    @pytest.mark.parametrize(
+        ("boundaries", "store", "region", "key", "dtype"),
+        [
+            (True, True, "sampleid_test_sample_cells_boundaries", "cell_id", "str"),
+            (False, True, "sampleid_test_sample_cells_labels", "cells_labels", "int64"),
+            (False, False, "sampleid_test_sample_cells_labels", "cells_labels", "int64"),
+        ],
+        ids=["cells-boundaries", "stored-cells-labels", "unstored-cells-labels"],
+    )
+    def test_annotates_boundaries_when_loaded_and_labels_otherwise(
+        self, xenium_sample, boundaries, store, region, key, dtype
+    ):
+        """The table annotates the cell boundaries, else the cells label image, by its key."""
+        flags = {"cells_boundaries": boundaries, "cells_labels": True, "raster_store": store}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        attrs = {"region": region, "region_key": "region", "instance_key": key}
+        assert table.uns["spatialdata_attrs"] == attrs
+        assert list(table.obs["region"].cat.categories) == [region]
+        assert str(table.obs[key].dtype) == dtype
+        assert list(get_element_instances(sdata[region])) == list(table.obs[key])
+
+    def test_is_unannotated_when_no_cell_element_loaded(self, xenium_sample):
+        """Without a loaded cell element the table annotates nothing and keeps both keys."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, cells_boundaries=False)
+
+        table = sdata.tables["sampleid_test_sample_rna"]
+        assert "spatialdata_attrs" not in table.uns
+        assert "region" not in table.obs
+        assert {"cell_id", "cells_labels"} <= set(table.obs.columns)
+
+    def test_raises_when_cell_ids_disagree_across_files(self, xenium_sample):
+        """A cell summary listing the cells in another order is refused."""
+        summary = xenium_sample / "spatial_rna" / "cells.parquet"
+        frame = pd.read_parquet(summary)
+        frame["cell_id"] = frame["cell_id"].iloc[::-1].to_numpy()
+        frame.to_parquet(summary)
+
+        with pytest.raises(XOAOutputError, match="disagree on their cell ids"):
+            io.load_xenium(Data.SAMPLEID, xenium_sample)
+
+    def test_omits_table_when_flag_off(self, xenium_sample):
+        """With ``cells_table`` off the load holds no table."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, cells_table=False)
+
+        assert not sdata.tables
 
 
 class TestXOAVersionGate:

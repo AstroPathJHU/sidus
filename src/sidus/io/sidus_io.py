@@ -1,15 +1,17 @@
 """build a spatial project with multiple sample objects."""
 
+import json
 from collections.abc import Callable
-from typing import ClassVar
+from typing import Any, ClassVar
 
-from pandas import read_csv
+from pandas import isna, read_csv
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 
 from sidus.io.loaders import load_astropath, load_visium, load_xenium
 from sidus.io.paths.project import ProjectSpatialPaths
 from sidus.logging import sidus_logger
+from sidus.logging.exceptions import SamplesCsvError
 from sidus.shared._constants import PathCONST
 from sidus.shared._docs import _docstring
 from sidus.utils._tables import _get_table_groups, concat_tables
@@ -50,19 +52,42 @@ LOADERS_ALLOWED_KWARGS = {
         "spatial_rna",
         "cells_boundaries",
         "nucleus_boundaries",
+        "transcripts",
         "cells_labels",
         "nucleus_labels",
-        "transcripts",
+        "cells_table",
+        "cells_table_kwargs_io",
         "morphology_focus",
         "aligned_images",
-        "cells_table",
-        "imread_kwargs",
-        "image_models_kwargs",
+        "aligned_images_kwargs_io",
+        "raster_store",
         "labels_models_kwargs",
-        "create_image_backing",
+        "gex_only",
         *COMMON_ALLOWED_KWARGS,
     ],
 }
+
+
+def _read_samples_csv_cell(sampleid: str, column: str, cell: Any) -> Any:
+    """Read a non-empty samples.csv cell as the value its sample's loader receives.
+
+    A mapping column's cell is a JSON object, a ``true`` or ``false`` text cell is a bool, and
+    any other cell is kept as pandas read it.
+    """
+    if column.endswith(PathCONST.MAPPING_COLUMN_SUFFIXES):
+        mapping = error = None
+        try:
+            mapping = json.loads(cell)
+        except (TypeError, json.JSONDecodeError) as decode_error:
+            error = decode_error
+        if not isinstance(mapping, dict):
+            raise SamplesCsvError(
+                SamplesCsvError.NOT_A_JSON_OBJECT, sampleid, column
+            ) from error
+        return mapping
+    if isinstance(cell, str):
+        return PathCONST.BOOL_CELLS.get(cell.strip().lower(), cell)
+    return cell
 
 
 @_docstring.interpd
@@ -117,8 +142,12 @@ class BaseProject:
         return [self._process_sample(sampleid, **input_args) for sampleid in sampleids]
 
     def _process_samples_from_file(self, **kwargs) -> list[SpatialData]:
-        """Process samples from the samples file."""
-        sdatas = []
+        """Process samples from the samples file.
+
+        The cells of every row that loads are read before any sample loads, and an empty cell
+        is dropped so the loader's default applies.
+        """
+        rows = []
         #
         samples_df = read_csv(self.paths.samples)
         samples_df.columns = map(str.lower, samples_df.columns)
@@ -138,13 +167,20 @@ class BaseProject:
         for sample_row in samples_dict:
             #
             sampleid = sample_row.pop(PathCONST.SAMPLEID)
-            isgood = sample_row.pop(PathCONST.IS_GOOD, 1)
+            cells = {column: cell for column, cell in sample_row.items() if not isna(cell)}
+            isgood = _read_samples_csv_cell(
+                sampleid, PathCONST.IS_GOOD, cells.pop(PathCONST.IS_GOOD, 1)
+            )
             #
             if (self.sampleids and sampleid not in self.sampleids) or isgood == 0:
                 continue
             #
-            sdatas += [self._process_sample(sampleid, **kwargs, **sample_row)]
-        return sdatas
+            sample_kwargs = {
+                column: _read_samples_csv_cell(sampleid, column, cell)
+                for column, cell in cells.items()
+            }
+            rows.append((sampleid, sample_kwargs))
+        return [self._process_sample(sampleid, **kwargs, **row) for sampleid, row in rows]
 
     def _process_samples(self, **kwargs) -> list[SpatialData]:
         #
@@ -284,6 +320,9 @@ def load_project(*args, **kwargs) -> SpatialData:
     adding additional columns to the :ref:`samples_csv` file, using the column
     names as the desired input variables in the respective :term:`sample`
     level loading functions to replace and the rows to specify updated inputs.
+    Each cell is read by the rules the :ref:`samples_csv` page states, so an empty cell keeps
+    the loader's default, a column whose name ends in ``_kwargs`` or ``_kwargs_io`` holds a
+    JSON object, and the text ``true`` or ``false`` is a bool.
 
     Args:
         %{ProjectSpatialPaths:args}s
@@ -312,6 +351,8 @@ def load_project(*args, **kwargs) -> SpatialData:
     Raises:
         ValueError: If no samples are found for the given ``sampleids`` or
             ``datatypes``.
+        SamplesCsvError: If a cell in a column whose name ends in ``_kwargs`` or
+            ``_kwargs_io`` is not a JSON object.
 
 
     .. see also::
