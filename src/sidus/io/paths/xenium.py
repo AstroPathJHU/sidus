@@ -76,7 +76,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
             the store; ``False`` reads the rasters from the XOA output and writes nothing.
             The loader creates the store on its first write. A raster the store holds is
             used as found, so delete a stale store by hand.
-        **kwargs: Keyword arguments for :class:`.SampleSpatialPaths`.
+        **kwargs: Keyword arguments for :class:`~.SampleSpatialPaths`.
 
     Raises:
         FileNotFoundError: If the manifest is missing, if a requested element or explicit

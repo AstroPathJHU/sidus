@@ -85,22 +85,21 @@ class XeniumData:
     CELL_ID_SUFFIX = 1
     """The dataset suffix shared by every cell id."""
     MULTINUCLEATE_CELL = 0
-    """The cell given two nuclei by ``XeniumConfig.multinucleate``."""
+    """The cell given two nuclei by :attr:`~.XeniumConfig.multinucleate`."""
     NUCLEUS_FREE_CELL = 1
-    """The cell given no nucleus by ``XeniumConfig.nucleus_free``."""
+    """The cell given no nucleus by :attr:`~.XeniumConfig.nucleus_free`."""
     MASK_CHUNKS: ClassVar[tuple[int, int]] = (200, 300)
-    """The masks' ``(y, x)`` chunks, which do not divide :attr:`IMAGE_SHAPE` evenly."""
+    """The masks' ``(y, x)`` chunks, uneven against :attr:`~.XeniumData.IMAGE_SHAPE`."""
     FOCUS_CHANNELS: ClassVar[tuple[str, ...]] = (
         "DAPI",
         "ATP1A1/CD45/E-Cadherin",
         "18S",
         "AlphaSMA/Vimentin",
     )
-    """The focus image's channel names in channel order; a one-channel image holds the first."""
+    """The focus image's channel names in order; a one-channel image holds the first."""
     FOCUS_XOA4_MAJOR = 4
     """The first stamped XOA major given focus files named by channel index and name."""
     FOCUS_TILE = 256
-    """The edge in pixels of the focus image's square tiles."""
     FOCUS_LEVELS = 3
     """The pyramid levels the focus image stores, level 0 included."""
     FOCUS_INTENSITIES: ClassVar[tuple[int, int, int]] = (100, 1000, 3000)
@@ -120,15 +119,12 @@ class XeniumData:
     ALIGNED_CHANNEL_FIRST_KIND = "if"
     """The aligned image kind written channel-first; every other kind is interleaved RGB."""
     ALIGNED_IF_CHANNELS: ClassVar[tuple[str, str]] = ("DAPI", "CD20")
-    """The channel names of the ``if`` aligned image."""
     ALIGNED_RGB_SAMPLES = 3
-    """The samples per pixel of an interleaved RGB aligned image."""
     ALIGNED_INTENSITIES: ClassVar[tuple[int, int, int]] = (10, 20, 30)
     """An aligned image's background, cytoplasm, and nucleus values at level 0."""
     ALIGNED_LEVEL_STAMP = 50
     """The offset each stored aligned level adds per level, above every value level 0 holds."""
     GENE_CATEGORY = "predesigned_gene"
-    """The codeword category of a gene."""
     FEATURES: ClassVar[dict[str, str]] = {
         "Vim": GENE_CATEGORY,
         "Epcam": GENE_CATEGORY,
@@ -142,7 +138,7 @@ class XeniumData:
     }
     """The panel's features out of sorted order, each mapped to its codeword category."""
     PROTEINS: ClassVar[tuple[str, str]] = ("CD45", "PanCK")
-    """The protein features ``XeniumConfig.protein`` appends to the feature matrix."""
+    """The protein features :attr:`~.XeniumConfig.protein` appends to the feature matrix."""
     PROTEIN_SCALING_FACTOR = 1000.0
     """The fixed-point factor the feature matrix stores the protein counts multiplied by."""
     TRANSCRIPT_SPOTS: ClassVar[tuple[tuple[float, float], ...]] = (

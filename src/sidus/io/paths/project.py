@@ -27,13 +27,12 @@ class ProjectSpatialPaths(PathUtils):
     Args:
         project_path: The path to a :term:`project` for a set of samples to
             analyze.
-        samples_csv_path: This is the fully qualified path to the :ref:`samples_csv` that can
-            be passed as input when creating a :term:`project`. Each :term:`sample` holds its
-            own data, so anything that differs by :term:`sample` is a value in the row of that
-            :term:`sample`. The default location is in the :term:`project_path` and named
-            :ref:`samples_csv`. If a :term:`samples_csv_path` is supplied without a
-            :term:`project_path`, the :term:`samples_csv_path` will be taken as the root when
-            trying to load the :term:`sample`\\s.
+        samples_csv_path: The fully qualified path to the :ref:`samples_csv` of a
+            :term:`project`. Each :term:`sample` holds its own data, so anything that differs
+            by :term:`sample` is a value in that :term:`sample`'s row. The default is the file
+            :ref:`samples_csv` in the :term:`project_path`. Without a :term:`project_path`,
+            the folder of the :term:`samples_csv_path` is the root the :term:`sample`\\s load
+            from.
 
     .. seealso::
 

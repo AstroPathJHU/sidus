@@ -186,7 +186,7 @@ class XeniumCONST:
     The polygon at row ``p`` is painted ``p + 1`` in the cells mask.
     """
     LABELS_SCALE_FACTORS: ClassVar[tuple[int, ...]] = (2, 2, 2, 2)
-    """The label images' default pyramid, five levels like the focus image."""
+    """The label images' default scale factors, which give five levels."""
     #
     ALIGNED_IMAGE_KINDS: ClassVar[tuple[str, ...]] = ("he", "if", "ihc")
     """The aligned image kinds a search recognises; a pin may name any other kind."""
@@ -197,9 +197,9 @@ class XeniumCONST:
     ALIGNMENT_ENDING: ClassVar[str] = "alignment.csv"
     """Replaces an aligned image's ending to name its alignment file."""
     ALIGNED_IMAGE_KEY: ClassVar[str] = "image"
-    """The key of the image file in one kind's ``aligned_images_kwargs_io`` entry."""
+    """The key of the image file in a kind's ``aligned_images_kwargs_io`` entry."""
     ALIGNMENT_KEY: ClassVar[str] = "alignment"
-    """The key of the optional alignment file in one kind's ``aligned_images_kwargs_io`` entry."""
+    """The key of the optional alignment file in an ``aligned_images_kwargs_io`` entry."""
     #
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
 

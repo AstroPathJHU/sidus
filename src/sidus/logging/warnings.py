@@ -130,7 +130,10 @@ def _suppress_spatialdata_warnings(
     level: int = logging.ERROR,
     warning_action: str = LOGDEFS.IGNORE,
 ) -> Generator[None, None, None]:
-    """Context manager to suppress warnings from SpatialData logger."""
+    """Silence a logger below ``level`` and apply ``warning_action`` to warnings in the block.
+
+    The defaults quiet SpatialData's logger and ignore every warning.
+    """
     with _quiet_logger(logger_name, level), warnings.catch_warnings():
         warnings.simplefilter(warning_action)
         yield

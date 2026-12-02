@@ -366,8 +366,7 @@ class NDPIImageReader(ImageReaderBase):
 class _OMETiffLevel:
     """One stored level of an OME-TIFF's first series, read through tifffile's zarr view.
 
-    Pickles by path and reopens on unpickle; its handles, one per file of the series, close
-    when it is collected.
+    Pickles by path and reopens on unpickle; the file closes when the level is collected.
     """
 
     def __init__(self, path: Path, level: int) -> None:
@@ -393,11 +392,11 @@ def read_ome_tiff_levels(
 ) -> DataTree:
     """Read the levels an OME-TIFF's YX, CYX, or interleaved RGB series stores, lazily.
 
-    Each level keeps the stored tiles as chunks and their values, and the image maps by
-    ``transformations``. RGB samples become the channels ``r``, ``g``, and ``b``, and any
-    other channel takes the file's name for it; a series whose OME XML links one file per
-    channel is read through its first file. A series of any other axes is refused with
-    :class:`~.AlignedImageError`, before any level is opened.
+    Each level keeps the stored tiles as chunks and the stored values, and the image maps by
+    ``transformations``. RGB samples become the channels ``r``, ``g``, and ``b``, and other
+    channels take the file's names; a series whose OME XML links one file per channel is read
+    through its first file. Any other axes raise :class:`~.AlignedImageError` before a level
+    is opened.
     """
     with tifffile.TiffFile(image_path) as tiff:
         series = tiff.series[0]

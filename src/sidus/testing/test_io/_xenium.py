@@ -1,9 +1,10 @@
 """Test I/O factories for Xenium data.
 
-`create_xenium_sample` writes a synthetic Xenium Onboard Analysis (XOA) output whose layout
-mirrors XOA 3.0.0, its focus files named as the stamped XOA major names them. Every file it
-writes is drawn from one deterministic grid of cells, so the files agree with each other by
-construction. `create_xenium_tree` writes a touch-only stand-in for path tests.
+:func:`~.create_xenium_sample` writes a synthetic Xenium Onboard Analysis (XOA) output
+whose layout mirrors XOA 3.0.0, its focus files named as the stamped XOA major names them.
+Every file it writes is drawn from one deterministic grid of cells, so the files agree with
+each other by construction. :func:`~.create_xenium_tree` writes a touch-only stand-in for
+path tests.
 """
 
 import re
@@ -71,7 +72,7 @@ def create_xenium_tree(tmp_path: Path, sampleid: str, omit: Collection[str] = ()
     Args:
         tmp_path: The directory the sample tree is written into.
         sampleid: The sample folder's name.
-        omit: The :class:`~sidus.shared._constants.XeniumCONST` file or directory names to
+        omit: The :class:`~.XeniumCONST` file or directory names to
             leave out of the tree.
 
     Returns:
@@ -155,9 +156,9 @@ class _XeniumGrid:
     cell_ids: np.ndarray
     """The string form of each cell id."""
     counts: np.ndarray
-    """The counts of each cell, one column per feature of ``XeniumData.FEATURES``."""
+    """The counts of each cell, one column per feature of :attr:`~.XeniumData.FEATURES`."""
     proteins: np.ndarray
-    """The unscaled protein counts of each cell, one column per ``XeniumData.PROTEINS``."""
+    """The unscaled protein counts per cell, one column per :attr:`~.XeniumData.PROTEINS`."""
 
 
 def _layout_grid(config: XeniumConfig) -> _XeniumGrid:
@@ -563,7 +564,7 @@ def create_xenium_sample(
     Args:
         tmp_path: The directory the sample tree is written into.
         sampleid: The sample folder's name.
-        config: The output's configuration. Defaults to :class:`XeniumConfig`.
+        config: The output's configuration; ``None`` writes a default :class:`~.XeniumConfig`.
 
     Returns:
         The sample path; the XOA output sits in its ``spatial_rna`` folder.

@@ -54,9 +54,8 @@ from sidus.utils.sdata_utils import sidus_element_label
 def _read_boundaries(path: Path) -> GeoDataFrame:
     """Read a boundary file as one polygon per run of vertex rows sharing a ``label_id``.
 
-    Each row holds a polygon, assembled from the file's ragged vertex arrays, beside its
-    ``cell_id`` and ``label_id``. ``cell_id`` repeats on every vertex row, so it is read one
-    batch at a time and kept at each run's first row only.
+    The file repeats ``cell_id`` on every vertex row, so it is read batch by batch and kept
+    at each run's first row.
     """
     with ParquetFile(path) as parquet:
         columns = [XeniumCONST.LABEL_ID, XeniumCONST.VERTEX_X, XeniumCONST.VERTEX_Y]
@@ -121,7 +120,7 @@ def _same_transformations(
 
 
 def _read_feature_names(path: Path) -> list[str]:
-    """Read the sorted ``feature_name`` values of a transcripts file, one row group at a time."""
+    """Read the sorted ``feature_name`` values of a transcripts file by row group."""
     names = set()
     with ParquetFile(path, read_dictionary=[XeniumCONST.FEATURE_NAME]) as parquet:
         for group in range(parquet.num_row_groups):
@@ -244,7 +243,9 @@ class XeniumSample(PathUtils):
             Each key replaces one of two defaults. ``chunks`` defaults to the chunking the
             masks are stored with, and ``scale_factors`` to ``[2, 2, 2, 2]``, which gives
             five levels.
-        **kwargs: keyword arguments for the :class:`.XeniumSpatialPaths`.
+        merged_key: The group of samples to concatenate and analyze together downstream,
+            recorded as the table's :term:`merged_key`.
+        **kwargs: Keyword arguments for :class:`~.XeniumSpatialPaths`.
 
     Raises:
         XOAOutputError: If the manifest holds no readable XOA version, or the version is
@@ -534,6 +535,9 @@ class XeniumSample(PathUtils):
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output.
 
+        Returns:
+            The requested elements of the XOA output.
+
         Raises:
             XOAOutputError: If the cells table files disagree on their cell ids, or a
                 requested boundary file holds no polygons.
@@ -618,13 +622,19 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
 
     Args:
         %{XeniumSample:args}s
-        datatype: the data type for the spatial sample. Options are 'rna'.
-        **kwargs: Keyword arguments for loading the data.
+        datatype: The data type of the sample; ``"rna"`` is the only option.
+        **kwargs: Keyword arguments for :class:`~.XeniumSample`.
 
     Returns:
         The requested elements of the XOA output.
 
     Raises:
+        ValueError: If ``datatype`` is not ``"rna"``.
+        FileNotFoundError: If the manifest is missing, a requested element or explicit path
+            does not exist, a search finds no cells table file or aligned image, or
+            ``morphology_focus`` is on and the focus directory lacks the first channel's file.
+        InvalidInputPathError: If ``cells_table``, ``aligned_images``, or ``raster_store``
+            is neither a bool nor a path.
         XOAOutputError: If the manifest holds no readable XOA version, if the version is
             below 2.0.0, if the cells table files disagree on their cell ids, or if a
             requested boundary file holds no polygons.
