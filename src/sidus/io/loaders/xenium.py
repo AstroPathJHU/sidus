@@ -20,7 +20,14 @@ from pyarrow.parquet import read_table as pq_read_table
 from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData, read_zarr
 from spatialdata.models import Labels2DModel, PointsModel, ShapesModel
-from spatialdata.transformations import Identity, Scale
+from spatialdata.transformations import (
+    Affine,
+    BaseTransformation,
+    Identity,
+    Scale,
+    get_transformation,
+    set_transformation,
+)
 from xarray import DataTree
 from zarr.storage import ZipStore
 
@@ -28,7 +35,7 @@ from sidus.io._utils import PathUtils
 from sidus.io.loaders._images import read_ome_tiff_levels
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import LOGDEFS, WARN
-from sidus.logging.exceptions import XOAOutputError
+from sidus.logging.exceptions import AlignedImageError, XOAOutputError
 from sidus.logging.warnings import _quiet_logger, sidus_warning
 from sidus.shared._constants import MODALITYCONST, SIDUSCONST, SpatialDataCONST, XeniumCONST
 from sidus.shared._docs import _docstring
@@ -59,6 +66,39 @@ def _read_boundaries(path: Path) -> GeoDataFrame:
     polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
     ids = vertices.select([XeniumCONST.CELL_ID, XeniumCONST.LABEL_ID]).take(starts)
     return GeoDataFrame(ids.to_pandas(), geometry=polygons)
+
+
+def _read_alignment(path: Path) -> Affine:
+    """Read an alignment file's 3 by 3 matrix, as written, as an affine on x and y."""
+    try:
+        matrix = pd.read_csv(path, header=None).to_numpy(dtype=float)
+    except ValueError as error:  # an empty file, ragged rows, or a value that is not a number
+        raise AlignedImageError(AlignedImageError.MALFORMED_ALIGNMENT, path) from error
+    if (
+        matrix.shape != (3, 3)
+        or not np.isfinite(matrix).all()
+        or (matrix[2] != (0, 0, 1)).any()
+        or np.linalg.det(matrix[:2, :2]) == 0
+    ):
+        raise AlignedImageError(AlignedImageError.MALFORMED_ALIGNMENT, path)
+    return Affine(matrix, input_axes=("x", "y"), output_axes=("x", "y"))
+
+
+def _same_transformations(
+    stored: Mapping[str, BaseTransformation], built: Mapping[str, BaseTransformation]
+) -> bool:
+    """Whether two transformation mappings list the same systems in order, by equal x-y maps.
+
+    The comparison goes through x-y affine matrices because a store reads an image's affine
+    back on the image's own axes.
+    """
+    xy = ("x", "y")
+    return list(stored) == list(built) and all(
+        np.array_equal(
+            stored[name].to_affine_matrix(xy, xy), built[name].to_affine_matrix(xy, xy)
+        )
+        for name in built
+    )
 
 
 def _read_feature_names(path: Path) -> list[str]:
@@ -94,6 +134,9 @@ class XeniumSample(PathUtils):
     Raises:
         XOAOutputError: If the manifest holds no readable XOA version, or the version is
             below 2.0.0.
+        AlignedImageError: If an aligned image search finds two images of one kind.
+            :meth:`~.XeniumSample.load_xenium` raises it for an alignment file or an aligned
+            image that cannot be read.
 
     %{path_io_note}s
     """
@@ -156,18 +199,35 @@ class XeniumSample(PathUtils):
         return version
 
     def __read_images(self) -> dict[str, DataTree]:
-        """Read the requested images, keyed by element label."""
-        if self.paths.morphology_focus is None:
-            return {}
-        label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True)
-        # the first channel's file, through whose OME XML the other channels' files are read
-        name = (
-            XeniumCONST.MORPHOLOGY_FOCUS_XOA4_FILE_SPEC
-            if self.xoa_version.major >= XeniumCONST.MORPHOLOGY_FOCUS_XOA4_MAJOR
-            else XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
-        )
-        focus = self.paths.morphology_focus / name
-        return {label: read_ome_tiff_levels(focus, {self.coordinate_system: Identity()})}
+        """Read the requested focus image and aligned images, keyed by element label.
+
+        An aligned image maps by identity into its kind's coordinate system and, when it has
+        an alignment, first by that into :attr:`~.XeniumSample.coordinate_system`.
+        """
+        sampleid = self.paths.sampleid
+        images = {}
+        if self.paths.morphology_focus is not None:
+            # the first channel's file, whose OME XML links the other channels' files
+            name = (
+                XeniumCONST.MORPHOLOGY_FOCUS_XOA4_FILE_SPEC
+                if self.xoa_version.major >= XeniumCONST.MORPHOLOGY_FOCUS_XOA4_MAJOR
+                else XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+            )
+            label = sidus_element_label(sampleid, SIDUSCONST.IMAGES, sample_label=True)
+            images[label] = read_ome_tiff_levels(
+                self.paths.morphology_focus / name, {self.coordinate_system: Identity()}
+            )
+        #
+        for kind, (image, alignment) in self.paths.aligned_images.items():
+            transformations = {}
+            if alignment is not None:
+                transformations[self.coordinate_system] = _read_alignment(alignment)
+            own_system = sidus_element_label(sampleid, kind, sample_label=True)
+            transformations[own_system] = Identity()
+            element = f"{SIDUSCONST.IMAGES}_{kind}"
+            label = sidus_element_label(sampleid, element, sample_label=True)
+            images[label] = read_ome_tiff_levels(image, transformations)
+        return images
 
     def __read_label_image(self, segmentation: Path, mask: str) -> DataTree:
         """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
@@ -207,8 +267,9 @@ class XeniumSample(PathUtils):
     def __store_rasters(self, rasters: SpatialData) -> SpatialData:
         """Write the rasters the raster store lacks and return the store's copy of each.
 
-        A raster the store holds is trusted by element label; with the store off, or no raster
-        requested, ``rasters`` is returned as given.
+        A raster the store holds is trusted by element label for its pixels only: it takes the
+        built raster's transformations, which are written to the store where they differ. With
+        the store off, or no raster requested, ``rasters`` is returned as given.
         """
         store = self.paths.raster_store
         names = [name for _, name, _ in rasters.gen_elements()]
@@ -224,6 +285,13 @@ class XeniumSample(PathUtils):
                 stored[name] = rasters[name]
             stored.write_element(missing)
             stored = self.__read_raster_store()
+        #
+        for name in names:
+            built = get_transformation(rasters[name], get_all=True)
+            written = get_transformation(stored[name], get_all=True)
+            set_transformation(stored[name], built, set_all=True)
+            if not _same_transformations(written, built):
+                stored.write_transformations(name)
         return stored.subset(names)
 
     def __read_shapes(self) -> dict[str, GeoDataFrame]:
@@ -281,7 +349,13 @@ class XeniumSample(PathUtils):
         }
 
     def load_xenium(self) -> SpatialData:
-        """Load the requested elements of the XOA output."""
+        """Load the requested elements of the XOA output.
+
+        Raises:
+            AlignedImageError: If an alignment file holds no 3 by 3 affine matrix with an
+                invertible linear part, or an aligned image is neither interleaved RGB nor
+                channel-first.
+        """
         rasters = self.__store_rasters(
             SpatialData(images=self.__read_images(), labels=self.__read_label_images())
         )
@@ -306,10 +380,22 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     It holds every channel the output stores, one for a DAPI-only output and four for a
     segmentation-kit output, under the channel names its files carry.
 
+    With ``aligned_images`` on, each aligned H&E, IF, or IHC image loads as
+    ``sampleid_<id>_image_<kind>`` from the levels its OME-TIFF stores, an interleaved RGB
+    image under the channels ``r``, ``g``, and ``b`` and a channel-first image under the
+    channel names its file carries. It maps by identity into a coordinate system of its own,
+    ``sampleid_<id>_<kind>``. An image with an alignment file also maps into
+    ``sampleid_<id>``, listed first, so it overlays the cells: the file's 3 by 3 matrix is
+    stored as written, as the affine from the image's pixels to the focus image's pixels.
+    Xenium Explorer's pixel-origin convention is unverified, so this placement may be off by
+    up to half a pixel of each image. An image without an alignment file loads unregistered,
+    in its own coordinate system alone.
+
     With ``raster_store`` on, the default, the requested images and label images are returned
     from the raster store, so later full-resolution reads are faster. A load writes the
     requested rasters the store lacks and returns only the rasters it requests. The store
-    holds rasters only.
+    holds rasters only, and an aligned image takes the transformations its files give on every
+    load.
 
     With ``transcripts`` on, the transcripts load lazily as the points
     ``sampleid_<id>_transcripts``: every row and column of *transcripts.parquet*, with
@@ -327,6 +413,9 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     Raises:
         XOAOutputError: If the manifest holds no readable XOA version, or the version is
             below 2.0.0.
+        AlignedImageError: If an aligned image search finds two images of one kind, an
+            alignment file holds no 3 by 3 affine matrix with an invertible linear part, or an
+            aligned image is neither interleaved RGB nor channel-first.
 
     %{path_io_note}s
     """

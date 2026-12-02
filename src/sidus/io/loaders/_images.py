@@ -22,10 +22,11 @@ from spatialdata.transformations import BaseTransformation, set_transformation
 from xarray import DataArray, Dataset, DataTree, open_zarr
 
 from sidus.io.loaders._transforms import _transform_from_xarray, validate_transform_dict
-from sidus.logging.exceptions import _image_io_errors
+from sidus.logging.exceptions import AlignedImageError, _image_io_errors
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.shared._constants import (
     AstroPathCONST,
+    ColorCONST,
     ImageIOCONST,
     SpatialCONST,
     SpatialDataCONST,
@@ -390,24 +391,35 @@ class _OMETiffLevel:
 def read_ome_tiff_levels(
     image_path: Path, transformations: Mapping[str, BaseTransformation]
 ) -> DataTree:
-    """Read the levels an OME-TIFF's YX or CYX series stores as a lazy multiscale image.
+    """Read the levels an OME-TIFF's YX, CYX, or interleaved RGB series stores, lazily.
 
-    Each level keeps the stored tiles as chunks and their values, the channel names are the
-    file's, and the image maps by ``transformations``; a series whose OME XML links one file per
-    channel is read through its first file.
+    Each level keeps the stored tiles as chunks and their values, and the image maps by
+    ``transformations``. RGB samples become the channels ``r``, ``g``, and ``b``, and any
+    other channel takes the file's name for it; a series whose OME XML links one file per
+    channel is read through its first file. A series of any other axes is refused with
+    :class:`~.AlignedImageError`, before any level is opened.
     """
     with tifffile.TiffFile(image_path) as tiff:
         series = tiff.series[0]
         n_levels = len(series.levels)
-        # tifffile squeezes a lone channel out of the series
-        has_channel_axis = ImageIOCONST.TIFF_CHANNEL_AXIS in series.axes
-        channels = tiff.series(squeeze=False)[0].coords[ImageIOCONST.TIFF_CHANNEL_AXIS]
+        axes = series.axes
+        if axes == ImageIOCONST.TIFF_RGB_AXES and series.shape[-1] == len(ColorCONST.RGB):
+            channels = list(ColorCONST.RGB)
+        elif axes in ImageIOCONST.TIFF_CHANNEL_FIRST_AXES:
+            channels = tiff.series(squeeze=False)[0].coords[ImageIOCONST.TIFF_CHANNEL_AXIS]
+        else:
+            raise AlignedImageError(
+                AlignedImageError.UNSUPPORTED_AXES, image_path, axes, series.shape
+            )
     #
     levels = []
     for i in range(n_levels):
         level = _OMETiffLevel(image_path, i)
         data = da.from_array(level, chunks=level.chunks)
-        if not has_channel_axis:
+        # RGB samples move to the front, and a lone channel tifffile squeezed out returns
+        if axes == ImageIOCONST.TIFF_RGB_AXES:
+            data = da.moveaxis(data, -1, 0)
+        elif ImageIOCONST.TIFF_CHANNEL_AXIS not in axes:
             data = data[np.newaxis]
         levels.append(
             DataArray(data, dims=SpatialCONST.IMAGE_DIMS_2D, coords={SpatialCONST.C: channels})

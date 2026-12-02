@@ -59,10 +59,12 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         aligned_images: The images aligned to the sample. ``True`` searches the top level of
             :term:`spatial_rna`, and a directory is searched in its place. A search
             recognises three kinds by file name, ``*_he_image``, ``*_if_image``, and
-            ``*_ihc_image``, each ending *.ome.tif* or *.ome.tiff*. An image's alignment file
-            sits beside it, named as the image with that ending replaced by *alignment.csv*,
-            as *x_he_image.ome.tif* pairs with *x_he_imagealignment.csv*; an image without
-            one is unregistered. ``False`` turns aligned images off.
+            ``*_ihc_image``, each ending *.ome.tif* or *.ome.tiff*. The kind names the image,
+            loaded as ``sampleid_<id>_image_<kind>``, and its own coordinate system,
+            ``sampleid_<id>_<kind>``. An image's alignment file sits beside it, named as the
+            image with that ending replaced by *alignment.csv*, as *x_he_image.ome.tif* pairs
+            with *x_he_imagealignment.csv*; an image without one is unregistered. ``False``
+            turns aligned images off.
         aligned_images_kwargs_io: Explicit aligned images, keyed by kind, any lowercase name.
             Each entry maps ``"image"`` to the image file and, optionally, ``"alignment"`` to
             its alignment file, which is otherwise found beside the image by name. Each path,
