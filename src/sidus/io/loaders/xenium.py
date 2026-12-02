@@ -39,7 +39,7 @@ from xarray import DataTree
 from zarr.storage import ZipStore
 
 from sidus.io._utils import PathUtils
-from sidus.io.loaders._images import read_ome_tiff_levels
+from sidus.io.loaders._utils import _read_as_spatialdata_image
 from sidus.io.paths.sample import ERROR_MSG
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import LOGDEFS, WARN
@@ -240,8 +240,6 @@ class XeniumSample(PathUtils):
         FileNotFoundError: If ``morphology_focus`` is on and the focus directory lacks the
             first channel's file as the XOA version names it.
         AlignedImageError: If an aligned image search finds two images of one kind.
-            :meth:`~.XeniumSample.load_xenium` raises it for an alignment file or an aligned
-            image that cannot be read.
 
     %{path_io_note}s
     """
@@ -334,32 +332,28 @@ class XeniumSample(PathUtils):
         """Read the requested focus image and aligned images, keyed by element label.
 
         An aligned image maps by identity into its kind's coordinate system and, when it has
-        an alignment, first by that into :attr:`~.XeniumSample.coordinate_system`.
+        an alignment, by that into :attr:`~.XeniumSample.coordinate_system`.
         """
         sampleid = self.paths.sampleid
         images = {}
         if self._focus_file is not None:
             label = sidus_element_label(sampleid, SIDUSCONST.IMAGES, sample_label=True)
-            image = read_ome_tiff_levels(self._focus_file)
-            set_transformation(image, {self.coordinate_system: Identity()}, set_all=True)
-            images[label] = image
+            images[label] = _read_as_spatialdata_image(
+                self._focus_file, self.coordinate_system
+            )
         #
-        for kind, (image, align) in self.paths.aligned_images.items():
-            transformations = {}
+        for kind, (path, align) in self.paths.aligned_images.items():
+            own_system = sidus_element_label(sampleid, kind, sample_label=True)
+            image = _read_as_spatialdata_image(path, own_system)
             if align is not None:
                 transform = pd.read_csv(align, header=None).to_numpy(dtype=float)
                 transform = Affine(transform, input_axes=("x", "y"), output_axes=("x", "y"))
-                transformations[self.coordinate_system] = transform
-            #
-            own_system = sidus_element_label(sampleid, kind, sample_label=True)
-            transformations[own_system] = Identity()
+                set_transformation(image, transform, self.coordinate_system)
             #
             label = sidus_element_label(
                 sampleid, f"{SIDUSCONST.IMAGES}_{kind}", sample_label=True
             )
-            im = read_ome_tiff_levels(image)
-            set_transformation(im, transformations, set_all=True)
-            images[label] = im
+            images[label] = image
         #
         return images
 
@@ -536,9 +530,7 @@ class XeniumSample(PathUtils):
         Raises:
             XOAOutputError: If the cells table files disagree on their cell ids, or a
                 requested boundary file holds no polygons.
-            AlignedImageError: If an alignment file holds no 3 by 3 affine matrix with an
-                invertible linear part, or an aligned image is neither interleaved RGB nor
-                channel-first.
+            TIFFReadError: If an aligned image is neither interleaved RGB nor channel-first.
         """
         rasters = self.__store_rasters(
             SpatialData(images=self.__read_images(), labels=self.__read_label_images())
@@ -584,8 +576,8 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     image under the channels ``r``, ``g``, and ``b`` and a channel-first image under the
     channel names its file carries. It maps by identity into a coordinate system of its own,
     ``sampleid_<id>_<kind>``. An image with an alignment file also maps into
-    ``sampleid_<id>``, listed first, so it overlays the cells: the file's 3 by 3 matrix is
-    stored as written, as the affine from the image's pixels to the focus image's pixels.
+    ``sampleid_<id>``, so it overlays the cells: the file's 3 by 3 matrix is stored as
+    written, as the affine from the image's pixels to the focus image's pixels.
     Xenium Explorer's pixel-origin convention is unverified, so this placement may be off by
     an amount not bounded here, in the sample's pixels; on 10x's public breast cancer H&E
     image the error can reach 1.35 pixels. An image without an alignment file loads
@@ -633,9 +625,8 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
         XOAOutputError: If the manifest holds no readable XOA version, if the version is
             below 2.0.0, if the cells table files disagree on their cell ids, or if a
             requested boundary file holds no polygons.
-        AlignedImageError: If an aligned image search finds two images of one kind, an
-            alignment file holds no 3 by 3 affine matrix with an invertible linear part, or an
-            aligned image is neither interleaved RGB nor channel-first.
+        AlignedImageError: If an aligned image search finds two images of one kind.
+        TIFFReadError: If an aligned image is neither interleaved RGB nor channel-first.
 
     %{path_io_note}s
     """

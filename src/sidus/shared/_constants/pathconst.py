@@ -276,6 +276,7 @@ class ImageIOCONST:
 
     NIFTI_SUFFIXES: ClassVar[tuple[str, str]] = (".nii", ".nii.gz")
     NDPI_SUFFIX: ClassVar[str] = ".ndpi"
+    OME_TIFF_SUFFIXES: ClassVar[tuple[str, str]] = (".ome.tif", ".ome.tiff")
     ZARR_SUFFIX: ClassVar[str] = ".zarr"
     NPY_SUFFIX: ClassVar[str] = ".npy"
     MAT_SUFFIX: ClassVar[str] = ".mat"
@@ -305,8 +306,6 @@ class ImageIOCONST:
     """Arrays in a zarr store written from an image ``DataArray``, which are the image and
     its ``c``, ``y`` and ``x`` coordinates."""
     #
-    TIFF_XRESOLUTION: ClassVar[str] = "XResolution"
-    TIFF_YRESOLUTION: ClassVar[str] = "YResolution"
     TIFF_RESOLUTION_UNIT: ClassVar[str] = "ResolutionUnit"
     TIFF_RESOLUTION_UNIT_TO_UM: ClassVar[dict[int, float | None]] = {
         1: None,

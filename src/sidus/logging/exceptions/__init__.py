@@ -16,6 +16,7 @@ from sidus.logging.exceptions._element_lookup import (
     InvalidTableNameConsistencyError,
     JoinResolutionError,
 )
+from sidus.logging.exceptions._image_io_errors import TIFFReadError
 from sidus.logging.exceptions._misc import (
     ChunkBatchSizeError,
     ColumnInputError,
@@ -103,5 +104,6 @@ __all__ = [
     "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",
+    "TIFFReadError",
     "XOAOutputError",
 ]

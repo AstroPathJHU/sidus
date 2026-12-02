@@ -11,7 +11,8 @@ class ImageReadInputError(SidusTypeError):
 
     INVALID_IMAGE_INPUT = (
         "a str or Path to a .zarr store, .zarr displacement store, .ndpi file, "
-        ".nii/.nii.gz file, or an xarray DataArray, Dataset, or DataTree"
+        ".ome.tif/.ome.tiff file, .nii/.nii.gz file, or an xarray DataArray, Dataset, or "
+        "DataTree"
     )
 
     def __init__(self, path: str | Path, *, is_reader: bool = False) -> None:
@@ -84,6 +85,15 @@ class DisplacementFieldReadError(SidusValueError):
 
     def __init__(self, mode: str, entries: str, path: str) -> None:
         super().__init__(self.INVALID_DISPLACEMENT_ENTRIES, mode, entries, path)
+
+
+class TIFFReadError(SidusValueError):
+    """Raised when a TIFF image cannot be read."""
+
+    UNSUPPORTED_AXES = (
+        "The image '%s' has axes '%s' of shape %s, which are neither interleaved RGB, 'YXS' "
+        "with three samples, nor channel-first, 'CYX'."
+    )
 
 
 class UnsupportedAstroPathImageVersionError(SidusValueError):

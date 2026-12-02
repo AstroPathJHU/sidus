@@ -15,6 +15,7 @@ from sidus.testing.test_io._astropath import (
 )
 from sidus.testing.test_io._images import (
     create_displacement_zarr,
+    create_ndpi,
     create_ome_zarr,
     create_ome_zarr_with_bijection_transform,
     create_xarray_zarr,
@@ -39,6 +40,7 @@ __all__ = (
     "create_astropath_sample",
     "create_astropath_sample_tree",
     "create_displacement_zarr",
+    "create_ndpi",
     "create_ome_zarr",
     "create_ome_zarr_with_bijection_transform",
     "create_visium_base_tree",

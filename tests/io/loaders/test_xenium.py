@@ -4,7 +4,6 @@ import dask
 import numpy as np
 import pandas as pd
 import pytest
-import tifffile
 from spatialdata import (
     SpatialData,
     get_dask_backing_files,
@@ -16,7 +15,7 @@ from spatialdata.models import get_axes_names
 from spatialdata.transformations import Affine, Identity, Scale, get_transformation
 
 from sidus import io
-from sidus.logging.exceptions import AlignedImageError, XOAOutputError
+from sidus.logging.exceptions import XOAOutputError
 from sidus.testing import Data, refuse_compute
 from sidus.testing.test_io import create_xenium_sample
 from sidus.utils.sdata_utils import lookup_element
@@ -187,8 +186,8 @@ class TestRasters:
             io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
 
     @pytest.mark.parametrize("xenium_sample", [{"aligned_images": ("he",)}], indirect=True)
-    def test_aligned_image_maps_into_sample_first_when_registered(self, xenium_sample):
-        """A registered image maps first into the sample by its alignment, then its own."""
+    def test_aligned_image_maps_into_sample_and_own_when_registered(self, xenium_sample):
+        """A registered image maps into the sample by its alignment and into its own."""
         sdata = io.load_xenium(
             Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, aligned_images=True
         )
@@ -197,7 +196,7 @@ class TestRasters:
         expected = {"sampleid_test_sample": affine, "sampleid_test_sample_he": Identity()}
 
         assert lookup_element(sdata.images, label="image") == ["sampleid_test_sample_image"]
-        assert list(get_transformation(image, get_all=True).items()) == list(expected.items())
+        assert get_transformation(image, get_all=True) == expected
         np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
 
     @pytest.mark.parametrize(
@@ -269,15 +268,8 @@ class TestRasters:
         assert image["scale1"]["image"].coords["c"].values.tolist() == ["r", "g", "b"]
         np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
         assert get_transformation(image, get_all=True) == expected
-        assert list(get_transformation(stored, get_all=True)) == list(expected)
+        assert set(get_transformation(stored, get_all=True)) == set(expected)
         np.testing.assert_array_equal(stored_affine.to_affine_matrix(xy, xy), matrix)
-
-    def test_raises_when_aligned_image_axes_unsupported(self, xenium_sample):
-        """An aligned image neither interleaved RGB nor channel-first is refused at read."""
-        image = xenium_sample / "spatial_rna" / "dataset_ihc_image.ome.tif"
-        tifffile.imwrite(image, np.zeros((2, 8, 8), np.uint8), metadata={"axes": "ZYX"})
-        with pytest.raises(AlignedImageError, match="neither interleaved RGB"):
-            io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, aligned_images=True)
 
 
 class TestShapes:
