@@ -10,7 +10,7 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 from xml.sax.saxutils import quoteattr
 
@@ -111,6 +111,12 @@ class XeniumConfig:
         cells_summary: Whether to write the *cells.parquet* cell summary.
         cells_segmentation: Whether to write the *cells.zarr.zip* cell segmentation, which
             holds both masks.
+        aligned_images: The kinds of the aligned images written at the top of the XOA output,
+            each mapped onto the focus image by :attr:`~.XeniumData.ALIGNMENT`. ``"he"`` and
+            ``"ihc"`` are interleaved RGB ``uint8``, and ``"if"`` is channel-first ``uint16``
+            with the :attr:`~.XeniumData.ALIGNED_IF_CHANNELS` named in its OME metadata.
+        alignment_files: Whether each aligned image has its alignment file beside it.
+        aligned_levels: The pyramid levels each aligned image stores, level 0 included.
     """
 
     multinucleate: bool = False
@@ -122,6 +128,9 @@ class XeniumConfig:
     cells_table: bool = True
     cells_summary: bool = True
     cells_segmentation: bool = True
+    aligned_images: tuple[Literal["he", "if", "ihc"], ...] = ()
+    alignment_files: bool = True
+    aligned_levels: int = 3
 
 
 @dataclass(frozen=True)
@@ -202,12 +211,35 @@ def _write_manifest(spatial_rna: Path, config: XeniumConfig) -> None:
     (spatial_rna / XeniumCONST.XENIUM_SPECS).write_bytes(dumps(manifest))
 
 
-def _paint_mask(rectangles: np.ndarray) -> np.ndarray:
+def _paint_mask(
+    rectangles: np.ndarray, shape: tuple[int, int] = XeniumData.IMAGE_SHAPE
+) -> np.ndarray:
     """Paint each rectangle with its row + 1 over a background of 0."""
-    mask = np.zeros(XeniumData.IMAGE_SHAPE, dtype=np.uint32)
+    mask = np.zeros(shape, dtype=np.uint32)
     for value, (y0, x0, y1, x1) in enumerate(rectangles, start=1):
         mask[y0:y1, x0:x1] = value
     return mask
+
+
+def _paint_regions(
+    cells: np.ndarray, nuclei: np.ndarray, shape: tuple[int, int] = XeniumData.IMAGE_SHAPE
+) -> np.ndarray:
+    """Paint 0 for background, 1 for cytoplasm, and 2 for nucleus.
+
+    Every nucleus lies inside its cell, so the two masks' signs add up to the region.
+    """
+    return np.sign(_paint_mask(cells, shape)) + np.sign(_paint_mask(nuclei, shape))
+
+
+def _align_rectangles(rectangles: np.ndarray) -> np.ndarray:
+    """Map focus-image rectangles into aligned-image pixels through the inverse alignment."""
+    inverse = np.linalg.inv(XeniumData.ALIGNMENT)
+    y0, x0, y1, x1 = rectangles.T
+    ones = np.ones_like(y0)
+    (xa0, ya0, _), (xa1, ya1, _) = (inverse @ [x0, y0, ones], inverse @ [x1, y1, ones])
+    # a swap or reflection can reverse an edge pair, so each pair is sorted
+    (top, bottom), (left, right) = np.sort([ya0, ya1], axis=0), np.sort([xa0, xa1], axis=0)
+    return np.rint(np.stack([top, left, bottom, right], axis=1)).astype(int)
 
 
 def _measure_cells(grid: _XeniumGrid) -> dict[str, np.ndarray]:
@@ -388,6 +420,29 @@ def _focus_ome_xml(files: list[str]) -> list[str]:
     ]
 
 
+def _write_pyramid(
+    path: Path,
+    levels: list[np.ndarray],
+    *,
+    tiff_kind: str,
+    photometric: str = "minisblack",
+    **header: Any,
+) -> None:
+    """Write fine-to-coarse ``levels`` as one tiled, zlib-compressed TIFF pyramid.
+
+    Level 0 is the first page and alone carries ``header``; each coarser level is a sub-IFD.
+    """
+    options = {
+        "photometric": photometric,
+        "tile": (XeniumData.FOCUS_TILE,) * 2,
+        "compression": "zlib",
+    }
+    with tifffile.TiffWriter(path, kind=tiff_kind) as tiff:
+        tiff.write(levels[0], subifds=len(levels) - 1, **header, **options)
+        for level in levels[1:]:
+            tiff.write(level, subfiletype=1, **options)
+
+
 def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfig) -> None:
     """Write the focus image, drawn from the masks, as one tiled OME-TIFF per channel.
 
@@ -395,23 +450,55 @@ def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfi
     ``n`` stamps, so its values differ from any pyramid computed from level 0; channel ``c``
     adds ``c``, so the channels differ from each other.
     """
-    # 0 is background, 1 cytoplasm, and 2 nucleus, since every nucleus lies inside its cell
-    region = np.sign(_paint_mask(grid.cells)) + np.sign(_paint_mask(grid.nuclei))
+    region = _paint_regions(grid.cells, grid.nuclei)
     level0 = np.asarray(XeniumData.FOCUS_INTENSITIES, dtype=np.uint16)[region]
     #
     focus = spatial_rna / XeniumCONST.MORPHOLOGY_FOCUS_SPEC
     focus.mkdir()
     files = _focus_file_names(config)
-    options = {"tile": (XeniumData.FOCUS_TILE,) * 2, "compression": "zlib"}
     for channel, (name, xml) in enumerate(zip(files, _focus_ome_xml(files), strict=True)):
         levels = [
             level0[:: 2**level, :: 2**level] + level * XeniumData.FOCUS_LEVEL_STAMP + channel
             for level in range(XeniumData.FOCUS_LEVELS)
         ]
-        with tifffile.TiffWriter(focus / name, kind="generic") as tiff:
-            tiff.write(levels[0], subifds=len(levels) - 1, description=xml, **options)
-            for level in levels[1:]:
-                tiff.write(level, subfiletype=1, **options)
+        _write_pyramid(focus / name, levels, tiff_kind="generic", description=xml)
+
+
+def _write_aligned_images(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfig) -> None:
+    """Write each aligned image, drawn from the grid on its own pixels, and its alignment file.
+
+    The files take 10x's names and are tiled as the focus image is. Level ``n`` subsamples
+    level 0 by ``2**n`` and adds ``n`` stamps, and channel ``c`` adds ``c``.
+    """
+    region = _paint_regions(
+        _align_rectangles(grid.cells), _align_rectangles(grid.nuclei), XeniumData.ALIGNED_SHAPE
+    )
+    level0 = np.asarray(XeniumData.ALIGNED_INTENSITIES)[region]
+    planes = [
+        level0[:: 2**level, :: 2**level] + level * XeniumData.ALIGNED_LEVEL_STAMP
+        for level in range(config.aligned_levels)
+    ]
+    for kind in config.aligned_images:
+        if kind == XeniumData.ALIGNED_CHANNEL_FIRST_KIND:
+            channels, axis, dtype = len(XeniumData.ALIGNED_IF_CHANNELS), 0, np.uint16
+            names = {"Name": list(XeniumData.ALIGNED_IF_CHANNELS)}
+            metadata, photometric = {"axes": "CYX", "Channel": names}, "minisblack"
+        else:
+            channels, axis, dtype = XeniumData.ALIGNED_RGB_SAMPLES, -1, np.uint8
+            metadata, photometric = {"axes": "YXS"}, "rgb"
+        levels = [
+            np.stack([plane + channel for channel in range(channels)], axis=axis).astype(dtype)
+            for plane in planes
+        ]
+        #
+        name = f"{XeniumData.ALIGNED_DATASET}_{kind}_image"
+        image = spatial_rna / f"{name}.ome.tif"
+        _write_pyramid(
+            image, levels, tiff_kind="ome", photometric=photometric, metadata=metadata
+        )
+        if config.alignment_files:
+            alignment = spatial_rna / f"{name}alignment.csv"
+            np.savetxt(alignment, XeniumData.ALIGNMENT, fmt="%.6f", delimiter=",")
 
 
 def _write_transcripts(spatial_rna: Path, grid: _XeniumGrid) -> None:
@@ -488,5 +575,6 @@ def create_xenium_sample(
         _write_cells_segmentation(spatial_rna, grid)
     _write_boundaries(spatial_rna, grid)
     _write_focus_image(spatial_rna, grid, config)
+    _write_aligned_images(spatial_rna, grid, config)
     _write_transcripts(spatial_rna, grid)
     return sample_path

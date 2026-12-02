@@ -107,6 +107,26 @@ class XeniumData:
     """The focus image's background, cytoplasm, and nucleus values at level 0."""
     FOCUS_LEVEL_STAMP = 10000
     """The offset each stored level adds per level, above every value level 0 holds."""
+    ALIGNED_DATASET = "dataset"
+    """The dataset name that begins an aligned image's file names."""
+    ALIGNMENT: ClassVar[tuple[tuple[int, ...], ...]] = ((0, 2, -16), (2, 0, -8), (0, 0, 1))
+    """The ``(x, y)`` affine from aligned-image pixels to focus-image pixels.
+
+    It swaps the axes, scales by 2, and translates by whole pixels, so its determinant is
+    negative and every cell edge maps to a whole aligned-image pixel.
+    """
+    ALIGNED_SHAPE: ClassVar[tuple[int, int]] = (384, 256)
+    """The ``(y, x)`` pixel shape of an aligned image, which holds every cell."""
+    ALIGNED_CHANNEL_FIRST_KIND = "if"
+    """The aligned image kind written channel-first; every other kind is interleaved RGB."""
+    ALIGNED_IF_CHANNELS: ClassVar[tuple[str, str]] = ("DAPI", "CD20")
+    """The channel names of the ``if`` aligned image."""
+    ALIGNED_RGB_SAMPLES = 3
+    """The samples per pixel of an interleaved RGB aligned image."""
+    ALIGNED_INTENSITIES: ClassVar[tuple[int, int, int]] = (10, 20, 30)
+    """An aligned image's background, cytoplasm, and nucleus values at level 0."""
+    ALIGNED_LEVEL_STAMP = 50
+    """The offset each stored aligned level adds per level, above every value level 0 holds."""
     GENE_CATEGORY = "predesigned_gene"
     """The codeword category of a gene."""
     FEATURES: ClassVar[dict[str, str]] = {
