@@ -148,15 +148,28 @@ class XeniumCONST:
     }
     """The cells table files' attribute names, mapped to their default file names."""
     #
+    FEATURE_TYPES: ClassVar[str] = "feature_types"
+    """The feature matrix's ``var`` column naming each feature's type."""
+    PROTEIN_EXPRESSION: ClassVar[str] = "Protein Expression"
+    """The feature type of a protein feature."""
+    PROTEIN_SCALING_FACTOR: ClassVar[str] = "protein_scaling_factor"
+    """The feature matrix attribute holding the fixed-point factor of its protein counts."""
+    #
     CENTROIDS: ClassVar[tuple[str, str]] = ("x_centroid", "y_centroid")
     """The cell summary's centroid columns, in microns."""
     SEGMENTATION_METHOD: ClassVar[str] = "segmentation_method"
     """The cell summary's column naming how each cell was segmented."""
+    CELL_AREAS: ClassVar[tuple[str, str]] = ("cell_area", "nucleus_area")
+    """The cell summary's area columns, which ``cell_summary`` holds under the same names."""
+    NUCLEUS_COUNT: ClassVar[str] = "nucleus_count"
+    """The cell summary's integer nucleus count, which ``cell_summary`` holds as a float."""
     #
     CELL_SUMMARY: ClassVar[str] = "cell_summary"
     """The per-cell measurements array inside the cell segmentation."""
     CELL_SUMMARY_NAMES: ClassVar[str] = "column_names"
     """The ``cell_summary`` attribute that names its columns."""
+    CELL_SUMMARY_CENTROIDS: ClassVar[tuple[str, str]] = ("cell_centroid_x", "cell_centroid_y")
+    """The ``cell_summary`` columns holding the cell centroids, in microns."""
     Z_LEVEL: ClassVar[str] = "z_level"
     """The ``cell_summary`` column holding each cell's z level."""
     NUCLEUS_MASK: ClassVar[str] = "masks/0"

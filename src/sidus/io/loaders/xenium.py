@@ -10,6 +10,7 @@ from types import MappingProxyType
 from typing import Any
 
 import dask.dataframe as dd
+import h5py
 import numpy as np
 import pandas as pd
 import zarr
@@ -78,6 +79,23 @@ def _read_feature_names(path: Path) -> list[str]:
     return sorted(names)
 
 
+def _read_feature_matrix(path: Path, *, gex_only: bool) -> AnnData:
+    """Read the feature matrix, its protein counts divided by the fixed-point factor it stores.
+
+    A file that stores no factor keeps its protein counts as written.
+    """
+    table = read_10x_h5(path, gex_only=gex_only)
+    proteins = table.var[XeniumCONST.FEATURE_TYPES] == XeniumCONST.PROTEIN_EXPRESSION
+    if not proteins.any():
+        return table
+    with h5py.File(path, "r") as h5:
+        factor = h5.attrs.get(XeniumCONST.PROTEIN_SCALING_FACTOR)
+    if factor is not None:
+        # X is cells by features in CSR, so each stored value's column index is its feature
+        table.X.data /= np.where(proteins, factor, 1.0)[table.X.indices]
+    return table
+
+
 def _read_cells_summary(path: Path) -> AnnData:
     """Read the cell summary's columns, its centroids into ``obsm["spatial"]``, by cell id."""
     obs = pq_read_table(path).to_pandas().set_index(XeniumCONST.CELL_ID)
@@ -91,26 +109,47 @@ def _read_cells_summary(path: Path) -> AnnData:
     )
 
 
-def _read_cells_segmentation(path: Path) -> AnnData:
-    """Read the cell segmentation's ``z_level`` and cells label image value, by cell id.
+def _read_cell_summary_columns(root: zarr.Group, names: list[str]) -> pd.DataFrame:
+    """Read the named ``cell_summary`` columns of an open cell segmentation, by cell id.
 
-    The cells polygon at row ``p`` is painted ``p + 1`` in the cells mask, so its cell takes
-    that value.
+    XOA chunks ``cell_summary`` by column, so only the named columns are read.
     """
-    with ZipStore(path, read_only=True) as store:
-        root = zarr.open_group(store, mode="r")
-        prefix, suffix = root[XeniumCONST.CELL_ID][...].T
-        summary = root[XeniumCONST.CELL_SUMMARY]
-        z_level = summary.attrs[XeniumCONST.CELL_SUMMARY_NAMES].index(XeniumCONST.Z_LEVEL)
-        z_levels = summary[:, z_level]
-        polygon_cells = root[XeniumCONST.CELLS_POLYGON_CELLS][...]
-    labels = np.zeros(prefix.size, dtype=np.int64)
-    labels[polygon_cells] = np.arange(1, polygon_cells.size + 1)
-    obs = pd.DataFrame(
-        {XeniumCONST.Z_LEVEL: z_levels, SIDUSCONST.CELLS_LABELS: labels},
+    prefix, suffix = root[XeniumCONST.CELL_ID][...].T
+    summary = root[XeniumCONST.CELL_SUMMARY]
+    stored = summary.attrs[XeniumCONST.CELL_SUMMARY_NAMES]
+    return pd.DataFrame(
+        {name: summary[:, stored.index(name)] for name in names},
         index=cell_id_str_from_prefix_suffix_uint32(prefix, suffix),
     )
+
+
+def _read_cells_segmentation(path: Path) -> AnnData:
+    """Read the cell segmentation's ``z_level`` and cells label image value, by cell id."""
+    with ZipStore(path, read_only=True) as store:
+        root = zarr.open_group(store, mode="r")
+        obs = _read_cell_summary_columns(root, [XeniumCONST.Z_LEVEL])
+        polygon_cells = root[XeniumCONST.CELLS_POLYGON_CELLS][...]
+    # the cells polygon at row p is painted p + 1 in the cells mask, the value its cell takes
+    labels = np.zeros(len(obs), dtype=np.int64)
+    labels[polygon_cells] = np.arange(1, polygon_cells.size + 1)
+    obs[SIDUSCONST.CELLS_LABELS] = labels
     return AnnData(obs=obs)
+
+
+def _read_cell_measures(path: Path) -> AnnData:
+    """Read the cell segmentation's areas, ``nucleus_count``, and centroids, by cell id.
+
+    They take the cell summary's names and dtypes, and the centroids go into ``obsm``.
+    """
+    centroids = list(XeniumCONST.CELL_SUMMARY_CENTROIDS)
+    names = [*XeniumCONST.CELL_AREAS, XeniumCONST.NUCLEUS_COUNT, *centroids]
+    with ZipStore(path, read_only=True) as store:
+        obs = _read_cell_summary_columns(zarr.open_group(store, mode="r"), names)
+    obs = obs.astype({XeniumCONST.NUCLEUS_COUNT: np.int64})
+    return AnnData(
+        obs=obs.drop(columns=centroids),
+        obsm={SpatialDataCONST.SPATIAL: obs[centroids].to_numpy()},
+    )
 
 
 def _join_cells_table_files(parts: list[tuple[Path, AnnData]]) -> AnnData:
@@ -141,7 +180,8 @@ class XeniumSample(PathUtils):
 
     Args:
         %{XeniumSpatialPaths:args}s
-        gex_only: Whether the cells table keeps only the gene expression features.
+        gex_only: Whether the cells table keeps only the gene expression features, or every
+            feature of the feature matrix.
         labels_models_kwargs: Keyword arguments for
             :meth:`~spatialdata.models.Labels2DModel.parse`, applied to both label images.
             Each key replaces one of two defaults. ``chunks`` defaults to the chunking the
@@ -356,10 +396,16 @@ class XeniumSample(PathUtils):
         return None, None
 
     def __read_tables(self) -> dict[str, AnnData]:
-        """Read the cells table from the cells table files present, under its default name."""
+        """Read the cells table from the cells table files present, under its default name.
+
+        Without the cell summary, the cell segmentation gives the measures in its place.
+        """
+        summary, read_summary = self.paths.cells_summary, _read_cells_summary
+        if summary is None:
+            summary, read_summary = self.paths.cells_segmentation, _read_cell_measures
         readers = (
-            (self.paths.cells_table, partial(read_10x_h5, gex_only=self._gex_only)),
-            (self.paths.cells_summary, _read_cells_summary),
+            (self.paths.cells_table, partial(_read_feature_matrix, gex_only=self._gex_only)),
+            (summary, read_summary),
             (self.paths.cells_segmentation, _read_cells_segmentation),
         )
         parts = [(path, read(path)) for path, read in readers if path is not None]
@@ -427,12 +473,18 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
     ``feature_name`` categorical. A transcript outside every cell keeps the ``cell_id``
     ``"UNASSIGNED"``, and ``cell_id`` is the only link to the cells table.
 
-    With ``cells_table`` on, the cells table loads as ``sampleid_<id>_rna``, one row per cell
-    named by its ``cell_id``: the counts of each feature, the cell summary's columns,
-    ``z_level``, the cell's value in the cells label image as ``cells_labels``, and the
-    centroids in ``obsm["spatial"]``. The table annotates the first of these elements that
-    is loaded: the cell boundaries, keyed by ``cell_id``, then the cells label image, keyed
-    by ``cells_labels``. With neither loaded the table annotates no element.
+    With ``cells_table`` on, the cells table loads as ``sampleid_<id>_rna`` from the cells
+    table files found, one row per cell named by its ``cell_id``. The
+    *cell_feature_matrix.h5* feature matrix gives the counts of each feature, protein counts
+    divided by the fixed-point scaling factor the file stores; a file that stores none keeps
+    them as written. The *cells.parquet* cell summary gives its columns and the centroids in
+    ``obsm["spatial"]``. The *cells.zarr.zip* cell segmentation gives ``z_level`` and the
+    cell's value in the cells label image as ``cells_labels``, and gives the areas,
+    ``nucleus_count``, and the centroids when there is no cell summary. Without the feature
+    matrix the table holds the other files' columns and no features. The table annotates the
+    first of these elements that is loaded: the cell boundaries, keyed by ``cell_id``, then
+    the cells label image, keyed by ``cells_labels`` if the table was built with the cell
+    segmentation. Otherwise the table annotates no element.
 
     Args:
         %{XeniumSample:args}s
