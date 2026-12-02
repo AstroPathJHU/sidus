@@ -45,10 +45,10 @@ class XeniumSpatialPaths(SampleSpatialPaths):
             *nucleus_boundaries.parquet* in :term:`spatial_rna`; a path names the file.
         transcripts: The transcripts file. ``True`` uses *transcripts.parquet* in
             :term:`spatial_rna`; a path names the file.
-        cells_labels: Whether to load the cells label image from *cells.zarr.zip* in
-            :term:`spatial_rna`.
-        nucleus_labels: Whether to load the nucleus label image from *cells.zarr.zip* in
-            :term:`spatial_rna`.
+        cells_labels: Whether to load the cells label image, ``sampleid_<id>_cells_labels``,
+            from *cells.zarr.zip* in :term:`spatial_rna`.
+        nucleus_labels: Whether to load the nucleus label image,
+            ``sampleid_<id>_nucleus_labels``, from *cells.zarr.zip* in :term:`spatial_rna`.
         morphology_focus: Whether to load the focus image from the *morphology_focus*
             directory in :term:`spatial_rna`.
         aligned_images: The images aligned to the sample. ``True`` searches the top level of
