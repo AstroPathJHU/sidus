@@ -4,7 +4,7 @@ import dask
 import numpy as np
 import pandas as pd
 import pytest
-from spatialdata import SpatialData, transform
+from spatialdata import SpatialData, get_dask_backing_files, read_zarr, transform
 from spatialdata.models import get_axes_names
 from spatialdata.transformations import Identity, Scale, get_transformation
 
@@ -14,6 +14,7 @@ from sidus.testing import Data, refuse_compute
 
 ELEMENTS_OFF = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
 UNSTORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True, "raster_store": False}
+STORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True}
 
 
 class TestLoadXenium:
@@ -87,11 +88,63 @@ class TestRasters:
         assert get_transformation(labels, get_all=True) == {"sampleid_test_sample": Identity()}
         np.testing.assert_array_equal(scale0[100, ::48], row)
 
-    def test_load_computes_nothing_when_raster_store_off(self, xenium_sample):
-        """With the raster store, the table, and the boundaries off, a load computes nothing."""
+    def test_load_computes_and_writes_nothing_when_raster_store_off(self, xenium_sample):
+        """With the raster store, table, and boundaries off, a load computes and writes nothing."""
         flags = {"cells_labels": True, "nucleus_labels": True, "transcripts": True}
         with dask.config.set(scheduler=refuse_compute):
             io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, **flags)
+
+        assert not (xenium_sample / "spatial_rna" / "spatial_data.zarr").exists()
+
+    def test_first_load_writes_requested_rasters_as_built_when_store_on(self, xenium_sample):
+        """A first load writes only its rasters, as built, and returns the store's copies."""
+        kwargs = {"chunks": (256, 256), "scale_factors": [2]}
+        flags = {"cells_labels": True, "transcripts": True, "labels_models_kwargs": kwargs}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
+        store = xenium_sample / "spatial_rna" / "spatial_data.zarr"
+        image = sdata["sampleid_test_sample_image"]
+        labels = sdata["sampleid_test_sample_cells_labels"]
+        scale1 = image["scale1"]["image"]
+
+        written = [
+            "images/sampleid_test_sample_image",
+            "labels/sampleid_test_sample_cells_labels",
+        ]
+        assert read_zarr(store).elements_paths_on_disk() == written
+        assert get_dask_backing_files(image) == [str(store / written[0])]
+        assert get_dask_backing_files(labels) == [str(store / written[1])]
+        np.testing.assert_array_equal(scale1[0, 40:42, 40:42].values, [[13000, 13000]] * 2)
+        assert list(labels) == ["scale0", "scale1"]
+        assert labels["scale0"]["image"].data.chunks == ((256, 256), (256, 256, 256))
+
+    def test_later_load_returns_requested_rasters_when_store_exists(self, xenium_sample):
+        """A later load returns only its rasters from the store, adding one the store lacks."""
+        io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, cells_labels=True)
+        sdata = io.load_xenium(
+            Data.SAMPLEID, xenium_sample, **STORED_FOCUS, nucleus_labels=True
+        )
+        store = xenium_sample / "spatial_rna" / "spatial_data.zarr"
+        image = sdata["sampleid_test_sample_image"]
+        labels = sdata["sampleid_test_sample_nucleus_labels"]
+
+        written = [
+            "images/sampleid_test_sample_image",
+            "labels/sampleid_test_sample_cells_labels",
+            "labels/sampleid_test_sample_nucleus_labels",
+        ]
+        assert read_zarr(store).elements_paths_on_disk() == written
+        assert list(sdata.images) == ["sampleid_test_sample_image"]
+        assert list(sdata.labels) == ["sampleid_test_sample_nucleus_labels"]
+        assert get_dask_backing_files(image) == [str(store / written[0])]
+        assert get_dask_backing_files(labels) == [str(store / written[2])]
+        np.testing.assert_array_equal(labels["scale0"]["image"][100, 96:192:48], [1, 0])
+
+    def test_load_computes_nothing_when_store_holds_its_rasters(self, xenium_sample):
+        """A load whose rasters the store already holds computes nothing."""
+        flags = {"cells_labels": True, "nucleus_labels": True}
+        io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
+        with dask.config.set(scheduler=refuse_compute):
+            io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
 
 
 class TestShapes:

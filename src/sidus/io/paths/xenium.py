@@ -68,10 +68,12 @@ class XeniumSpatialPaths(SampleSpatialPaths):
             its alignment file, which is otherwise found beside the image by name. Each path,
             absolute or relative to the :term:`sample_path`, replaces the search for its kind
             while ``aligned_images`` is on.
-        raster_store: The zarr store that holds the loaded images and label images for
-            faster reads. ``True`` uses *spatial_data.zarr* in :term:`spatial_rna`; a
-            relative path is resolved against :term:`spatial_rna`; ``False`` turns the store
-            off. The loader creates the store on its first write.
+        raster_store: The zarr store the loaded images and label images are written to and
+            read back from, for faster reads. ``True`` uses *spatial_data.zarr* in
+            :term:`spatial_rna`; a path, absolute or relative to :term:`spatial_rna`, names
+            the store; ``False`` reads the rasters from the XOA output and writes nothing.
+            The loader creates the store on its first write. A raster the store holds is
+            used as found, so delete a stale store by hand.
         **kwargs: Keyword arguments for :class:`.SampleSpatialPaths`.
 
     Raises:
