@@ -118,7 +118,11 @@ class XeniumCONST:
     CELLS_SEGMENTATION_SPEC: ClassVar[str] = "cells.zarr.zip"
     MORPHOLOGY_FOCUS_SPEC: ClassVar[str] = "morphology_focus"
     MORPHOLOGY_FOCUS_FILE_SPEC: ClassVar[str] = "morphology_focus_0000.ome.tif"
-    """The XOA 2 and 3 focus image file inside the focus directory."""
+    """The XOA 2 and 3 focus file of the first channel, inside the focus directory."""
+    MORPHOLOGY_FOCUS_XOA4_FILE_SPEC: ClassVar[str] = "ch0000_dapi.ome.tif"
+    """The XOA 4 focus file of the first channel, assuming XOA 4 always names it ``dapi``."""
+    MORPHOLOGY_FOCUS_XOA4_MAJOR: ClassVar[int] = 4
+    """The first XOA major naming the focus files by channel index and name."""
     #
     CELLS_TABLE: ClassVar[str] = "cells_table"
     CELLS_SUMMARY: ClassVar[str] = "cells_summary"

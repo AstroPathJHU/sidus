@@ -365,7 +365,8 @@ class NDPIImageReader(ImageReaderBase):
 class _OMETiffLevel:
     """One stored level of an OME-TIFF's first series, read through tifffile's zarr view.
 
-    Pickles by path and reopens on unpickle; its file handle closes when it is collected.
+    Pickles by path and reopens on unpickle; its handles, one per file of the series, close
+    when it is collected.
     """
 
     def __init__(self, path: Path, level: int) -> None:
@@ -389,19 +390,25 @@ class _OMETiffLevel:
 def read_ome_tiff_levels(
     image_path: Path, transformations: Mapping[str, BaseTransformation]
 ) -> DataTree:
-    """Read the levels a single-channel OME-TIFF stores as a lazy multiscale image.
+    """Read the levels an OME-TIFF's YX or CYX series stores as a lazy multiscale image.
 
-    Each level keeps the file's tiles as chunks and its values, the channel name is the file's,
-    and the image maps by ``transformations``.
+    Each level keeps the stored tiles as chunks and their values, the channel names are the
+    file's, and the image maps by ``transformations``; a series whose OME XML links one file per
+    channel is read through its first file.
     """
     with tifffile.TiffFile(image_path) as tiff:
-        n_levels = len(tiff.series[0].levels)
+        series = tiff.series[0]
+        n_levels = len(series.levels)
+        # tifffile squeezes a lone channel out of the series
+        has_channel_axis = ImageIOCONST.TIFF_CHANNEL_AXIS in series.axes
         channels = tiff.series(squeeze=False)[0].coords[ImageIOCONST.TIFF_CHANNEL_AXIS]
     #
     levels = []
     for i in range(n_levels):
         level = _OMETiffLevel(image_path, i)
-        data = da.from_array(level, chunks=level.chunks)[np.newaxis]
+        data = da.from_array(level, chunks=level.chunks)
+        if not has_channel_axis:
+            data = data[np.newaxis]
         levels.append(
             DataArray(data, dims=SpatialCONST.IMAGE_DIMS_2D, coords={SpatialCONST.C: channels})
         )
