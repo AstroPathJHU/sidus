@@ -1,6 +1,7 @@
 """Module for classes and functions for reading different types of images."""
 
 import warnings
+import weakref
 from abc import abstractmethod
 from collections.abc import Mapping
 from enum import StrEnum
@@ -17,6 +18,7 @@ from nibabel.spatialimages import SpatialImage
 from ome_zarr.io import ZarrLocation
 from ome_zarr.reader import Multiscales, Reader
 from spatial_image import to_spatial_image
+from spatialdata.transformations import BaseTransformation, set_transformation
 from xarray import DataArray, Dataset, DataTree, open_zarr
 
 from sidus.io.loaders._transforms import _transform_from_xarray, validate_transform_dict
@@ -47,6 +49,23 @@ class ImageType(StrEnum):
     DISPLACEMENTS = "displacements"
     NDPI = "ndpi"
     NIFTI = "nifti"
+
+
+def _levels_to_data_tree(levels: list[DataArray]) -> DataTree:
+    """Assemble fine-to-coarse levels into a multiscale image named ``scale0`` onward.
+
+    Each level's coordinates are pixel centers in level 0's pixel space.
+    """
+    ref_shape = levels[0].shape[-2:]
+    #
+    data_sets = {
+        f"{SpatialCONST.SCALE}{i}": _compute_coordinates(
+            level, reference_shape=ref_shape
+        ).to_dataset(name=SpatialImageCONST.IMAGE_KEY)
+        for i, level in enumerate(levels)
+    }
+    #
+    return DataTree.from_dict(data_sets)
 
 
 class ImageReaderBase:
@@ -88,17 +107,7 @@ class ImageReaderBase:
         if not all(isinstance(arr, DataArray) for arr in xarrays):
             raise _image_io_errors.UnknownXarrayTypeError(xarrays)
         #
-        ref_shape = xarrays[0].shape[-2:]
-        #
-        data_sets = {}
-        #
-        for i, arr in enumerate(xarrays):
-            scale_name = f"{SpatialCONST.SCALE}{i}"
-            data_sets[scale_name] = _compute_coordinates(
-                arr, reference_shape=ref_shape
-            ).to_dataset(name=SpatialImageCONST.IMAGE_KEY)
-        #
-        data_tree = DataTree.from_dict(data_sets)
+        data_tree = _levels_to_data_tree(xarrays)
         #
         image = data_tree[SpatialImageCONST.SCALE0][SpatialImageCONST.IMAGE_KEY]
         image.attrs[SpatialCONST.TRANSFORM_DICT] = transforms
@@ -351,6 +360,55 @@ class NDPIImageReader(ImageReaderBase):
             data.append(scale_data[SpatialImageCONST.IMAGE_KEY])
         #
         return self._to_data_tree(data, transforms=_transforms)
+
+
+class _OMETiffLevel:
+    """One stored level of an OME-TIFF's first series, read through tifffile's zarr view.
+
+    Pickles by path and reopens on unpickle; its file handle closes when it is collected.
+    """
+
+    def __init__(self, path: Path, level: int) -> None:
+        self.path = path
+        self.level = level
+        tiff = tifffile.TiffFile(path)
+        weakref.finalize(self, tiff.close)
+        self._array = zarr.open_array(tiff.series[0].aszarr(level=level), mode="r")
+        self.shape: tuple[int, ...] = self._array.shape
+        self.ndim: int = self._array.ndim
+        self.dtype: np.dtype = self._array.dtype
+        self.chunks: tuple[int, ...] = self._array.chunks
+
+    def __reduce__(self) -> tuple[type, tuple[Path, int]]:
+        return type(self), (self.path, self.level)
+
+    def __getitem__(self, key: Any) -> np.ndarray:
+        return self._array[key]
+
+
+def read_ome_tiff_levels(
+    image_path: Path, transformations: Mapping[str, BaseTransformation]
+) -> DataTree:
+    """Read the levels a single-channel OME-TIFF stores as a lazy multiscale image.
+
+    Each level keeps the file's tiles as chunks and its values, the channel name is the file's,
+    and the image maps by ``transformations``.
+    """
+    with tifffile.TiffFile(image_path) as tiff:
+        n_levels = len(tiff.series[0].levels)
+        channels = tiff.series(squeeze=False)[0].coords[ImageIOCONST.TIFF_CHANNEL_AXIS]
+    #
+    levels = []
+    for i in range(n_levels):
+        level = _OMETiffLevel(image_path, i)
+        data = da.from_array(level, chunks=level.chunks)[np.newaxis]
+        levels.append(
+            DataArray(data, dims=SpatialCONST.IMAGE_DIMS_2D, coords={SpatialCONST.C: channels})
+        )
+    #
+    image = _levels_to_data_tree(levels)
+    set_transformation(image, dict(transformations), set_all=True)
+    return image
 
 
 def _get_astropath_image_version(store: str | Path) -> str:

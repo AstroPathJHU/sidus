@@ -6,15 +6,18 @@ import warnings
 from orjson import loads
 from packaging.version import Version
 from spatialdata import SpatialData
-from spatialdata.transformations import Scale
+from spatialdata.transformations import Identity, Scale
+from xarray import DataTree
 
 from sidus.io._utils import PathUtils
+from sidus.io.loaders._images import read_ome_tiff_levels
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import WARN
 from sidus.logging.exceptions import XOAOutputError
 from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import MODALITYCONST, SIDUSCONST, XeniumCONST
 from sidus.shared._docs import _docstring
+from sidus.utils.sdata_utils import sidus_element_label
 
 
 @_docstring.interpd
@@ -93,9 +96,17 @@ class XeniumSample(PathUtils):
                 )
         return version
 
+    def __read_images(self) -> dict[str, DataTree]:
+        """Read the requested images, keyed by element label."""
+        if self.paths.morphology_focus is None:
+            return {}
+        label = sidus_element_label(self.paths.sampleid, SIDUSCONST.IMAGES, sample_label=True)
+        focus = self.paths.morphology_focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+        return {label: read_ome_tiff_levels(focus, {self.coordinate_system: Identity()})}
+
     def load_xenium(self) -> SpatialData:
         """Load the requested elements of the XOA output."""
-        return SpatialData()
+        return SpatialData(images=self.__read_images())
 
 
 @_docstring.interpd
@@ -104,6 +115,10 @@ def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> 
 
     XOA versions 2.0.0 through major 4 are supported. A newer major version logs a warning
     and loads as an XOA 4 output.
+
+    With ``morphology_focus`` on, the focus image loads as ``sampleid_<id>_image``, mapped by
+    identity into the sample's coordinate system ``sampleid_<id>``. Its levels are the pyramid
+    levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.
 
     Args:
         %{XeniumSample:args}s

@@ -109,6 +109,8 @@ class XeniumCONST:
     CELLS_SUMMARY_SPEC: ClassVar[str] = "cells.parquet"
     CELLS_SEGMENTATION_SPEC: ClassVar[str] = "cells.zarr.zip"
     MORPHOLOGY_FOCUS_SPEC: ClassVar[str] = "morphology_focus"
+    MORPHOLOGY_FOCUS_FILE_SPEC: ClassVar[str] = "morphology_focus_0000.ome.tif"
+    """The XOA 2 and 3 focus image file inside the focus directory."""
     #
     CELLS_TABLE: ClassVar[str] = "cells_table"
     CELLS_SUMMARY: ClassVar[str] = "cells_summary"
@@ -233,6 +235,8 @@ class ImageIOCONST:
         3: 10_000,  # centimeters
     }
     """Micrometers per TIFF ``ResolutionUnit`` value; ``None`` where the tag sets no unit."""
+    TIFF_CHANNEL_AXIS: ClassVar[str] = "C"
+    """The axis code tifffile gives a series' channel dimension."""
     #
     CHUNK_SIZE: ClassVar[int] = 2048
     """Pixels per chunk side when an image is opened lazily."""

@@ -84,6 +84,15 @@ class XeniumData:
     """Pixels between a cell rectangle's edge and its nucleus rectangle."""
     CELL_ID_SUFFIX = 1
     """The dataset suffix shared by every cell id."""
+    FOCUS_CHANNEL = "DAPI"
+    FOCUS_TILE = 256
+    """The edge in pixels of the focus image's square tiles."""
+    FOCUS_LEVELS = 3
+    """The pyramid levels the focus image stores, level 0 included."""
+    FOCUS_INTENSITIES: ClassVar[tuple[int, int, int]] = (100, 1000, 3000)
+    """The focus image's background, cytoplasm, and nucleus values at level 0."""
+    FOCUS_LEVEL_STAMP = 10000
+    """The offset each stored level adds per level, above every value level 0 holds."""
 
 
 class AxesTestData:

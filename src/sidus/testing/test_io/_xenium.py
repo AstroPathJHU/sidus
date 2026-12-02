@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+import tifffile
 from orjson import dumps
 from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
 
@@ -26,7 +27,6 @@ _XENIUM_TREE_FILES = (
     XeniumCONST.NUCLEUS_BOUNDARIES_SPEC,
     XeniumCONST.TRANSCRIPTS_SPEC,
 )
-_FOCUS_FILE = "morphology_focus_0000.ome.tif"
 
 
 def create_xenium_tree(tmp_path: Path, sampleid: str, omit: Collection[str] = ()) -> Path:
@@ -56,7 +56,7 @@ def create_xenium_tree(tmp_path: Path, sampleid: str, omit: Collection[str] = ()
     if XeniumCONST.MORPHOLOGY_FOCUS_SPEC not in omit:
         focus = spatial_rna / XeniumCONST.MORPHOLOGY_FOCUS_SPEC
         focus.mkdir()
-        (focus / _FOCUS_FILE).touch()
+        (focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC).touch()
     #
     return sample_path
 
@@ -128,6 +128,31 @@ def _write_manifest(spatial_rna: Path, config: XeniumConfig) -> None:
     (spatial_rna / XeniumCONST.XENIUM_SPECS).write_bytes(dumps(manifest))
 
 
+def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid) -> None:
+    """Write the focus image as a tiled, single-channel OME-TIFF that stores its pyramid.
+
+    Level ``n`` subsamples level 0 by ``2**n`` and adds ``n`` stamps, so its values differ from
+    any pyramid computed from level 0.
+    """
+    background, cytoplasm, nucleus = XeniumData.FOCUS_INTENSITIES
+    level0 = np.full(XeniumData.IMAGE_SHAPE, background, dtype=np.uint16)
+    for y0, x0, y1, x1 in grid.cells:
+        level0[y0:y1, x0:x1] = cytoplasm
+    for y0, x0, y1, x1 in grid.nuclei:
+        level0[y0:y1, x0:x1] = nucleus
+    #
+    focus = spatial_rna / XeniumCONST.MORPHOLOGY_FOCUS_SPEC
+    focus.mkdir()
+    options = {"tile": (XeniumData.FOCUS_TILE,) * 2, "compression": "zlib"}
+    metadata = {"axes": "YX", "Channel": {"Name": XeniumData.FOCUS_CHANNEL}}
+    path = focus / XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
+    with tifffile.TiffWriter(path, kind="ome") as tiff:
+        tiff.write(level0, subifds=XeniumData.FOCUS_LEVELS - 1, metadata=metadata, **options)
+        for level in range(1, XeniumData.FOCUS_LEVELS):
+            stamped = level0[:: 2**level, :: 2**level] + level * XeniumData.FOCUS_LEVEL_STAMP
+            tiff.write(stamped, subfiletype=1, **options)
+
+
 def create_xenium_sample(
     tmp_path: Path, sampleid: str, config: XeniumConfig | None = None
 ) -> Path:
@@ -146,5 +171,7 @@ def create_xenium_sample(
     spatial_rna = sample_path / PathCONST.SPATIAL_RNA
     spatial_rna.mkdir(parents=True)
     #
+    grid = _layout_grid()
     _write_manifest(spatial_rna, config)
+    _write_focus_image(spatial_rna, grid)
     return sample_path

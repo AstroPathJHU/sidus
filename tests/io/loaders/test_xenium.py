@@ -1,13 +1,17 @@
 """Tests for loading Xenium Onboard Analysis (XOA) outputs."""
 
+import dask
+import numpy as np
 import pytest
 from spatialdata import SpatialData
+from spatialdata.transformations import Identity, get_transformation
 
 from sidus import io
 from sidus.logging.exceptions import XOAOutputError
-from sidus.testing import Data
+from sidus.testing import Data, refuse_compute
 
 ELEMENTS_OFF = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+UNSTORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True, "raster_store": False}
 
 
 class TestLoadXenium:
@@ -19,6 +23,33 @@ class TestLoadXenium:
 
         assert isinstance(sdata, SpatialData)
         assert not list(sdata.gen_elements())
+
+
+class TestRasters:
+    """The raster elements of an XOA output."""
+
+    def test_focus_image_holds_stored_levels_when_flag_on(self, xenium_sample):
+        """The focus image holds the file's stored levels as the image model shapes them."""
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
+        image = sdata.images["sampleid_test_sample_image"]
+        scale1 = image["scale1"]["image"]
+
+        assert list(image.children) == ["scale0", "scale1", "scale2"]
+        assert [list(level.data_vars) for level in image.children.values()] == [["image"]] * 3
+        assert scale1.dims == ("c", "y", "x")
+        assert scale1.coords["c"].values.tolist() == ["DAPI"]
+        np.testing.assert_array_equal(scale1.coords["y"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1.coords["x"].values[:2], [1.0, 3.0])
+        np.testing.assert_array_equal(scale1[0, 40:42, 40:42].values, [[13000, 13000]] * 2)
+        assert get_transformation(image, get_all=True) == {"sampleid_test_sample": Identity()}
+
+    def test_load_stays_lazy_when_raster_store_off(self, xenium_sample):
+        """A load of the unstored rasters computes nothing."""
+        with dask.config.set(scheduler=refuse_compute):
+            sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
+        crop = sdata.images["sampleid_test_sample_image"]["scale2"]["image"][0, :2, :2]
+
+        np.testing.assert_array_equal(crop.values, [[20100, 20100]] * 2)
 
 
 class TestXOAVersionGate:
