@@ -126,6 +126,7 @@ class ColorCONST:
     EPSILON_DEFAULT: ClassVar[float] = 1e-6
     #
     DEFAULT_FALLBACK_CMAP: ClassVar[str] = "cet_glasbey_dark"
+    DEFAULT_LABELS_CMAP: ClassVar[str] = "cet_glasbey"
     DEFAULT_CATEGORICAL: ClassVar[str] = "tab10"
     DEFAULT_CONTINUOUS: ClassVar[str] = "viridis"
     NA_COLOR: ClassVar[tuple[float, float, float]] = (0.0, 0.0, 0.0)

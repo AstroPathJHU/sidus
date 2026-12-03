@@ -446,6 +446,10 @@ class ColorMapNormalizer:
         """Export a bokeh-compatible list of hex colors."""
         return self._normalize().hex
 
+    def to_normalized(self) -> NormalizedColorMap:
+        """Export the backend-independent normalized color map."""
+        return self._normalize()
+
     def to_image_matrix(self) -> np.ndarray:
         """Export an ``(n_colors, 3)`` float RGB matrix for image mixing."""
         return np.asarray(self._color_rgbs(), dtype=float)
@@ -587,6 +591,56 @@ def validate_image_cmap(
         layer_column_name=layer_column_name,
         fallback_cmap=fallback_cmap,
     ).validate_cmap()
+
+
+class LabelsColorMapNormalizer:
+    """Normalize a label image's ``cmap`` or ``color`` into a color table indexed by id.
+
+    A colormap name, :class:`~matplotlib.colors.Colormap`, list of colors, or ``color`` is a
+    cyclic table that id ``i`` reads at entry ``(i - 1) % n``; a mapping from integer label
+    id to color draws only its keys, and ``None`` is glasbey. ``color`` wins over ``cmap``,
+    a color's own alpha is dropped, and the unlabeled id ``0`` is never drawn.
+    """
+
+    ARGNAME = "cmap"
+    CMAP_FORMS = (str, mcolors.Colormap, Mapping, Sequence, np.ndarray)
+    EXPECTED_CMAP = "a colormap name, Colormap, list of colors, or mapping from label id"
+    EXPECTED_KEY = "an integer label id as each mapping key"
+    UNLABELED_KEY = "Id 0 is unlabeled and never drawn; a 'cmap' mapping cannot name it."
+
+    def __init__(self, cmap: ColorInputType | None, color: ColorType | None = None) -> None:
+        self.cmap = ColorCONST.DEFAULT_LABELS_CMAP if cmap is None else cmap
+        self.color = color
+
+    def _validate_mapping_keys(self) -> None:
+        """Raise unless every mapping key is an integer id other than the unlabeled ``0``."""
+        for key in self.cmap:
+            if not isinstance(key, int | np.integer):
+                raise SidusTypeError(self.ARGNAME, self.EXPECTED_KEY, key)
+            if key == 0:
+                raise SidusValueError(self.UNLABELED_KEY)
+
+    def validate_cmap(self) -> NormalizedColorMap:
+        """Validate and return the color table, with a mapping's sorted keys as values."""
+        if self.color is not None:
+            return ColorMapNormalizer([self.color]).to_normalized()
+        if not isinstance(self.cmap, self.CMAP_FORMS):
+            raise SidusTypeError(self.ARGNAME, self.EXPECTED_CMAP, self.cmap)
+        if isinstance(self.cmap, Mapping):
+            self._validate_mapping_keys()
+        return ColorMapNormalizer(self.cmap).to_normalized()
+
+
+def validate_labels_cmap(
+    cmap: ColorInputType | None, color: ColorType | None = None
+) -> NormalizedColorMap:
+    """Validate a label image's ``cmap`` or ``color`` and return its color table.
+
+    A name, Colormap, list, or ``color`` gives a cyclic table that id ``i`` reads at
+    ``(i - 1) % n``; a mapping from integer label id gives its sorted keys as ``values``.
+    The unlabeled id ``0`` is never drawn.
+    """
+    return LabelsColorMapNormalizer(cmap, color=color).validate_cmap()
 
 
 def _reshape_param_to_ndim(
@@ -881,3 +935,60 @@ class ColorTransform:
         self.cmap = validate_image_cmap(self.cmap, channels=channels)
         #
         return self._color_transform(scaled_vector)
+
+
+class LabelsColorTransform:
+    """Color a label image by instance id as a float32 ``(y, x, 4)`` RGBA display array.
+
+    ``cmap`` and ``color`` take the forms :func:`~.validate_labels_cmap` accepts, and id ``i``
+    takes a cyclic table's entry ``(i - 1) % n`` at opacity ``alpha``. Unlabeled (id ``0``)
+    and unmapped pixels are transparent black.
+    """
+
+    def __init__(
+        self,
+        labels: DataArray,
+        cmap: ColorInputType | None = None,
+        color: ColorType | None = None,
+        alpha: float = 1.0,
+    ) -> None:
+        self.labels = labels
+        self.cmap = cmap
+        self.color = color
+        self.alpha = alpha
+
+    @staticmethod
+    def _color_block(
+        ids: np.ndarray, table: np.ndarray, keys: np.ndarray | None
+    ) -> np.ndarray:
+        """Return each id's RGBA row of ``table``, whose row 0 is transparent.
+
+        Ids cycle over the other rows; with ``keys``, an id equal to the sorted key ``k``
+        takes row ``k + 1`` and any other id row 0.
+        """
+        if keys is None:
+            rows = np.where(ids == 0, 0, (ids - 1) % (len(table) - 1) + 1)
+        else:
+            position = np.searchsorted(keys, ids)
+            found = keys[np.minimum(position, keys.size - 1)] == ids
+            rows = np.where(found, position + 1, 0)
+        return table[rows]
+
+    def get_display_image(self) -> da.Array:
+        """Return the RGBA display array, computed block by block when it is read."""
+        colormap = validate_labels_cmap(self.cmap, color=self.color)
+        table = np.zeros((len(colormap.colors) + 1, ColorShapes.RGBA), dtype=np.float32)
+        table[1:, :3] = colormap.rgb
+        table[1:, 3] = self.alpha
+        keys = None if colormap.values is None else np.asarray(colormap.values)
+        #
+        ids = da.asarray(self.labels.data)
+        return da.map_blocks(
+            self._color_block,
+            ids,
+            table=table,
+            keys=keys,
+            new_axis=ids.ndim,
+            chunks=(*ids.chunks, (ColorShapes.RGBA,)),
+            meta=np.empty((0, 0, 0), dtype=np.float32),
+        )
