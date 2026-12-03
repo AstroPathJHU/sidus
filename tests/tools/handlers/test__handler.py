@@ -113,11 +113,13 @@ class TestElementHandler:
         assert not handler.elements
 
     def test_labels_handler_is_typed_when_labels_selected(self, sdata_labels):
-        """The labels accessor and the labels type's typed handler are one `LabelsHandler`."""
+        """The labels accessor and the labels type's typed handler, spatial or not, are one."""
         handler = ElementHandler.from_inputs(sdata_labels, "test", labels="labels")
+        spatial = handler.handler_for_element_type(DataElementType.LABELS, spatial=True)
 
         assert isinstance(handler.labels, LabelsHandler)
         assert handler.handler_for_element_type(DataElementType.LABELS) is handler.labels
+        assert spatial is handler.labels
 
     def test_get_global_bounds_should_return_input_bbox(self, sdata_image):
         """Explicit input bbox should be returned without mutating context."""
