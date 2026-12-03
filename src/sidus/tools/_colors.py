@@ -395,8 +395,40 @@ class ColorMapNormalizer:
             values=self._categories,
         )
 
-    def _normalize(self) -> NormalizedColorMap:
-        """Normalize the input color map."""
+    def _continuous_colormap(self) -> mcolors.Colormap | None:
+        """Return the original continuous colormap when it can be preserved."""
+        if self._present_cats is not None:
+            return None
+        if isinstance(self.cmap, str):
+            return _resolve_colormap(self.cmap)
+        if isinstance(self.cmap, mcolors.Colormap):
+            return self.cmap
+        return None
+
+    def _color_rgbs(self) -> list[tuple[float, float, float]]:
+        """Return normalized RGB colors from the resolved color map."""
+        return [color.valid_rgb for color in self.to_normalized().colors]
+
+    def to_geopandas(self) -> mcolors.Colormap:
+        """Export a Matplotlib colormap for GeoPandas."""
+        return self._continuous_colormap() or mcolors.ListedColormap(self.to_normalized().rgb)
+
+    def to_datashader(
+        self,
+    ) -> (
+        Mapping[str | int | float, tuple[int, int, int]]
+        | list[tuple[int, int, int]]
+        | mcolors.Colormap
+    ):
+        """Export a color map for Datashader."""
+        return self._continuous_colormap() or self.to_normalized().wrapped_int_rgb
+
+    def to_bokeh(self) -> list[str | None]:
+        """Export a bokeh-compatible list of hex colors."""
+        return self.to_normalized().hex
+
+    def to_normalized(self) -> NormalizedColorMap:
+        """Export the backend-independent normalized color map."""
         #
         cmap = self.cmap
         #
@@ -413,42 +445,6 @@ class ColorMapNormalizer:
             return self._colormap_to_colormap(cmap)
         #
         return self._sequence_to_colormap(list(cmap))
-
-    def _continuous_colormap(self) -> mcolors.Colormap | None:
-        """Return the original continuous colormap when it can be preserved."""
-        if self._present_cats is not None:
-            return None
-        if isinstance(self.cmap, str):
-            return _resolve_colormap(self.cmap)
-        if isinstance(self.cmap, mcolors.Colormap):
-            return self.cmap
-        return None
-
-    def _color_rgbs(self) -> list[tuple[float, float, float]]:
-        """Return normalized RGB colors from the resolved color map."""
-        return [color.valid_rgb for color in self._normalize().colors]
-
-    def to_geopandas(self) -> mcolors.Colormap:
-        """Export a Matplotlib colormap for GeoPandas."""
-        return self._continuous_colormap() or mcolors.ListedColormap(self._normalize().rgb)
-
-    def to_datashader(
-        self,
-    ) -> (
-        Mapping[str | int | float, tuple[int, int, int]]
-        | list[tuple[int, int, int]]
-        | mcolors.Colormap
-    ):
-        """Export a color map for Datashader."""
-        return self._continuous_colormap() or self._normalize().wrapped_int_rgb
-
-    def to_bokeh(self) -> list[str | None]:
-        """Export a bokeh-compatible list of hex colors."""
-        return self._normalize().hex
-
-    def to_normalized(self) -> NormalizedColorMap:
-        """Export the backend-independent normalized color map."""
-        return self._normalize()
 
     def to_image_matrix(self) -> np.ndarray:
         """Export an ``(n_colors, 3)`` float RGB matrix for image mixing."""
@@ -970,26 +966,33 @@ class LabelsColorTransform:
         ``k`` takes row ``k + 1`` and any other id row 0.
         """
         if keys is None:
-            rows = np.where(ids == 0, 0, (ids - 1) % (len(table) - 1) + 1)
+            n = len(table) - 1
+            # a dtype holding both the ids and the divisor keeps (id - 1) % n exact
+            ids = ids.astype(np.result_type(ids.dtype, np.min_scalar_type(n)), copy=False)
+            rows = np.where(ids == 0, 0, (ids - 1) % n + 1)
         else:
             position = np.searchsorted(keys, ids)
             found = keys[np.minimum(position, keys.size - 1)] == ids
             rows = np.where(found, position + 1, 0)
         return table[rows]
 
-    def get_display_image(self) -> da.Array:
-        """Return the RGBA display array, computed block by block when it is read."""
-        colormap = validate_labels_cmap(self.cmap, color=self.color)
+    def _rgba_table(self, colormap: NormalizedColorMap) -> np.ndarray:
+        """Return the float32 RGBA table: a transparent row 0, then each color at ``alpha``."""
         table = np.zeros((len(colormap.colors) + 1, ColorShapes.RGBA), dtype=np.float32)
         table[1:, :3] = colormap.rgb
         table[1:, 3] = self.alpha
+        return table
+
+    def get_display_image(self) -> da.Array:
+        """Return the RGBA display array, computed block by block when it is read."""
+        colormap = validate_labels_cmap(self.cmap, color=self.color)
         keys = None if colormap.values is None else np.asarray(colormap.values)
         #
         ids = da.asarray(self.labels.data)
         return da.map_blocks(
             self._color_block,
             ids,
-            table=table,
+            table=self._rgba_table(colormap),
             keys=keys,
             new_axis=ids.ndim,
             chunks=(*ids.chunks, (ColorShapes.RGBA,)),
