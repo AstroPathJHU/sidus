@@ -920,6 +920,30 @@ class TestLabelsColorTransform:
         expected = [[0, 0, 0, 0], [*viridis[0], 1], [*viridis[255], 1], [*viridis[1], 1]]
         np.testing.assert_array_equal(out.compute(), np.asarray([expected], np.float32))
 
+    @pytest.mark.parametrize("dtype", ["uint8", "int8"], ids=["uint8", "int8"])
+    def test_cycles_glasbey_when_ids_are_a_small_integer_dtype(self, dtype):
+        """Ids too narrow to hold the 256-colour default still cycle: id 100 takes entry 99."""
+        labels = create_labels(LabelsConfig(labels_data=np.asarray([[0, 1, 100]], dtype)))
+        glasbey = colormaps["cet_glasbey"].colors
+
+        transform = LabelsColorTransform(labels, cmap=None, color=None, alpha=1.0)
+        out = transform.get_display_image()
+
+        expected = [[0, 0, 0, 0], [*glasbey[0], 1], [*glasbey[99], 1]]
+        np.testing.assert_array_equal(out.compute(), np.asarray([expected], np.float32))
+
+    def test_cycles_uint64_ids_exactly_when_they_pass_the_int64_range(self):
+        """Id ``2**64 - 1`` takes entry ``(2**64 - 2) % 3 == 2`` of a three-colour list."""
+        raster = np.asarray([[0, 2**64 - 1]], np.uint64)
+        labels = create_labels(LabelsConfig(labels_data=raster))
+        cmap = ["red", "lime", "blue"]
+
+        transform = LabelsColorTransform(labels, cmap=cmap, color=None, alpha=1.0)
+        out = transform.get_display_image()
+
+        expected = [[[0, 0, 0, 0], [0, 0, 1, 1]]]
+        np.testing.assert_array_equal(out.compute(), np.asarray(expected, np.float32))
+
     def test_stays_lazy_for_a_dask_backed_label_image(self, labels, mocker):
         """Building the display array runs no compute; it is float32 shaped ``(y, x, 4)``."""
         spy = mocker.spy(dask.base, "compute")
