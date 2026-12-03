@@ -14,7 +14,6 @@ from pathlib import Path
 
 import awkward as ak
 import dask
-import dask.array as da
 import dask.dataframe as dd
 import geopandas as gpd
 import matplotlib.pyplot as plt
@@ -23,7 +22,6 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 from spatialdata import SpatialData
-from spatialdata.models import Labels2DModel
 from spatialdata.transformations.transformations import DataArray
 from xarray import DataTree
 
@@ -32,11 +30,13 @@ from sidus.testing import (
     CellPolygonConfig,
     ConfigSettings,
     ImageConfig,
+    LabelsConfig,
     PointsConfig,
     SpatialDataConfig,
     SpotPolygonConfig,
     create_anndata,
     create_image,
+    create_labels,
     create_points,
     create_polygons,
     create_sdata,
@@ -233,7 +233,7 @@ def image() -> DataArray:
     params=[(6, 8), (4, 4), (2, 3)], ids=["one-chunk", "four-chunks", "ragged-chunks"]
 )
 def labels(request: pytest.FixtureRequest) -> DataArray:
-    """A 6x8 labels raster: a ring (1), a square across chunk edges (2), two pixels (3, 4)."""
+    """A 6x8 label image: a ring (1), a square across chunk edges (2), two pixels (3, 4)."""
     raster = np.array(
         [
             [0, 0, 0, 0, 0, 0, 0, 0],
@@ -245,7 +245,13 @@ def labels(request: pytest.FixtureRequest) -> DataArray:
         ],
         dtype=np.int32,
     )
-    return Labels2DModel.parse(da.from_array(raster, chunks=request.param))
+    return create_labels(LabelsConfig(labels_data=raster, chunks=request.param))
+
+
+@pytest.fixture
+def labels_multiscale() -> DataTree:
+    """A multiscale 32x32 label image holding ids 1 and 9 as blocks side by side."""
+    return create_labels(LabelsConfig(shape=(32, 32), label_ids=(1, 9), multiscale=True))
 
 
 @pytest.fixture(
@@ -314,3 +320,14 @@ def sdata_multiscale() -> SpatialData:
     """
     image = create_image(ImageConfig(shape=(2048, 2048), multiscale=True))
     return create_sdata(SpatialDataConfig(image=image))
+
+
+@pytest.fixture
+def sdata_labels() -> SpatialData:
+    """A SpatialData instance with a table, shapes, points, and a label image.
+
+    The label image ``test_labels`` is 32x32 and holds ids 1 and 9 as blocks side by side.
+    """
+    sdata = create_sdata(SpatialDataConfig())
+    sdata.labels["test_labels"] = create_labels(LabelsConfig(shape=(32, 32), label_ids=(1, 9)))
+    return sdata

@@ -2,9 +2,11 @@
 
 import dask.array as da
 import pytest
+from spatialdata import SpatialData
 from spatialdata.transformations import Identity, set_transformation
 from xarray import DataArray
 
+from sidus.testing import LabelsConfig, create_labels
 from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import (
     BaseElement,
@@ -381,6 +383,19 @@ class TestResolverRequestWorkflow:
         )
 
         assert elements[0].kwargs == {"foo": 1}
+
+    def test_label_images_resolve_per_sample_when_typed(self):
+        """A sample-only selection yields each sample's label images; a named label one."""
+        names = [f"sampleid_{name}_labels" for name in ("1_cells", "1_nucleus", "2_cells")]
+        sdata = SpatialData(labels={name: create_labels(LabelsConfig()) for name in names})
+
+        _, by_sample, _ = resolve_elements(sdata, sampleid=["1", "2"], element_type="labels")
+        _, by_label, _ = resolve_elements(
+            sdata, sampleid="1", element_type="labels", labels="nucleus_labels"
+        )
+
+        assert [element.element_id for element in by_sample] == names
+        assert [element.element_id for element in by_label] == ["sampleid_1_nucleus_labels"]
 
     def test_resolve_elements_should_return_resolved_tuple(self, sdata_image):
         """Public wrapper should return sdata, elements, and context."""
