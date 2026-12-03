@@ -271,10 +271,11 @@ class LabelsConfig:
 
     Args:
         shape: Spatial dimensions (height, width).
-        label_ids: The ids placed as blocks, each in its own cell of a near-square grid laid
-            over the raster in row-major order. A block spans the middle half of its cell's
-            height and width, so unlabeled pixels surround it, and each cell needs at least
-            4 pixels a side. With no ids the raster is unlabeled. The raster is ``int32``.
+        label_ids: Distinct nonzero ids, each placed as a block in its own cell of a
+            near-square grid laid over the raster in row-major order. A block is its cell
+            inset on each side by a quarter of the cell's side, rounded down, so unlabeled
+            pixels surround it, and each cell needs at least 4 pixels a side. With no ids
+            the raster is unlabeled. The raster is ``int32``.
         multiscale: If True, return a :class:`~xarray.DataTree` with multiscale levels.
             If False, return a single :class:`~xarray.DataArray`.
         transform: Transforms keyed by coordinate system. If None, the label image maps to
@@ -301,6 +302,9 @@ def _place_label_blocks(shape: tuple[int, int], label_ids: tuple[int, ...]) -> n
     raster = np.zeros(shape, dtype=np.int32)
     if not label_ids:
         return raster
+    if 0 in label_ids or len(set(label_ids)) < len(label_ids):
+        msg = "Label ids %r must be distinct and exclude 0, the unlabeled id."
+        raise SidusValueError(msg, label_ids)
     #
     n_cols = math.ceil(math.sqrt(len(label_ids)))
     n_rows = math.ceil(len(label_ids) / n_cols)
@@ -327,7 +331,8 @@ def create_labels(config: LabelsConfig) -> DataArray | DataTree | SpatialData:
     Its coordinates are pixel centers, the first half a pixel in from the raster's edge.
 
     Raises:
-        ValueError: If a cell of the block grid is under 4 pixels on either axis.
+        :class:`~.SidusValueError`: If an id is ``0`` or repeated, or a cell of the block
+            grid is under 4 pixels on either axis.
     """
     raster = (
         _place_label_blocks(config.shape, config.label_ids)
