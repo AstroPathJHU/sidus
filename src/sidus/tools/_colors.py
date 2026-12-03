@@ -14,7 +14,7 @@ from pandas import CategoricalDtype, DataFrame
 from skimage import color as skicolor
 from xarray import DataArray
 
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.shared._constants import (
     DCONST,
     MIFDEFCONST,
@@ -116,7 +116,7 @@ def _resolve_colormap(cmap: str | mcolors.Colormap) -> mcolors.Colormap:
     """Resolve a colormap name through the matplotlib registry, then colorcet's.
 
     A :class:`~matplotlib.colors.Colormap` is returned as given, and an unknown name raises
-    :class:`ValueError`.
+    :class:`~.SidusValueError`.
     """
     if isinstance(cmap, mcolors.Colormap):
         return cmap
@@ -124,8 +124,8 @@ def _resolve_colormap(cmap: str | mcolors.Colormap) -> mcolors.Colormap:
         return colormaps[cmap]
     if cmap in cc.cm:
         return cc.cm[cmap]
-    msg = f"Unknown colormap={cmap!r}"
-    raise ValueError(msg)
+    msg = "Unknown colormap=%r"
+    raise SidusValueError(msg, cmap)
 
 
 class ColorSelector:
