@@ -1,12 +1,15 @@
 """Test methods for reading image data."""
 
+import pickle
+
 import numpy as np
 import pytest
+import tifffile
 import zarr
 from xarray import DataArray, DataTree
 
 from sidus.io.loaders._images import ImageReader, read_image
-from sidus.logging.exceptions import _image_io_errors
+from sidus.logging.exceptions import TIFFReadError, _image_io_errors
 from sidus.shared._constants import (
     ImageIOCONST,
     SpatialCONST,
@@ -17,6 +20,7 @@ from sidus.shared._constants import (
 from sidus.testing import ImageConfig, create_image
 from sidus.testing.test_io import (
     create_displacement_zarr,
+    create_ndpi,
     create_ome_zarr,
     create_xarray_zarr,
 )
@@ -38,6 +42,15 @@ class TestImageReader:
             test_store = create_xarray_zarr(tmp_path, multiscale=True)
         #
         assert ImageReader.create(test_store).type_of == image_type
+
+    @pytest.mark.parametrize(
+        ("name", "image_type"),
+        [("a.ndpi", "ndpi"), ("a.ome.tif", "ome_tiff"), ("a.ome.tiff", "ome_tiff")],
+        ids=["ndpi", "ome-tif", "ome-tiff"],
+    )
+    def test_infers_tiff_type_when_given_suffix(self, tmp_path, name, image_type):
+        """A TIFF image's type is inferred from its file suffix."""
+        assert ImageReader.create(tmp_path / name).type_of == image_type
 
 
 class TestReadImage:
@@ -185,6 +198,32 @@ class TestReadImage:
         np.testing.assert_allclose(coords[SpatialCONST.Y].values[:2], y, rtol=1e-12)
         np.testing.assert_allclose(coords[SpatialCONST.X].values[:2], x, rtol=1e-12)
 
+    def test_ndpi_pyramid_extends_to_target_scales_when_given(self, tmp_path):
+        """An NDPI image holds its stored levels and computes the rest of ``target_scales``."""
+        level0 = (np.arange(64 * 48 * 3) % 251).astype(np.uint8).reshape(64, 48, 3)
+        level1 = level0[::2, ::2] + 1
+        path = create_ndpi(tmp_path, [level0, level1], resolution=(20000, 40000))
+        image = read_image(path, target_scales=3)
+        scale0, scale1 = image["scale0"]["image"], image["scale1"]["image"]
+        to_physical, to_global = scale0.attrs[SpatialCONST.TRANSFORM_DICT]
+        shapes = [(3, 64, 48), (3, 32, 24), (3, 16, 12)]
+
+        assert [level["image"].shape for level in image.children.values()] == shapes
+        assert scale0.coords["c"].values.tolist() == ["r", "g", "b"]
+        np.testing.assert_array_equal(scale0.values, level0.transpose(2, 0, 1))
+        np.testing.assert_array_equal(scale1.values, level1.transpose(2, 0, 1))
+        # 10000 microns per centimeter over 40000 and 20000 pixels per centimeter in y and x
+        assert to_physical[TransformCONST.SCALE] == [0.25, 0.5]
+        assert to_global[TransformCONST.TYPE] == TransformCONST.IDENTITY
+
+    @pytest.mark.parametrize("xenium_sample", [{"aligned_images": ("he",)}], indirect=True)
+    def test_ome_tiff_levels_compute_when_unpickled(self, xenium_sample):
+        """An OME-TIFF image's lazy levels compute their stored values after pickling."""
+        image = read_image(xenium_sample / "spatial_rna" / "dataset_he_image.ome.tif")
+        scale1 = pickle.loads(pickle.dumps(image["scale1"]["image"]))  # noqa: S301
+
+        np.testing.assert_array_equal(scale1[:, 28, 40].values, [80, 81, 82])
+
 
 class TestReadImageErrors:
     """Regression tests for image-loader exception paths."""
@@ -226,3 +265,10 @@ class TestReadImageErrors:
             _image_io_errors.OMEZarrTransformError, match="'Input' and 'output'"
         ):
             read_image(test_store)
+
+    def test_raises_when_tiff_axes_unsupported(self, tmp_path):
+        """A TIFF neither interleaved RGB nor channel-first is refused at read."""
+        image = tmp_path / "stack.ome.tif"
+        tifffile.imwrite(image, np.zeros((2, 8, 8), np.uint8), metadata={"axes": "ZYX"})
+        with pytest.raises(TIFFReadError, match="neither interleaved RGB"):
+            read_image(image)

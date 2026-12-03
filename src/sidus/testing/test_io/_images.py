@@ -1,5 +1,6 @@
 """Test I/O factories for image data."""
 
+import struct
 from pathlib import Path
 
 import dask.array as da
@@ -248,3 +249,71 @@ def create_xarray_zarr(
     img.to_zarr(test_store, mode="w", consolidated=False, encoding=encoding)
     #
     return test_store
+
+
+def _pack_ndpi_directory(tags: list[tuple[int, int, int, bytes]]) -> bytes:
+    """Pack an NDPI directory from each tag's code, type, count, and value.
+
+    A directory is its 12-byte entries, an 8-byte link to the next directory, and then the
+    high four bytes of each entry's value.
+    """
+    entries, high = bytearray(), bytearray()
+    for code, dtype, count, value in tags:
+        padded = value.ljust(8, b"\0")
+        entries += struct.pack("<HHI", code, dtype, count) + padded[:4]
+        high += padded[4:]
+    return struct.pack("<H", len(tags)) + entries + bytes(8) + high
+
+
+def create_ndpi(tmp_path: Path, levels: list[np.ndarray], resolution: tuple[int, int]) -> Path:
+    """Write fine-to-coarse RGB levels as a slide in Hamamatsu's NDPI layout.
+
+    Each level is one page holding a single uncompressed strip, in place of the JPEG tiles a
+    scanner writes.
+
+    Args:
+        tmp_path: The directory the slide is written into.
+        levels: The levels, finest first, each ``uint8`` of shape ``(y, x, 3)``.
+        resolution: Level 0's pixels per centimeter in x and y; each coarser level halves it.
+
+    Returns:
+        The path of the slide, *slide.ndpi*.
+    """
+    out = bytearray(b"II*\0" + bytes(8))
+
+    def place(data: bytes) -> bytes:
+        """Append ``data`` and return its offset, packed as a tag value."""
+        offset = struct.pack("<Q", len(out))
+        out.extend(data)
+        return offset
+
+    link = 4
+    for index, level in enumerate(levels):
+        height, width = level.shape[:2]
+        x_resolution, y_resolution = (value // 2**index for value in resolution)
+        # tag types are 2 ASCII, 3 SHORT, 4 LONG, 5 RATIONAL, and 11 FLOAT; a value over four
+        # bytes, and any string, is placed in the file and the tag holds its offset
+        tags = [
+            (256, 4, 1, struct.pack("<I", width)),
+            (257, 4, 1, struct.pack("<I", height)),
+            (258, 3, 3, place(struct.pack("<3H", 8, 8, 8))),
+            (259, 3, 1, struct.pack("<H", 1)),  # uncompressed
+            (262, 3, 1, struct.pack("<H", 2)),  # RGB
+            (271, 2, 10, place(b"Hamamatsu\0")),
+            (273, 4, 1, place(level.astype(np.uint8).tobytes())),
+            (277, 3, 1, struct.pack("<H", 3)),
+            (278, 4, 1, struct.pack("<I", height)),
+            (279, 4, 1, struct.pack("<I", level.size)),
+            (282, 5, 1, place(struct.pack("<II", x_resolution, 1))),
+            (283, 5, 1, place(struct.pack("<II", y_resolution, 1))),
+            (296, 3, 1, struct.pack("<H", 3)),  # centimeters
+            (65420, 3, 1, struct.pack("<H", 1)),  # NDPI format flag
+            (65421, 11, 1, struct.pack("<f", 20 / 2**index)),  # magnification
+        ]
+        struct.pack_into("<Q", out, link, len(out))
+        link = len(out) + 2 + 12 * len(tags)
+        out.extend(_pack_ndpi_directory(tags))
+    #
+    path = tmp_path / "slide.ndpi"
+    path.write_bytes(out)
+    return path

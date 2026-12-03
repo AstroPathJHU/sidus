@@ -1,6 +1,7 @@
 """Module for classes and functions for reading different types of images."""
 
 import warnings
+import weakref
 from abc import abstractmethod
 from collections.abc import Mapping
 from enum import StrEnum
@@ -20,22 +21,20 @@ from spatial_image import to_spatial_image
 from xarray import DataArray, Dataset, DataTree, open_zarr
 
 from sidus.io.loaders._transforms import _transform_from_xarray, validate_transform_dict
-from sidus.logging.exceptions import _image_io_errors
+from sidus.logging.exceptions import TIFFReadError, _image_io_errors
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.shared._constants import (
     AstroPathCONST,
+    ColorCONST,
     ImageIOCONST,
     SpatialCONST,
     SpatialDataCONST,
     SpatialImageCONST,
     TransformCONST,
 )
+from sidus.shared._constants.dataconst import ColorShapes
 from sidus.shared._types import ImageInputTypes
-from sidus.utils._images import (
-    ImageProperties,
-    _compute_coordinates,
-    _validate_image_dims,
-)
+from sidus.utils._images import ImageProperties, _compute_coordinates, _validate_image_dims
 
 
 class ImageType(StrEnum):
@@ -46,6 +45,7 @@ class ImageType(StrEnum):
     OMEZARR = "ome_zarr"
     DISPLACEMENTS = "displacements"
     NDPI = "ndpi"
+    OMETIFF = "ome_tiff"
     NIFTI = "nifti"
 
 
@@ -90,13 +90,12 @@ class ImageReaderBase:
         #
         ref_shape = xarrays[0].shape[-2:]
         #
-        data_sets = {}
-        #
-        for i, arr in enumerate(xarrays):
-            scale_name = f"{SpatialCONST.SCALE}{i}"
-            data_sets[scale_name] = _compute_coordinates(
-                arr, reference_shape=ref_shape
+        data_sets = {
+            f"{SpatialCONST.SCALE}{i}": _compute_coordinates(
+                level, reference_shape=ref_shape
             ).to_dataset(name=SpatialImageCONST.IMAGE_KEY)
+            for i, level in enumerate(xarrays)
+        }
         #
         data_tree = DataTree.from_dict(data_sets)
         #
@@ -268,7 +267,85 @@ class NIFTIImageReader(ImageReaderBase):
         return self._from_nifti(str(self._image_path))
 
 
-class NDPIImageReader(ImageReaderBase):
+class _TIFFLevel:
+    """One stored level of a TIFF's first series, read through tifffile's zarr view.
+
+    Pickles by path and reopens on unpickle; the file closes when the level is collected.
+    """
+
+    def __init__(self, path: Path, level: int) -> None:
+        self.path = path
+        self.level = level
+        tiff = tifffile.TiffFile(path)
+        weakref.finalize(self, tiff.close)
+        self._array = zarr.open_array(tiff.series[0].aszarr(level=level), mode="r")
+        self.shape: tuple[int, ...] = self._array.shape
+        self.ndim: int = self._array.ndim
+        self.dtype: np.dtype = self._array.dtype
+        self.chunks: tuple[int, ...] = self._array.chunks
+
+    def __reduce__(self) -> tuple[type, tuple[Path, int]]:
+        return type(self), (self.path, self.level)
+
+    def __getitem__(self, key: Any) -> np.ndarray:
+        return self._array[key]
+
+
+class TIFFImageReader(ImageReaderBase):
+    """Base image reader for the pyramid levels a TIFF's first series stores.
+
+    Each level keeps the stored tiles as chunks and the stored values. RGB samples become the
+    channels ``r``, ``g``, and ``b``, and other channels take the file's names; a series whose
+    OME XML links one file per channel is read through its first file.
+
+    Args:
+        image_path: The path to the image, which can be a string or Path.
+    """
+
+    def __init__(self, image_path: str | Path) -> None:
+        super().__init__(image_path)
+
+    def _read_levels(self) -> list[DataArray]:
+        """Read each stored level lazily and channel-first, refusing any other axes first."""
+        path = Path(self._image_path)
+        with tifffile.TiffFile(path) as tiff:
+            series = tiff.series[0]
+            n_levels, axes = len(series.levels), series.axes
+            if axes == ImageIOCONST.TIFF_RGB_AXES and series.shape[-1] == ColorShapes.RGB:
+                channels = list(ColorCONST.RGB)
+            elif axes in ImageIOCONST.TIFF_CHANNEL_FIRST_AXES:
+                channels = tiff.series(squeeze=False)[0].coords[ImageIOCONST.TIFF_CHANNEL_AXIS]
+            else:
+                raise TIFFReadError(TIFFReadError.UNSUPPORTED_AXES, path, axes, series.shape)
+        #
+        levels = []
+        for i in range(n_levels):
+            level = _TIFFLevel(path, i)
+            data = da.from_array(level, chunks=level.chunks)
+            # RGB samples move to the front, and a lone channel tifffile squeezed out returns
+            if axes == ImageIOCONST.TIFF_RGB_AXES:
+                data = da.moveaxis(data, -1, 0)
+            elif ImageIOCONST.TIFF_CHANNEL_AXIS not in axes:
+                data = data[np.newaxis]
+            levels.append(
+                to_spatial_image(
+                    data, dims=SpatialCONST.IMAGE_DIMS_2D, c_coords=list(channels)
+                )
+            )
+        #
+        return levels
+
+    def _get_transform(self, image: DataArray) -> list[dict]:
+        """Get the identity transformation into the ``global`` coordinate system."""
+        return [self._validate_transform_dict(image)]
+
+    def read(self, **_) -> DataTree:
+        """Read the image and return as a DataTree."""
+        data = self._read_levels()
+        return self._to_data_tree(data, transforms=self._get_transform(data[0]))
+
+
+class NDPIImageReader(TIFFImageReader):
     """Image reader for ndpi images.
 
     Args:
@@ -277,39 +354,24 @@ class NDPIImageReader(ImageReaderBase):
 
     _type = ImageType.NDPI
 
-    def __init__(self, image_path: str | Path) -> None:
-        super().__init__(image_path)
-
-    def _ndpi_to_spatial_images(self) -> list[DataArray]:
-        #
-        data = []
-        #
-        with tifffile.TiffFile(str(self._image_path)) as ndpi_tiff:
-            #
+    def _read_levels(self) -> list[DataArray]:
+        """Read each stored level, warning for one that holds more than one page."""
+        with tifffile.TiffFile(self._image_path) as ndpi_tiff:
             for i, level in enumerate(ndpi_tiff.series[0].levels):
-                #
                 if len(level.pages) != 1:
                     with sidus_warning():
                         msg = WARN.NDPI_LEVEL_PAGES % (i, len(level.pages))
                         warnings.warn(msg, UserWarning, stacklevel=2)
-                store = tifffile.imread(str(self._image_path), aszarr=True, series=0, level=i)
-                scale_data = da.moveaxis(da.from_zarr(store), 2, 0)
-                #
-                data.append(to_spatial_image(scale_data, dims=SpatialCONST.IMAGE_DIMS_2D))
         #
-        return data
+        return super()._read_levels()
 
     def _get_transform(self, image: DataArray) -> list[dict]:
-        # get level 0 tags to compute scale
-        with tifffile.TiffFile(str(self._image_path)) as ndpi_tiff:
-            tags = ndpi_tiff.series[0].levels[0].pages[0].tags
-        #
-        scale = np.array(
-            [
-                tags.get(ImageIOCONST.TIFF_YRESOLUTION).value,
-                tags.get(ImageIOCONST.TIFF_XRESOLUTION).value,
-            ]
-        )
+        """Get the scale into microns from level 0's resolution tags, then the identity."""
+        with tifffile.TiffFile(self._image_path) as ndpi_tiff:
+            page = ndpi_tiff.series[0].levels[0].pages[0]
+            tags = page.tags
+            # tifffile gives the resolution as pixels per unit in x, y order
+            scale = np.array(page.resolution[::-1])
         #
         if ImageIOCONST.TIFF_RESOLUTION_UNIT in tags:
             axes_unit = tags[ImageIOCONST.TIFF_RESOLUTION_UNIT].value
@@ -317,17 +379,15 @@ class NDPIImageReader(ImageReaderBase):
             if cf is not None:
                 scale = cf / scale
         #
-        return [
-            self._validate_transform_dict(
-                image,
-                transform={
-                    TransformCONST.TYPE: TransformCONST.SCALE,
-                    TransformCONST.SCALE: scale.tolist(),
-                },
-                output_name=SpatialCONST.PHYSICAL,
-            ),
-            self._validate_transform_dict(image),
-        ]
+        physical = self._validate_transform_dict(
+            image,
+            transform={
+                TransformCONST.TYPE: TransformCONST.SCALE,
+                TransformCONST.SCALE: scale.tolist(),
+            },
+            output_name=SpatialCONST.PHYSICAL,
+        )
+        return [physical, *super()._get_transform(image)]
 
     def read(
         self,
@@ -335,22 +395,36 @@ class NDPIImageReader(ImageReaderBase):
         method: str | None = None,
         **_,
     ) -> DataTree:
-        #
-        data = self._ndpi_to_spatial_images()
+        """Read the image as a DataTree whose pyramid is extended to ``target_scales`` levels.
+
+        Args:
+            target_scales: The number of levels to return; a file that stores fewer has the
+                rest computed from its coarsest level.
+            method: The downsampling method for the computed levels.
+        """
+        data = self._read_levels()
         _transforms = self._get_transform(data[0])
         #
-        num_scales = len(data)
-        if num_scales >= target_scales:
+        if len(data) >= target_scales:
             return self._to_data_tree(data, transforms=_transforms)
         #
-        last_scale = data[-1]
-        sf = np.repeat(ImageIOCONST.PYRAMID_SCALE_FACTOR, target_scales - num_scales).tolist()
-        extra_scales = to_multiscale(last_scale, scale_factors=sf, method=method)
+        sf = np.repeat(ImageIOCONST.PYRAMID_SCALE_FACTOR, target_scales - len(data)).tolist()
+        extra_scales = to_multiscale(data[-1], scale_factors=sf, method=method)
         #
         for scale_data in list(extra_scales.values())[1:]:
             data.append(scale_data[SpatialImageCONST.IMAGE_KEY])
         #
         return self._to_data_tree(data, transforms=_transforms)
+
+
+class OMETIFFImageReader(TIFFImageReader):
+    """Image reader for OME-TIFF images.
+
+    Args:
+        image_path: The path to the image, which can be a string or Path.
+    """
+
+    _type = ImageType.OMETIFF
 
 
 def _get_astropath_image_version(store: str | Path) -> str:
@@ -691,6 +765,7 @@ IMAGE_READER_REGISTRY = {
     ImageType.DATATREE: DataTreeImageReader,
     ImageType.NIFTI: NIFTIImageReader,
     ImageType.NDPI: NDPIImageReader,
+    ImageType.OMETIFF: OMETIFFImageReader,
     ImageType.OMEZARR: OMEZarrImageReader,
     ImageType.DISPLACEMENTS: OMEZarrDisplacementFieldReader,
 }
@@ -760,6 +835,9 @@ class ImageReader:
         if suf.endswith(ImageIOCONST.NDPI_SUFFIX):
             return ImageType.NDPI
         #
+        if suf.endswith(ImageIOCONST.OME_TIFF_SUFFIXES):
+            return ImageType.OMETIFF
+        #
         if suf.endswith(ImageIOCONST.ZARR_SUFFIX):
             return self._infer_zarr_type(image_path)
         # look for zarr.json file to indicate displacements zarr
@@ -784,13 +862,16 @@ class ImageReader:
         return reader_class
 
 
-def read_image(image_path: ImageInputTypes) -> DataArray | DataTree:
+def read_image(image_path: ImageInputTypes, **kwargs) -> DataArray | DataTree:
     """Read an image from the given path and return as a DataArray or DataTree.
 
     Args:
         image_path: The path to the image.
+        **kwargs: Keyword arguments for the reader of the image's type. An NDPI image
+            takes ``target_scales``, the number of pyramid levels to return, and
+            ``method``, the downsampling method for the levels its file does not store.
 
     Returns:
         The read image as a DataArray or DataTree.
     """
-    return ImageReader.create(image_path).read()
+    return ImageReader.create(image_path).read(**kwargs)

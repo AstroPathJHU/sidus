@@ -262,36 +262,46 @@ class TestBijectionValidation:
 
 
 class TestAffineTransformFromPath:
-    """Tests for affine transform creation from path."""
+    """An affine step takes its matrix from a file or inline, on declared or image axes."""
 
-    def write_minimal_itk_affine_mat(self, path: Path, affine) -> None:
-        """Write a minimal ITK-style affine matrix file for testing."""
-        # Identity + translation (tx(i)=3, ty(j)=-2), center (0,0)
-
-        np.save(path, affine)
-
-    def test_affine_transform_from_path(self, tmp_path: Path, axes2d):
-        """Test affine transform creation from path."""
-        p = tmp_path / "affine.npy"
+    @pytest.mark.parametrize("name", ["affine.npy", "affine.csv"])
+    def test_path_affine_is_read_as_written_when_axes_undeclared(self, tmp_path, axes2d, name):
+        """A path-valued step with no ``axes`` yields the file's matrix as written."""
         affine = np.array([[1, 0, 3], [0, 1, -2], [0, 0, 1]])
-        self.write_minimal_itk_affine_mat(p, affine)
-        #
-        transform = {
-            "type": "affine",
-            "path": "affine.npy",
-            "input": "intrinsic",
-            "output": "global",
-        }
+        np.save(tmp_path / "affine.npy", affine)
+        np.savetxt(tmp_path / "affine.csv", affine, delimiter=",")
+        transform = {"type": "affine", "path": name, "input": "intrinsic", "output": "global"}
         result = validate_transform_dict(
             axes=axes2d, transform=transform, reference_path=tmp_path
         )
+
         assert result["type"] == "affine"
         assert result["input"]["name"] == "intrinsic"
         assert result["output"]["name"] == "global"
         assert "path" not in result
-        assert "affine" in result
-        #
         assert result["affine"] == [[1, 0, 3], [0, 1, -2]]
-        #
-        ngff_result = _get_transformations_from_ngff_dict([result])
-        assert ngff_result is not None
+        assert _get_transformations_from_ngff_dict([result]) is not None
+
+    @pytest.mark.parametrize(
+        "source",
+        [{"path": "affine.csv"}, {"affine": [[0, 2, -16], [2, 0, -8], [0, 0, 1]]}],
+        ids=["path", "inline"],
+    )
+    def test_affine_moves_onto_image_axes_when_axes_declared(self, tmp_path, axes2d, source):
+        """A matrix declared on ``(x, y)`` is stored on ``(y, x)`` as the same x-y map."""
+        xy, matrix = ("x", "y"), [[0, 2, -16], [2, 0, -8], [0, 0, 1]]
+        np.savetxt(tmp_path / "affine.csv", matrix, delimiter=",")
+        transform = {"type": "affine", "axes": ["x", "y"], **source}
+        result = validate_transform_dict(
+            axes=axes2d, transform=transform, reference_path=tmp_path
+        )
+        affine = _get_transformations_from_ngff_dict([result])["global"]
+
+        assert result["affine"] == [[0, 2, -8], [2, 0, -16]]
+        np.testing.assert_array_equal(affine.to_affine_matrix(xy, xy), matrix)
+
+    def test_raises_when_declared_axes_are_not_spatial_axes(self, axes2d):
+        """Declared axes that are not a permutation of the image's spatial axes are refused."""
+        transform = {"type": "affine", "affine": [[1, 0, 0], [0, 1, 0]], "axes": ["x", "z"]}
+        with pytest.raises(ValueError, match="must be a permutation"):
+            validate_transform_dict(axes=axes2d, transform=transform)

@@ -139,10 +139,11 @@ Visium specific :term:`sample` Level Terms
 .. glossary::
 
     spatial_rna
-        The :term:`spatial_rna` is the path for the :spaceranger:`\ `
-        output of a :term:`sample`. By default path is built by appending
-        'spatial_rna' to the :term:`sample_path`. To modify the default location, pass a
-        fully qualified path to this argument when building a :term:`sample`.
+        The :term:`spatial_rna` is the path for the spatial RNA output of a :term:`sample`:
+        the :spaceranger:`\ ` of a Visium :term:`sample`, or the |xoa| (XOA) output of a
+        Xenium :term:`sample`. By default path is built by appending 'spatial_rna' to the
+        :term:`sample_path`. To modify the default location, pass a fully qualified path to
+        this argument when building a :term:`sample`.
 
 |astropath| specific :term:`sample` Level Terms
 -------------------------------------------------

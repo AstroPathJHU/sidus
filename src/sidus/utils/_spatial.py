@@ -20,6 +20,35 @@ from sidus.utils._images import ImageProperties
 from sidus.utils._utils import _as_2d
 
 
+def _compare_affine_transformations(
+    left: Mapping[str, BaseTransformation],
+    right: Mapping[str, BaseTransformation],
+    input_axes: tuple[str, str] = SpatialCONST.SPATIAL_AXES_2D,
+    output_axes: tuple[str, str] = SpatialCONST.SPATIAL_AXES_2D,
+) -> bool:
+    """Whether two transformation mappings list the same systems in order, by equal x-y maps.
+
+    The comparison goes through x-y affine matrices because a store reads an image's affine
+    back on the image's own axes.
+
+    Args:
+        left: The left transformation mapping.
+        right: The right transformation mapping.
+        input_axes: The input axes.
+        output_axes: The output axes.
+
+    Returns:
+        True if the transformations are equal, False otherwise.
+    """
+    return list(left) == list(right) and all(
+        np.array_equal(
+            left[name].to_affine_matrix(input_axes, output_axes),
+            right[name].to_affine_matrix(input_axes, output_axes),
+        )
+        for name in right
+    )
+
+
 def _validate_transform_attrs(
     element: AnnData | DataArray | DataTree | GeoDataFrame | dd.DataFrame | None,
     coordinate_system: str | None = None,

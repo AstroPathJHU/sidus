@@ -32,11 +32,18 @@ class SpatialCONST:
     PIXEL_CENTER: ClassVar[float] = 0.5
     """Intrinsic origin of an image, the center of its first pixel, in pixels."""
     #
-    LABEL_DIMS_2D: ClassVar[tuple[str, str]] = (Y, X)
+    SPATIAL_AXES_2D: ClassVar[tuple[str, str]] = (Y, X)
+    """The axes of a 2D spatial image."""
+    SPATIAL_AXES_2D_NDIM: ClassVar[int] = 2
+    """The number of dimensions of a 2D spatial image."""
+    SPATIAL_AXES: ClassVar[tuple[str, str, str]] = (Z, Y, X)
+    """The axes of a 3D spatial image."""
+    LABEL_DIMS_2D: ClassVar[tuple[str, str]] = SPATIAL_AXES_2D
     LABEL_NDIMS_2D: ClassVar[int] = 2
+    #
     LABEL_DIMS_3D: ClassVar[tuple[str, str, str]] = (Z, Y, X)
     LABEL_NDIMS_3D: ClassVar[int] = 3
-    SPATIAL_AXES: ClassVar[tuple[str, str, str]] = (Z, Y, X)
+    """The dimensions of a 3D spatial image."""
     SPATIAL_NDIMS_ALLOW: ClassVar[tuple[int, int]] = (LABEL_NDIMS_2D, LABEL_NDIMS_3D)
     """Spatial dimensionality supported for an image, excluding the channel dimension."""
     LABEL_TILE_SIZE: ClassVar[int] = 4096

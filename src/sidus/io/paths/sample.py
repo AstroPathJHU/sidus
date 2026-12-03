@@ -5,14 +5,9 @@ from dataclasses import InitVar, dataclass
 from pathlib import Path
 
 from sidus.io._utils import PathUtils
-from sidus.logging.exceptions import InvalidInputPathError
+from sidus.logging.exceptions import ElementPathNotFoundError, InvalidInputPathError
 from sidus.shared._constants.pathconst import PathCONST
 from sidus.shared._docs import _docstring
-
-ERROR_MSG = (
-    "Elements for {sampleid} could not be found on the specified paths. "
-    "Searched in {sample_path} and {default_paths}."
-)
 
 
 @_docstring.interpd
@@ -88,6 +83,10 @@ class SampleSpatialPaths(PathUtils):
         path_value = self.sample.joinpath(*value)
         return Path(str(path_value).replace(PathCONST.STATIC_SAMPLE_ID, self.sampleid))
 
+    def _resolve_sample_path(self, value: Path | str) -> Path:
+        """Return ``value`` resolved against the :term:`sample_path`, refusing a missing path."""
+        return self._resolve_relative_path(value, self._append_sample_path, validate=True)
+
     def _validate_element_args(
         self,
         defaults: Path | str | Sequence[Path | str],
@@ -109,9 +108,7 @@ class SampleSpatialPaths(PathUtils):
         if input_path is False:
             return None
         if isinstance(input_path, Path | str):
-            return self._resolve_relative_path(
-                input_path, append_to_method=self._append_sample_path, validate=True
-            )
+            return self._resolve_sample_path(input_path)
         if not (isinstance(input_path, bool) or input_path is None):
             raise InvalidInputPathError(input_path)
         #
@@ -132,10 +129,5 @@ class SampleSpatialPaths(PathUtils):
         )
         #
         if out is None and input_path is True:
-            all_paths = [*defaults, *fallbacks]
-            raise FileNotFoundError(
-                ERROR_MSG.format(
-                    sampleid=self.sampleid, sample_path=self.sample, default_paths=all_paths
-                )
-            )
+            raise ElementPathNotFoundError(self.sampleid, self.sample, defaults, fallbacks)
         return out

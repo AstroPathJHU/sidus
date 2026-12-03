@@ -50,20 +50,21 @@ class TestAstroPathMxFSpatialPaths:
 
         assert s.sample == sample_path.with_name("pt99")
 
-    def test_batchid_lookup_from_im3_scan_folder(self, tmp_path):
-        """Test batchid lookup from im3/ScanN batch id files."""
+    @pytest.mark.parametrize(
+        ("text", "batchid"), [("7", "07"), ("", "01")], ids=["highest-scan", "empty-skipped"]
+    )
+    def test_batchid_from_top_scan_when_set_and_next_otherwise(self, tmp_path, text, batchid):
+        """The highest-numbered scan's batch id file sets the batchid, an empty one skipped."""
         sample_path = create_astropath_sample_tree(tmp_path, Data.SAMPLEID_NUM)
-        scan = sample_path / "im3" / "Scan2"
-        scan.mkdir(parents=True)
-        (scan / "batchid.txt").write_text("7")
-
-        batch_dir = tmp_path / "Batch"
-        (batch_dir / "MergeConfig_07.csv").touch()
+        scan = sample_path / "im3" / "Scan10"
+        scan.mkdir()
+        (scan / "batchid.txt").write_text(text)
+        (tmp_path / "Batch" / f"MergeConfig_{batchid}.csv").touch()
 
         s = AstroPathMxFSpatialPaths(Data.SAMPLEID_NUM, sample_path, merge_config=None)
 
-        assert s.batchid == "07"
-        assert s.merge_config.name == "MergeConfig_07.csv"
+        assert s.batchid == batchid
+        assert s.merge_config.name == f"MergeConfig_{batchid}.csv"
 
     def test_explicit_batchid_and_merge_config(self, tmp_path):
         """Test explicit batchid/merge_config are resolved from the sample."""

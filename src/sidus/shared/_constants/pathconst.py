@@ -6,7 +6,7 @@ from typing import ClassVar
 from spatialdata.models import TableModel
 from spatialdata_io._constants._constants import VisiumKeys
 
-from sidus.shared._constants.dataconst import SpatialCONST
+from sidus.shared._constants.dataconst import SpatialCONST, TransformCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
 
 
@@ -32,6 +32,10 @@ class PathCONST:
     """The name of the default sample_path directory for a sample."""
     IS_GOOD: ClassVar[str] = "isgood"
     """The name of the default isgood column in the samples.csv file."""
+    MAPPING_COLUMN_SUFFIXES: ClassVar[tuple[str, ...]] = ("_kwargs", "_kwargs_io")
+    """The samples.csv column name endings whose cells hold a JSON object."""
+    BOOL_CELLS: ClassVar[dict[str, bool]] = {"true": True, "false": False}
+    """The samples.csv text cells read as a bool, once stripped and lowercased."""
 
 
 @dataclass(frozen=True)
@@ -87,15 +91,15 @@ class VisiumCONST:
 
 @dataclass(frozen=True)
 class XeniumCONST:
-    """Constants for xenium spatial paths used in the code."""
+    """The names an XOA output fixes, and the xenium loader's keys, versions, and defaults."""
 
     XENIUM_SPECS: ClassVar[str] = "experiment.xenium"
     PIXEL_SIZE: ClassVar[str] = "pixel_size"
     ANALYSIS_SW_VERSION: ClassVar[str] = "analysis_sw_version"
     XENIUM_RANGER: ClassVar[str] = "xenium_ranger"
     """The manifest entry a xeniumranger rerun adds."""
-    XENIUM_RANGER_VERSION: ClassVar[str] = "version"
-    """The version key inside the rerun entry."""
+    XR_VERSION: ClassVar[str] = "version"
+    """The version key inside the xeniumranger rerun entry."""
     XOA_VERSION_PATTERN: ClassVar[str] = r"^[xX]enium-(\d+\.\d+\.\d+)"
     """10x's ``xenium-<version>`` form; the group is the major, minor, and patch."""
     XOA_VERSION_FLOOR: ClassVar[str] = "2.0.0"
@@ -105,10 +109,38 @@ class XeniumCONST:
     CELLS_BOUNDARIES_SPEC: ClassVar[str] = "cell_boundaries.parquet"
     TRANSCRIPTS_SPEC: ClassVar[str] = "transcripts.parquet"
     #
+    CELL_ID: ClassVar[str] = "cell_id"
+    """The cell id's key in every XOA file holding one.
+
+    It names a string column in the parquets and the ``(prefix, suffix)`` ``uint32`` pairs in
+    the cell segmentation.
+    """
+    LABEL_ID: ClassVar[str] = "label_id"
+    """A boundary polygon's id, the label image's value inside that polygon."""
+    VERTEX_X: ClassVar[str] = "vertex_x"
+    VERTEX_Y: ClassVar[str] = "vertex_y"
+    LABEL_INDEX: ClassVar[str] = "label_index"
+    """The index name of the nucleus boundaries element."""
+    UNASSIGNED: ClassVar[str] = "UNASSIGNED"
+    """The ``cell_id`` of a transcript outside every cell."""
+    FEATURE_NAME: ClassVar[str] = "feature_name"
+    TRANSCRIPTS_COORDINATES: ClassVar[dict[str, str]] = {
+        "x_location": SpatialCONST.X,
+        "y_location": SpatialCONST.Y,
+        "z_location": SpatialCONST.Z,
+    }
+    """The transcripts file's coordinate columns, mapped to the points axes they become."""
+    #
     CELLS_TABLE_SPEC: ClassVar[str] = "cell_feature_matrix.h5"
     CELLS_SUMMARY_SPEC: ClassVar[str] = "cells.parquet"
     CELLS_SEGMENTATION_SPEC: ClassVar[str] = "cells.zarr.zip"
     MORPHOLOGY_FOCUS_SPEC: ClassVar[str] = "morphology_focus"
+    MORPHOLOGY_FOCUS_FILE_SPEC: ClassVar[str] = "morphology_focus_{index:04d}.ome.tif"
+    """The XOA 2 and 3 focus file of the channel ``index``, inside the focus directory."""
+    MORPHOLOGY_FOCUS_XOA4_FILE_SPEC: ClassVar[str] = "ch{index:04d}_{name}.ome.tif"
+    """The XOA 4 focus file of the channel ``index``, which carries the channel's ``name``."""
+    MORPHOLOGY_FOCUS_XOA4_MAJOR: ClassVar[int] = 4
+    """The first XOA major naming the focus files by channel index and name."""
     #
     CELLS_TABLE: ClassVar[str] = "cells_table"
     CELLS_SUMMARY: ClassVar[str] = "cells_summary"
@@ -120,7 +152,62 @@ class XeniumCONST:
     }
     """The cells table files' attribute names, mapped to their default file names."""
     #
+    FEATURE_TYPES: ClassVar[str] = "feature_types"
+    """The feature matrix's ``var`` column naming each feature's type."""
+    PROTEIN_EXPRESSION: ClassVar[str] = "Protein Expression"
+    """The feature type of a protein feature."""
+    PROTEIN_SCALING_FACTOR: ClassVar[str] = "protein_scaling_factor"
+    """The feature matrix attribute holding the fixed-point factor of its protein counts."""
+    CENTROIDS: ClassVar[list[str]] = ["x_centroid", "y_centroid"]
+    """The cell summary's centroid columns, in microns."""
+    SEGMENTATION_METHOD: ClassVar[str] = "segmentation_method"
+    """The cell summary's column naming how each cell was segmented."""
+    NUCLEUS_COUNT: ClassVar[str] = "nucleus_count"
+    """The cell summary's integer nucleus count, which ``cell_summary`` holds as a float."""
+    CELL_SUMMARY_CENTROIDS: ClassVar[list[str]] = ["cell_centroid_x", "cell_centroid_y"]
+    """The ``cell_summary`` columns holding the cell centroids, in microns."""
+    CELL_SUMMARY_ARRAY: ClassVar[str] = "cell_summary"
+    """The per-cell measurements array inside the cell segmentation."""
+    CELL_SUMMARY_NAMES: ClassVar[str] = "column_names"
+    """The ``cell_summary`` attribute that names its columns."""
+    Z_LEVEL: ClassVar[str] = "z_level"
+    """The ``cell_summary`` column holding each cell's z level."""
+    CELL_SUMMARY_COLS: ClassVar[list[str]] = [
+        "cell_area",
+        "nucleus_area",
+        NUCLEUS_COUNT,
+        *CELL_SUMMARY_CENTROIDS,
+        Z_LEVEL,
+    ]
+    """The list of all ``cell_summary`` column names."""
+    NUCLEUS_MASK: ClassVar[str] = "masks/0"
+    """The nucleus mask's key inside the cell segmentation."""
+    CELLS_MASK: ClassVar[str] = "masks/1"
+    """The cells mask's key inside the cell segmentation."""
+    CELLS_POLYGON_CELLS: ClassVar[str] = "polygon_sets/1/cell_index"
+    """The cell row of each cells polygon; row ``p`` is painted ``p + 1`` in the mask."""
+    LABELS_SCALE_FACTORS: ClassVar[list[int]] = [2, 2, 2, 2]
+    """The label images' default scale factors, which give five levels."""
+    ALIGNED_IMAGE_KINDS: ClassVar[tuple[str, ...]] = ("he", "if", "ihc")
+    """The aligned image kinds a search recognises; a pin may name any other kind."""
+    ALIGNED_IMAGE_SPEC: ClassVar[str] = "*_{kind}_image{ending}"
+    """The glob a search matches for one kind and one of the aligned image endings."""
+    ALIGNED_SUFFIXES: ClassVar[tuple[str, ...]] = (".ome.tif", ".ome.tiff")
+    """The endings an aligned image's file name carries, for the search and the pairing."""
+    ALIGNMENT: ClassVar[str] = "alignment.csv"
+    """Replaces an aligned image's ending to name its alignment file."""
+    ALIGNED_IMAGE_KEY: ClassVar[str] = "image"
+    """The key of the image file in a kind's ``aligned_images_kwargs_io`` entry."""
+    ALIGNMENT_KEY: ClassVar[str] = "alignment"
+    """The key of the optional alignment file in an ``aligned_images_kwargs_io`` entry."""
+    AXES: ClassVar[tuple[str, str]] = (SpatialCONST.X, SpatialCONST.Y)
+    """The axis order a data file's matrix is written in."""
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
+    """The path to the spatial data zarr store."""
+    ALIGNMENT_TRANSFORM: ClassVar[dict] = {
+        TransformCONST.TYPE: TransformCONST.AFFINE,
+        TransformCONST.AXES: AXES,
+    }
 
 
 @dataclass(frozen=True)
@@ -195,9 +282,11 @@ class ImageIOCONST:
 
     NIFTI_SUFFIXES: ClassVar[tuple[str, str]] = (".nii", ".nii.gz")
     NDPI_SUFFIX: ClassVar[str] = ".ndpi"
+    OME_TIFF_SUFFIXES: ClassVar[tuple[str, str]] = (".ome.tif", ".ome.tiff")
     ZARR_SUFFIX: ClassVar[str] = ".zarr"
     NPY_SUFFIX: ClassVar[str] = ".npy"
     MAT_SUFFIX: ClassVar[str] = ".mat"
+    CSV_SUFFIX: ClassVar[str] = ".csv"
     ZARR_METADATA_FILE: ClassVar[str] = "zarr.json"
     #
     OME: ClassVar[str] = "ome"
@@ -224,8 +313,6 @@ class ImageIOCONST:
     """Arrays in a zarr store written from an image ``DataArray``, which are the image and
     its ``c``, ``y`` and ``x`` coordinates."""
     #
-    TIFF_XRESOLUTION: ClassVar[str] = "XResolution"
-    TIFF_YRESOLUTION: ClassVar[str] = "YResolution"
     TIFF_RESOLUTION_UNIT: ClassVar[str] = "ResolutionUnit"
     TIFF_RESOLUTION_UNIT_TO_UM: ClassVar[dict[int, float | None]] = {
         1: None,
@@ -233,6 +320,12 @@ class ImageIOCONST:
         3: 10_000,  # centimeters
     }
     """Micrometers per TIFF ``ResolutionUnit`` value; ``None`` where the tag sets no unit."""
+    TIFF_CHANNEL_AXIS: ClassVar[str] = "C"
+    """The axis code tifffile gives a series' channel dimension."""
+    TIFF_CHANNEL_FIRST_AXES: ClassVar[tuple[str, str]] = ("CYX", "YX")
+    """The axes tifffile gives a channel-first series; it squeezes out a lone channel."""
+    TIFF_RGB_AXES: ClassVar[str] = "YXS"
+    """The axes tifffile gives an interleaved RGB series, its samples last."""
     #
     CHUNK_SIZE: ClassVar[int] = 2048
     """Pixels per chunk side when an image is opened lazily."""
