@@ -1,5 +1,6 @@
 """Tests for Sidus color map normalization utilities."""
 
+import dask
 import dask.array as da
 import dask.base
 import numpy as np
@@ -11,7 +12,7 @@ from xarray import DataArray
 
 from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.shared._enums import PlotBackend
-from sidus.testing import LabelsConfig, create_labels
+from sidus.testing import LabelsConfig, create_labels, refuse_compute
 from sidus.tools._colors import (
     Color,
     ColorMapNormalizer,
@@ -909,51 +910,34 @@ class TestLabelsColorTransform:
         expected = np.asarray(rows, np.float32)[labels.values]
         np.testing.assert_array_equal(out.compute(), expected)
 
-    def test_cycles_a_continuous_name_when_an_id_passes_its_end(self):
-        """Id ``i`` takes viridis entry ``(i - 1) % 256``: 256 the last, 258 the second."""
-        labels = create_labels(LabelsConfig(labels_data=np.asarray([[0, 1, 256, 258]])))
-        viridis = colormaps["viridis"].colors
-
-        transform = LabelsColorTransform(labels, cmap="viridis", color=None, alpha=1.0)
-        out = transform.get_display_image()
-
-        expected = [[0, 0, 0, 0], [*viridis[0], 1], [*viridis[255], 1], [*viridis[1], 1]]
-        np.testing.assert_array_equal(out.compute(), np.asarray([expected], np.float32))
-
-    @pytest.mark.parametrize("dtype", ["uint8", "int8"], ids=["uint8", "int8"])
-    def test_cycles_glasbey_when_ids_are_a_small_integer_dtype(self, dtype):
-        """Ids too narrow to hold the 256-colour default still cycle: id 100 takes entry 99."""
-        labels = create_labels(LabelsConfig(labels_data=np.asarray([[0, 1, 100]], dtype)))
-        glasbey = colormaps["cet_glasbey"].colors
-
-        transform = LabelsColorTransform(labels, cmap=None, color=None, alpha=1.0)
-        out = transform.get_display_image()
-
-        expected = [[0, 0, 0, 0], [*glasbey[0], 1], [*glasbey[99], 1]]
-        np.testing.assert_array_equal(out.compute(), np.asarray([expected], np.float32))
-
-    def test_cycles_uint64_ids_exactly_when_they_pass_the_int64_range(self):
-        """Id ``2**64 - 1`` takes entry ``(2**64 - 2) % 3 == 2`` of a three-colour list."""
-        raster = np.asarray([[0, 2**64 - 1]], np.uint64)
-        labels = create_labels(LabelsConfig(labels_data=raster))
-        cmap = ["red", "lime", "blue"]
+    @pytest.mark.parametrize(
+        ("values", "dtype", "cmap", "table", "rows"),
+        [
+            ([0, 1, 256, 258], "int64", "viridis", "viridis", [0, 255, 1]),
+            ([0, 1, 100], "uint8", None, "cet_glasbey", [0, 99]),
+            ([0, 1, 100], "int8", None, "cet_glasbey", [0, 99]),
+            ([0, 2**64 - 1], "uint64", "tab10", "tab10", [4]),
+        ],
+        ids=["continuous-name", "uint8-default", "int8-default", "uint64-past-int64"],
+    )
+    def test_cycles_exactly_when_ids_pass_table_end(self, values, dtype, cmap, table, rows):
+        """Id ``i`` takes entry ``(i - 1) % n`` of ``n`` colours, whatever the ids' dtype."""
+        labels = create_labels(LabelsConfig(labels_data=np.asarray([values], dtype)))
+        colors = colormaps[table].colors
 
         transform = LabelsColorTransform(labels, cmap=cmap, color=None, alpha=1.0)
         out = transform.get_display_image()
 
-        expected = [[[0, 0, 0, 0], [0, 0, 1, 1]]]
-        np.testing.assert_array_equal(out.compute(), np.asarray(expected, np.float32))
+        expected = [[0, 0, 0, 0], *([*colors[row], 1] for row in rows)]
+        np.testing.assert_array_equal(out.compute(), np.asarray([expected], np.float32))
 
-    def test_returns_lazy_float32_rgba_when_labels_are_dask_backed(self, labels, mocker):
+    def test_returns_lazy_float32_rgba_when_labels_are_dask_backed(self, labels):
         """Building the display array runs no compute; it is float32 shaped ``(y, x, 4)``."""
-        spy = mocker.spy(dask.base, "compute")
-
-        transform = LabelsColorTransform(labels, cmap=None, color=None, alpha=0.5)
-        out = transform.get_display_image()
+        with dask.config.set(scheduler=refuse_compute):
+            transform = LabelsColorTransform(labels, cmap=None, color=None, alpha=0.5)
+            out = transform.get_display_image()
 
         assert isinstance(out, da.Array)
-        spy.assert_not_called()
         computed = out.compute()
-        assert spy.call_count == 1
         assert computed.dtype == np.float32
         assert computed.shape == (6, 8, 4)

@@ -75,7 +75,7 @@ class TestLabelsLayer:
         assert list(labels_layer.renderers) == names
         assert len(plot_context.ax.images) == 2
 
-    def test_style_takes_labels_kwargs_then_updates(self):
+    def test_style_holds_labels_kwargs_when_updated(self):
         """``labels_kwargs`` and ``update_style`` land on the label image style's fields."""
         labels_layer = LabelsLayer(labels_kwargs={"cmap": "tab20", "alpha": 0.3})
         #

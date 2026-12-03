@@ -230,22 +230,17 @@ class TestSpatialPlotShowAndContext:
         assert viz.plot_context.ax is not None
         assert len(viz.plot_context.ax.images) >= 1
 
-    def test_draws_label_image_when_plot_selects_labels_only(self, sdata_labels):
-        """A labels-only plot draws its label image as RGBA with no image selected."""
-        viz = SpatialPlot(data=sdata_labels, labels="test_labels")
-        #
-        _, ax = viz.show()
-        #
-        assert [artist.get_array().shape for artist in ax.images] == [(32, 32, 4)]
-
-    def test_draws_image_under_labels_when_requested_by_sample(self, sdata_labels, image):
-        """A sample id with ``labels`` alone draws the image, then the label image over it."""
+    def test_draws_image_under_labels_only_when_sample_given(self, sdata_labels, image):
+        """``labels`` alone draws only its label image; a sample id adds the image under it."""
         sdata_labels.images["test_image"] = image
-        viz = SpatialPlot(data=sdata_labels, sampleid="test", labels="test_labels")
+        alone = SpatialPlot(data=sdata_labels, labels="test_labels")
+        by_sample = SpatialPlot(data=sdata_labels, sampleid="test", labels="test_labels")
         #
-        _, ax = viz.show()
+        _, alone_ax = alone.show()
+        _, by_sample_ax = by_sample.show()
         #
-        shapes = [artist.get_array().shape for artist in ax.images]
+        assert [artist.get_array().shape for artist in alone_ax.images] == [(32, 32, 4)]
+        shapes = [artist.get_array().shape for artist in by_sample_ax.images]
         assert shapes == [(64, 128, 3), (32, 32, 4)]
 
     def test_show_updates_base_styles_from_kwargs(self, sdata_image):

@@ -19,31 +19,41 @@ from sidus.tools.handlers._labels import LabelsHandler
 class TestLabelsStyle:
     """Coverage for label image style validation."""
 
-    def test_from_inputs_raises_when_cmap_names_unlabeled_id(self):
-        """Building the style validates ``cmap`` through the colour seam before any read."""
-        with pytest.raises(SidusValueError, match="Id 0 is unlabeled"):
-            LabelsStyle.from_inputs(cmap={0: "red", 9: "cyan"})
-
-    @pytest.mark.parametrize("alpha", [-0.1, 1.5], ids=["below-zero", "above-one"])
-    def test_from_inputs_raises_when_alpha_outside_unit_range(self, alpha):
-        """An ``alpha`` outside ``[0, 1]`` raises before any label image is read."""
-        with pytest.raises(AlphaRangeError, match="opacity in"):
-            LabelsStyle.from_inputs(alpha=alpha)
+    @pytest.mark.parametrize(
+        ("inputs", "error", "match"),
+        [
+            ({"cmap": {0: "red", 9: "cyan"}}, SidusValueError, "Id 0 is unlabeled"),
+            ({"alpha": -0.1}, AlphaRangeError, "opacity in"),
+            ({"alpha": 1.5}, AlphaRangeError, "opacity in"),
+        ],
+        ids=["cmap-names-id-0", "alpha-below-zero", "alpha-above-one"],
+    )
+    def test_from_inputs_raises_when_cmap_or_alpha_invalid(self, inputs, error, match):
+        """Building the style validates ``cmap`` at the colour seam and ``alpha`` in [0, 1]."""
+        with pytest.raises(error, match=match):
+            LabelsStyle.from_inputs(**inputs)
 
 
 class TestLabelsRenderer:
     """Coverage for label image renderer integration flow."""
 
     @pytest.mark.parametrize(
-        ("sdata_labels", "scale"),
-        [(True, "/scale0"), (False, None)],
+        ("sdata_labels", "scale", "inputs", "interp"),
+        [
+            (True, "/scale0", {}, "nearest"),
+            (False, None, {"interpolation": "bilinear"}, "bilinear"),
+        ],
         indirect=["sdata_labels"],
-        ids=["multiscale-resolves", "single-scale-stays-none"],
+        ids=["multiscale-nearest-by-default", "single-scale-user-interpolation-wins"],
     )
-    def test_queries_2d_ids_at_scale_when_multiscale(self, sdata_labels, plot_context, scale):
-        """The renderer holds a 2-D integer label image, and a scale only when multiscale."""
+    def test_draws_rgba_when_rendered(self, sdata_labels, plot_context, scale, inputs, interp):
+        """One artist draws the style's RGBA, nearest unless given ``interpolation``.
+
+        The renderer holds 2-D integer ids, at a scale only when the label image is multiscale.
+        """
         handler = LabelsHandler.from_inputs(sdata_labels, labels="test_labels")
-        factory = LabelsRendererFactory(handler, plot_context, LabelsStyle())
+        style = LabelsStyle.from_inputs(cmap=["red", "lime", "blue"], alpha=0.3, **inputs)
+        factory = LabelsRendererFactory(handler, plot_context, style)
         renderer = factory.resolve_renderer("test_labels")
         #
         assert isinstance(renderer, LabelsRenderer)
@@ -51,24 +61,13 @@ class TestLabelsRenderer:
         assert renderer.style.scale == scale
         assert renderer.data.dims == ("y", "x")
         assert np.issubdtype(renderer.data.dtype, np.integer)
-
-    @pytest.mark.parametrize(
-        ("inputs", "interp"),
-        [({}, "nearest"), ({"interpolation": "bilinear"}, "bilinear")],
-        ids=["nearest-by-default", "user-interpolation-wins"],
-    )
-    def test_draws_rgba_nearest_unless_given(self, sdata_labels, plot_context, inputs, interp):
-        """One artist draws the style's RGBA nearest-neighbour unless given ``interpolation``."""
-        handler = LabelsHandler.from_inputs(sdata_labels, labels="test_labels")
-        style = LabelsStyle.from_inputs(cmap=["red", "lime", "blue"], alpha=0.3, **inputs)
-        factory = LabelsRendererFactory(handler, plot_context, style)
-        factory.resolve_renderer("test_labels").render()
         #
+        renderer.render()
         (artist,) = plot_context.ax.images
         assert artist.get_interpolation() == interp
         assert artist.get_alpha() is None
         #
-        ids = sdata_labels.labels["test_labels"].values
+        ids = renderer.data.values
         rgba = np.asarray(artist.get_array())
         assert rgba.shape == (32, 32, 4)
         assert rgba.dtype == np.float32

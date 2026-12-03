@@ -336,28 +336,17 @@ class TestElementHandlerQuery:
         assert table.uns["spatialdata_attrs"] == source_attrs
 
     @pytest.mark.parametrize(
-        ("config", "bbox", "expected"),
-        [
-            (LabelsConfig(shape=(32, 32)), (0, 16, 0, 16), [1]),
-            (LabelsConfig(shape=(32, 32), multiscale=True), (0, 16, 0, 16), [1]),
-            (LabelsConfig(shape=(32, 32)), None, [1, 2, 3]),
-        ],
+        ("multiscale", "bbox", "expected"),
+        [(False, (0, 16, 0, 16), [1]), (True, (0, 16, 0, 16), [1]), (False, None, [1, 2, 3])],
         ids=["cropped", "cropped-multiscale", "uncropped"],
     )
-    def test_as_sdata_limits_a_table_to_the_ids_of_its_cropped_labels(
-        self, config, bbox, expected
-    ):
+    def test_table_keeps_ids_in_crop_when_as_sdata(self, multiscale, bbox, expected):
         """A box that crops labels drops the rows of the ids outside the crop."""
+        config = LabelsConfig(shape=(32, 32), multiscale=multiscale)
         sdata = create_sdata(SpatialDataConfig())
         sdata.labels["test_labels"] = create_labels(config)
-        obs = pd.DataFrame(
-            {
-                "cell": [1, 2, 3],
-                "region": pd.Categorical(["test_labels"] * 3),
-                "sampleid": "test",
-            },
-            index=["0", "1", "2"],
-        )
+        obs = pd.DataFrame({"cell": [1, 2, 3], "sampleid": "test"}, index=["0", "1", "2"])
+        obs["region"] = pd.Categorical(["test_labels"] * 3)
         sdata.tables["test_labels_table"] = TableModel.parse(
             AnnData(obs=obs), region="test_labels", region_key="region", instance_key="cell"
         )

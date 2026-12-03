@@ -26,7 +26,7 @@ class TestLabelsHandler:
         np.testing.assert_array_equal(np.unique(out.values), [0, 1, 9])
 
     @pytest.mark.parametrize(
-        ("bbox", "image_interp", "pad", "fill"),
+        ("bbox", "interp", "pad", "fill"),
         [
             ((0, 8, 0, 8), {}, 0, 0),
             ((-2, 10, -2, 10), {}, 2, 0),
@@ -34,23 +34,20 @@ class TestLabelsHandler:
         ],
         ids=["footprint", "past-footprint", "cval-override"],
     )
-    def test_query_keeps_edge_ids_and_fills_outside_when_shifted(
-        self, bbox, image_interp, pad, fill
-    ):
+    def test_query_keeps_edges_and_fills_outside_when_shifted(self, bbox, interp, pad, fill):
         """A quarter-pixel shift keeps each id to the raster's edge and fills outside with 0.
 
         A caller's ``cval`` replaces the fill and keeps the rest of the sampling default.
         """
         shift = {"shifted": Translation([0.25, 0.25], axes=("y", "x"))}
         raster = np.full((8, 8), 7, dtype=np.int32)
-        sdata = create_labels(
-            LabelsConfig(transform=shift, labels_data=raster, as_spatialdata=True)
-        )
+        config = LabelsConfig(transform=shift, labels_data=raster, as_spatialdata=True)
+        sdata = create_labels(config)
         handler = LabelsHandler.from_inputs(
             sdata, labels="test_labels", coordinate_system="shifted"
         )
 
-        out = handler.query("test_labels", bbox=bbox, image_interp=image_interp)
+        out = handler.query("test_labels", bbox=bbox, image_interp=interp)
 
         np.testing.assert_array_equal(out.values, np.pad(raster, pad, constant_values=fill))
 
