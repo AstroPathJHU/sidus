@@ -22,6 +22,7 @@ from sidus.testing import SpatialDataConfig, create_sdata, scaled_cs
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.handlers._images import ImageHandler
+from sidus.tools.handlers._labels import LabelsHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 
@@ -228,6 +229,24 @@ class TestSpatialPlotShowAndContext:
         viz.show()
         assert viz.plot_context.ax is not None
         assert len(viz.plot_context.ax.images) >= 1
+
+    def test_draws_label_image_when_plot_selects_labels_only(self, sdata_labels):
+        """A labels-only plot draws its label image as RGBA with no image selected."""
+        viz = SpatialPlot(data=sdata_labels, labels="test_labels")
+        #
+        _, ax = viz.show()
+        #
+        assert [artist.get_array().shape for artist in ax.images] == [(32, 32, 4)]
+
+    def test_draws_image_under_labels_when_requested_by_sample(self, sdata_labels, image):
+        """A sample id with ``labels`` alone draws the image, then the label image over it."""
+        sdata_labels.images["test_image"] = image
+        viz = SpatialPlot(data=sdata_labels, sampleid="test", labels="test_labels")
+        #
+        _, ax = viz.show()
+        #
+        shapes = [artist.get_array().shape for artist in ax.images]
+        assert shapes == [(64, 128, 3), (32, 32, 4)]
 
     def test_show_updates_base_styles_from_kwargs(self, sdata_image):
         """Show should update plot context and layer base styles."""
@@ -701,6 +720,20 @@ class TestSpatialPlotRepr:
         viz.show()
         #
         pretty(viz)
+        pretty(viz)
+        #
+        query_spy.assert_called_once()
+
+    def test_pretty_repr_resolves_without_querying_label_image(self, sdata_labels, mocker):
+        """Printing a labels plot names its label image without querying it until shown."""
+        query_spy = mocker.spy(LabelsHandler, "query")
+        viz = SpatialPlot(data=sdata_labels, labels="test_labels")
+        #
+        assert "test_labels" in pretty(viz)
+        assert not viz._labels.renderers
+        query_spy.assert_not_called()
+        #
+        viz.show()
         pretty(viz)
         #
         query_spy.assert_called_once()

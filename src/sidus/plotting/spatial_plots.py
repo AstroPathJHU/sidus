@@ -16,7 +16,12 @@ from xarray import DataArray, DataTree
 from sidus.logging.exceptions import AxesInputError
 from sidus.logging.warnings import deprecated_arg_name
 from sidus.plotting._spatial._base_styles import PlotContext
-from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
+from sidus.plotting._spatial._spatial_layers import (
+    ImageLayer,
+    LabelsLayer,
+    PointsLayer,
+    ShapesLayer,
+)
 from sidus.plotting._spatial._utils import _check_imvisible_deprecation, _SpatialPlotPrettify
 from sidus.shared._docs import _docstring
 from sidus.shared._types import ElementType
@@ -44,6 +49,10 @@ class SpatialPlot:
         %{column}s
         %{where}s
         ax: the axis to display on
+        %{imshow_kwargs}s
+        %{labels_kwargs}s
+        %{shapes_kwargs}s
+        %{points_kwargs}s
         fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
         legend_kwargs: A mapping of keyword arguments passed to the legend.
             Note, will currently only be applied if the figure already has
@@ -135,7 +144,7 @@ class SpatialPlot:
         )
         #
         self._images = ImageLayer(imshow_kwargs=imshow_kwargs)
-        self._labels = ImageLayer(imshow_kwargs=labels_kwargs)
+        self._labels = LabelsLayer(labels_kwargs=labels_kwargs)
         self._shapes = ShapesLayer(
             legend_kwargs=self.plot_context.legend_style.to_kwargs(),
             shapes_kwargs=shapes_kwargs,
@@ -212,7 +221,7 @@ class SpatialPlot:
 
     def _layer_for_element_type(
         self, element_type: DataElementType
-    ) -> ImageLayer | ShapesLayer | PointsLayer:
+    ) -> ImageLayer | LabelsLayer | ShapesLayer | PointsLayer:
         """Return the typed layer for an element type."""
         if element_type == DataElementType.IMAGES:
             return self._images
@@ -353,7 +362,21 @@ class SpatialPlot:
         return self
 
     def update_labels_style(self, **labels_kwargs) -> Self:
-        """Update labels style settings by overriding or adding to pre-existing settings."""
+        """Update the label image style by overriding or adding to pre-existing settings.
+
+        Examples:
+            .. code-block:: python
+
+                from sidus.plotting import SpatialPlot
+
+                plot = SpatialPlot(sdata, "pt15", labels="labels")
+                # a palette by name
+                plot.update_labels_style(cmap="tab20").show()
+                # only ids 12 and 40 draw; every other id stays transparent
+                plot.update_labels_style(cmap={12: "yellow", 40: "cyan"}).show()
+                # one colour for every labeled pixel, at a lower opacity
+                plot.update_labels_style(color="red", alpha=0.3).show()
+        """
         self._labels.update_style(**labels_kwargs)
         return self
 
@@ -383,6 +406,7 @@ class SpatialPlot:
         """Add an additional labels element to plot."""
         return self._add_layer(DataElementType.LABELS, *args, **kwargs)
 
+    @_docstring.interpd
     def show(
         self,
         ax: Axes | None = None,
@@ -402,7 +426,7 @@ class SpatialPlot:
 
         Can be called multiple times to update the figure with new styles
         or elements. Layers are rendered in order by their element type:
-        images, labels, shapes, points. The images are always the bottom
+        images, label images, shapes, points. The images are always the bottom
         canvas that other layers are drawn on top of.
 
         Args:
@@ -410,10 +434,10 @@ class SpatialPlot:
                 be used.
             coordinate_system: A coordinate system to update to.
             bbox: A bbox to update to.
-            imshow_kwargs: Keyword arguments for the image layer style.
-            labels_kwargs: Keyword arguments for the labels layer style.
-            shapes_kwargs: Keyword arguments for the shapes layer style.
-            points_kwargs: Keyword arguments for the points layer style.
+            %{imshow_kwargs}s
+            %{labels_kwargs}s
+            %{shapes_kwargs}s
+            %{points_kwargs}s
             fig_kwargs: Keyword arguments for the figure style.
             legend_kwargs: Keyword arguments for the legend style.
             reset_context: Whether to reset the plot context.
@@ -437,8 +461,9 @@ class SpatialPlot:
         self._axes_rendered = True
         #
         self._ehandler.initialize_extent()
-        #
-        for element_type in self._element_types_to_plot:
+        # layers draw in element-type order, whatever order the types were requested in.
+        draw_order = list(DataElementType)
+        for element_type in sorted(self._element_types_to_plot, key=draw_order.index):
             if not self._ehandler.has_elements(element_type):
                 continue
             layer = self._layer_for_element_type(element_type)
