@@ -247,8 +247,8 @@ class ColorMapNormalizer:
             resolve to a color. If ``None``, all ``categories`` are assumed to be present.
             Should also be ``None`` to request a continuous colormap.
         column_name: Name of the column corresponding to the values in the colormap. If
-            ``None``, the colormap is a random continuous colormap. To select a default colormap
-            or to use a DataFrame as a colormap, a ``column_name`` must be provided.
+            ``None``, the colormap is a random continuous colormap. To select a default
+            colormap or to use a DataFrame as a colormap, a ``column_name`` must be provided.
     """
 
     COLOR_KEY = "color"

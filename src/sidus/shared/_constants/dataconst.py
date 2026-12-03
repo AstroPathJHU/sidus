@@ -190,7 +190,7 @@ class DCONST:
         "cval": 0,
         "prefilter": False,
     }
-    """Nearest-neighbour label sampling; ``cval`` 0, the unlabeled id, fills past the raster edge."""
+    """Nearest-neighbour label sampling; ``cval`` 0, the unlabeled id, fills past the edge."""
     DTYPE: ClassVar[str] = "dtype"
     """Used to identify the datatype of a sample."""
 

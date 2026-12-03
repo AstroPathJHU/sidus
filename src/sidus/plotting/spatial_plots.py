@@ -35,11 +35,10 @@ from sidus.utils._utils import _is_seq
 
 @_docstring.interpd
 class SpatialPlot:
-    """Plot the images, label images, shapes, and points of a :class:`~spatialdata.SpatialData`.
+    """Plot images, label images, shapes, and points of a :class:`~spatialdata.SpatialData`.
 
-    Elements draw in a fixed order, images first and points last. Call
-    :meth:`~.SpatialPlot.show` to render, and the ``update_*_style`` and ``add_*`` methods to
-    adjust the plot between calls.
+    Call :meth:`~.SpatialPlot.show` to render, and the ``update_*_style`` and ``add_*``
+    methods to adjust the plot between calls.
 
     Args:
         %{data}s

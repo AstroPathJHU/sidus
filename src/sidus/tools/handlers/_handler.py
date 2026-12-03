@@ -107,7 +107,15 @@ class ElementHandler:
     def handler_for_element_type(
         self, element_type: DataElementType, *, spatial: bool = False
     ) -> ImageHandler | LabelsHandler | ShapesHandler | PointsHandler | TablesHandler | None:
-        """Return the typed handler for an element type."""
+        """Return the typed handler for an element type.
+
+        Args:
+            element_type: The element type to look up.
+            spatial: If ``True``, tables have no handler.
+
+        Returns:
+            The handler, or ``None`` when the type has none.
+        """
         if element_type == DataElementType.IMAGES:
             return self.images
         if element_type == DataElementType.LABELS:
@@ -128,7 +136,13 @@ class ElementHandler:
             ImageHandler | LabelsHandler | ShapesHandler | PointsHandler | TablesHandler | None
         ) = None,
     ) -> bool:
-        """Return True if the handler has elements of a given type."""
+        """Return True if the handler has elements of a given type.
+
+        Args:
+            element_type: The element type to check. If ``None`` and no ``handler`` is
+                given, every element type is checked.
+            handler: The handler to check, used in place of the one for ``element_type``.
+        """
         if handler is None and element_type is None:
             return any(self.has_elements(element_type=etype) for etype in DataElementType)
         if handler is None:

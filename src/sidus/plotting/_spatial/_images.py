@@ -93,5 +93,5 @@ class ImageRendererFactory(RasterRendererFactory):
         super().__init__(images, plot_context, style)
 
     def _query_kwargs(self) -> dict[str, Any]:
-        """Query the style's channels at its resolved scale."""
+        """Return the ``channels`` and ``scale`` keywords of the style."""
         return {"channels": self.style.channels, "scale": self.style.scale}

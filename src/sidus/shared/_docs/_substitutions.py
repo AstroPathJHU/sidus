@@ -92,9 +92,9 @@ SUB_ELEMENT_CONFIG_NOTE = """
     region, and a ``cmap`` would be applied to the element during plotting.
 """
 SUB_QUERY_ELEMENT_KINDS = """
-- Images return the raster with its channels, scale, bounding box, and coordinate system
+- Images: the raster with its channels, scale, bounding box, and coordinate system
   applied, see :meth:`~.ImageHandler.query`.
-- Labels return the label image with its scale, bounding box, and coordinate system applied,
+- Labels: the label image with its scale, bounding box, and coordinate system applied,
   sampled nearest neighbour, see :meth:`~.LabelsHandler.query`.
 - Shapes: the frame annotated with the values projected from its table and filtered by
   ``where``, see :meth:`~.ShapesHandler.query`.
@@ -280,8 +280,8 @@ PARAM_SUBSTITUTIONS = {
     "labels_kwargs": (
         "labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``, "
         "``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see "
-        ":class:`~.LabelsStyle`. A selection by ``sampleid`` alone draws every label image "
-        "of the sample, each label image as its own layer in resolution order."
+        ":class:`~.LabelsStyle`. The plot draws each label image as its own layer in "
+        "resolution order."
     ),
     "shapes_kwargs": "shapes_kwargs: Keyword arguments for the shapes layer style.",
     "points_kwargs": "points_kwargs: Keyword arguments for the points layer style.",

@@ -59,7 +59,10 @@ class LabelsStyle(RasterStyle):
             raise AlphaRangeError(name="alpha", value=self.alpha)
 
     def to_kwargs(self) -> dict[str, Any]:
-        """Return the :meth:`~matplotlib.axes.Axes.imshow` keywords, nearest-neighbour by default."""
+        """Return the :meth:`~matplotlib.axes.Axes.imshow` keywords.
+
+        Interpolation is nearest-neighbour unless ``kwargs`` sets it.
+        """
         return {"interpolation": SpatialPlotDefaults.LABELS_INTERPOLATION, **self.kwargs}
 
 
@@ -100,5 +103,5 @@ class LabelsRendererFactory(RasterRendererFactory):
         super().__init__(labels, plot_context, style)
 
     def _query_kwargs(self) -> dict[str, Any]:
-        """Query the label image at the style's resolved scale."""
+        """Return the ``scale`` keyword of the style."""
         return {"scale": self.style.scale}
