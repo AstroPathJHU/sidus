@@ -8,6 +8,7 @@ from typing import Any
 from sidus.logging.exceptions import ElementLookupError
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.plotting._spatial._images import ImageRendererFactory, ImageStyle
+from sidus.plotting._spatial._labels import LabelsRendererFactory, LabelsStyle
 from sidus.plotting._spatial._rasters import RasterRenderer, RasterRendererFactory, RasterStyle
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
@@ -127,6 +128,17 @@ class ImageLayer(RasterLayer):
 
     def __init__(self, imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({})) -> None:
         super().__init__(imshow_kwargs)
+
+
+class LabelsLayer(RasterLayer):
+    """Layer drawing every selected label image, each as its own renderer."""
+
+    ELEMENT_TYPE = DataElementType.LABELS
+    RENDERER_FACTORY = LabelsRendererFactory
+    STYLE = LabelsStyle
+
+    def __init__(self, labels_kwargs: Mapping[str, Any] = MappingProxyType({})) -> None:
+        super().__init__(labels_kwargs)
 
 
 class ShapesLayer(SpatialLayer):
