@@ -1,4 +1,4 @@
-"""Access to label images from SpatialData instances."""
+"""Access to label images from :class:`~spatialdata.SpatialData` instances."""
 
 from xarray import DataArray, DataTree
 
@@ -13,9 +13,25 @@ class LabelsHandler(RasterHandler):
     """Access the label images of a selection, transformed into its coordinate system.
 
     A label image (segmentation mask) is an integer raster of instance ids in which ``0`` is
-    unlabeled. A queried label image holds only the ids the source held, and every pixel
-    outside the source raster is ``0``. Resampled under a transform, an id above ``2**53``
-    may not be kept exactly.
+    unlabeled. A queried label image holds only the ids the source held; every pixel outside
+    the source raster is ``0``. Resampled under a transform, an id above ``2**53`` may not be
+    kept exactly.
+
+    Examples:
+        >>> import numpy as np
+        >>> from sidus.testing import (
+        ...     LabelsConfig,
+        ...     SpatialDataConfig,
+        ...     create_labels,
+        ...     create_sdata,
+        ... )
+        >>> from sidus.tools.handlers import LabelsHandler
+        >>> sdata = create_sdata(SpatialDataConfig())
+        >>> config = LabelsConfig(shape=(32, 32), label_ids=(1, 9))
+        >>> sdata.labels["test_labels"] = create_labels(config)
+        >>> handler = LabelsHandler.from_inputs(sdata, "test", labels="labels")
+        >>> np.unique(handler.query("test_labels").values).tolist()
+        [0, 1, 9]
     """
 
     element_type = DataElementType.LABELS

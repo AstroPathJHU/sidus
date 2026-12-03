@@ -65,7 +65,7 @@ class RasterHandler(DataHandlerBase):
         min_samples: int = 32,
         max_samples: int = 256,
     ) -> BBox:
-        """Get the tight output domain of the raster's edges in the output coordinate system.
+        """Get the tight output domain of the raster's edges.
 
         Returns:
             :class:`~.BBox` in the output coordinate system with edges aligned to the
@@ -112,7 +112,11 @@ class RasterHandler(DataHandlerBase):
         image_interp: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> DataArray:
-        """Crop ``raster`` to ``bbox``, resampled into ``coordinate_system``."""
+        """Crop ``raster`` to ``bbox`` and resample it into ``coordinate_system``.
+
+        Under an Identity transformation the raster is returned unchanged when its shape
+        already matches the output, else only sliced to ``bbox``.
+        """
         properties = ImageProperties.from_spatial_image(raster)
         #
         bbox = self.get_bounds(element_id, bbox, scope)
@@ -164,7 +168,6 @@ class RasterHandler(DataHandlerBase):
         #
         element = self.get_element(element_id)
         scale = self.get_scale(element_id, scale)
-        # Apply lazily using the dask tiling path; compute optionally.
         if isinstance(element, DataTree) and scale is None:
             #
             out_levels: dict[str, Any] = {}
