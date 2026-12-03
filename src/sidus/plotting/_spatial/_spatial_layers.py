@@ -65,11 +65,11 @@ class SpatialLayer:
         self.clear_renderers()
 
     def get_renderer(
-        self, ehandler: ElementHandler, plot_context: PlotContext
+        self, element_handler: DataHandlerBase, plot_context: PlotContext
     ) -> RasterRendererFactory | PointsRendererFactory | ShapesRendererFactory:
-        """Return the renderer factory over the typed handler for the layer's element type."""
+        """Return the renderer factory over ``element_handler`` with the layer's style."""
         return self.RENDERER_FACTORY(
-            self._element_handler(ehandler), plot_context=plot_context, style=self.style
+            element_handler, plot_context=plot_context, style=self.style
         )
 
     def clear_renderers(self) -> None:
@@ -107,9 +107,7 @@ class RasterLayer(SpatialLayer):
         """Resolve one renderer per element of the layer's type, in resolution order."""
         #
         element_handler = self._element_handler(ehandler)
-        _renderer = self.RENDERER_FACTORY(
-            element_handler, plot_context=plot_context, style=self.style
-        )
+        _renderer = self.get_renderer(element_handler, plot_context)
         #
         for element_id in element_handler.element_ids():
             self.renderers[element_id] = _renderer.resolve_renderer(element_id)
@@ -148,7 +146,7 @@ class ShapesLayer(SpatialLayer):
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for all images in the handler."""
         #
-        _renderer = self.get_renderer(ehandler, plot_context)
+        _renderer = self.get_renderer(self._element_handler(ehandler), plot_context)
         shapes_data = ehandler.shapes.query()
         #
         for element_id, ganno in shapes_data.items():
@@ -179,7 +177,7 @@ class PointsLayer(SpatialLayer):
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for all points elements in the handler."""
-        _renderer = self.get_renderer(ehandler, plot_context)
+        _renderer = self.get_renderer(self._element_handler(ehandler), plot_context)
         points_data = ehandler.points.query()
         #
         for element_id, panno in points_data.items():
