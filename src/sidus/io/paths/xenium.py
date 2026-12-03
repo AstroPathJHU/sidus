@@ -1,12 +1,19 @@
 """Reference paths for the xenium spatial rna data."""
 
+import re
+import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from pathlib import Path
 from types import MappingProxyType
 
+from orjson import loads
+from packaging.version import Version
+
 from sidus.io.paths.sample import ERROR_MSG, SampleSpatialPaths
-from sidus.logging.exceptions import AlignedImageError, InvalidInputPathError
+from sidus.logging._log_constants import WARN
+from sidus.logging.exceptions import AlignedImageError, InvalidInputPathError, XOAOutputError
+from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import XeniumCONST
 from sidus.shared._constants.pathconst import PathCONST
 from sidus.shared._docs import _docstring
@@ -90,7 +97,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     """
 
     spatial_rna: Path
-    manifest: Path
+    manifest: dict
     """The *experiment.xenium* manifest of the XOA output."""
     cells_table: Path | None
     """The feature matrix of the cells table, or ``None``."""
@@ -111,11 +118,11 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     morphology_focus: Path | None
     """The focus image directory, or ``None``."""
     aligned_images: dict[str, tuple[Path, Path | None]]
-    """The aligned images by kind, each an ``(image, alignment)`` pair of files.
-
-    The alignment is ``None`` for an unregistered image, and the mapping is empty when
-    ``aligned_images`` is off.
-    """
+    """The aligned images by kind, each an ``(image, alignment)`` pair of files."""
+    cells_table_kwargs_io: InitVar[dict[str, Path | str]]
+    """The keyword arguments for the cells table I/O."""
+    aligned_images_kwargs_io: InitVar[dict[str, dict[str, Path | str]]]
+    """The keyword arguments for the aligned images I/O."""
     raster_store: Path | None
     """The raster store, or ``None`` when it is off."""
 
@@ -124,7 +131,6 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         *args,
         spatial_rna: Path | str | None = None,
         cells_table: Path | str | bool = True,
-        cells_table_kwargs_io: Mapping[str, Path | str] = MappingProxyType({}),
         cells_boundaries: Path | str | bool = True,
         nucleus_boundaries: Path | str | bool = False,
         transcripts: Path | str | bool = False,
@@ -132,6 +138,7 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         nucleus_labels: bool = False,
         morphology_focus: bool = True,
         aligned_images: Path | str | bool = False,
+        cells_table_kwargs_io: Mapping[str, Path | str] = MappingProxyType({}),
         aligned_images_kwargs_io: Mapping[str, Mapping[str, Path | str]] = MappingProxyType(
             {}
         ),
@@ -141,9 +148,10 @@ class XeniumSpatialPaths(SampleSpatialPaths):
         super().__init__(*args, **kwargs)
         #
         self.spatial_rna = spatial_rna
-        self.manifest = self.__validate_spatial_rna_args(
+        self._manifest = self.__validate_spatial_rna_args(
             XeniumCONST.XENIUM_SPECS, input_path=True
         )
+        self.manifest = loads(self._manifest.read_bytes())
         #
         for value in (cells_table, aligned_images, raster_store):
             if not isinstance(value, bool | Path | str):
@@ -180,41 +188,67 @@ class XeniumSpatialPaths(SampleSpatialPaths):
     def spatial_rna(self) -> Path:
         """The full path to the spatial rna data folder.
 
-        By default the path is built as
-        ":attr:`~.SampleSpatialPaths.sample`/spatial_rna". Use the input
-        variable ``spatial_rna`` to modify the value, see
-        :term:`spatial_rna` for more details.
+        By default the path is built as ":attr:`~.SampleSpatialPaths.sample`/spatial_rna".
+        Use the input variable ``spatial_rna`` to modify the value, see :term:`spatial_rna`
+        for more details.
         """
         return self._spatial_rna
 
     @spatial_rna.setter
     def spatial_rna(self, value: Path | str | None) -> None:
+        self._spatial_rna = self._validate_element_args(
+            PathCONST.SPATIAL_RNA, self._append_sample_path, input_path=value
+        )
+
+    @property
+    def pixel_size(self) -> float:
+        """The size of a pixel in microns."""
+        return self.manifest[XeniumCONST.PIXEL_SIZE]
+
+    @property
+    def xoa_version(self) -> Version:
+        """Read the XOA version, a xeniumranger rerun's entry taking precedence."""
+        rerun = self.manifest.get(XeniumCONST.XENIUM_RANGER, {}).get(XeniumCONST.XR_VERSION)
+        raw = rerun or self.manifest.get(XeniumCONST.ANALYSIS_SW_VERSION)
+        match = re.match(XeniumCONST.XOA_VERSION_PATTERN, str(raw))
         #
-        if value is not None:
-            self._spatial_rna = self._resolve_relative_path(
-                value, self._append_sample_path, validate=True
+        if match is None:
+            raise XOAOutputError(XOAOutputError.UNREADABLE_VERSION, self._manifest, raw)
+        #
+        version = Version(match[1])
+        #
+        if version < Version(XeniumCONST.XOA_VERSION_FLOOR):
+            raise XOAOutputError(
+                XOAOutputError.UNSUPPORTED_VERSION,
+                self.spatial_rna,
+                version,
+                XeniumCONST.XOA_VERSION_FLOOR,
             )
-        else:
-            self._spatial_rna = self._append_sample_path(PathCONST.SPATIAL_RNA)
+        #
+        if version.major > Version(XeniumCONST.XOA_MAJOR_CEILING):
+            msg = WARN.XOA_ABOVE_CEILING % (
+                version,
+                self.spatial_rna,
+                XeniumCONST.XOA_MAJOR_CEILING,
+            )
+            with sidus_warning():
+                warnings.warn(msg, UserWarning, stacklevel=2)
+        #
+        return version
 
     @staticmethod
     def __find_alignment(image: Path) -> Path | None:
         """Return the alignment file named after ``image`` beside it, or ``None``."""
-        for ending in XeniumCONST.ALIGNED_IMAGE_ENDINGS:
+        for ending in XeniumCONST.ALIGNED_SUFFIXES:
             if image.name.endswith(ending):
-                name = image.name.removesuffix(ending) + XeniumCONST.ALIGNMENT_ENDING
-                alignment = image.with_name(name)
+                alignment = image.with_name(
+                    image.name.removesuffix(ending) + XeniumCONST.ALIGNMENT
+                )
                 return alignment if alignment.is_file() else None
         return None
 
     def __append_spatial_rna_path(self, value: Path | str) -> Path:
-        """Return a new path with ``value`` appended.
-
-        Appends to the :attr:`~.XeniumSpatialPaths.spatial_rna` path.
-
-        Args:
-            value: the value to append the path with
-        """
+        """Returns the :attr:`~.XeniumSpatialPaths.spatial_rna` path with ``value`` appended."""
         return self.spatial_rna.joinpath(value)
 
     def __validate_spatial_rna_args(
@@ -226,66 +260,6 @@ class XeniumSpatialPaths(SampleSpatialPaths):
             append_to_method=self.__append_spatial_rna_path,
             input_path=input_path,
         )
-
-    def __resolve_raster_store(self, *, raster_store: Path | str | bool) -> Path | None:
-        """Resolve the raster store against ``spatial_rna``; the store need not exist."""
-        if raster_store is False:
-            return None
-        if raster_store is True:
-            raster_store = XeniumCONST.SDATA_ZARR_STORE
-        return self._resolve_relative_path(raster_store, self.__append_spatial_rna_path)
-
-    def __resolve_aligned_images(
-        self,
-        *,
-        aligned_images: Path | str | bool,
-        kwargs_io: Mapping[str, Mapping[str, Path | str]],
-    ) -> dict[str, tuple[Path, Path | None]]:
-        """Resolve each kind's image and alignment file, a pin replacing that kind's search."""
-        if aligned_images is False:
-            return {}
-        folder = self.spatial_rna
-        if aligned_images is not True:
-            folder = self._resolve_relative_path(
-                aligned_images, self._append_sample_path, validate=True
-            )
-        #
-        patterns = {
-            kind: [
-                XeniumCONST.ALIGNED_IMAGE_SPEC.format(kind=kind, ending=ending)
-                for ending in XeniumCONST.ALIGNED_IMAGE_ENDINGS
-            ]
-            for kind in XeniumCONST.ALIGNED_IMAGE_KINDS
-            if kind not in kwargs_io
-        }
-        resolved = {}
-        for kind, names in patterns.items():
-            images = [image for name in names for image in folder.glob(name)]
-            if len(images) > 1:
-                found = ", ".join(sorted(image.name for image in images))
-                raise AlignedImageError(AlignedImageError.DUPLICATE_KIND, folder, kind, found)
-            if images:
-                resolved[kind] = (images[0], self.__find_alignment(images[0]))
-        #
-        for kind, pin in kwargs_io.items():
-            image = self._resolve_relative_path(
-                pin[XeniumCONST.ALIGNED_IMAGE_KEY], self._append_sample_path, validate=True
-            )
-            alignment = pin.get(XeniumCONST.ALIGNMENT_KEY)
-            if alignment is not None:
-                alignment = self._resolve_relative_path(
-                    alignment, self._append_sample_path, validate=True
-                )
-            resolved[kind] = (image, alignment or self.__find_alignment(image))
-        #
-        if not resolved:
-            searched = [folder / name for names in patterns.values() for name in names]
-            raise FileNotFoundError(
-                ERROR_MSG.format(
-                    sampleid=self.sampleid, sample_path=self.sample, default_paths=searched
-                )
-            )
-        return resolved
 
     def __resolve_cells_table_files(
         self, *, cells_table: Path | str | bool, kwargs_io: Mapping[str, Path | str]
@@ -319,14 +293,16 @@ class XeniumSpatialPaths(SampleSpatialPaths):
             (
                 explicit[role]
                 if role in explicit
-                else self._search_default_paths([folder / name for folder in search_dirs])
+                else self._search_default_paths(
+                    [folder.joinpath(name) for folder in search_dirs]
+                )
             )
             for role, name in XeniumCONST.CELLS_TABLE_FILES.items()
         )
         #
         if not any(files):
             searched = [
-                folder / name
+                folder.joinpath(name)
                 for folder in search_dirs
                 for name in XeniumCONST.CELLS_TABLE_FILES.values()
             ]
@@ -336,3 +312,63 @@ class XeniumSpatialPaths(SampleSpatialPaths):
                 )
             )
         return files
+
+    def __resolve_aligned_images(
+        self,
+        *,
+        aligned_images: Path | str | bool,
+        kwargs_io: Mapping[str, Mapping[str, Path | str]],
+    ) -> dict[str, tuple[Path, Path | None]]:
+        """Resolve each kind's image and alignment file, a pin replacing that kind's search."""
+        if aligned_images is False:
+            return {}
+        folder = self.spatial_rna
+        if aligned_images is not True:
+            folder = self._resolve_relative_path(
+                aligned_images, self._append_sample_path, validate=True
+            )
+        #
+        patterns = {
+            kind: [
+                XeniumCONST.ALIGNED_IMAGE_SPEC.format(kind=kind, ending=ending)
+                for ending in XeniumCONST.ALIGNED_SUFFIXES
+            ]
+            for kind in XeniumCONST.ALIGNED_IMAGE_KINDS
+            if kind not in kwargs_io
+        }
+        resolved = {}
+        for kind, names in patterns.items():
+            images = [image for name in names for image in folder.glob(name)]
+            if len(images) > 1:
+                found = ", ".join(sorted(image.name for image in images))
+                raise AlignedImageError(AlignedImageError.DUPLICATE_KIND, folder, kind, found)
+            if images:
+                resolved[kind] = (images[0], self.__find_alignment(images[0]))
+        #
+        for kind, pin in kwargs_io.items():
+            image = self._resolve_relative_path(
+                pin[XeniumCONST.ALIGNED_IMAGE_KEY], self._append_sample_path, validate=True
+            )
+            if (alignment := pin.get(XeniumCONST.ALIGNMENT_KEY)) is not None:
+                alignment = self._resolve_relative_path(
+                    alignment, self._append_sample_path, validate=True
+                )
+            resolved[kind] = (image, alignment or self.__find_alignment(image))
+        #
+        if not resolved:
+            searched = [folder.joinpath(name) for names in patterns.values() for name in names]
+            raise FileNotFoundError(
+                ERROR_MSG.format(
+                    sampleid=self.sampleid, sample_path=self.sample, default_paths=searched
+                )
+            )
+        return resolved
+
+    def __resolve_raster_store(self, *, raster_store: Path | str | bool) -> Path | None:
+        """Resolve the raster store against ``spatial_rna``; the store need not exist."""
+        if raster_store is False:
+            return None
+        return self._resolve_relative_path(
+            XeniumCONST.SDATA_ZARR_STORE if raster_store is True else raster_store,
+            self.__append_spatial_rna_path,
+        )

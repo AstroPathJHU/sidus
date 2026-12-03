@@ -192,7 +192,7 @@ class TestRasters:
             Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, aligned_images=True
         )
         image = sdata["sampleid_test_sample_image_he"]
-        affine = Affine([[0, 2, -16], [2, 0, -8], [0, 0, 1]], ("x", "y"), ("x", "y"))
+        affine = Affine([[0, 2, -8], [2, 0, -16], [0, 0, 1]], ("y", "x"), ("y", "x"))
         expected = {"sampleid_test_sample": affine, "sampleid_test_sample_he": Identity()}
 
         assert lookup_element(sdata.images, label="image") == ["sampleid_test_sample_image"]
@@ -260,7 +260,7 @@ class TestRasters:
         written = store / "images" / "sampleid_test_sample_image_he"
         stored = read_zarr(store)["sampleid_test_sample_image_he"]
         xy, matrix = ("x", "y"), [[1, 0, 5], [0, 1, 7], [0, 0, 1]]
-        affine = Affine(matrix, xy, xy)
+        affine = Affine([[1, 0, 7], [0, 1, 5], [0, 0, 1]], ("y", "x"), ("y", "x"))
         expected = {"sampleid_test_sample": affine, "sampleid_test_sample_he": Identity()}
         stored_affine = get_transformation(stored, "sampleid_test_sample")
 

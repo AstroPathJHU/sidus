@@ -119,6 +119,21 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         self.merge_config = self._validate_element_args(mc_default, input_path=merge_config)
 
     @property
+    def annotations(self) -> Path | None:
+        """Annotations file path, searches for \\*_regions.csv in ``dbload``."""
+        return self._search_on_dbload_path(self.dbload / AstroPathCONST.ANNOTATIONS)
+
+    @property
+    def annotations_metadata(self) -> Path | None:
+        """Annotations metadata path, searches for \\*_annotations.csv in ``dbload``."""
+        return self._search_on_dbload_path(AstroPathCONST.ANNOTATIONS_METADATA)
+
+    @property
+    def fields(self) -> Path | None:
+        """Fields metadata path, searches for \\*_fields.csv in ``dbload``."""
+        return self._search_on_dbload_path(AstroPathCONST.FIELDS)
+
+    @property
     def batchid(self) -> str:
         """The batchid for a set of samples."""
         return self.__batchid
@@ -126,11 +141,17 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     @batchid.setter
     def batchid(self, value: str) -> None:
         value = self._lookup_batchid() if value is None else value
-        self.__batchid = str(value).zfill(2) if value is not None else value
+        self.__batchid = value if value is None else str(value).zfill(2)
 
     def _lookup_batchid(self) -> str:
-        """Find the batch ID for the sample."""
-        im3_path = self.sample / AstroPathCONST.IM3_FOLDER
+        """Find the batch ID for the sample.
+
+        The search is over the im3 folder for the highest scan directory that has a batchid
+        file. After the batch id is read from file it is normalized by stripping whitespace,
+        preferring digit groups if present, and skipping empty files.
+        """
+        im3_path = self.sample.joinpath(AstroPathCONST.IM3_FOLDER)
+        #
         if not im3_path.exists():
             return None
         #
@@ -139,53 +160,20 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             for path in im3_path.iterdir()
             if path.is_dir() and (match := re.fullmatch(r"Scan(\d+)", path.name))
         ]
-
-        # Sort by N descending
         scan_dirs.sort(reverse=False, key=lambda x: x[0])
-        # Get the highest N
         if len(scan_dirs) == 0:
             return None
-        # Check each for batch.txt
         for _, scan_path in scan_dirs:
             for candidate in AstroPathCONST.BATCHID_TXT_CANDIDATES:
-                batch_file = scan_path / candidate
-                if not batch_file.exists():
-                    continue
-                # Normalize the batch id read from file: strip whitespace,
-                # prefer digit groups if present, and skip empty files.
-                content = batch_file.read_text().strip()
-                if content == "":
+                if (
+                    not scan_path.joinpath(candidate).exists()
+                    or (content := scan_path.joinpath(candidate).read_text().strip()) == ""
+                ):
                     continue
                 m = re.search(r"\d+", content)
                 return m.group(0) if m else content
         return None
 
-    @property
-    def annotations(self) -> Path | None:
-        """Annotations file path (e.g. \\*_regions.csv in dbload folder).
-
-        Searches the dbload folder for the matching file.
-        """
-        if self.dbload is None:
-            return None
-        return self._search_on_path(self.dbload / AstroPathCONST.ANNOTATIONS)
-
-    @property
-    def annotations_metadata(self) -> Path | None:
-        """Annotations metadata path (e.g. \\*_annotations.csv in dbload).
-
-        Searches the dbload folder for the matching file.
-        """
-        if self.dbload is None:
-            return None
-        return self._search_on_path(self.dbload / AstroPathCONST.ANNOTATIONS_METADATA)
-
-    @property
-    def fields(self) -> Path | None:
-        """Fields file path (e.g. \\*_fields.csv in dbload folder).
-
-        Searches the dbload folder for the matching file.
-        """
-        if self.dbload is None:
-            return None
-        return self._search_on_path(self.dbload / AstroPathCONST.FIELDS)
+    def _search_on_dbload_path(self, p: Path | None) -> Path | None:
+        """Search for a file within the dbload path."""
+        return None if self.dbload is None else self._search_on_path(self.dbload.joinpath(p))

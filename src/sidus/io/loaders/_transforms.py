@@ -103,7 +103,7 @@ class AffineFromPath(TransformFromPathBase):
     """Supports 2D affine transforms as 3x3 numpy arrays.
 
     Args:
-        x: 3x3 affine matrix as numpy array or path to .mat/.npy file.
+        x: 3x3 affine matrix as numpy array or path to .mat/.npy/.csv file.
         transform_path: Optional path to use for writing transforms.
     """
 
@@ -275,8 +275,11 @@ class AffineFromPath(TransformFromPathBase):
             if suf.endswith(ImageIOCONST.NPY_SUFFIX):
                 return self._coerce_affine(np.load(str(p)))
             #
+            if suf.endswith(ImageIOCONST.CSV_SUFFIX):
+                return self._coerce_affine(np.loadtxt(p, delimiter=",", ndmin=2))
+            #
             if not suf.endswith(ImageIOCONST.MAT_SUFFIX):
-                msg = f"Expected .mat or .npy for affine; got: {p}"
+                msg = f"Expected .mat, .npy, or .csv for affine; got: {p}"
                 raise ValueError(msg)
             #
             x = self._from_mat(str(p))
@@ -371,7 +374,7 @@ class TransformFromPath:
         """Infer transform type from file path."""
         p = Path(path)
         suf = "".join(p.suffixes).lower()
-        if suf.endswith(ImageIOCONST.MAT_SUFFIX):
+        if suf.endswith((ImageIOCONST.MAT_SUFFIX, ImageIOCONST.CSV_SUFFIX)):
             return TransformFromPathType.AFFINE
         field_suffixes = (*ImageIOCONST.NIFTI_SUFFIXES, ImageIOCONST.ZARR_SUFFIX)
         if suf.endswith(field_suffixes) or p.is_dir():
@@ -541,6 +544,27 @@ def _normalize_transform_parameters(
     raise ValueError(msg)
 
 
+def _reorder_affine_axes(
+    matrix: list[list[float]], declared: list[str], spatial_axes: list[Mapping[str, Any]]
+) -> list[list[float]]:
+    """Re-express a spatial affine written on the ``declared`` axes on ``spatial_axes``.
+
+    The map is unchanged; its rows and its linear columns move to the order of
+    ``spatial_axes``, and the translation column stays last.
+    """
+    names = [axis[TransformCONST.NAME] for axis in spatial_axes]
+    declared = list(declared)
+    if sorted(declared) != sorted(names):
+        msg = (
+            f"Affine axes {declared} must be a permutation of the spatial axes {names} of "
+            "the image."
+        )
+        raise ValueError(msg)
+    #
+    order = [declared.index(name) for name in names]
+    return [[matrix[i][j] for j in order] + [matrix[i][-1]] for i in order]
+
+
 def _normalize_transform(
     axes: list[Mapping[str, Any]],
     transform: Mapping[str, Any],
@@ -614,9 +638,12 @@ def _normalize_transform(
             output_transform[TransformCONST.PATH] = resolved
     #
     if input_transform is not None:
-        output_transform[transform_type] = _normalize_transform_parameters(
-            input_transform, transform_type, axes
-        )
+        parameters = _normalize_transform_parameters(input_transform, transform_type, axes)
+        # an affine step may declare the axis order its matrix is written in
+        declared = transform.get(TransformCONST.AXES)
+        if transform_type == TransformCONST.AFFINE and declared is not None:
+            parameters = _reorder_affine_axes(parameters, declared, spatial_axes)
+        output_transform[transform_type] = parameters
     #
     if path is None and input_transform is None:
         msg = (

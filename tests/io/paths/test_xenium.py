@@ -1,8 +1,5 @@
 """Tests for Xenium path references."""
 
-from dataclasses import fields
-from pathlib import Path
-
 import pytest
 
 from sidus.io.paths.xenium import XeniumSpatialPaths
@@ -23,7 +20,7 @@ class TestXeniumSpatialPaths:
         s = XeniumSpatialPaths(Data.SAMPLEID, sample_path)
 
         assert s.spatial_rna == spatial_rna
-        assert s.manifest == spatial_rna / "experiment.xenium"
+        assert s.manifest == {"analysis_sw_version": "xenium-3.0.0.15", "pixel_size": 0.2125}
         assert s.cells_table == spatial_rna / "cell_feature_matrix.h5"
         assert s.cells_summary == spatial_rna / "cells.parquet"
         assert s.cells_segmentation == spatial_rna / "cells.zarr.zip"
@@ -35,9 +32,6 @@ class TestXeniumSpatialPaths:
         assert s.cells_labels is None
         assert s.nucleus_labels is None
         assert not s.aligned_images
-        skip = {"sampleid", "aligned_images"}
-        resolved = [getattr(s, f.name) for f in fields(s) if f.name not in skip]
-        assert all(v is None or isinstance(v, Path) for v in resolved)
 
     @pytest.mark.parametrize(
         "flag",

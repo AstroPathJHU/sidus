@@ -6,7 +6,7 @@ from typing import ClassVar
 from spatialdata.models import TableModel
 from spatialdata_io._constants._constants import VisiumKeys
 
-from sidus.shared._constants.dataconst import SpatialCONST
+from sidus.shared._constants.dataconst import SpatialCONST, TransformCONST
 from sidus.shared._constants.pkgconst import SIDUSCONST
 
 
@@ -98,8 +98,8 @@ class XeniumCONST:
     ANALYSIS_SW_VERSION: ClassVar[str] = "analysis_sw_version"
     XENIUM_RANGER: ClassVar[str] = "xenium_ranger"
     """The manifest entry a xeniumranger rerun adds."""
-    XENIUM_RANGER_VERSION: ClassVar[str] = "version"
-    """The version key inside the rerun entry."""
+    XR_VERSION: ClassVar[str] = "version"
+    """The version key inside the xeniumranger rerun entry."""
     XOA_VERSION_PATTERN: ClassVar[str] = r"^[xX]enium-(\d+\.\d+\.\d+)"
     """10x's ``xenium-<version>`` form; the group is the major, minor, and patch."""
     XOA_VERSION_FLOOR: ClassVar[str] = "2.0.0"
@@ -125,9 +125,9 @@ class XeniumCONST:
     """The ``cell_id`` of a transcript outside every cell."""
     FEATURE_NAME: ClassVar[str] = "feature_name"
     TRANSCRIPTS_COORDINATES: ClassVar[dict[str, str]] = {
-        "x_location": "x",
-        "y_location": "y",
-        "z_location": "z",
+        "x_location": SpatialCONST.X,
+        "y_location": SpatialCONST.Y,
+        "z_location": SpatialCONST.Z,
     }
     """The transcripts file's coordinate columns, mapped to the points axes they become."""
     #
@@ -158,50 +158,57 @@ class XeniumCONST:
     """The feature type of a protein feature."""
     PROTEIN_SCALING_FACTOR: ClassVar[str] = "protein_scaling_factor"
     """The feature matrix attribute holding the fixed-point factor of its protein counts."""
-    #
-    CENTROIDS: ClassVar[tuple[str, str]] = ("x_centroid", "y_centroid")
+    CENTROIDS: ClassVar[list[str]] = ("x_centroid", "y_centroid")
     """The cell summary's centroid columns, in microns."""
     SEGMENTATION_METHOD: ClassVar[str] = "segmentation_method"
     """The cell summary's column naming how each cell was segmented."""
-    CELL_AREAS: ClassVar[tuple[str, str]] = ("cell_area", "nucleus_area")
-    """The cell summary's area columns, which ``cell_summary`` holds under the same names."""
     NUCLEUS_COUNT: ClassVar[str] = "nucleus_count"
     """The cell summary's integer nucleus count, which ``cell_summary`` holds as a float."""
-    #
+    CELL_SUMMARY_CENTROIDS: ClassVar[list[str]] = ("cell_centroid_x", "cell_centroid_y")
+    """The ``cell_summary`` columns holding the cell centroids, in microns."""
     CELL_SUMMARY_ARRAY: ClassVar[str] = "cell_summary"
     """The per-cell measurements array inside the cell segmentation."""
     CELL_SUMMARY_NAMES: ClassVar[str] = "column_names"
     """The ``cell_summary`` attribute that names its columns."""
-    CELL_SUMMARY_CENTROIDS: ClassVar[tuple[str, str]] = ("cell_centroid_x", "cell_centroid_y")
-    """The ``cell_summary`` columns holding the cell centroids, in microns."""
     Z_LEVEL: ClassVar[str] = "z_level"
     """The ``cell_summary`` column holding each cell's z level."""
+    CELL_SUMMARY_COLS: ClassVar[list[str]] = [
+        "cell_area",
+        "nucleus_area",
+        NUCLEUS_COUNT,
+        *CELL_SUMMARY_CENTROIDS,
+        Z_LEVEL,
+    ]
+    """The list of all ``cell_summary`` column names."""
     NUCLEUS_MASK: ClassVar[str] = "masks/0"
     """The nucleus mask's key inside the cell segmentation."""
     CELLS_MASK: ClassVar[str] = "masks/1"
     """The cells mask's key inside the cell segmentation."""
     CELLS_POLYGON_CELLS: ClassVar[str] = "polygon_sets/1/cell_index"
-    """The cell row of each cells polygon.
-
-    The polygon at row ``p`` is painted ``p + 1`` in the cells mask.
-    """
-    LABELS_SCALE_FACTORS: ClassVar[tuple[int, ...]] = (2, 2, 2, 2)
+    """The cell row of each cells polygon; row ``p`` is painted ``p + 1`` in the mask."""
+    LABELS_SCALE_FACTORS: ClassVar[list[int]] = (2, 2, 2, 2)
     """The label images' default scale factors, which give five levels."""
-    #
     ALIGNED_IMAGE_KINDS: ClassVar[tuple[str, ...]] = ("he", "if", "ihc")
     """The aligned image kinds a search recognises; a pin may name any other kind."""
     ALIGNED_IMAGE_SPEC: ClassVar[str] = "*_{kind}_image{ending}"
     """The glob a search matches for one kind and one of the aligned image endings."""
-    ALIGNED_IMAGE_ENDINGS: ClassVar[tuple[str, ...]] = (".ome.tif", ".ome.tiff")
+    ALIGNED_SUFFIXES: ClassVar[tuple[str, ...]] = (".ome.tif", ".ome.tiff")
     """The endings an aligned image's file name carries, for the search and the pairing."""
-    ALIGNMENT_ENDING: ClassVar[str] = "alignment.csv"
+    ALIGNMENT: ClassVar[str] = "alignment.csv"
     """Replaces an aligned image's ending to name its alignment file."""
     ALIGNED_IMAGE_KEY: ClassVar[str] = "image"
     """The key of the image file in a kind's ``aligned_images_kwargs_io`` entry."""
     ALIGNMENT_KEY: ClassVar[str] = "alignment"
     """The key of the optional alignment file in an ``aligned_images_kwargs_io`` entry."""
-    #
+    AXES: ClassVar[tuple[str, str]] = (SpatialCONST.X, SpatialCONST.Y)
+    """The axis order a data file's matrix is written in."""
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
+    """The path to the spatial data zarr store."""
+    ALIGNMENT_TRANSFORM: ClassVar[dict] = {
+        TransformCONST.TYPE: TransformCONST.AFFINE,
+        TransformCONST.PATH: None,
+        TransformCONST.AXES: AXES,
+    }
 
 
 @dataclass(frozen=True)
@@ -280,6 +287,7 @@ class ImageIOCONST:
     ZARR_SUFFIX: ClassVar[str] = ".zarr"
     NPY_SUFFIX: ClassVar[str] = ".npy"
     MAT_SUFFIX: ClassVar[str] = ".mat"
+    CSV_SUFFIX: ClassVar[str] = ".csv"
     ZARR_METADATA_FILE: ClassVar[str] = "zarr.json"
     #
     OME: ClassVar[str] = "ome"

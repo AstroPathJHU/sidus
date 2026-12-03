@@ -91,9 +91,8 @@ class PathUtils:
         """Resolve a native path relative to an optional reference path."""
         if _is_url(input_path):
             raise NotImplementedError(PathUtils.URL_ERROR.format(input_path=input_path))
-        input_path = Path(input_path)
         #
-        input_path = input_path.expanduser()
+        input_path = Path(input_path).expanduser()
         if append_to_method is not None and not input_path.is_absolute():
             input_path = append_to_method(input_path)
         input_path = input_path.resolve()
@@ -107,28 +106,32 @@ class PathUtils:
     def _search_on_path(
         self, path_value: Path | str, *, use_dirname: bool = False
     ) -> Path | None:
-        """Return normalized filesystem matches for a path or glob pattern."""
-        path_value = Path(path_value)
+        """Return normalized filesystem matches for a path or glob pattern.
+
+        Searches for files on the filesystem. If the input was a directory and exists it is
+        returned. Otherwise a glob pattern is used to search for matching files and the first
+        one is returned. A file or directory that does not exist returns ``None``
+
+        Args:
+            path_value: The path or glob pattern to search for.
+            use_dirname: If True, return the directory name of the first match,
+                otherwise return the full path.
+
+        Returns:
+            The first matching path (or directory name) or ``None`` if no matches are found.
+        """
+        p = Path(path_value)
         #
-        if not path_value.name:
-            if not path_value.parent.is_dir():
-                return None
-            return path_value.parent if use_dirname else path_value
+        if not p.name:
+            return None if not p.parent.is_dir() else p.parent if use_dirname else p
         #
-        parts = path_value.parts
-        #
-        if "**" in parts:
+        if "**" in (parts := p.parts):
             split_idx = parts.index("**")
-            base_path = Path(*parts[:split_idx])
-            pattern = Path(*parts[split_idx:]).as_posix()
-            matches = list(base_path.glob(pattern))
+            match = list(Path(*parts[:split_idx]).glob(Path(*parts[split_idx:]).as_posix()))
         else:
-            matches = list(path_value.parent.glob(path_value.name))
+            match = list(p.parent.glob(p.name))
         #
-        if not matches:
-            return None
-        #
-        return Path(matches[0]).parent if use_dirname else Path(matches[0])
+        return None if not match else Path(match[0]).parent if use_dirname else Path(match[0])
 
     def _search_default_paths(
         self,
@@ -139,7 +142,20 @@ class PathUtils:
         input_path: bool | Path | str | None = None,
         use_dirname: bool = False,
     ) -> Path | None:
-        """Search for a valid path from defaults and fallbacks."""
+        """Search for a valid path from defaults and fallbacks.
+
+        Searches for the first valid path in the list of defaults, and if none are found,
+        searches the list of fallbacks.
+
+        Args:
+            defaults: A sequence of paths to lookup
+            fallbacks: A sequence of paths to fallback to
+            append_to_method: A function to append to each path
+            input_path: The user provided input is passed here. Fallbacks are only checked if
+                the user supplied True to the input path.
+            use_dirname: If True, return the directory name of the first match,
+                otherwise return the full path.
+        """
         for default in defaults:
             element_path = default if append_to_method is None else append_to_method(default)
             if valid := self._search_on_path(element_path, use_dirname=use_dirname):

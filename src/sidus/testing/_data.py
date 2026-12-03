@@ -10,14 +10,14 @@ related to loading types of data these are: `Data`, `VisiumData`, `XeniumData`, 
 `TransformsTestData` holds synthetic OME-ZARR metadata for testing transforms.
 """
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 from shapely.geometry import Polygon
 
-from sidus.shared._constants.pathconst import VisiumCONST
+from sidus.shared._constants.pathconst import VisiumCONST, XeniumCONST
 from sidus.shared._constants.pkgconst import MODALITYCONST
 
 
@@ -71,42 +71,30 @@ class VisiumData:
 class XeniumData:
     """Static defaults for the XOA output the Xenium writer produces."""
 
-    ANALYSIS_SW_VERSION = "xenium-3.0.0.15"
-    PIXEL_SIZE = 0.2125
+    PIXEL_SIZE: ClassVar[float] = 0.2125
     """Microns per pixel of the focus image."""
     IMAGE_SHAPE: ClassVar[tuple[int, int]] = (512, 768)
     """The ``(y, x)`` pixel shape of the focus image and the masks."""
     CELL_GRID: ClassVar[tuple[int, int]] = (2, 4)
     """Rows and columns of grid slots, one cell per slot."""
-    CELL_MARGIN = 32
+    CELL_MARGIN: ClassVar[int] = 32
     """Pixels between a slot's edge and its cell rectangle."""
-    NUCLEUS_MARGIN = 48
+    NUCLEUS_MARGIN: ClassVar[int] = 48
     """Pixels between a cell rectangle's edge and its nucleus rectangle."""
-    CELL_ID_SUFFIX = 1
+    CELL_ID_SUFFIX: ClassVar[int] = 1
     """The dataset suffix shared by every cell id."""
-    MULTINUCLEATE_CELL = 0
+    MULTINUCLEATE_CELL: ClassVar[int] = 0
     """The cell given two nuclei by :attr:`~.XeniumConfig.multinucleate`."""
-    NUCLEUS_FREE_CELL = 1
+    NUCLEUS_FREE_CELL: ClassVar[int] = 1
     """The cell given no nucleus by :attr:`~.XeniumConfig.nucleus_free`."""
+    OPTS: ClassVar[dict[str, Any]] = {
+        "photometric": "minisblack",
+        "tile": (256, 256),
+        "compression": "zlib",
+    }
     MASK_CHUNKS: ClassVar[tuple[int, int]] = (200, 300)
     """The masks' ``(y, x)`` chunks, uneven against :attr:`~.XeniumData.IMAGE_SHAPE`."""
-    FOCUS_CHANNELS: ClassVar[tuple[str, ...]] = (
-        "DAPI",
-        "ATP1A1/CD45/E-Cadherin",
-        "18S",
-        "AlphaSMA/Vimentin",
-    )
-    """The focus image's channel names in order; a one-channel image holds the first."""
-    FOCUS_XOA4_MAJOR = 4
-    """The first stamped XOA major given focus files named by channel index and name."""
-    FOCUS_TILE = 256
-    FOCUS_LEVELS = 3
-    """The pyramid levels the focus image stores, level 0 included."""
-    FOCUS_INTENSITIES: ClassVar[tuple[int, int, int]] = (100, 1000, 3000)
-    """The focus image's background, cytoplasm, and nucleus values at level 0."""
-    FOCUS_LEVEL_STAMP = 10000
-    """The offset each stored level adds per level, above every value level 0 holds."""
-    ALIGNED_DATASET = "dataset"
+    ALIGNED_DATASET: ClassVar[str] = "dataset"
     """The dataset name that begins an aligned image's file names."""
     ALIGNMENT: ClassVar[tuple[tuple[int, ...], ...]] = ((0, 2, -16), (2, 0, -8), (0, 0, 1))
     """The ``(x, y)`` affine from aligned-image pixels to focus-image pixels.
@@ -116,15 +104,15 @@ class XeniumData:
     """
     ALIGNED_SHAPE: ClassVar[tuple[int, int]] = (384, 256)
     """The ``(y, x)`` pixel shape of an aligned image, which holds every cell."""
-    ALIGNED_CHANNEL_FIRST_KIND = "if"
+    ALIGNED_CHANNEL_FIRST_KIND: ClassVar[str] = "if"
     """The aligned image kind written channel-first; every other kind is interleaved RGB."""
     ALIGNED_IF_CHANNELS: ClassVar[tuple[str, str]] = ("DAPI", "CD20")
-    ALIGNED_RGB_SAMPLES = 3
+    ALIGNED_RGB_SAMPLES: ClassVar[int] = 3
     ALIGNED_INTENSITIES: ClassVar[tuple[int, int, int]] = (10, 20, 30)
     """An aligned image's background, cytoplasm, and nucleus values at level 0."""
-    ALIGNED_LEVEL_STAMP = 50
+    ALIGNED_LEVEL_STAMP: ClassVar[int] = 50
     """The offset each stored aligned level adds per level, above every value level 0 holds."""
-    GENE_CATEGORY = "predesigned_gene"
+    GENE_CATEGORY: ClassVar[str] = "predesigned_gene"
     FEATURES: ClassVar[dict[str, str]] = {
         "Vim": GENE_CATEGORY,
         "Epcam": GENE_CATEGORY,
@@ -139,7 +127,7 @@ class XeniumData:
     """The panel's features out of sorted order, each mapped to its codeword category."""
     PROTEINS: ClassVar[tuple[str, str]] = ("CD45", "PanCK")
     """The protein features :attr:`~.XeniumConfig.protein` appends to the feature matrix."""
-    PROTEIN_SCALING_FACTOR = 1000.0
+    PROTEIN_SCALING_FACTOR: ClassVar[float] = 1000.0
     """The fixed-point factor the feature matrix stores the protein counts multiplied by."""
     TRANSCRIPT_SPOTS: ClassVar[tuple[tuple[float, float], ...]] = (
         (0.5, 0.5),
@@ -148,8 +136,72 @@ class XeniumData:
         (0.875, 0.5),
     )
     """Where each cell's transcripts sit, as ``(y, x)`` fractions of its rectangle."""
-    UNASSIGNED_TRANSCRIPTS = 3
+    UNASSIGNED_TRANSCRIPTS: ClassVar[int] = 3
     """Transcripts written outside every cell."""
+    XENIUM_TREE_FILES: ClassVar[tuple[str, ...]] = (
+        XeniumCONST.XENIUM_SPECS,
+        XeniumCONST.CELLS_TABLE_SPEC,
+        XeniumCONST.CELLS_SUMMARY_SPEC,
+        XeniumCONST.CELLS_SEGMENTATION_SPEC,
+        XeniumCONST.CELLS_BOUNDARIES_SPEC,
+        XeniumCONST.NUCLEUS_BOUNDARIES_SPEC,
+        XeniumCONST.TRANSCRIPTS_SPEC,
+    )
+
+    CATEGORY_FEATURE_TYPES: ClassVar[dict[str, str]] = {
+        GENE_CATEGORY: "Gene Expression",
+        "unassigned_codeword": "Unassigned Codeword",
+        "negative_control_probe": "Negative Control Probe",
+        "negative_control_codeword": "Negative Control Codeword",
+    }
+    # the columns, each summing one feature type; total_counts sums them all
+    COUNT_COLUMNS: ClassVar[dict[str, str]] = {
+        "transcript_counts": "Gene Expression",
+        "control_probe_counts": "Negative Control Probe",
+        "genomic_control_counts": "Genomic Control",
+        "control_codeword_counts": "Negative Control Codeword",
+        "unassigned_codeword_counts": "Unassigned Codeword",
+        "deprecated_codeword_counts": "Deprecated Codeword",
+    }
+    # the cell row of each nucleus polygon, row p painted p + 1 in the nucleus mask
+    NUCLEUS_POLYGON_CELLS: str = "polygon_sets/0/cell_index"
+
+
+class XeniumFocus:
+    """Class to hold the focus image data for testing."""
+
+    CHANNELS: ClassVar[tuple[str, ...]] = (
+        "DAPI",
+        "ATP1A1/CD45/E-Cadherin",
+        "18S",
+        "AlphaSMA/Vimentin",
+    )
+    """The focus image's channel names in order; a one-channel image holds the first."""
+    XOA4_MAJOR: ClassVar[int] = 4
+    """The first stamped XOA major given focus files named by channel index and name."""
+    TILE: ClassVar[int] = 256
+    LEVELS: ClassVar[int] = 3
+    """The pyramid levels the focus image stores, level 0 included."""
+    INTENSITIES: ClassVar[tuple[int, int, int]] = (100, 1000, 3000)
+    """The focus image's background, cytoplasm, and nucleus values at level 0."""
+    LEVEL_STAMP: ClassVar[int] = 10000
+    """The offset each stored level adds per level, above every value level 0 holds."""
+    CHANNELS_XML: ClassVar[str] = (
+        '<Channel ID="Channel:{index}" Name={name} SamplesPerPixel="1"/>'
+    )
+    PLANES: ClassVar[str] = (
+        '<TiffData FirstZ="0" FirstT="0" FirstC="{index}" PlaneCount="1">'
+        "<UUID FileName={name}>{uuid}</UUID></TiffData>"
+    )
+    SCHEMA: ClassVar[str] = "http://www.openmicroscopy.org/Schemas/OME/2016-06"
+    XML: ClassVar[str] = (
+        f'<Pixels ID="Pixels:0" DimensionOrder="XYZCT" Type="uint16" '
+        f'SizeX="{XeniumData.IMAGE_SHAPE[1]}" '
+        f'SizeY="{XeniumData.IMAGE_SHAPE[0]}" SizeZ="1" '
+        'SizeC="{len(files)}" SizeT="1">{channels}{planes}</Pixels>'
+        f'<?xml version="1.0" encoding="UTF-8"?><OME xmlns="{SCHEMA}" '
+        'UUID="{uuid}"><Image ID="Image:0">{pixels}</Image></OME>'
+    )
 
 
 class AxesTestData:
