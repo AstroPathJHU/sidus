@@ -1,4 +1,4 @@
-"""Methods and classes for visualizing images."""
+"""Spatial plot layers, one per element type, that resolve and draw their renderers."""
 
 from abc import abstractmethod
 from collections.abc import Mapping, MutableMapping
@@ -18,6 +18,7 @@ from sidus.plotting._spatial._shapes_render import (
 from sidus.plotting._spatial._shapes_styles import PointsStyle, ShapeStyle
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
+from sidus.tools.handlers._handler_base import DataHandlerBase
 
 
 class SpatialLayer:
@@ -42,17 +43,8 @@ class SpatialLayer:
         """Display the layer on the plot axes."""
         raise NotImplementedError
 
-    def update_style(self, **kwargs) -> None:
-        """Update the style of the layer."""
-        if not kwargs:
-            return
-        self.style = self.style.from_style(self.style, **kwargs)
-        self.clear_renderers()
-
-    def get_renderer(
-        self, ehandler: ElementHandler, plot_context: PlotContext
-    ) -> RasterRendererFactory | PointsRendererFactory | ShapesRendererFactory:
-        """Helper method to resolve an image by ID."""
+    def _element_handler(self, ehandler: ElementHandler) -> DataHandlerBase:
+        """Return the typed handler for the layer's element type, raising if it is empty."""
         #
         element_handler = ehandler.handler_for_element_type(self.ELEMENT_TYPE)
         #
@@ -63,9 +55,21 @@ class SpatialLayer:
                 sampleid=ehandler.samples,
                 coordinate_system=ehandler.coordinate_system,
             )
-        #
+        return element_handler
+
+    def update_style(self, **kwargs) -> None:
+        """Update the style of the layer."""
+        if not kwargs:
+            return
+        self.style = self.style.from_style(self.style, **kwargs)
+        self.clear_renderers()
+
+    def get_renderer(
+        self, ehandler: ElementHandler, plot_context: PlotContext
+    ) -> RasterRendererFactory | PointsRendererFactory | ShapesRendererFactory:
+        """Return the renderer factory over the typed handler for the layer's element type."""
         return self.RENDERER_FACTORY(
-            element_handler, plot_context=plot_context, style=self.style
+            self._element_handler(ehandler), plot_context=plot_context, style=self.style
         )
 
     def clear_renderers(self) -> None:
@@ -102,9 +106,12 @@ class RasterLayer(SpatialLayer):
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Resolve one renderer per element of the layer's type, in resolution order."""
         #
-        _renderer = self.get_renderer(ehandler, plot_context)
+        element_handler = self._element_handler(ehandler)
+        _renderer = self.RENDERER_FACTORY(
+            element_handler, plot_context=plot_context, style=self.style
+        )
         #
-        for element_id in _renderer.handler.element_ids():
+        for element_id in element_handler.element_ids():
             self.renderers[element_id] = _renderer.resolve_renderer(element_id)
 
     def _show(self) -> None:
