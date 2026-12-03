@@ -26,10 +26,15 @@ from sidus.testing.test_io._visium import (
     make_visium_sample,
     write_annotations_csv,
 )
-from sidus.testing.test_io._xenium import create_xenium_tree
+from sidus.testing.test_io._xenium import (
+    XeniumConfig,
+    create_xenium_sample,
+    create_xenium_tree,
+)
 
 __all__ = (
     "AstroPathConfig",
+    "XeniumConfig",
     "create_astropath_data",
     "create_astropath_sample",
     "create_astropath_sample_tree",
@@ -39,6 +44,7 @@ __all__ = (
     "create_visium_base_tree",
     "create_visium_sample_tree",
     "create_xarray_zarr",
+    "create_xenium_sample",
     "create_xenium_tree",
     "make_visium_project",
     "make_visium_sample",

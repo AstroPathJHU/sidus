@@ -20,6 +20,10 @@ class WARN:
     #
     SPOTS_FILE_WARNING = "could not find tissue_positions or tissue_positions_list"
     NDPI_LEVEL_PAGES = "NDPI level %d has %d pages, only the first page will be used."
+    XOA_ABOVE_CEILING = (
+        "XOA version %s of '%s' is newer than the newest supported major version, %d; "
+        "loading it with the newest supported layout."
+    )
     #
     DEPRECATION = "'%s' is deprecated use '%s' instead."
     COLUMN_DEPRECATION = (

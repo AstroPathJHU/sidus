@@ -90,21 +90,35 @@ class XeniumCONST:
     """Constants for xenium spatial paths used in the code."""
 
     XENIUM_SPECS: ClassVar[str] = "experiment.xenium"
-    #
-    Z_LEVEL: ClassVar[str] = "z_level"
-    NUCLEUS_COUNT: ClassVar[str] = "nucleus_count"
-    #
-    NUCLEUS_BOUNDARIES: ClassVar[str] = "nucleus_boundaries"
-    NUCLEUS_LABELS: ClassVar[str] = "nucleus_labels"
-    CELLS_BOUNDARIES: ClassVar[str] = "cells_boundaries"
-    CELLS_LABELS: ClassVar[str] = "cells_labels"
-    TRANSCRIPTS: ClassVar[str] = "transcripts"
+    PIXEL_SIZE: ClassVar[str] = "pixel_size"
+    ANALYSIS_SW_VERSION: ClassVar[str] = "analysis_sw_version"
+    XENIUM_RANGER: ClassVar[str] = "xenium_ranger"
+    """The manifest entry a xeniumranger rerun adds."""
+    XENIUM_RANGER_VERSION: ClassVar[str] = "version"
+    """The version key inside the rerun entry."""
+    XOA_VERSION_PATTERN: ClassVar[str] = r"^[xX]enium-(\d+\.\d+\.\d+)"
+    """10x's ``xenium-<version>`` form; the group is the major, minor, and patch."""
+    XOA_VERSION_FLOOR: ClassVar[str] = "2.0.0"
+    XOA_MAJOR_CEILING: ClassVar[int] = 4
     #
     NUCLEUS_BOUNDARIES_SPEC: ClassVar[str] = "nucleus_boundaries.parquet"
-    NUCLEUS_LABELS_SPEC: ClassVar[str] = "nucleus.zarr.zip"
     CELLS_BOUNDARIES_SPEC: ClassVar[str] = "cell_boundaries.parquet"
-    CELLS_LABELS_SPEC: ClassVar[str] = "cells.zarr.zip"
     TRANSCRIPTS_SPEC: ClassVar[str] = "transcripts.parquet"
+    #
+    CELLS_TABLE_SPEC: ClassVar[str] = "cell_feature_matrix.h5"
+    CELLS_SUMMARY_SPEC: ClassVar[str] = "cells.parquet"
+    CELLS_SEGMENTATION_SPEC: ClassVar[str] = "cells.zarr.zip"
+    MORPHOLOGY_FOCUS_SPEC: ClassVar[str] = "morphology_focus"
+    #
+    CELLS_TABLE: ClassVar[str] = "cells_table"
+    CELLS_SUMMARY: ClassVar[str] = "cells_summary"
+    CELLS_SEGMENTATION: ClassVar[str] = "cells_segmentation"
+    CELLS_TABLE_FILES: ClassVar[dict[str, str]] = {
+        CELLS_TABLE: CELLS_TABLE_SPEC,
+        CELLS_SUMMARY: CELLS_SUMMARY_SPEC,
+        CELLS_SEGMENTATION: CELLS_SEGMENTATION_SPEC,
+    }
+    """The cells table files' attribute names, mapped to their default file names."""
     #
     SDATA_ZARR_STORE: ClassVar[str] = "spatial_data.zarr"
 

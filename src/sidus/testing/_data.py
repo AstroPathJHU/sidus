@@ -4,7 +4,7 @@
 
 Contains `ConfigSettings`, the reusable configuration settings for factory
 functions that create real data elements. Also contains classes that hold information
-related to loading types of data these are: `Data`, `VisiumData`, `AxesTestData`,
+related to loading types of data these are: `Data`, `VisiumData`, `XeniumData`, `AxesTestData`,
 `AstroPathTestData`, `InFormData`, `SyntheticTestData`, and `SpatialFrameTestData`.
 
 `TransformsTestData` holds synthetic OME-ZARR metadata for testing transforms.
@@ -66,6 +66,24 @@ class VisiumData:
     SPOT_IDS = (10, 11, 12)
 
     RNA_X: ClassVar[tuple[tuple[int]]] = ((1, 2), (3, 4), (5, 6))
+
+
+class XeniumData:
+    """Static defaults for the XOA output the Xenium writer produces."""
+
+    ANALYSIS_SW_VERSION = "xenium-3.0.0.15"
+    PIXEL_SIZE = 0.2125
+    """Microns per pixel of the focus image."""
+    IMAGE_SHAPE: ClassVar[tuple[int, int]] = (512, 768)
+    """The ``(y, x)`` pixel shape of the focus image and the masks."""
+    CELL_GRID: ClassVar[tuple[int, int]] = (2, 4)
+    """Rows and columns of grid slots, one cell per slot."""
+    CELL_MARGIN = 32
+    """Pixels between a slot's edge and its cell rectangle."""
+    NUCLEUS_MARGIN = 48
+    """Pixels between a cell rectangle's edge and its nucleus rectangle."""
+    CELL_ID_SUFFIX = 1
+    """The dataset suffix shared by every cell id."""
 
 
 class AxesTestData:
