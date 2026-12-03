@@ -114,7 +114,7 @@ class RasterHandler(DataHandlerBase):
     ) -> DataArray:
         """Crop ``raster`` to ``bbox`` and resample it into ``coordinate_system``.
 
-        Under an Identity transformation the raster is returned unchanged when its shape
+        Under an :class:`~spatialdata.transformations.Identity` transformation the raster is returned unchanged when its shape
         already matches the output, else only sliced to ``bbox``.
         """
         properties = ImageProperties.from_spatial_image(raster)

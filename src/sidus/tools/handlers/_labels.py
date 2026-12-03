@@ -13,9 +13,8 @@ class LabelsHandler(RasterHandler):
     """Access the label images of a selection, transformed into its coordinate system.
 
     A label image (segmentation mask) is an integer raster of instance ids in which ``0`` is
-    unlabeled. A queried label image holds only the ids the source held; every pixel outside
-    the source raster is ``0``. Resampled under a transform, an id above ``2**53`` may not be
-    kept exactly.
+    unlabeled. Every pixel outside the source raster is ``0`` by default. Resampled under a
+    transform, an id above ``2**53`` may not be kept exactly.
 
     Examples:
         >>> import numpy as np
@@ -55,13 +54,11 @@ class LabelsHandler(RasterHandler):
             coordinate_system: Target coordinate system for transforms.
             bbox: The bounding box of the output label image in the target coordinate
                 system. If None, the bbox set on the element or the handler is used, else
-                the handler's bounds, which default to the label image's footprint in the
-                handler's coordinate system.
-            **kwargs: Transform and tiling keywords applied when the label image is
-                resampled under a transform, as accepted by
+                the handler's bounds, which default to the label image's extent.
+            **kwargs: Transform and tiling keywords, as accepted by
                 :class:`~.ApplyTransformsToImages`. An ``image_interp`` mapping of
-                :func:`~scipy.ndimage.map_coordinates` keywords overrides the sampling
-                defaults; its ``cval`` replaces the fill outside the source, ``0`` by
+                :func:`~scipy.ndimage.map_coordinates` keywords sets how the label image
+                is sampled; its ``cval`` is the fill outside the source, ``0`` by
                 default.
 
         Returns:
