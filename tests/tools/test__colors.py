@@ -11,14 +11,17 @@ from xarray import DataArray
 
 from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.shared._enums import PlotBackend
+from sidus.testing import LabelsConfig, create_labels
 from sidus.tools._colors import (
     Color,
     ColorMapNormalizer,
     ColorSelector,
     ColorTransform,
+    LabelsColorTransform,
     MultiChannelAsinhNorm,
     validate_dataframe_cmap,
     validate_image_cmap,
+    validate_labels_cmap,
 )
 
 
@@ -597,6 +600,64 @@ class TestValidateImageCmap:
         np.testing.assert_array_equal(validate_image_cmap(frame, channels=channels), expected)
 
 
+class TestValidateLabelsCmap:
+    """`validate_labels_cmap` turns a label image's `cmap` or `color` into a colour table."""
+
+    def test_defaults_to_glasbey_when_cmap_is_none(self):
+        """No `cmap` is the 256-colour glasbey table, not the darker shapes fallback."""
+        out = validate_labels_cmap(None)
+
+        assert len(out.colors) == 256
+        assert out.hex[:5] == ["#d70000", "#8c3cff", "#028800", "#00acc7", "#98ff00"]
+        assert out.values is None
+
+    def test_color_is_a_one_entry_table_when_given_with_cmap(self):
+        """`color` is one colour for every labeled pixel and wins over `cmap`."""
+        out = validate_labels_cmap({1: "blue"}, color="red")
+
+        assert out.hex == ["#ff0000"]
+        assert out.values is None
+
+    @pytest.mark.parametrize(
+        ("build", "data", "n_colors", "head"),
+        [
+            (str, "tab10", 10, ["#1f77b4", "#ff7f0e"]),
+            (mcolors.ListedColormap, ["red", "blue"], 2, ["#ff0000", "#0000ff"]),
+            (list, ["red", (0, 0, 255)], 2, ["#ff0000", "#0000ff"]),
+        ],
+        ids=["name", "colormap", "list"],
+    )
+    def test_is_a_cyclic_table_when_cmap_is_not_a_mapping(self, build, data, n_colors, head):
+        """A name, Colormap, or list keeps its entries in order and declares no ids."""
+        out = validate_labels_cmap(build(data))
+
+        assert len(out.colors) == n_colors
+        assert out.hex[:2] == head
+        assert out.values is None
+
+    def test_declares_sorted_keys_when_cmap_is_a_mapping(self):
+        """A mapping's Python or numpy integer ids are its sorted keys beside their colours."""
+        out = validate_labels_cmap({9: "blue", np.int64(2): "red"})
+
+        assert out.hex == ["#ff0000", "#0000ff"]
+        assert out.values == (2, 9)
+
+    @pytest.mark.parametrize(
+        ("build", "data", "error", "match"),
+        [
+            (pd.DataFrame, {"id": [1], "color": ["red"]}, SidusTypeError, "colormap name"),
+            (dict, {1: "red", "2": "blue"}, SidusTypeError, "integer label id"),
+            (dict, {1.0: "red"}, SidusTypeError, "integer label id"),
+            (dict, {0: "red", 1: "blue"}, SidusValueError, "0 is unlabeled"),
+        ],
+        ids=["dataframe", "string-key", "float-key", "zero-key"],
+    )
+    def test_raises_when_cmap_cannot_colour_label_ids(self, build, data, error, match):
+        """A DataFrame, a key that is not an integer, and the unlabeled id 0 are rejected."""
+        with pytest.raises(error, match=match):
+            validate_labels_cmap(build(data))
+
+
 class TestMultiChannelAsinhNorm:
     """Per-channel asinh normalization over a channel axis."""
 
@@ -819,3 +880,51 @@ class TestColorTransform:
         assert isinstance(out, da.Array)
         assert out.shape == (64, 128, 3)
         spy.assert_not_called()
+
+
+class TestLabelsColorTransform:
+    """`LabelsColorTransform.get_display_image` colours a label image by instance id."""
+
+    @pytest.mark.parametrize(
+        ("cmap", "rows"),
+        [
+            (
+                ["red", "lime", (0.0, 0.0, 1.0, 0.2)],
+                [[0, 0, 0, 0], [1, 0, 0, 0.5], [0, 1, 0, 0.5], [0, 0, 1, 0.5], [1, 0, 0, 0.5]],
+            ),
+            (
+                {2: "#00ff0033", np.int64(4): "blue"},
+                [[0, 0, 0, 0], [0, 0, 0, 0], [0, 1, 0, 0.5], [0, 0, 0, 0], [0, 0, 1, 0.5]],
+            ),
+        ],
+        ids=["list", "mapping"],
+    )
+    def test_colours_each_id_by_its_entry_when_cmap_varies(self, labels, cmap, rows):
+        """Each id takes its row at `alpha`; unlabeled and unmapped ids are transparent."""
+        out = LabelsColorTransform(labels, cmap=cmap, alpha=0.5).get_display_image()
+
+        expected = np.asarray(rows, np.float32)[labels.values]
+        np.testing.assert_array_equal(out.compute(), expected)
+
+    def test_cycles_a_continuous_name_when_an_id_passes_its_end(self):
+        """Id ``i`` takes viridis entry ``(i - 1) % 256``: 256 the last, 258 the second."""
+        labels = create_labels(LabelsConfig(labels_data=np.asarray([[0, 1, 256, 258]])))
+        viridis = colormaps["viridis"].colors
+
+        out = LabelsColorTransform(labels, cmap="viridis").get_display_image()
+
+        expected = [[0, 0, 0, 0], [*viridis[0], 1], [*viridis[255], 1], [*viridis[1], 1]]
+        np.testing.assert_array_equal(out.compute(), np.asarray([expected], np.float32))
+
+    def test_stays_lazy_for_a_dask_backed_label_image(self, labels, mocker):
+        """Building the display array runs no compute; it is float32 shaped ``(y, x, 4)``."""
+        spy = mocker.spy(dask.base, "compute")
+
+        out = LabelsColorTransform(labels).get_display_image()
+
+        assert isinstance(out, da.Array)
+        spy.assert_not_called()
+        computed = out.compute()
+        assert spy.call_count == 1
+        assert computed.dtype == np.float32
+        assert computed.shape == (6, 8, 4)
