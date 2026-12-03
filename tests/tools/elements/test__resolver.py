@@ -384,8 +384,8 @@ class TestResolverRequestWorkflow:
 
         assert elements[0].kwargs == {"foo": 1}
 
-    def test_label_images_resolve_per_sample_when_typed(self):
-        """A sample-only selection yields each sample's label images; a named label one."""
+    def test_sample_yields_all_label_images_when_unnamed_and_one_otherwise(self):
+        """A sample-only selection yields every label image; a named label yields one."""
         names = [f"sampleid_{name}_labels" for name in ("1_cells", "1_nucleus", "2_cells")]
         sdata = SpatialData(labels={name: create_labels(LabelsConfig()) for name in names})
 
