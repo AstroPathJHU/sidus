@@ -72,8 +72,6 @@ class ImageRenderer(RasterRenderer):
 class ImageRendererFactory(RasterRendererFactory):
     """Renderer factory for images in spatial plots.
 
-    Gets the images at scales for the viewport and bounding box.
-
     Args:
         images: Image handler for the elements to render, or a request describing them.
         plot_context: Plot context holding the axes, viewport, and bbox.

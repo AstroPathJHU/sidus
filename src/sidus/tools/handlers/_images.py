@@ -79,7 +79,6 @@ class ImageHandler(RasterHandler):
         Args:
             element_id: The resolved image element identifier.
             channels: The channels to select. If None, will use all channels.
-                Can be a string, an int, or a list of strings or ints.
             scale: The image scale level to resolve before channel selection.
         """
         #
@@ -160,6 +159,8 @@ class ImageHandler(RasterHandler):
 
         Raises:
             ValueError: If ``element_id`` is not one of the handler's elements.
+            TypeError: If ``channels`` is not an int, a string, or a sequence of only ints or
+                only strings.
         """
         return self._query_rasters(
             element_id,

@@ -85,11 +85,11 @@ class RasterStyle(SpatialStyleBase):
 
 
 class RasterRenderer(SpatialPlotRenderer[DataArray, RasterStyle]):
-    """Renderer drawing one queried raster with ``imshow`` at its pixel-edge extent.
+    """Renderer drawing one queried raster at its pixel-edge extent.
 
     Owns the extent and its crop guard, the repr detail, and :meth:`~.RasterRenderer.render`,
-    which draws with the style's ``to_kwargs()``. A leaf supplies
-    :meth:`~.RasterRenderer._display_image`, the array drawn.
+    which draws with :meth:`~matplotlib.axes.Axes.imshow` and the style's ``to_kwargs()``. A
+    leaf supplies :meth:`~.RasterRenderer._display_image`, the array drawn.
     """
 
     def _repr_details(self) -> Iterator[tuple[str, Any]]:
@@ -98,7 +98,7 @@ class RasterRenderer(SpatialPlotRenderer[DataArray, RasterStyle]):
 
     @abstractmethod
     def _display_image(self) -> np.ndarray | da.Array:
-        """Return the array ``imshow`` draws for ``data``."""
+        """Return the array :meth:`~matplotlib.axes.Axes.imshow` draws for ``data``."""
 
     def extent_from_center_coords(self) -> list[float]:
         """Return the ``imshow`` extent from the raster's pixel-centre coordinates.

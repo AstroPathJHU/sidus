@@ -93,8 +93,7 @@ class RasterLayer(SpatialLayer):
     """Layer drawing every selected element of one raster element type.
 
     Owns the renderer loop, one renderer per element of its type in resolution order, and the
-    show step. A leaf pins ``ELEMENT_TYPE``, ``RENDERER_FACTORY``, and ``STYLE`` and names the
-    keyword its style inputs arrive under.
+    show step. A leaf pins ``ELEMENT_TYPE``, ``RENDERER_FACTORY``, and ``STYLE``.
     """
 
     RENDERER_FACTORY: type[RasterRendererFactory]
@@ -120,7 +119,7 @@ class RasterLayer(SpatialLayer):
 
 
 class ImageLayer(RasterLayer):
-    """Layer drawing every selected image, each as its own renderer."""
+    """Layer drawing every selected image."""
 
     ELEMENT_TYPE = DataElementType.IMAGES
     RENDERER_FACTORY = ImageRendererFactory
@@ -131,7 +130,7 @@ class ImageLayer(RasterLayer):
 
 
 class LabelsLayer(RasterLayer):
-    """Layer drawing every selected label image, each as its own renderer."""
+    """Layer drawing every selected label image."""
 
     ELEMENT_TYPE = DataElementType.LABELS
     RENDERER_FACTORY = LabelsRendererFactory

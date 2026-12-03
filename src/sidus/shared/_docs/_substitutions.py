@@ -92,9 +92,9 @@ SUB_ELEMENT_CONFIG_NOTE = """
     region, and a ``cmap`` would be applied to the element during plotting.
 """
 SUB_QUERY_ELEMENT_KINDS = """
-- Images: the raster with its channels, scale, bounding box, and coordinate system
+- Images return the raster with its channels, scale, bounding box, and coordinate system
   applied, see :meth:`~.ImageHandler.query`.
-- Labels: the label image with its scale, bounding box, and coordinate system applied,
+- Labels return the label image with its scale, bounding box, and coordinate system applied,
   sampled nearest neighbour, see :meth:`~.LabelsHandler.query`.
 - Shapes: the frame annotated with the values projected from its table and filtered by
   ``where``, see :meth:`~.ShapesHandler.query`.
@@ -147,8 +147,8 @@ PARAM_SUBSTITUTIONS = {
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
         "or a mapping of a name to specific element variables "
-        '(e.g. ``{"labels": {"scale": "scale0"}}``). A selection by ``sampleid`` '
-        "alone selects every label image of the sample. See the "
+        '(e.g. ``{"labels": {"scale": "scale0"}}``). '
+        "A selection by ``sampleid`` alone selects every label image of the sample. See the "
         "note below for details on providing different input to ``sampleid`` "
         "and ``element`` arguments."
     ),

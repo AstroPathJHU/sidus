@@ -35,7 +35,7 @@ class LabelsStyle(RasterStyle):
 
     cmap: str | Colormap | Sequence[ColorType] | Mapping[int, ColorType] | None = None
     """
-    Colors for the label ids: a matplotlib or colorcet colormap name, a
+    Colors for the label ids, given as a matplotlib or colorcet colormap name, a
     :class:`~matplotlib.colors.Colormap`, a list of colors, or a mapping from nonzero
     integer id to color. A name, colormap, or list of ``n`` colors cycles over the ids, so
     id ``k`` takes color ``(k - 1) % n`` on every show, in every crop, and in every sample.
@@ -59,12 +59,12 @@ class LabelsStyle(RasterStyle):
             raise AlphaRangeError(name="alpha", value=self.alpha)
 
     def to_kwargs(self) -> dict[str, Any]:
-        """Return the ``imshow`` keywords over a nearest-neighbour ``interpolation``."""
+        """Return the :meth:`~matplotlib.axes.Axes.imshow` keywords, nearest-neighbour by default."""
         return {"interpolation": SpatialPlotDefaults.LABELS_INTERPOLATION, **self.kwargs}
 
 
 class LabelsRenderer(RasterRenderer):
-    """Label image renderer for spatial plots; opacity lives in the display image."""
+    """Renderer that draws a label image in RGBA with the style's opacity."""
 
     style: LabelsStyle
 

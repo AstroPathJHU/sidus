@@ -35,10 +35,11 @@ from sidus.utils._utils import _is_seq
 
 @_docstring.interpd
 class SpatialPlot:
-    """Plot the images, label images, shapes, and points of a SpatialData object.
+    """Plot the images, label images, shapes, and points of a :class:`~spatialdata.SpatialData`.
 
-    Elements draw in a fixed order, images first and points last. Call :meth:`show` to render,
-    and the ``update_*_style`` and ``add_*`` methods to adjust the plot between calls.
+    Elements draw in a fixed order, images first and points last. Call
+    :meth:`~.SpatialPlot.show` to render, and the ``update_*_style`` and ``add_*`` methods to
+    adjust the plot between calls.
 
     Args:
         %{data}s
@@ -61,10 +62,14 @@ class SpatialPlot:
         %{labels_kwargs}s
         %{shapes_kwargs}s
         %{points_kwargs}s
-        fig_kwargs: A mapping of keyword arguments passed to ``plt.figure``
+        fig_kwargs: A mapping of keyword arguments passed to
+            :func:`~matplotlib.pyplot.figure`.
         legend_kwargs: A mapping of keyword arguments passed to the legend. They apply only
             if the figure already has a legend definition.
-        **axes_kwargs: Keyword arguments passed to ``Axes``.
+        **axes_kwargs: Keyword arguments passed to :class:`~matplotlib.axes.Axes`.
+
+    Raises:
+        :class:`~.AxesInputError`: If ``ax`` and ``fig_kwargs`` are both given.
 
     Examples:
         .. code-block:: python
@@ -189,7 +194,7 @@ class SpatialPlot:
 
     @property
     def _element_types_to_plot(self) -> list[DataElementType]:
-        """Return the requested element types in draw order: images, labels, shapes, points."""
+        """Return the requested element types in draw order, from images to points."""
         requested = self._resolver.element_type
         return [element_type for element_type in DataElementType if element_type in requested]
 
@@ -306,7 +311,7 @@ class SpatialPlot:
             fig_kwargs: Keyword arguments for the figure style.
             legend_kwargs: Keyword arguments for the legend style.
             reset_context: Whether to reset the plot context.
-            axes_kwargs: Keyword arguments for the axes style.
+            **axes_kwargs: Keyword arguments for the axes style.
         """
         if ax is not None and fig_kwargs:
             raise AxesInputError(tuple(fig_kwargs))
@@ -445,8 +450,8 @@ class SpatialPlot:
         """Show the figure.
 
         Can be called multiple times to update the figure with new styles
-        or elements. Layers are rendered in order by their element type:
-        images, label images, shapes, points.
+        or elements. Layers are rendered in order by their element type, from images through
+        label images and shapes to points.
 
         Args:
             ax: The axis to display on. If ``None``, the current axis will
@@ -464,6 +469,9 @@ class SpatialPlot:
 
         Returns:
             The figure and the axes the plot drew on.
+
+        Raises:
+            :class:`~.AxesInputError`: If ``ax`` and ``fig_kwargs`` are both given.
 
         Examples:
             .. code-block:: python

@@ -26,9 +26,6 @@ from sidus.utils._utils import _parse_dataclass_fields
 class SpatialStyleBase:
     """Base Style for spatial plotting.
 
-    Provides common attributes and methods for spatial plot styles.
-     - See specific Style classes for details on available styling options.
-
     .. seealso::
 
         :class:`~.FontSizeStyle`

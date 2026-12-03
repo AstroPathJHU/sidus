@@ -9,7 +9,7 @@ import panel as pn
 
 @dataclass(frozen=True)
 class SpatialPlotDefaults:
-    """options for showing shapes."""
+    """Defaults for spatial plots."""
 
     FONTSIZE: ClassVar[int] = 6
     CELLS_AS_POINTS_THRESHOLD: ClassVar[int] = 5_000

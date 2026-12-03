@@ -283,8 +283,8 @@ class LabelsConfig:
             ``"global"`` by identity.
         chunks: Dask chunks of the raster, in any form :func:`~dask.array.from_array`
             accepts.
-        labels_data: The label image raster to use as a numpy array, in place of the
-            blocks that ``shape`` and ``label_ids`` describe.
+        labels_data: The label image raster, in place of the blocks that ``shape`` and
+            ``label_ids`` describe.
         as_spatialdata: Return the DataArray or DataTree themselves or return as
             a :class:`~spatialdata.SpatialData` instance (keyed as ``"test_labels"``).
     """
