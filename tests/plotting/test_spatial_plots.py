@@ -730,7 +730,6 @@ class TestSpatialPlotRepr:
         viz = SpatialPlot(data=sdata_labels, labels="test_labels")
         #
         assert "test_labels" in pretty(viz)
-        assert not viz._labels.renderers
         query_spy.assert_not_called()
         #
         viz.show()

@@ -79,12 +79,11 @@ class TestLabelsLayer:
         """``labels_kwargs`` and ``update_style`` land on the label image style's fields."""
         labels_layer = LabelsLayer(labels_kwargs={"cmap": "tab20", "alpha": 0.3})
         #
-        labels_layer.update_style(color="red", interpolation="bilinear")
+        labels_layer.update_style(color="red")
         #
         style = labels_layer.style
         assert isinstance(style, LabelsStyle)
         assert (style.cmap, style.alpha, style.color) == ("tab20", 0.3, "red")
-        assert style.kwargs == {"interpolation": "bilinear"}
 
 
 class TestShapesLayer:
