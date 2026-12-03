@@ -219,6 +219,19 @@ class TestColorMapNormalizerInputs:
         assert normalizer.to_geopandas() is cmap
         assert normalizer.to_datashader() is cmap
 
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"categories": ("a", "b")}, {"column_name": "score"}],
+        ids=["categorical", "continuous"],
+    )
+    def test_resolves_colorcet_and_rejects_unknown_when_cmap_is_a_name(self, kwargs):
+        """A colorcet name resolves and an unknown name raises, categorical or continuous."""
+        out = ColorMapNormalizer("glasbey", **kwargs).to_geopandas()
+
+        assert [mcolors.to_hex(color) for color in out([0, 1])] == ["#d70000", "#8c3cff"]
+        with pytest.raises(ValueError, match="Unknown colormap"):
+            ColorMapNormalizer("no_such_map", **kwargs).to_geopandas()
+
     def test_defaults_to_a_seeded_random_palette_when_nothing_is_known(self):
         """With neither categories nor a column, the same 100 random colours are drawn."""
         first = ColorMapNormalizer(None).to_bokeh()
