@@ -158,13 +158,13 @@ class XeniumCONST:
     """The feature type of a protein feature."""
     PROTEIN_SCALING_FACTOR: ClassVar[str] = "protein_scaling_factor"
     """The feature matrix attribute holding the fixed-point factor of its protein counts."""
-    CENTROIDS: ClassVar[list[str]] = ("x_centroid", "y_centroid")
+    CENTROIDS: ClassVar[list[str]] = ["x_centroid", "y_centroid"]
     """The cell summary's centroid columns, in microns."""
     SEGMENTATION_METHOD: ClassVar[str] = "segmentation_method"
     """The cell summary's column naming how each cell was segmented."""
     NUCLEUS_COUNT: ClassVar[str] = "nucleus_count"
     """The cell summary's integer nucleus count, which ``cell_summary`` holds as a float."""
-    CELL_SUMMARY_CENTROIDS: ClassVar[list[str]] = ("cell_centroid_x", "cell_centroid_y")
+    CELL_SUMMARY_CENTROIDS: ClassVar[list[str]] = ["cell_centroid_x", "cell_centroid_y"]
     """The ``cell_summary`` columns holding the cell centroids, in microns."""
     CELL_SUMMARY_ARRAY: ClassVar[str] = "cell_summary"
     """The per-cell measurements array inside the cell segmentation."""
@@ -186,7 +186,7 @@ class XeniumCONST:
     """The cells mask's key inside the cell segmentation."""
     CELLS_POLYGON_CELLS: ClassVar[str] = "polygon_sets/1/cell_index"
     """The cell row of each cells polygon; row ``p`` is painted ``p + 1`` in the mask."""
-    LABELS_SCALE_FACTORS: ClassVar[list[int]] = (2, 2, 2, 2)
+    LABELS_SCALE_FACTORS: ClassVar[list[int]] = [2, 2, 2, 2]
     """The label images' default scale factors, which give five levels."""
     ALIGNED_IMAGE_KINDS: ClassVar[tuple[str, ...]] = ("he", "if", "ihc")
     """The aligned image kinds a search recognises; a pin may name any other kind."""
@@ -206,7 +206,6 @@ class XeniumCONST:
     """The path to the spatial data zarr store."""
     ALIGNMENT_TRANSFORM: ClassVar[dict] = {
         TransformCONST.TYPE: TransformCONST.AFFINE,
-        TransformCONST.PATH: None,
         TransformCONST.AXES: AXES,
     }
 

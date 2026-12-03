@@ -121,7 +121,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
     @property
     def annotations(self) -> Path | None:
         """Annotations file path, searches for \\*_regions.csv in ``dbload``."""
-        return self._search_on_dbload_path(self.dbload / AstroPathCONST.ANNOTATIONS)
+        return self._search_on_dbload_path(AstroPathCONST.ANNOTATIONS)
 
     @property
     def annotations_metadata(self) -> Path | None:
@@ -143,12 +143,12 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
         value = self._lookup_batchid() if value is None else value
         self.__batchid = value if value is None else str(value).zfill(2)
 
-    def _lookup_batchid(self) -> str:
+    def _lookup_batchid(self) -> str | None:
         """Find the batch ID for the sample.
 
-        The search is over the im3 folder for the highest scan directory that has a batchid
-        file. After the batch id is read from file it is normalized by stripping whitespace,
-        preferring digit groups if present, and skipping empty files.
+        The search walks the im3 folder's scan directories from the highest scan number down
+        and reads the first non-empty batchid file. The batch id read is stripped of
+        whitespace and reduced to its first digit group when it has one.
         """
         im3_path = self.sample.joinpath(AstroPathCONST.IM3_FOLDER)
         #
@@ -160,7 +160,7 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
             for path in im3_path.iterdir()
             if path.is_dir() and (match := re.fullmatch(r"Scan(\d+)", path.name))
         ]
-        scan_dirs.sort(reverse=False, key=lambda x: x[0])
+        scan_dirs.sort(reverse=True, key=lambda x: x[0])
         if len(scan_dirs) == 0:
             return None
         for _, scan_path in scan_dirs:
@@ -174,6 +174,6 @@ class AstroPathMxFSpatialPaths(SampleSpatialPaths):
                 return m.group(0) if m else content
         return None
 
-    def _search_on_dbload_path(self, p: Path | None) -> Path | None:
+    def _search_on_dbload_path(self, p: str) -> Path | None:
         """Search for a file within the dbload path."""
         return None if self.dbload is None else self._search_on_path(self.dbload.joinpath(p))

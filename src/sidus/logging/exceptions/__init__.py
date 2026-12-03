@@ -28,6 +28,7 @@ from sidus.logging.exceptions._misc import (
 )
 from sidus.logging.exceptions._paths import (
     AlignedImageError,
+    ElementPathNotFoundError,
     InvalidAstroPathSampleIDError,
     InvalidInputPathError,
     MissingHighResImageError,
@@ -77,6 +78,7 @@ __all__ = [
     "DirectTableDtypeMismatchError",
     "ElementInputTypeError",
     "ElementLookupError",
+    "ElementPathNotFoundError",
     "ElementTypeError",
     "ImageCropTooSmallError",
     "ImageDimensionalityError",

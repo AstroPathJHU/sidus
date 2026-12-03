@@ -194,14 +194,17 @@ class XeniumFocus:
         "<UUID FileName={name}>{uuid}</UUID></TiffData>"
     )
     SCHEMA: ClassVar[str] = "http://www.openmicroscopy.org/Schemas/OME/2016-06"
-    XML: ClassVar[str] = (
+    PIXELS: ClassVar[str] = (
         f'<Pixels ID="Pixels:0" DimensionOrder="XYZCT" Type="uint16" '
-        f'SizeX="{XeniumData.IMAGE_SHAPE[1]}" '
-        f'SizeY="{XeniumData.IMAGE_SHAPE[0]}" SizeZ="1" '
-        'SizeC="{len(files)}" SizeT="1">{channels}{planes}</Pixels>'
+        f'SizeX="{XeniumData.IMAGE_SHAPE[1]}" SizeY="{XeniumData.IMAGE_SHAPE[0]}" SizeZ="1" '
+        'SizeC="{size_c}" SizeT="1">{channels}{planes}</Pixels>'
+    )
+    """The ``Pixels`` element every focus file shares, ``size_c`` channels linked by UUID."""
+    XML: ClassVar[str] = (
         f'<?xml version="1.0" encoding="UTF-8"?><OME xmlns="{SCHEMA}" '
         'UUID="{uuid}"><Image ID="Image:0">{pixels}</Image></OME>'
     )
+    """One focus file's OME XML, which differs from the others only in its own ``uuid``."""
 
 
 class AxesTestData:

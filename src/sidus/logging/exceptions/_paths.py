@@ -1,9 +1,10 @@
 """sidus logging exceptions."""
 
+from collections.abc import Iterable
 from pathlib import Path
 from typing import ClassVar
 
-from sidus.logging.exceptions._base_exceptions import SidusValueError
+from sidus.logging.exceptions._base_exceptions import SidusError, SidusValueError
 from sidus.logging.sidus_logging import sidus_logger
 
 
@@ -17,6 +18,20 @@ class InvalidInputPathError(TypeError):
     def __init__(self, path: str | Path) -> None:
         sidus_logger.error(self.INVALID_INPUT_PATH, path, type(path))
         super().__init__(self.INVALID_INPUT_PATH % (path, type(path)))
+
+
+class ElementPathNotFoundError(SidusError, FileNotFoundError):
+    """Raised when a sample's element is found on none of the paths searched for it."""
+
+    NOT_FOUND: ClassVar[str] = (
+        "Elements for %s could not be found on the specified paths. Searched in %s and %s."
+    )
+
+    def __init__(
+        self, sampleid: str, sample_path: Path | str, *searched: Iterable[Path | str]
+    ) -> None:
+        paths = ", ".join(str(path) for group in searched for path in group)
+        super().__init__(self.NOT_FOUND % (sampleid, sample_path, paths))
 
 
 class MissingLowResImageError(ValueError):
@@ -84,6 +99,10 @@ class AlignedImageError(SidusValueError):
         "The aligned image search in '%s' found more than one image of kind '%s': %s. Pin the "
         "image to load under that kind in 'aligned_images_kwargs_io'."
     )
+
+    def __init__(self, folder: Path, kind: str, images: Iterable[Path]) -> None:
+        found = ", ".join(sorted(image.name for image in images))
+        super().__init__(self.DUPLICATE_KIND, folder, kind, found)
 
 
 class SamplesCsvError(SidusValueError):

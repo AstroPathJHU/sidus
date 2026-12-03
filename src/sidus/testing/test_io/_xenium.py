@@ -28,7 +28,6 @@ from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
 from zarr.storage import ZipStore
 
 from sidus.shared._constants import PathCONST, XeniumCONST
-from sidus.shared._constants.dataconst import SpatialCONST
 from sidus.testing._data import XeniumData, XeniumFocus
 
 _FEATURE_TYPES = np.array(
@@ -168,6 +167,17 @@ def _paint_mask(
     return mask
 
 
+def _align_rectangles(rectangles: np.ndarray) -> np.ndarray:
+    """Map focus-image rectangles into aligned-image pixels through the inverse alignment."""
+    inverse = np.linalg.inv(XeniumData.ALIGNMENT)
+    y0, x0, y1, x1 = rectangles.T
+    ones = np.ones_like(y0)
+    (xa0, ya0, _), (xa1, ya1, _) = (inverse @ [x0, y0, ones], inverse @ [x1, y1, ones])
+    # a swap or reflection can reverse an edge pair, so each pair is sorted
+    (top, bottom), (left, right) = np.sort([ya0, ya1], axis=0), np.sort([xa0, xa1], axis=0)
+    return np.rint(np.stack([top, left, bottom, right], axis=1)).astype(int)
+
+
 def _measure_cells(grid: _XeniumGrid) -> dict[str, np.ndarray]:
     """Measure each cell in microns, under the eight ``cell_summary`` column names in order.
 
@@ -244,14 +254,15 @@ def _write_cells_summary(spatial_rna: Path, grid: _XeniumGrid) -> None:
     }
     sizes = {
         name: measures[name]
-        for name in ("nucleus_area", "cell_area", XeniumCONST.NUCLEUS_COUNT)
+        for name in ("cell_area", "nucleus_area", XeniumCONST.NUCLEUS_COUNT)
     }
     method = "Segmented by boundary stain (ATP1A1+CD45+E-Cadherin)"
+    x, y = XeniumCONST.CENTROIDS
     summary = pa.table(
         {
             XeniumCONST.CELL_ID: pa.array(grid.cell_ids, pa.string()),
-            SpatialCONST.X: measures[centroid_x],
-            SpatialCONST.Y: measures[centroid_y],
+            x: measures[centroid_x],
+            y: measures[centroid_y],
             **counts,
             "total_counts": grid.counts.sum(axis=1),
             **sizes,
@@ -353,9 +364,8 @@ def _focus_ome_xml(files: list[str]) -> list[str]:
         XeniumFocus.PLANES.format(index=index, name=quoteattr(name), uuid=uuid)
         for index, (name, uuid) in enumerate(zip(files, uuids, strict=True))
     )
-    return [
-        XeniumFocus.XML.format(channels=channels, planes=planes, uuid=uuid) for uuid in uuids
-    ]
+    pixels = XeniumFocus.PIXELS.format(size_c=len(files), channels=channels, planes=planes)
+    return [XeniumFocus.XML.format(pixels=pixels, uuid=uuid) for uuid in uuids]
 
 
 def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfig) -> None:
@@ -390,8 +400,9 @@ def _write_aligned_images(spatial_rna: Path, grid: _XeniumGrid, config: XeniumCo
     The files take 10x's names and are tiled as the focus image is. Level ``n`` subsamples
     level 0 by ``2**n`` and adds ``n`` stamps, and channel ``c`` adds ``c``.
     """
-    region = np.sign(_paint_mask(grid.cells, XeniumData.ALIGNED_SHAPE)) + np.sign(
-        _paint_mask(grid.nuclei, XeniumData.ALIGNED_SHAPE)
+    cells, nuclei = _align_rectangles(grid.cells), _align_rectangles(grid.nuclei)
+    region = np.sign(_paint_mask(cells, XeniumData.ALIGNED_SHAPE)) + np.sign(
+        _paint_mask(nuclei, XeniumData.ALIGNED_SHAPE)
     )
     level0 = np.asarray(XeniumData.ALIGNED_INTENSITIES)[region]
     planes = [
@@ -412,7 +423,7 @@ def _write_aligned_images(spatial_rna: Path, grid: _XeniumGrid, config: XeniumCo
         ]
         #
         name = f"{XeniumData.ALIGNED_DATASET}_{kind}_image"
-        image = spatial_rna.joinpath(f"{name}{XeniumCONST.ALIGNED_IMAGE_ENDINGS[0]}")
+        image = spatial_rna.joinpath(f"{name}{XeniumCONST.ALIGNED_SUFFIXES[0]}")
         options = {**XeniumData.OPTS, "photometric": photometric}
         #
         with tifffile.TiffWriter(image, kind="ome") as tiff:
@@ -421,7 +432,7 @@ def _write_aligned_images(spatial_rna: Path, grid: _XeniumGrid, config: XeniumCo
                 tiff.write(level, subfiletype=1, **options)
         #
         if config.alignment_files:
-            alignment = spatial_rna.joinpath(f"{name}{XeniumCONST.ALIGNMENT_ENDING}")
+            alignment = spatial_rna.joinpath(f"{name}{XeniumCONST.ALIGNMENT}")
             np.savetxt(alignment, XeniumData.ALIGNMENT, fmt="%.6f", delimiter=",")
 
 
@@ -484,14 +495,14 @@ def create_xenium_tree(
 ) -> Path:
     """Create a touch-only Xenium sample tree for path tests.
 
-    The tree's ``spatial_rna`` folder holds empty stand-ins for the XOA output entries that
-    the paths class resolves: the manifest, the three cells table files, the three parquets,
-    and a focus directory holding one file.
+    The tree's ``spatial_rna`` folder holds the manifest and empty stand-ins for the other XOA
+    output entries that the paths class resolves: the three cells table files, the three
+    parquets, and a focus directory holding the first channel's file as the version names it.
 
     Args:
         tmp_path: The directory the sample tree is written into.
         sampleid: The sample folder's name.
-        omit: The :class:`~.XeniumCONST` file or directory names to lleave out of the tree.
+        omit: The :class:`~.XeniumCONST` file or directory names to leave out of the tree.
         version: The version of the Xenium data.
         xenium_ranger_version: The version of the Xenium Ranger.
 
@@ -511,7 +522,10 @@ def create_xenium_tree(
     if XeniumCONST.MORPHOLOGY_FOCUS_SPEC not in omit:
         focus = spatial_rna.joinpath(XeniumCONST.MORPHOLOGY_FOCUS_SPEC)
         focus.mkdir()
-        (focus.joinpath(XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC.format(index=0))).touch()
+        config = XeniumConfig(
+            analysis_sw_version=version, xenium_ranger_version=xenium_ranger_version
+        )
+        focus.joinpath(_focus_file_names(config)[0]).touch()
     #
     return sample_path
 
@@ -535,6 +549,7 @@ def create_xenium_sample(
     spatial_rna.mkdir(parents=True)
     #
     grid = _layout_grid(config)
+    _write_manifest(spatial_rna, config.analysis_sw_version, config.xenium_ranger_version)
     if config.cells_table:
         _write_feature_matrix(spatial_rna, grid, config)
     if config.cells_summary:

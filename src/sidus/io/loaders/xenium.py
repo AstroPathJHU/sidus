@@ -36,7 +36,6 @@ from zarr.storage import ZipStore
 from sidus.io._utils import PathUtils
 from sidus.io.loaders._transforms import validate_transform_dict
 from sidus.io.loaders._utils import _read_as_spatialdata_image
-from sidus.io.paths.sample import ERROR_MSG
 from sidus.io.paths.xenium import XeniumSpatialPaths
 from sidus.logging._log_constants import LOGDEFS
 from sidus.logging.exceptions import XOAOutputError
@@ -148,9 +147,12 @@ def _read_cells_segmentation(path: Path) -> AnnData:
     return AnnData(obs=_read_segmentation_obs(path, [XeniumCONST.Z_LEVEL]))
 
 
-def _to_anndata(obs: pd.DataFrame, centroids: list[str] | None) -> AnnData:
-    _obsm = {} if centroids is None else {SpatialDataCONST.SPATIAL: centroids.to_numpy()}
-    return AnnData(obs=obs if centroids is None else obs.drop(columns=centroids), obsm=_obsm)
+def _to_anndata(obs: pd.DataFrame, centroids: list[str]) -> AnnData:
+    """Build a table from ``obs``, its ``centroids`` columns moved into ``obsm["spatial"]``."""
+    return AnnData(
+        obs=obs.drop(columns=centroids),
+        obsm={SpatialDataCONST.SPATIAL: obs[centroids].to_numpy()},
+    )
 
 
 def _read_cells_segmentation_with_measures(path: Path) -> AnnData:
@@ -170,7 +172,7 @@ def _read_cells_summary(path: Path) -> AnnData:
     obs[XeniumCONST.SEGMENTATION_METHOD] = obs[XeniumCONST.SEGMENTATION_METHOD].astype(
         "category"
     )
-    return _to_anndata(obs, XeniumCONST.CELL_SUMMARY_CENTROIDS)
+    return _to_anndata(obs, XeniumCONST.CENTROIDS)
 
 
 def _join_cells_table_files(parts: list[tuple[Path, AnnData]]) -> AnnData:
@@ -222,7 +224,7 @@ class XeniumSample(PathUtils):
     %{path_io_note}s
     """
 
-    def _init_(
+    def __init__(
         self,
         *args,
         datatype: str = MODALITYCONST.RNA_DATATYPE,
@@ -231,7 +233,7 @@ class XeniumSample(PathUtils):
         labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> None:
-        super()._init_()
+        super().__init__()
         self.paths: XeniumSpatialPaths = XeniumSpatialPaths(*args, **kwargs)
         """The resolved paths of the sample's XOA output."""
         self._datatype = datatype
@@ -250,30 +252,6 @@ class XeniumSample(PathUtils):
         scale = 1.0 / self.paths.pixel_size
         return {self.coordinate_system: Scale([scale, scale], axes=XeniumCONST.AXES)}
 
-    def _find_focus_file(self) -> Path | None:
-        """Find the first channel's focus file, as the XOA version names it, if requested.
-
-        Its OME XML links the other channels' files. XOA 4 names the file by channel index and
-        name, so it is matched by index alone.
-        """
-        focus = self.paths.morphology_focus
-        if focus is None:
-            return None
-        spec = XeniumCONST.MORPHOLOGY_FOCUS_FILE_SPEC
-        if self.paths.xoa_version.major >= XeniumCONST.MORPHOLOGY_FOCUS_XOA4_MAJOR:
-            spec = XeniumCONST.MORPHOLOGY_FOCUS_XOA4_FILE_SPEC
-        pattern = focus / spec.format(index=0, name="*")
-        found = self._search_default_paths([pattern])
-        if found is None:
-            raise FileNotFoundError(
-                ERROR_MSG.format(
-                    sampleid=self.paths.sampleid,
-                    sample_path=self.paths.sample,
-                    default_paths=[pattern],
-                )
-            )
-        return found
-
     def _read_images(self) -> dict[str, DataTree]:
         """Read the requested focus image and aligned images, keyed by element label.
 
@@ -282,10 +260,10 @@ class XeniumSample(PathUtils):
         """
         sampleid = self.paths.sampleid
         images = {}
-        if self._focus_file is not None:
+        if self.paths.morphology_focus is not None:
             label = sidus_element_label(sampleid, SIDUSCONST.IMAGES, sample_label=True)
             images[label] = _read_as_spatialdata_image(
-                self._focus_file, self.coordinate_system
+                self.paths.morphology_focus, self.coordinate_system
             )
         #
         for kind, (path, align) in self.paths.aligned_images.items():
