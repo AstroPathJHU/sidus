@@ -103,9 +103,8 @@ class RasterLayer(SpatialLayer):
         """Resolve one renderer per element of the layer's type, in resolution order."""
         #
         _renderer = self.get_renderer(ehandler, plot_context)
-        element_handler = ehandler.handler_for_element_type(self.ELEMENT_TYPE)
         #
-        for element_id in element_handler.element_ids():
+        for element_id in _renderer.handler.element_ids():
             self.renderers[element_id] = _renderer.resolve_renderer(element_id)
 
     def _show(self) -> None:
