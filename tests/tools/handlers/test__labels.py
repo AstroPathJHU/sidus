@@ -54,6 +54,31 @@ class TestLabelsHandler:
 
         np.testing.assert_array_equal(out.values, np.pad(raster, pad, constant_values=fill))
 
+    @pytest.mark.parametrize(
+        ("degrees", "scale", "shift"),
+        [(30, 1, 0), (0, 0.37, 0), (0, 1, 0.25)],
+        ids=["rotation", "downscale", "subpixel-shift"],
+    )
+    def test_query_tiles_match_one_tile_when_transformed(self, degrees, scale, shift):
+        """Resampled in 8-pixel tiles, a label image of distinct ids matches one tile."""
+        cos, sin = scale * np.cos(np.deg2rad(degrees)), scale * np.sin(np.deg2rad(degrees))
+        affine = Affine(
+            [[cos, -sin, shift], [sin, cos, shift], [0, 0, 1]], ("x", "y"), ("x", "y")
+        )
+        raster = np.arange(1, 64 * 64 + 1, dtype=np.int32).reshape(64, 64)
+        sdata = create_labels(
+            LabelsConfig(transform={"moved": affine}, labels_data=raster, as_spatialdata=True)
+        )
+        handler = LabelsHandler.from_inputs(
+            sdata, labels="test_labels", coordinate_system="moved"
+        )
+
+        tiled = handler.query("test_labels", output_chunks=(8, 8))
+        whole = handler.query("test_labels", output_chunks=(256, 256))
+
+        assert tiled.data.numblocks != whole.data.numblocks == (1, 1)
+        np.testing.assert_array_equal(tiled.values, whole.values)
+
     def test_query_transforms_every_scale_when_no_scale_given(self, labels_multiscale):
         """A multiscale label image queried with no scale returns each scale transformed."""
         set_transformation(labels_multiscale, Translation([8, 0], axes=("y", "x")), "shifted")

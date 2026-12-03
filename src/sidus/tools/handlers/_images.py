@@ -55,24 +55,24 @@ class ImageHandler(RasterHandler):
     """Handle the image when needed, mainly used by plotting methods."""
 
     element_type = DataElementType.IMAGES
-    IMAGE_INTERP = DCONST.IMAGE_INTERP
+    RASTER_INTERP = DCONST.IMAGE_INTERP
 
-    def _select_raster(
+    def _image_from_channels(
         self,
-        element_id: str,
-        scale: str | int | None = None,
+        element_id: str | None = None,
         channels: str | int | Sequence[str | int] | None = None,
+        scale: str | int | None = None,
     ) -> DataArray:
         """Get the image with only the selected channels.
 
         Args:
             element_id: The resolved image element identifier.
-            scale: The image scale level to resolve before channel selection.
             channels: The channels to select. If None, will use all channels.
                 Can be a string, an int, or a list of strings or ints.
+            scale: The image scale level to resolve before channel selection.
         """
         #
-        element = self._image_at_scale(element_id, scale)
+        element = self._raster_at_scale(element_id, scale)
         if "c" not in element.dims:
             return element
         #
@@ -105,6 +105,18 @@ class ImageHandler(RasterHandler):
             f"{channels} of types {[type(c) for c in channels]}"
         )
         raise TypeError(msg)
+
+    def _transform_raster(
+        self,
+        element_id: str,
+        *,
+        channels: str | int | Sequence[str | int] | None = None,
+        scale: str | int | None = None,
+        **kwargs,
+    ) -> DataArray:
+        """Return the image's selected channels at ``scale``, transformed and cropped."""
+        image = self._image_from_channels(element_id, channels, scale)
+        return self._transform_and_crop(image, element_id, **kwargs)
 
     def query(
         self,
@@ -158,6 +170,6 @@ class ImageHandler(RasterHandler):
             scale=scale,
             coordinate_system=coordinate_system,
             bbox=bbox,
-            selection={"channels": channels},
+            channels=channels,
             **kwargs,
         )

@@ -190,11 +190,7 @@ class DCONST:
         "cval": 0,
         "prefilter": False,
     }
-    """Nearest-neighbour sampling for label images; ``cval`` 0 is the unlabeled id.
-
-    ``grid-constant`` ends the raster at its pixel edges, so an output pixel centre within
-    half a pixel of the outermost source centre keeps that pixel's id.
-    """
+    """Nearest-neighbour label sampling to the pixel edges; ``cval`` 0 is the unlabeled id."""
     DTYPE: ClassVar[str] = "dtype"
     """Used to identify the datatype of a sample."""
 
