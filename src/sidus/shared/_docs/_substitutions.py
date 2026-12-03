@@ -92,8 +92,10 @@ SUB_ELEMENT_CONFIG_NOTE = """
     region, and a ``cmap`` would be applied to the element during plotting.
 """
 SUB_QUERY_ELEMENT_KINDS = """
-- Images and labels: the raster with its channels, scale, bounding box, and coordinate
-  system applied, see :meth:`~.ImageHandler.query`.
+- Images: the raster with its channels, scale, bounding box, and coordinate system
+  applied, see :meth:`~.ImageHandler.query`.
+- Labels: the label image with its scale, bounding box, and coordinate system applied,
+  sampled nearest neighbour, see :meth:`~.LabelsHandler.query`.
 - Shapes: the frame annotated with the values projected from its table and filtered by
   ``where``, see :meth:`~.ShapesHandler.query`.
 - Points: the lazy frame annotated the same way, see :meth:`~.PointsHandler.query`.
