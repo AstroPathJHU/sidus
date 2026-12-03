@@ -156,7 +156,7 @@ class ShapesLayer(SpatialLayer):
         self.style = ShapeStyle.from_inputs(**{**legend_kwargs, **shapes_kwargs})
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
-        """Helper method to resolve renderers for all images in the handler."""
+        """Resolve renderers for every non-empty shapes element in the handler."""
         #
         _renderer = self.get_renderer(self._element_handler(ehandler), plot_context)
         shapes_data = ehandler.shapes.query()

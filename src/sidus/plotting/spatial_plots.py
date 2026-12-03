@@ -291,7 +291,7 @@ class SpatialPlot:
             coordinate_system: A coordinate system to update to.
             bbox: A bbox to update to.
             imshow_kwargs: Keyword arguments for the image layer style.
-            labels_kwargs: Keyword arguments for the labels layer style.
+            labels_kwargs: Keyword arguments for the label image style.
             shapes_kwargs: Keyword arguments for the shapes layer style.
             points_kwargs: Keyword arguments for the points layer style.
             fig_kwargs: Keyword arguments for the figure style.
