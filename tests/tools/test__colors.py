@@ -604,11 +604,10 @@ class TestValidateLabelsCmap:
     """`validate_labels_cmap` turns a label image's `cmap` or `color` into a colour table."""
 
     def test_defaults_to_glasbey_when_cmap_is_none(self):
-        """No `cmap` is the 256-colour glasbey table, not the darker shapes fallback."""
+        """No `cmap` is the glasbey table entry for entry, not the darker shapes fallback."""
         out = validate_labels_cmap(None)
 
-        assert len(out.colors) == 256
-        assert out.hex[:5] == ["#d70000", "#8c3cff", "#028800", "#00acc7", "#98ff00"]
+        np.testing.assert_array_equal(out.rgb, colormaps["cet_glasbey"].colors)
         assert out.values is None
 
     def test_color_is_a_one_entry_table_when_given_with_cmap(self):
@@ -648,12 +647,15 @@ class TestValidateLabelsCmap:
             (pd.DataFrame, {"id": [1], "color": ["red"]}, SidusTypeError, "colormap name"),
             (dict, {1: "red", "2": "blue"}, SidusTypeError, "integer label id"),
             (dict, {1.0: "red"}, SidusTypeError, "integer label id"),
+            (dict, {True: "red"}, SidusTypeError, "integer label id"),
             (dict, {0: "red", 1: "blue"}, SidusValueError, "0 is unlabeled"),
+            (list, [], SidusValueError, "holds no colors"),
+            (dict, {}, SidusValueError, "holds no colors"),
         ],
-        ids=["dataframe", "string-key", "float-key", "zero-key"],
+        ids=["frame", "str-key", "float-key", "bool-key", "key-0", "empty-list", "empty-map"],
     )
     def test_raises_when_cmap_cannot_colour_label_ids(self, build, data, error, match):
-        """A DataFrame, a key that is not an integer, and the unlabeled id 0 are rejected."""
+        """A DataFrame, a non-integer key, the unlabeled id 0, and an empty table fail."""
         with pytest.raises(error, match=match):
             validate_labels_cmap(build(data))
 
@@ -901,7 +903,8 @@ class TestLabelsColorTransform:
     )
     def test_colours_each_id_by_its_entry_when_cmap_varies(self, labels, cmap, rows):
         """Each id takes its row at `alpha`; unlabeled and unmapped ids are transparent."""
-        out = LabelsColorTransform(labels, cmap=cmap, alpha=0.5).get_display_image()
+        transform = LabelsColorTransform(labels, cmap=cmap, color=None, alpha=0.5)
+        out = transform.get_display_image()
 
         expected = np.asarray(rows, np.float32)[labels.values]
         np.testing.assert_array_equal(out.compute(), expected)
@@ -911,7 +914,8 @@ class TestLabelsColorTransform:
         labels = create_labels(LabelsConfig(labels_data=np.asarray([[0, 1, 256, 258]])))
         viridis = colormaps["viridis"].colors
 
-        out = LabelsColorTransform(labels, cmap="viridis").get_display_image()
+        transform = LabelsColorTransform(labels, cmap="viridis", color=None, alpha=1.0)
+        out = transform.get_display_image()
 
         expected = [[0, 0, 0, 0], [*viridis[0], 1], [*viridis[255], 1], [*viridis[1], 1]]
         np.testing.assert_array_equal(out.compute(), np.asarray([expected], np.float32))
@@ -920,7 +924,8 @@ class TestLabelsColorTransform:
         """Building the display array runs no compute; it is float32 shaped ``(y, x, 4)``."""
         spy = mocker.spy(dask.base, "compute")
 
-        out = LabelsColorTransform(labels).get_display_image()
+        transform = LabelsColorTransform(labels, cmap=None, color=None, alpha=0.5)
+        out = transform.get_display_image()
 
         assert isinstance(out, da.Array)
         spy.assert_not_called()
