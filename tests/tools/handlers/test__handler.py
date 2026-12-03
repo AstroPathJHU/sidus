@@ -29,6 +29,7 @@ from sidus.tools.elements._resolver import (
 )
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
+from sidus.tools.handlers._labels import LabelsHandler
 from sidus.utils._spatial import BBox
 
 
@@ -110,6 +111,13 @@ class TestElementHandler:
         """Empty local scope should be allowed for optional element groups."""
         handler = ElementHandler(SpatialData(), [], SpatialContext())
         assert not handler.elements
+
+    def test_labels_handler_is_typed_when_labels_selected(self, sdata_labels):
+        """The labels accessor and the labels type's typed handler are one `LabelsHandler`."""
+        handler = ElementHandler.from_inputs(sdata_labels, "test", labels="labels")
+
+        assert isinstance(handler.labels, LabelsHandler)
+        assert handler.handler_for_element_type(DataElementType.LABELS) is handler.labels
 
     def test_get_global_bounds_should_return_input_bbox(self, sdata_image):
         """Explicit input bbox should be returned without mutating context."""
