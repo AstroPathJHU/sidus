@@ -33,22 +33,21 @@ class LabelsHandler(RasterHandler):
     ) -> DataArray | DataTree | dict[str, DataArray | DataTree]:
         """Select the label images, transformed into the target coordinate system.
 
-        A label image resampled under a transform is sampled nearest neighbour, and its
-        pixels outside the source raster are ``0``, the unlabeled id.
-
         Args:
             element_id: The label image to select. When omitted, every label image the
                 handler was resolved to is selected.
             scale: The scale at which to retrieve a multiscale label image.
             coordinate_system: Target coordinate system for transforms.
             bbox: The bounding box of the output label image in the target coordinate
-                system. If None, it is inferred from forward-transforming the source
-                raster's bounds.
-            image_interp: Keywords for :func:`~scipy.ndimage.map_coordinates` when sampling
-                the label image, merged over the nearest-neighbour default: a key it names
-                replaces the default's, so ``cval`` sets the fill outside the source.
-            **kwargs: Further transform and tiling keywords forwarded to
-                :class:`~sidus.tools.apply_transforms.ApplyTransformsToImages`.
+                system. If None, the bbox set on the element or the handler is used, else
+                the handler's bounds, which default to the label image's footprint in the
+                handler's coordinate system.
+            **kwargs: Transform and tiling keywords forwarded to
+                :class:`~sidus.tools.apply_transforms.ApplyTransformsToImages` when the
+                label image is resampled under a transform. An ``image_interp`` mapping of
+                :func:`~scipy.ndimage.map_coordinates` keywords is merged over the
+                nearest-neighbour default, so its ``cval`` replaces the fill outside the
+                source, ``0`` by default.
 
         Returns:
             The transformed label image for ``element_id``, or a dict of transformed label
