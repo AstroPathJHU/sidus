@@ -39,6 +39,8 @@ class SpatialStyleBase:
             - For styling axes properties like visibility and color cycle.
         :class:`~.ImageStyle`
             - For styling image display properties in spatial plots.
+        :class:`~.LabelsStyle`
+            - For styling label image display properties in spatial plots.
         :class:`~.ShapeStyle` and :class:`~.GeomStyle`
             - For styling shape display properties in spatial plots.
         :class:`~.DatashaderStyle` and :class:`~.DiscreteDatashaderStyle`
