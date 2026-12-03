@@ -368,6 +368,19 @@ def _focus_ome_xml(files: list[str]) -> list[str]:
     return [XeniumFocus.XML.format(pixels=pixels, uuid=uuid) for uuid in uuids]
 
 
+def _write_pyramid(
+    path: Path, levels: list[np.ndarray], kind: str, level0_options: dict, **options
+) -> None:
+    """Write ``levels``, finest first, as one TIFF storing the coarser levels as SubIFDs.
+
+    ``level0_options`` holds the keywords only level 0's page takes, such as its metadata.
+    """
+    with tifffile.TiffWriter(path, kind=kind) as tiff:
+        tiff.write(levels[0], subifds=len(levels) - 1, **level0_options, **options)
+        for level in levels[1:]:
+            tiff.write(level, subfiletype=1, **options)
+
+
 def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfig) -> None:
     """Write the focus image, drawn from the masks, as one tiled OME-TIFF per channel.
 
@@ -388,10 +401,9 @@ def _write_focus_image(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfi
             level0[:: 2**level, :: 2**level] + level * XeniumFocus.LEVEL_STAMP + channel
             for level in range(XeniumFocus.LEVELS)
         ]
-        with tifffile.TiffWriter(focus.joinpath(name), kind="generic") as tiff:
-            tiff.write(levels[0], subifds=len(levels) - 1, description=xml, **XeniumData.OPTS)
-            for level in levels[1:]:
-                tiff.write(level, subfiletype=1, **XeniumData.OPTS)
+        _write_pyramid(
+            focus.joinpath(name), levels, "generic", {"description": xml}, **XeniumData.OPTS
+        )
 
 
 def _write_aligned_images(spatial_rna: Path, grid: _XeniumGrid, config: XeniumConfig) -> None:
@@ -424,12 +436,13 @@ def _write_aligned_images(spatial_rna: Path, grid: _XeniumGrid, config: XeniumCo
         #
         name = f"{XeniumData.ALIGNED_DATASET}_{kind}_image"
         image = spatial_rna.joinpath(f"{name}{XeniumCONST.ALIGNED_SUFFIXES[0]}")
-        options = {**XeniumData.OPTS, "photometric": photometric}
-        #
-        with tifffile.TiffWriter(image, kind="ome") as tiff:
-            tiff.write(levels[0], subifds=len(levels) - 1, metadata=metadata, **options)
-            for level in levels[1:]:
-                tiff.write(level, subfiletype=1, **options)
+        _write_pyramid(
+            image,
+            levels,
+            "ome",
+            {"metadata": metadata},
+            **{**XeniumData.OPTS, "photometric": photometric},
+        )
         #
         if config.alignment_files:
             alignment = spatial_rna.joinpath(f"{name}{XeniumCONST.ALIGNMENT}")
