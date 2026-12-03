@@ -18,15 +18,7 @@ from sidus.tools.handlers._images import ImageHandler
 
 @dataclass(repr=False)
 class ImageStyle(RasterStyle):
-    """Style for image display in spatial plots.
-
-    Previous defaults:
-
-        - fig_kwargs = dict(kwargs["fig_kwargs"])
-        - fig_kwargs.setdefault("facecolor", "black")
-        - imshow_kwargs.setdefault("yincrease", None)
-        - imshow_kwargs.setdefault("interpolation", "antialiased")
-    """
+    """Style for image display in spatial plots."""
 
     cmap: str | Colormap | None = None
     """
