@@ -9,7 +9,6 @@ import dask.array as da
 import matplotlib.colors as mcolors
 import numpy as np
 from matplotlib import colormaps
-from matplotlib.pyplot import get_cmap
 from matplotlib.typing import ColorType
 from pandas import CategoricalDtype, DataFrame
 from skimage import color as skicolor
@@ -113,6 +112,22 @@ class NormalizedColorMap:
         )
 
 
+def _resolve_colormap(cmap: str | mcolors.Colormap) -> mcolors.Colormap:
+    """Resolve a colormap name through the matplotlib registry, then colorcet's.
+
+    A :class:`~matplotlib.colors.Colormap` is returned as given, and an unknown name raises
+    :class:`ValueError`.
+    """
+    if isinstance(cmap, mcolors.Colormap):
+        return cmap
+    if cmap in colormaps:
+        return colormaps[cmap]
+    if cmap in cc.cm:
+        return cc.cm[cmap]
+    msg = f"Unknown colormap={cmap!r}"
+    raise ValueError(msg)
+
+
 class ColorSelector:
     """Select distinct colors from a Matplotlib colormap."""
 
@@ -143,18 +158,6 @@ class ColorSelector:
         rgb = np.asarray([mcolors.to_rgb(c) for c in colors], dtype=float)
         return skicolor.rgb2lab(rgb[:, None, :])[:, 0, :]
 
-    @staticmethod
-    def _resolve_colormap(cmap: str | mcolors.Colormap) -> mcolors.Colormap:
-        """Resolve a colormap name through the matplotlib registry, then colorcet's."""
-        if isinstance(cmap, mcolors.Colormap):
-            return cmap
-        if cmap in colormaps:
-            return colormaps[cmap]
-        if cmap in cc.cm:
-            return cc.cm[cmap]
-        msg = f"Unknown colormap={cmap!r}"
-        raise ValueError(msg)
-
     def _valid_cmap_hex_colors(
         self,
         fallback_cmap: str | mcolors.Colormap,
@@ -171,7 +174,7 @@ class ColorSelector:
             expected = "string or Matplotlib Colormap"
             raise SidusTypeError(argname, expected, fallback_cmap)
         #
-        cmap = self._resolve_colormap(fallback_cmap)
+        cmap = _resolve_colormap(fallback_cmap)
         excluded = set(self._unique_hex(base_colors or []))
         #
         return [
@@ -245,8 +248,9 @@ class ColorMapNormalizer:
     the range [0, 1].
 
     Args:
-        cmap: Input colormap, which can be a string, Matplotlib Colormap, list of colors,
-            mapping of values to colors, or a DataFrame with 'color' and value columns.
+        cmap: Input colormap, which can be a matplotlib or colorcet colormap name, Matplotlib
+            Colormap, list of colors, mapping of values to colors, or a DataFrame with 'color'
+            and value columns.
         categories: Sequence of all possible categories, even if not present in the data.
             Should be `None` to request a continuous colormap.
         present_cats: Sequence of categories that are present in the data. Each one must
@@ -403,7 +407,7 @@ class ColorMapNormalizer:
             return self._mapping_to_colormap(cmap)
         #
         if isinstance(cmap, str):
-            cmap = get_cmap(cmap)
+            cmap = _resolve_colormap(cmap)
         #
         if isinstance(cmap, mcolors.Colormap):
             return self._colormap_to_colormap(cmap)
@@ -415,7 +419,7 @@ class ColorMapNormalizer:
         if self._present_cats is not None:
             return None
         if isinstance(self.cmap, str):
-            return get_cmap(self.cmap)
+            return _resolve_colormap(self.cmap)
         if isinstance(self.cmap, mcolors.Colormap):
             return self.cmap
         return None
