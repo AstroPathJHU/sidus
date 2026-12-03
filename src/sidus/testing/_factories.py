@@ -31,6 +31,7 @@ from spatialdata.transformations import Affine, BaseTransformation, Identity, Se
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import SidusValueError
 from sidus.shared._constants.pkgconst import MODALITYCONST
 from sidus.shared._spatialdata_patch import Bijection, Displacements
 from sidus.testing._data import ConfigSettings, TransformsTestData
@@ -272,7 +273,8 @@ class LabelsConfig:
         shape: Spatial dimensions (height, width).
         label_ids: The ids placed as blocks, each in its own cell of a near-square grid laid
             over the raster in row-major order. A block spans the middle half of its cell's
-            height and width, so unlabeled pixels surround it. The raster is ``int32``.
+            height and width, so unlabeled pixels surround it, and each cell needs at least
+            4 pixels a side. With no ids the raster is unlabeled. The raster is ``int32``.
         multiscale: If True, return a :class:`~xarray.DataTree` with multiscale levels.
             If False, return a single :class:`~xarray.DataArray`.
         transform: Transforms keyed by coordinate system. If None, the label image maps to
@@ -295,13 +297,22 @@ class LabelsConfig:
 
 
 def _place_label_blocks(shape: tuple[int, int], label_ids: tuple[int, ...]) -> np.ndarray:
-    """Return an ``int32`` raster holding each id as a block; see `LabelsConfig`."""
+    """Return an ``int32`` raster holding each id as a block; see :class:`~.LabelsConfig`."""
+    raster = np.zeros(shape, dtype=np.int32)
+    if not label_ids:
+        return raster
+    #
     n_cols = math.ceil(math.sqrt(len(label_ids)))
     n_rows = math.ceil(len(label_ids) / n_cols)
     cell_y, cell_x = shape[0] // n_rows, shape[1] // n_cols
     inset_y, inset_x = cell_y // 4, cell_x // 4
+    if not (inset_y and inset_x):
+        msg = (
+            "Shape %r is too small for %d label ids: each cell of the %d x %d block grid "
+            "needs at least 4 pixels a side."
+        )
+        raise SidusValueError(msg, shape, len(label_ids), n_rows, n_cols)
     #
-    raster = np.zeros(shape, dtype=np.int32)
     for i, label_id in enumerate(label_ids):
         y0, x0 = (i // n_cols) * cell_y, (i % n_cols) * cell_x
         rows = slice(y0 + inset_y, y0 + cell_y - inset_y)
@@ -314,6 +325,9 @@ def create_labels(config: LabelsConfig) -> DataArray | DataTree | SpatialData:
     """Create a 2D label image as DataArray or multiscale DataTree.
 
     Its coordinates are pixel centers, the first half a pixel in from the raster's edge.
+
+    Raises:
+        ValueError: If a cell of the block grid is under 4 pixels on either axis.
     """
     raster = (
         _place_label_blocks(config.shape, config.label_ids)
