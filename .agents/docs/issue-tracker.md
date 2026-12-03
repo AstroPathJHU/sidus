@@ -14,7 +14,7 @@ Issues and specs for this repo live as GitHub issues in the **tracker repo**, `b
 - **Apply / remove labels**: `gh issue edit <number> -R beng1290/sidus-tracker --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh issue comment <number> -R beng1290/sidus-tracker --body "..."`, then `gh issue close <number> -R beng1290/sidus-tracker`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
-When the tracker repo is separate, links run one way, from the tracker to the code repo: a tracker issue may name a code-repo commit (this clone's `owner/repo@<sha>`) or pull request URL, while commit messages and pull request text in the code repo name no tracker issue. The code repo may be public while the tracker stays private, so a link into the tracker dead-ends for its readers.
+When the tracker repo is separate, links run one way, from the tracker to the code repo: a tracker issue may name a code-repo commit (this clone's `owner/repo@<sha>`) or pull request URL, while commit messages and pull request text in the code repo name no tracker issue, and a stage document there (`devflow-docs`) refers to one by its title alone, without a link. The code repo may be public while the tracker stays private, so a link into the tracker dead-ends for its readers.
 
 ## Pull requests as a triage surface
 
