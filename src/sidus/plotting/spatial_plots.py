@@ -178,8 +178,12 @@ class SpatialPlot:
 
     @property
     def _element_types_to_plot(self) -> list[DataElementType]:
-        """Return the element types to plot."""
-        return self._resolver.element_type
+        """Return the requested element types in draw order, images first and points last.
+
+        The order is the same whatever order the types were requested or added in.
+        """
+        requested = self._resolver.element_type
+        return [element_type for element_type in DataElementType if element_type in requested]
 
     def _resolve_elements_to_plot(
         self,
@@ -461,9 +465,8 @@ class SpatialPlot:
         self._axes_rendered = True
         #
         self._ehandler.initialize_extent()
-        # layers draw in element-type order, whatever order the types were requested in.
-        draw_order = list(DataElementType)
-        for element_type in sorted(self._element_types_to_plot, key=draw_order.index):
+        #
+        for element_type in self._element_types_to_plot:
             if not self._ehandler.has_elements(element_type):
                 continue
             layer = self._layer_for_element_type(element_type)
