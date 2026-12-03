@@ -24,6 +24,7 @@ from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.handlers._handler_base import concat_grouped
 from sidus.tools.handlers._images import ImageHandler
+from sidus.tools.handlers._labels import LabelsHandler
 from sidus.tools.handlers._tables import TablesHandler
 from sidus.utils._spatial import BBox
 from sidus.utils._tables import _get_table_keys
@@ -50,7 +51,7 @@ class ElementHandler:
         """Resolved spatial context for elements selected."""
 
         self.images: ImageHandler = self._make_handler(DataElementType.IMAGES, ImageHandler)
-        self.labels: ImageHandler = self._make_handler(DataElementType.LABELS, ImageHandler)
+        self.labels: LabelsHandler = self._make_handler(DataElementType.LABELS, LabelsHandler)
         self.shapes: ShapesHandler = self._make_handler(DataElementType.SHAPES, ShapesHandler)
         self.points: PointsHandler = self._make_handler(DataElementType.POINTS, PointsHandler)
         self.tables: TablesHandler = self._make_handler(DataElementType.TABLES, TablesHandler)
@@ -105,7 +106,7 @@ class ElementHandler:
 
     def handler_for_element_type(
         self, element_type: DataElementType, *, spatial: bool = False
-    ) -> ImageHandler | ShapesHandler | PointsHandler | TablesHandler | None:
+    ) -> ImageHandler | LabelsHandler | ShapesHandler | PointsHandler | TablesHandler | None:
         """Return the typed handler for an element type."""
         if element_type == DataElementType.IMAGES:
             return self.images
@@ -123,7 +124,9 @@ class ElementHandler:
         self,
         element_type: DataElementType | None = None,
         *,
-        handler: ImageHandler | ShapesHandler | PointsHandler | TablesHandler | None = None,
+        handler: (
+            ImageHandler | LabelsHandler | ShapesHandler | PointsHandler | TablesHandler | None
+        ) = None,
     ) -> bool:
         """Return True if the handler has elements of a given type."""
         if handler is None and element_type is None:

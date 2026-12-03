@@ -184,6 +184,17 @@ class DCONST:
         "cval": 0.0,
         "prefilter": True,
     }
+    LABELS_INTERP: ClassVar[dict[str, int | str | bool]] = {
+        "order": 0,
+        "mode": "grid-constant",
+        "cval": 0,
+        "prefilter": False,
+    }
+    """Nearest-neighbour sampling for label images; ``cval`` 0 is the unlabeled id.
+
+    ``grid-constant`` ends the raster at its pixel edges, so an output pixel centre within
+    half a pixel of the outermost source centre keeps that pixel's id.
+    """
     DTYPE: ClassVar[str] = "dtype"
     """Used to identify the datatype of a sample."""
 
