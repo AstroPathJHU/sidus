@@ -1,13 +1,14 @@
 """Methods and classes for visualizing images."""
 
 from abc import abstractmethod
-from collections.abc import MutableMapping
+from collections.abc import Mapping, MutableMapping
 from types import MappingProxyType
 from typing import Any
 
 from sidus.logging.exceptions import ElementLookupError
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
-from sidus.plotting._spatial._images import ImageRenderer, ImageRendererFactory, ImageStyle
+from sidus.plotting._spatial._images import ImageRendererFactory, ImageStyle
+from sidus.plotting._spatial._rasters import RasterRenderer, RasterRendererFactory, RasterStyle
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
     GeometryRenderer,
@@ -24,11 +25,11 @@ class SpatialLayer:
 
     ELEMENT_TYPE: DataElementType
     RENDERER_FACTORY: (
-        type[ImageRendererFactory] | type[PointsRendererFactory] | type[ShapesRendererFactory]
+        type[RasterRendererFactory] | type[PointsRendererFactory] | type[ShapesRendererFactory]
     )
 
     def __init__(self) -> None:
-        self.renderers: dict[str, GeometryRenderer | DatashaderRenderer | ImageRenderer] = {}
+        self.renderers: dict[str, GeometryRenderer | DatashaderRenderer | RasterRenderer] = {}
         self.style: SpatialStyleBase = SpatialStyleBase()
 
     @abstractmethod
@@ -50,7 +51,7 @@ class SpatialLayer:
 
     def get_renderer(
         self, ehandler: ElementHandler, plot_context: PlotContext
-    ) -> ImageRendererFactory | PointsRendererFactory | ShapesRendererFactory:
+    ) -> RasterRendererFactory | PointsRendererFactory | ShapesRendererFactory:
         """Helper method to resolve an image by ID."""
         #
         element_handler = ehandler.handler_for_element_type(self.ELEMENT_TYPE)
@@ -83,28 +84,45 @@ class SpatialLayer:
         self._show()
 
 
-class ImageLayer(SpatialLayer):
-    """Composition-based image plotting API."""
+class RasterLayer(SpatialLayer):
+    """Layer drawing every selected element of one raster element type.
 
-    ELEMENT_TYPE = DataElementType.IMAGES
-    RENDERER_FACTORY = ImageRendererFactory
+    Owns the renderer loop, one renderer per element of its type in resolution order, and the
+    show step. A leaf pins ``ELEMENT_TYPE``, ``RENDERER_FACTORY``, and ``STYLE`` and names the
+    keyword its style inputs arrive under.
+    """
 
-    def __init__(self, imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({})) -> None:
+    RENDERER_FACTORY: type[RasterRendererFactory]
+    STYLE: type[RasterStyle]
+
+    def __init__(self, style_kwargs: Mapping[str, Any]) -> None:
         super().__init__()
-        self.style = ImageStyle.from_inputs(**imshow_kwargs)
+        self.style = self.STYLE.from_inputs(**style_kwargs)
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
-        """Helper method to resolve renderers for all images in the handler."""
+        """Resolve one renderer per element of the layer's type, in resolution order."""
         #
         _renderer = self.get_renderer(ehandler, plot_context)
+        element_handler = ehandler.handler_for_element_type(self.ELEMENT_TYPE)
         #
-        for element_id in ehandler.images.element_ids():
+        for element_id in element_handler.element_ids():
             self.renderers[element_id] = _renderer.resolve_renderer(element_id)
 
     def _show(self) -> None:
         """Display the layer on the plot axes."""
         for render_cls in self.renderers.values():
             render_cls.render()
+
+
+class ImageLayer(RasterLayer):
+    """Composition-based image plotting API."""
+
+    ELEMENT_TYPE = DataElementType.IMAGES
+    RENDERER_FACTORY = ImageRendererFactory
+    STYLE = ImageStyle
+
+    def __init__(self, imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({})) -> None:
+        super().__init__(imshow_kwargs)
 
 
 class ShapesLayer(SpatialLayer):
