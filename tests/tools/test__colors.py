@@ -9,7 +9,7 @@ from matplotlib import colormaps
 from matplotlib import colors as mcolors
 from xarray import DataArray
 
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.shared._enums import PlotBackend
 from sidus.tools._colors import (
     Color,
@@ -229,7 +229,7 @@ class TestColorMapNormalizerInputs:
         out = ColorMapNormalizer("glasbey", **kwargs).to_geopandas()
 
         assert [mcolors.to_hex(color) for color in out([0, 1])] == ["#d70000", "#8c3cff"]
-        with pytest.raises(ValueError, match="Unknown colormap"):
+        with pytest.raises(SidusValueError, match="Unknown colormap"):
             ColorMapNormalizer("no_such_map", **kwargs).to_geopandas()
 
     def test_defaults_to_a_seeded_random_palette_when_nothing_is_known(self):
