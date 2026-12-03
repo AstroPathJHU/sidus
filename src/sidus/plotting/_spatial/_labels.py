@@ -22,36 +22,34 @@ from sidus.tools.handlers._labels import LabelsHandler
 class LabelsStyle(RasterStyle):
     """Style for label image display in spatial plots.
 
-    A label image (segmentation mask) is an integer raster of instance ids. Each id draws in
-    one colour, and pixels holding id ``0`` are unlabeled and stay transparent, so the layers
-    beneath show through. Label images draw with nearest-neighbour interpolation unless an
-    ``interpolation`` keyword is given. A coarse scale of a multiscale label image can drop
-    small objects.
+    A label image (segmentation mask) is an integer raster of instance ids; id ``0`` is
+    unlabeled and stays transparent. Nearest-neighbour interpolation is the default. A coarse
+    scale of a multiscale label image can drop small objects.
 
     Raises:
         :class:`~.SidusTypeError`: If ``cmap`` is a DataFrame or another unsupported form, or
             a mapping key is not an integer id.
         :class:`~.SidusValueError`: If ``cmap`` is an unknown colormap name, holds no
-            colours, or maps id ``0``, or if ``alpha`` lies outside ``[0, 1]``.
+            colors, or maps id ``0``, or if ``alpha`` lies outside ``[0, 1]``.
     """
 
     cmap: str | Colormap | Sequence[ColorType] | Mapping[int, ColorType] | None = None
     """
-    Colours for the label ids: a matplotlib or colorcet colormap name, a
-    :class:`~matplotlib.colors.Colormap`, a list of colours, or a mapping from nonzero
-    integer id to colour. A name, colormap, or list of ``n`` colours cycles over the ids, so
-    id ``k`` takes colour ``(k - 1) % n`` on every show, in every crop, and in every sample.
-    A mapping colours only the ids it names, which highlights a chosen set, and every other
-    id stays transparent, as an unlabeled pixel does. ``None`` uses the glasbey palette.
+    Colors for the label ids: a matplotlib or colorcet colormap name, a
+    :class:`~matplotlib.colors.Colormap`, a list of colors, or a mapping from nonzero
+    integer id to color. A name, colormap, or list of ``n`` colors cycles over the ids, so
+    id ``k`` takes color ``(k - 1) % n`` on every show, in every crop, and in every sample.
+    A mapping colors only the ids it names; every other id is transparent. ``None`` uses the
+    glasbey palette.
     """
     alpha: float = 0.5
     """
-    Opacity of every labeled pixel, in ``[0, 1]``. It replaces any opacity a colour in
+    Opacity of every labeled pixel, in ``[0, 1]``. It replaces any opacity a color in
     ``cmap`` or ``color`` carries.
     """
     color: ColorType | None = None
     """
-    One colour for every labeled pixel. Takes precedence over ``cmap``.
+    One color for every labeled pixel. Takes precedence over ``cmap``.
     """
 
     def __post_init__(self) -> None:
@@ -71,7 +69,7 @@ class LabelsRenderer(RasterRenderer):
     style: LabelsStyle
 
     def _display_image(self) -> da.Array:
-        """Return the label image as RGBA through the labels colour transform."""
+        """Return the label image as RGBA through the labels color transform."""
         ctransform = LabelsColorTransform(
             self.data, cmap=self.style.cmap, color=self.style.color, alpha=self.style.alpha
         )

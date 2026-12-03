@@ -120,7 +120,7 @@ class RasterLayer(SpatialLayer):
 
 
 class ImageLayer(RasterLayer):
-    """Composition-based image plotting API."""
+    """Layer drawing every selected image, each as its own renderer."""
 
     ELEMENT_TYPE = DataElementType.IMAGES
     RENDERER_FACTORY = ImageRendererFactory
@@ -188,7 +188,7 @@ class PointsLayer(SpatialLayer):
         self.style = PointsStyle.from_inputs(**points_kwargs)
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
-        """Helper method to resolve renderers for all points elements in the handler."""
+        """Resolve renderers for every points element in the handler."""
         _renderer = self.get_renderer(self._element_handler(ehandler), plot_context)
         points_data = ehandler.points.query()
         #

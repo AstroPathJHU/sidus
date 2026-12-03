@@ -115,8 +115,7 @@ class NormalizedColorMap:
 def _resolve_colormap(cmap: str | mcolors.Colormap) -> mcolors.Colormap:
     """Resolve a colormap name through the matplotlib registry, then colorcet's.
 
-    A :class:`~matplotlib.colors.Colormap` is returned as given, and an unknown name raises
-    :class:`~.SidusValueError`.
+    A :class:`~matplotlib.colors.Colormap` is returned as given.
     """
     if isinstance(cmap, mcolors.Colormap):
         return cmap
@@ -166,8 +165,8 @@ class ColorSelector:
         """Return ``fallback_cmap``'s hex colors in colormap order, less ``base_colors``.
 
         The colormap is read by index, so listed and segmented colormaps both yield
-        their ``N`` entries. Keeping the colormap's own order, rather than a hash
-        order, makes a selection reproducible across processes.
+        their ``N`` entries. The colormap's own order makes a selection reproducible across
+        processes.
         """
         if not isinstance(fallback_cmap, (str, mcolors.Colormap)):
             argname = "fallback_cmap"
@@ -228,20 +227,20 @@ class ColorMapNormalizer:
     internal representation, then exports them into formats for plotting backends,
     including GeoPandas, Datashader, and Bokeh.
 
-    Without a `cmap`, the default is "tab10" when `categories` are given and "viridis" when
-    only a `column_name` is given. Without either, the default is a random colormap.
+    Without a ``cmap``, the default is "tab10" when ``categories`` are given and "viridis" when
+    only a ``column_name`` is given. Without either, the default is a random colormap.
 
     For continuous data, string and :class:`matplotlib.colors.Colormap` instances are
     preserved. For categorical data, the number of colors is determined by the number
     of unique categories.
 
-    A `cmap` passed as list, mapping or DataFrame will be treated as categorical to preserve
+    A ``cmap`` passed as list, mapping or DataFrame will be treated as categorical to preserve
     inputs.
 
-    For `geoPandas`, colormaps are returned as :class:`matplotlib.colors.Colormap` instances.
-    For `datashader`, continuous colormaps are returned as :class:`matplotlib.colors.Colormap`
+    For ``geoPandas``, colormaps are returned as :class:`matplotlib.colors.Colormap` instances.
+    For ``datashader``, continuous colormaps are returned as :class:`matplotlib.colors.Colormap`
     instances, while categorical colormaps are returned as dicts mapping values to RGB tuples
-    or as lists of RGB tuples if no values are provided. For `bokeh`, all colormaps are
+    or as lists of RGB tuples if no values are provided. For ``bokeh``, all colormaps are
     returned as lists of hex color strings.
 
     A color matrix for image mixing can be exported as an (n_colors, 3) RGB array of floats in
@@ -252,13 +251,13 @@ class ColorMapNormalizer:
             Colormap, list of colors, mapping of values to colors, or a DataFrame with 'color'
             and value columns.
         categories: Sequence of all possible categories, even if not present in the data.
-            Should be `None` to request a continuous colormap.
+            Should be ``None`` to request a continuous colormap.
         present_cats: Sequence of categories that are present in the data. Each one must
-            resolve to a color. If `None`, all `categories` are assumed to be present.
-            Should also be `None` to request a continuous colormap.
+            resolve to a color. If ``None``, all ``categories`` are assumed to be present.
+            Should also be ``None`` to request a continuous colormap.
         column_name: Name of the column corresponding to the values in the colormap. If
-            `None`, the colormap is a random continuous colormap. To select a default colormap
-            or to use a DataFrame as a colormap, a `column_name` must be provided.
+            ``None``, the colormap is a random continuous colormap. To select a default colormap
+            or to use a DataFrame as a colormap, a ``column_name`` must be provided.
     """
 
     COLOR_KEY = "color"

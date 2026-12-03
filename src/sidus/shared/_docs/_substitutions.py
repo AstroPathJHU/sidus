@@ -281,7 +281,7 @@ PARAM_SUBSTITUTIONS = {
         "labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``, "
         "``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see "
         ":class:`~.LabelsStyle`. A selection by ``sampleid`` alone draws every label image "
-        "of the sample, each as its own layer in resolution order."
+        "of the sample, each label image as its own layer in resolution order."
     ),
     "shapes_kwargs": "shapes_kwargs: Keyword arguments for the shapes layer style.",
     "points_kwargs": "points_kwargs: Keyword arguments for the points layer style.",

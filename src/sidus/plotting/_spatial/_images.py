@@ -56,7 +56,7 @@ class ImageRenderer(RasterRenderer):
     style: ImageStyle
 
     def _display_image(self) -> np.ndarray | da.Array:
-        """Return the image through the style's colour transform."""
+        """Return the image through the style's color transform."""
         ctransform = ColorTransform(
             image=self.data,
             cmap=self.style.cmap,

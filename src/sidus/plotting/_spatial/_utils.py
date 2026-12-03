@@ -36,7 +36,7 @@ class _SpatialPlotPrettify:
         element_type: DataElementType,
         layer: ImageLayer | LabelsLayer | PointsLayer | ShapesLayer,
     ) -> None:
-        """Get the repr pritty print for each element to plot."""
+        """Write each element of the type and its renderer repr to the printer ``p``."""
         if not ehandler.has_elements(element_type):
             return
         with p.indent(6):

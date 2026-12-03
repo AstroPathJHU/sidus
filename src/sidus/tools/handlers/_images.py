@@ -52,7 +52,18 @@ def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwa
 
 
 class ImageHandler(RasterHandler):
-    """Handle the image when needed, mainly used by plotting methods."""
+    """Select image elements and read them transformed into a coordinate system.
+
+    Get a handler from the ``images`` attribute of an :class:`~.ElementHandler`.
+
+    Examples:
+        .. code-block:: python
+
+            from sidus.tools.handlers import get_element_handler
+
+            handler = get_element_handler(sdata, "pt15", images="image")
+            image = handler.images.query(coordinate_system="global")
+    """
 
     element_type = DataElementType.IMAGES
     RASTER_INTERP = DCONST.IMAGE_INTERP
@@ -135,26 +146,11 @@ class ImageHandler(RasterHandler):
             channels: The channels to select from the image.
             scale: The scale at which to retrieve the image.
             coordinate_system: Target coordinate system for transforms.
-            transforms: The transformations to apply. Should be in the
-                in physical coordinate system for the output image. If
-                None, it will be determined from the context
-                coordinate system.
-            inverse: Whether to apply inverse transforms.
-            compute: If True, compute the result and return in-memory arrays.
-                If False, return dask-backed graphs (when possible).
-            displacement_interp: Interpolation kwargs for displacement fields.
-            image_interp: Interpolation kwargs for image sampling.
-            bbox: The bounding box to use for the output image. If None, it
-                will be inferred from forward-transforming the input image
-                bounds.
-            output_chunks: Output tile chunking (pixels).
-            output_mask: Optional mask for output tile coverage filtering.
-            input_mask: Optional mask for input tile coverage filtering.
-            overlap: Tile overlap (fraction or pixels).
-            min_coverage: Minimum tile mask coverage to keep.
-            **kwargs: Additional interpolation and tiling keyword arguments
-                forwarded to
-                :class:`~sidus.tools.apply_transforms.ApplyTransformsToImages`.
+            bbox: The bounding box to use for the output image. If ``None``, it is the
+                bounds of the image transformed into the target coordinate system.
+            **kwargs: Transformation keyword arguments, such as ``image_interp``,
+                ``output_chunks``, ``overlap``, and ``min_coverage``; see
+                :class:`~.ApplyTransformsToImages`.
 
         Returns:
             The transformed image for ``element_id``, or a dict of transformed images
