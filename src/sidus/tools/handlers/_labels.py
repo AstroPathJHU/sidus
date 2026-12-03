@@ -13,10 +13,9 @@ class LabelsHandler(RasterHandler):
     """Access the label images of a selection, transformed into its coordinate system.
 
     A label image (segmentation mask) is an integer raster of instance ids in which ``0`` is
-    unlabeled. A queried label image is sampled nearest neighbour, so it holds only the ids it
-    started with, each kept to the source raster's pixel edges, and every pixel outside the
-    source raster is ``0``. Resampled under a transform, an id above ``2**53`` may not be kept
-    exactly.
+    unlabeled. A queried label image holds only the ids the source held, and every pixel
+    outside the source raster is ``0``. Resampled under a transform, an id above ``2**53``
+    may not be kept exactly.
     """
 
     element_type = DataElementType.LABELS
@@ -42,12 +41,12 @@ class LabelsHandler(RasterHandler):
                 system. If None, the bbox set on the element or the handler is used, else
                 the handler's bounds, which default to the label image's footprint in the
                 handler's coordinate system.
-            **kwargs: Transform and tiling keywords forwarded to
-                :class:`~sidus.tools.apply_transforms.ApplyTransformsToImages` when the
-                label image is resampled under a transform. An ``image_interp`` mapping of
-                :func:`~scipy.ndimage.map_coordinates` keywords is merged over the
-                nearest-neighbour default, so its ``cval`` replaces the fill outside the
-                source, ``0`` by default.
+            **kwargs: Transform and tiling keywords applied when the label image is
+                resampled under a transform, as accepted by
+                :class:`~.ApplyTransformsToImages`. An ``image_interp`` mapping of
+                :func:`~scipy.ndimage.map_coordinates` keywords overrides the sampling
+                defaults; its ``cval`` replaces the fill outside the source, ``0`` by
+                default.
 
         Returns:
             The transformed label image for ``element_id``, or a dict of transformed label
@@ -56,7 +55,8 @@ class LabelsHandler(RasterHandler):
             with every scale transformed.
 
         Raises:
-            ValueError: If ``element_id`` is not one of the handler's elements.
+            ValueError: If ``element_id`` is not one of the handler's elements, or no
+                bounding box is given or set.
         """
         return self._query_rasters(
             element_id,

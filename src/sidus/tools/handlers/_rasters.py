@@ -1,4 +1,4 @@
-"""The handler base shared by the raster element types: images and label images."""
+"""The handler base shared by the raster element types, images and label images."""
 
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -22,10 +22,9 @@ from sidus.utils._spatial import BBox, _get_bbox_edges
 class RasterHandler(DataHandlerBase):
     """Shared access for the raster element types.
 
-    Owns the scale lookup, the raster properties, the bounds inferred from the raster's own
-    extent, the transform-and-crop step, and the query loop over elements and scales. A leaf
-    sets ``RASTER_INTERP``, the sampling default a caller's ``image_interp`` is merged over,
-    and may override :meth:`~.RasterHandler._transform_raster` to narrow the raster first.
+    A subclass sets :attr:`~.RasterHandler.RASTER_INTERP`, the sampling default a caller's
+    ``image_interp`` is merged over, and may override
+    :meth:`~.RasterHandler._transform_raster` to narrow the raster first.
     """
 
     RASTER_INTERP: ClassVar[Mapping[str, Any]]
@@ -36,12 +35,12 @@ class RasterHandler(DataHandlerBase):
         """Get the full size raster at the selected scale.
 
         Args:
-            element_id: The element id to use. If None, will use the first
-                element if only one is available, otherwise will raise an
-                error. Can also be a DataArray or DataTree, in which case
-                it will be returned directly.
-            scale: The scale to use. If None, will use the default scale if
-                available, otherwise will raise an error.
+            element_id: The element id to use. If None, the first element when only one is
+                available.
+            scale: The scale to use. If None, the default scale when available.
+
+        Returns:
+            The raster at the scale, or the element itself when it has no scales.
         """
         element = self.get_element(element_id)
         scale = self.get_scale(element_id, scale)
@@ -49,13 +48,11 @@ class RasterHandler(DataHandlerBase):
         return element if scale is None else element[scale][SpatialImageCONST.IMAGE_KEY]
 
     def _get_raster_properties(self, element_id: str | None = None) -> ImageProperties:
-        """Get the raster properties for the raster at the selected scale.
+        """Get the raster properties of an element.
 
         Args:
-            element_id: The element id to use. If None, will use the first
-                element if only one is available, otherwise will raise an
-                error. Can also be a DataArray or DataTree, in which case
-                it will be returned directly.
+            element_id: The element id to use. If None, the first element when only one is
+                available.
         """
         element = self.get_element(element_id)
         return ImageProperties.from_spatial_image(element)
@@ -68,13 +65,10 @@ class RasterHandler(DataHandlerBase):
         min_samples: int = 32,
         max_samples: int = 256,
     ) -> BBox:
-        """Infer output domain by forward-transforming edge-sampled bounds.
-
-        Results in a tight-fitting output domain that preserves the input
-        spacing.
+        """Get the tight output domain of the raster's edges in the output coordinate system.
 
         Returns:
-            BBox in the output coordinate system with edges aligned to the
+            :class:`~.BBox` in the output coordinate system with edges aligned to the
             input pixel boundaries.
         """
         if properties is None:
@@ -92,7 +86,10 @@ class RasterHandler(DataHandlerBase):
         return BBox(ymin=mins[0], xmin=mins[1], ymax=maxs[0], xmax=maxs[1])
 
     def _set_default_bounds(self, element_id: str | None = None) -> None:
-        """Cache an element's bounds from its finest scale's footprint; with none, all of them."""
+        """Cache an element's bounds from its finest scale's footprint.
+
+        With no ``element_id``, the spatial extent of every element is cached.
+        """
         #
         if element_id is None:
             self._set_spatial_extent()
