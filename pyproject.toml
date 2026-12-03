@@ -100,6 +100,7 @@ filterwarnings = [
     "ignore: The 'lsuffix' and 'rsuffix' keywords in DataFrame.join are deprecated", # geopandas, anndata on pandas >= 3.1
     "ignore: The 'mode.chained_assignment' option is deprecated. It has had no effect since pandas 3.0",
     "ignore:The inplace keyword in DataFrame.set_index is deprecated::scanpy", # scanpy dendrogram on pandas >= 3.1
+    "ignore:DataTree.ds is deprecated:FutureWarning:spatialdata", # spatialdata <= 0.9.0 on xarray >= 2026.12
 ]
 log_cli = true
 log_cli_level = "INFO"
