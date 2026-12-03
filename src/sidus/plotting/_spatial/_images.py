@@ -61,6 +61,8 @@ class ImageStyle(RasterStyle):
 class ImageRenderer(RasterRenderer):
     """Image renderer for spatial plots."""
 
+    style: ImageStyle
+
     def _display_image(self) -> np.ndarray | da.Array:
         """Return the image through the style's colour transform."""
         ctransform = ColorTransform(
@@ -78,12 +80,19 @@ class ImageRenderer(RasterRenderer):
 class ImageRendererFactory(RasterRendererFactory):
     """Renderer factory for images in spatial plots.
 
-    Gets the images at scales for the viewport and bounding box
+    Gets the images at scales for the viewport and bounding box.
+
+    Args:
+        images: Image handler for the elements to render, or a request describing them.
+        plot_context: Plot context holding the axes, viewport, and bbox.
+        style: Image style each element's style is built over.
     """
 
     ELEMENT_TYPE = DataElementType.IMAGES
     STYLE = ImageStyle
     RENDERER = ImageRenderer
+
+    style: ImageStyle
 
     def __init__(
         self,
