@@ -326,17 +326,20 @@ class TestElementHandlerQuery:
         assert table.uns["spatialdata_attrs"] == source_attrs
 
     @pytest.mark.parametrize(
-        ("multiscale", "bbox", "expected"),
-        [(False, (0, 4, 0, 4), [1]), (True, (0, 4, 0, 4), [1]), (False, None, [1, 2, 3])],
+        ("config", "bbox", "expected"),
+        [
+            (LabelsConfig(shape=(32, 32)), (0, 16, 0, 16), [1]),
+            (LabelsConfig(shape=(32, 32), multiscale=True), (0, 16, 0, 16), [1]),
+            (LabelsConfig(shape=(32, 32)), None, [1, 2, 3]),
+        ],
         ids=["cropped", "cropped-multiscale", "uncropped"],
     )
     def test_as_sdata_limits_a_table_to_the_ids_of_its_cropped_labels(
-        self, multiscale, bbox, expected
+        self, config, bbox, expected
     ):
         """A box that crops labels drops the rows of the ids outside the crop."""
-        labels = create_labels(LabelsConfig(shape=(8, 8), multiscale=multiscale))
         sdata = create_sdata(SpatialDataConfig())
-        sdata.labels["test_labels"] = labels
+        sdata.labels["test_labels"] = create_labels(config)
         obs = pd.DataFrame(
             {
                 "cell": [1, 2, 3],
