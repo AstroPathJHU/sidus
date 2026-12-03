@@ -592,11 +592,9 @@ def validate_image_cmap(
 class LabelsColorMapNormalizer:
     """Normalize a label image's ``cmap`` or ``color`` into a color table indexed by id.
 
-    A colormap name, :class:`~matplotlib.colors.Colormap`, list of colors, or ``color`` is a
-    cyclic table that id ``i`` reads at entry ``(i - 1) % n``; a mapping from integer label
-    id to color draws only its keys, which are the table's ``values``, and ``None`` is
-    glasbey. ``color`` wins over ``cmap``, a color's own alpha is dropped, the table holds
-    at least one color, and the unlabeled id ``0`` is never drawn.
+    A name, Colormap, list, or ``color`` cycles as ``(i - 1) % n`` for id ``i``; a mapping
+    from integer id draws only its keys, kept as ``values``. ``None`` is glasbey, ``color``
+    wins, a color's own alpha is dropped, and the unlabeled id ``0`` is never drawn.
     """
 
     ARGNAME = "cmap"
@@ -637,7 +635,8 @@ def validate_labels_cmap(
 ) -> NormalizedColorMap:
     """Validate a label image's ``cmap`` or ``color`` and return its color table.
 
-    The forms and the index rule are those :class:`~.LabelsColorMapNormalizer` states.
+    A name, Colormap, list, or ``color`` cycles as ``(i - 1) % n`` for id ``i``; a mapping
+    from integer id draws only its keys. The unlabeled id ``0`` is never drawn.
     """
     return LabelsColorMapNormalizer(cmap, color=color).validate_cmap()
 
@@ -939,9 +938,9 @@ class ColorTransform:
 class LabelsColorTransform:
     """Color a label image by instance id as a float32 ``(y, x, 4)`` RGBA display array.
 
-    Each id takes its entry of the color table :class:`~.LabelsColorMapNormalizer` builds
-    from ``cmap`` and ``color``, at opacity ``alpha``. Unlabeled (id ``0``) and unmapped
-    pixels are transparent black.
+    A name, Colormap, list, or ``color`` cycles as ``(i - 1) % n`` for id ``i`` and a mapping
+    from integer id colors only its keys, each at opacity ``alpha``. Unlabeled (id ``0``) and
+    unmapped pixels are transparent black.
     """
 
     def __init__(

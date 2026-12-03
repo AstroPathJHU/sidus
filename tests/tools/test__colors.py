@@ -604,7 +604,7 @@ class TestValidateLabelsCmap:
     """`validate_labels_cmap` turns a label image's `cmap` or `color` into a colour table."""
 
     def test_defaults_to_glasbey_when_cmap_is_none(self):
-        """No `cmap` is the glasbey table entry for entry, not the darker shapes fallback."""
+        """No `cmap` normalizes to the glasbey table, entry for entry."""
         out = validate_labels_cmap(None)
 
         np.testing.assert_array_equal(out.rgb, colormaps["cet_glasbey"].colors)
@@ -944,7 +944,7 @@ class TestLabelsColorTransform:
         expected = [[[0, 0, 0, 0], [0, 0, 1, 1]]]
         np.testing.assert_array_equal(out.compute(), np.asarray(expected, np.float32))
 
-    def test_stays_lazy_for_a_dask_backed_label_image(self, labels, mocker):
+    def test_returns_lazy_float32_rgba_when_labels_are_dask_backed(self, labels, mocker):
         """Building the display array runs no compute; it is float32 shaped ``(y, x, 4)``."""
         spy = mocker.spy(dask.base, "compute")
 
