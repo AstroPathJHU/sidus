@@ -16,6 +16,7 @@ class SpatialPlotDefaults:
     DATASHADER_THRESHOLD: ClassVar[int] = 5_000
     MIN_EXTENT_PIXELS: ClassVar[int] = 2
     DEGENERATE_EXTENT_EXPANDER: ClassVar[float] = 0.05
+    LABELS_INTERPOLATION: ClassVar[str] = "nearest"
 
 
 @dataclass(frozen=True)
