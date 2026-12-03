@@ -2,18 +2,24 @@
 
 import dask
 import dask.dataframe as dd
-import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
-from spatialdata.models import Labels2DModel, PointsModel, TableModel
+from spatialdata.models import PointsModel, TableModel
 from spatialdata.transformations import Scale, get_transformation, set_transformation
-from xarray import DataArray, DataTree
+from xarray import DataArray
 
 from sidus.logging.exceptions import CompileError, QueryFormRefusalError
-from sidus.testing import PointsConfig, SpatialDataConfig, create_sdata, refuse_compute
+from sidus.testing import (
+    LabelsConfig,
+    PointsConfig,
+    SpatialDataConfig,
+    create_labels,
+    create_sdata,
+    refuse_compute,
+)
 from sidus.tools import agg, groupby
 from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.elements._resolver import (
@@ -24,15 +30,6 @@ from sidus.tools.elements._resolver import (
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.utils._spatial import BBox
-
-
-def _labels_raster(scale_factors: list[int] | None = None) -> DataArray | DataTree:
-    """An 8x8 labels raster holding ids 1, 2, and 3 in three of its corners."""
-    raster = np.zeros((8, 8), dtype=np.int32)
-    raster[0:2, 0:2] = 1
-    raster[0:2, 6:8] = 2
-    raster[6:8, 6:8] = 3
-    return Labels2DModel.parse(raster, dims=("y", "x"), scale_factors=scale_factors)
 
 
 class TestElementHandler:
@@ -329,18 +326,15 @@ class TestElementHandlerQuery:
         assert table.uns["spatialdata_attrs"] == source_attrs
 
     @pytest.mark.parametrize(
-        ("labels", "bbox", "expected"),
-        [
-            (_labels_raster(), (0, 4, 0, 4), [1]),
-            (_labels_raster(scale_factors=[2]), (0, 4, 0, 4), [1]),
-            (_labels_raster(), None, [1, 2, 3]),
-        ],
+        ("multiscale", "bbox", "expected"),
+        [(False, (0, 4, 0, 4), [1]), (True, (0, 4, 0, 4), [1]), (False, None, [1, 2, 3])],
         ids=["cropped", "cropped-multiscale", "uncropped"],
     )
     def test_as_sdata_limits_a_table_to_the_ids_of_its_cropped_labels(
-        self, labels, bbox, expected
+        self, multiscale, bbox, expected
     ):
         """A box that crops labels drops the rows of the ids outside the crop."""
+        labels = create_labels(LabelsConfig(shape=(8, 8), multiscale=multiscale))
         sdata = create_sdata(SpatialDataConfig())
         sdata.labels["test_labels"] = labels
         obs = pd.DataFrame(

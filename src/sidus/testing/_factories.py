@@ -1,3 +1,5 @@
+# pylint: disable=too-many-lines
+
 """Configurable factories for generating deterministic test data.
 
 This module provides dataclass configurations and factory functions for creating test
@@ -5,6 +7,7 @@ data with controlled variations (shapes, channels, scales, sample sizes, etc.). 
 random generation uses a fixed seed for reproducibility.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
@@ -23,7 +26,7 @@ from scipy.sparse import csr_matrix
 from shapely.geometry import Point, Polygon
 from spatial_image import to_spatial_image
 from spatialdata import SpatialData
-from spatialdata.models import PointsModel
+from spatialdata.models import Labels2DModel, PointsModel
 from spatialdata.transformations import Affine, BaseTransformation, Identity, Sequence
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
@@ -259,6 +262,74 @@ def create_displacement_field(config: ImageConfig) -> DataArray:
     #
     image = create_image(config)
     return da.transpose(image, (1, 2, 0))
+
+
+@dataclass
+class LabelsConfig:
+    """Configuration for generating synthetic label images.
+
+    Args:
+        shape: Spatial dimensions (height, width).
+        label_ids: The ids placed as blocks, each in its own cell of a near-square grid laid
+            over the raster in row-major order. A block spans the middle half of its cell's
+            height and width, so unlabeled pixels surround it. The raster is ``int32``.
+        multiscale: If True, return a :class:`~xarray.DataTree` with multiscale levels.
+            If False, return a single :class:`~xarray.DataArray`.
+        transform: Transforms keyed by coordinate system. If None, the label image maps to
+            ``"global"`` by identity.
+        chunks: Dask chunks of the raster, in any form :func:`~dask.array.from_array`
+            accepts.
+        labels_data: The label image raster to use as a numpy array, in place of the
+            blocks that ``shape`` and ``label_ids`` describe.
+        as_spatialdata: Return the DataArray or DataTree themselves or return as
+            a :class:`~spatialdata.SpatialData` instance (keyed as ``"test_labels"``).
+    """
+
+    shape: tuple[int, int] = ConfigSettings.DEFAULT_SHAPE
+    label_ids: tuple[int, ...] = (1, 2, 3)
+    multiscale: bool = False
+    transform: dict[str, BaseTransformation] | None = None
+    chunks: int | tuple[int, int] | str = "auto"
+    labels_data: np.ndarray | None = None
+    as_spatialdata: bool = False
+
+
+def _place_label_blocks(shape: tuple[int, int], label_ids: tuple[int, ...]) -> np.ndarray:
+    """Return an ``int32`` raster holding each id as a block; see `LabelsConfig`."""
+    n_cols = math.ceil(math.sqrt(len(label_ids)))
+    n_rows = math.ceil(len(label_ids) / n_cols)
+    cell_y, cell_x = shape[0] // n_rows, shape[1] // n_cols
+    inset_y, inset_x = cell_y // 4, cell_x // 4
+    #
+    raster = np.zeros(shape, dtype=np.int32)
+    for i, label_id in enumerate(label_ids):
+        y0, x0 = (i // n_cols) * cell_y, (i % n_cols) * cell_x
+        rows = slice(y0 + inset_y, y0 + cell_y - inset_y)
+        cols = slice(x0 + inset_x, x0 + cell_x - inset_x)
+        raster[rows, cols] = label_id
+    return raster
+
+
+def create_labels(config: LabelsConfig) -> DataArray | DataTree | SpatialData:
+    """Create a 2D label image as DataArray or multiscale DataTree.
+
+    Its coordinates are pixel centers, the first half a pixel in from the raster's edge.
+    """
+    raster = (
+        _place_label_blocks(config.shape, config.label_ids)
+        if config.labels_data is None
+        else config.labels_data
+    )
+    labels = Labels2DModel.parse(
+        da.from_array(raster, chunks=config.chunks),
+        dims=("y", "x"),
+        transformations=config.transform,
+        scale_factors=ConfigSettings.MULTISCALE_FACTORS if config.multiscale else None,
+    )
+    #
+    if config.as_spatialdata:
+        return SpatialData(labels={"test_labels": labels})
+    return labels
 
 
 @dataclass
