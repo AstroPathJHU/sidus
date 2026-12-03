@@ -323,11 +323,14 @@ def sdata_multiscale() -> SpatialData:
 
 
 @pytest.fixture
-def sdata_labels() -> SpatialData:
+def sdata_labels(request: pytest.FixtureRequest) -> SpatialData:
     """A SpatialData instance with a table, shapes, points, and a label image.
 
     The label image ``test_labels`` is 32x32 and holds ids 1 and 9 as blocks side by side.
+    Accepts `param` from `request` as a boolean to make the label image multiscale.
     """
+    multiscale = getattr(request, "param", False)
     sdata = create_sdata(SpatialDataConfig())
-    sdata.labels["test_labels"] = create_labels(LabelsConfig(shape=(32, 32), label_ids=(1, 9)))
+    config = LabelsConfig(shape=(32, 32), label_ids=(1, 9), multiscale=multiscale)
+    sdata.labels["test_labels"] = create_labels(config)
     return sdata

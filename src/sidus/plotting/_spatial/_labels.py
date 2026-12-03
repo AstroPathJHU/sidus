@@ -23,7 +23,7 @@ class LabelsStyle(RasterStyle):
     """Style for label image display in spatial plots.
 
     A label image (segmentation mask) is an integer raster of instance ids. Each id draws in
-    one colour, and pixels holding id ``0`` are unlabeled and never drawn, so the layers
+    one colour, and pixels holding id ``0`` are unlabeled and stay transparent, so the layers
     beneath show through. Label images draw with nearest-neighbour interpolation unless an
     ``interpolation`` keyword is given. A coarse scale of a multiscale label image can drop
     small objects.
@@ -38,16 +38,16 @@ class LabelsStyle(RasterStyle):
     cmap: str | Colormap | Sequence[ColorType] | Mapping[int, ColorType] | None = None
     """
     Colours for the label ids: a matplotlib or colorcet colormap name, a
-    :class:`~matplotlib.colors.Colormap`, a list of colours, or a mapping from integer id to
-    colour. A name, colormap, or list of ``n`` colours cycles over the ids, so id ``k`` takes
-    colour ``(k - 1) % n`` on every show, in every crop, and in every sample. A mapping
-    draws only the ids it names and leaves every other id unlabeled, which highlights a
-    chosen set of ids; it may not name ``0``. ``None`` uses the glasbey palette.
+    :class:`~matplotlib.colors.Colormap`, a list of colours, or a mapping from nonzero
+    integer id to colour. A name, colormap, or list of ``n`` colours cycles over the ids, so
+    id ``k`` takes colour ``(k - 1) % n`` on every show, in every crop, and in every sample.
+    A mapping colours only the ids it names, which highlights a chosen set, and every other
+    id stays transparent, as an unlabeled pixel does. ``None`` uses the glasbey palette.
     """
     alpha: float = 0.5
     """
-    Opacity of every labeled pixel, in ``[0, 1]``. Opacity carried by a colour in ``cmap``
-    or ``color`` is ignored.
+    Opacity of every labeled pixel, in ``[0, 1]``. It replaces any opacity a colour in
+    ``cmap`` or ``color`` carries.
     """
     color: ColorType | None = None
     """
@@ -58,9 +58,7 @@ class LabelsStyle(RasterStyle):
         """Validate ``cmap``, ``color``, and ``alpha`` before any label image is read."""
         validate_labels_cmap(self.cmap, color=self.color)
         if not 0 <= self.alpha <= 1:
-            raise AlphaRangeError(
-                name="alpha", value=self.alpha, msg=AlphaRangeError.UNIT_RANGE
-            )
+            raise AlphaRangeError(name="alpha", value=self.alpha)
 
     def to_kwargs(self) -> dict[str, Any]:
         """Return the ``imshow`` keywords over a nearest-neighbour ``interpolation``."""

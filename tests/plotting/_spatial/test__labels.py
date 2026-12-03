@@ -27,7 +27,7 @@ class TestLabelsStyle:
     @pytest.mark.parametrize("alpha", [-0.1, 1.5], ids=["below-zero", "above-one"])
     def test_from_inputs_raises_when_alpha_outside_unit_range(self, alpha):
         """An ``alpha`` outside ``[0, 1]`` raises before any label image is read."""
-        with pytest.raises(AlphaRangeError, match=r"opacity in \[0, 1\]"):
+        with pytest.raises(AlphaRangeError, match="opacity in"):
             LabelsStyle.from_inputs(alpha=alpha)
 
 
@@ -35,16 +35,14 @@ class TestLabelsRenderer:
     """Coverage for label image renderer integration flow."""
 
     @pytest.mark.parametrize(
-        ("multiscale", "scale"),
+        ("sdata_labels", "scale"),
         [(True, "/scale0"), (False, None)],
+        indirect=["sdata_labels"],
         ids=["multiscale-resolves", "single-scale-stays-none"],
     )
-    def test_queries_2d_ids_at_scale_when_multiscale(self, plot_context, multiscale, scale):
+    def test_queries_2d_ids_at_scale_when_multiscale(self, sdata_labels, plot_context, scale):
         """The renderer holds a 2-D integer label image, and a scale only when multiscale."""
-        config = LabelsConfig(
-            shape=(32, 32), label_ids=(1, 9), multiscale=multiscale, as_spatialdata=True
-        )
-        handler = LabelsHandler.from_inputs(create_labels(config), labels="test_labels")
+        handler = LabelsHandler.from_inputs(sdata_labels, labels="test_labels")
         factory = LabelsRendererFactory(handler, plot_context, LabelsStyle())
         renderer = factory.resolve_renderer("test_labels")
         #
@@ -59,16 +57,24 @@ class TestLabelsRenderer:
         [({}, "nearest"), ({"interpolation": "bilinear"}, "bilinear")],
         ids=["nearest-by-default", "user-interpolation-wins"],
     )
-    def test_one_artist_nearest_unless_given(self, sdata_labels, plot_context, inputs, interp):
-        """One artist draws nearest-neighbour unless given ``interpolation``, with no alpha."""
+    def test_draws_rgba_nearest_unless_given(self, sdata_labels, plot_context, inputs, interp):
+        """One artist draws the style's RGBA nearest-neighbour unless given ``interpolation``."""
         handler = LabelsHandler.from_inputs(sdata_labels, labels="test_labels")
-        style = LabelsStyle.from_inputs(alpha=0.3, **inputs)
+        style = LabelsStyle.from_inputs(cmap=["red", "lime", "blue"], alpha=0.3, **inputs)
         factory = LabelsRendererFactory(handler, plot_context, style)
         factory.resolve_renderer("test_labels").render()
         #
         (artist,) = plot_context.ax.images
         assert artist.get_interpolation() == interp
         assert artist.get_alpha() is None
+        #
+        ids = sdata_labels.labels["test_labels"].values
+        rgba = np.asarray(artist.get_array())
+        assert rgba.shape == (32, 32, 4)
+        assert rgba.dtype == np.float32
+        np.testing.assert_array_equal(rgba[ids == 0, 3], 0)
+        colours = [np.unique(rgba[ids == label_id], axis=0) for label_id in (1, 9)]
+        np.testing.assert_allclose(colours, [[[1, 0, 0, 0.3]], [[0, 0, 1, 0.3]]], rtol=1e-6)
 
     def test_render_extent_matches_image_when_on_one_grid(self, plot_context):
         """A label image draws at the extent of an image on its pixel-centre grid."""
@@ -83,8 +89,5 @@ class TestLabelsRenderer:
         image_factory.resolve_renderer("test_image").render()
         labels_factory.resolve_renderer("test_labels").render()
         #
-        image_extent, labels_extent = (
-            artist.get_extent() for artist in plot_context.ax.images
-        )
-        assert labels_extent == pytest.approx(image_extent)
-        assert labels_extent == pytest.approx((0.0, 32.0, 32.0, 0.0))
+        extents = [artist.get_extent() for artist in plot_context.ax.images]
+        np.testing.assert_array_equal(extents, [[0, 32, 32, 0], [0, 32, 32, 0]])
