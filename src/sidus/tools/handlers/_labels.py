@@ -15,11 +15,12 @@ class LabelsHandler(RasterHandler):
     A label image (segmentation mask) is an integer raster of instance ids in which ``0`` is
     unlabeled. A queried label image is sampled nearest neighbour, so it holds only the ids it
     started with, each kept to the source raster's pixel edges, and every pixel outside the
-    source raster is ``0``.
+    source raster is ``0``. Resampled under a transform, an id above ``2**53`` may not be kept
+    exactly.
     """
 
     element_type = DataElementType.LABELS
-    IMAGE_INTERP = DCONST.LABELS_INTERP
+    RASTER_INTERP = DCONST.LABELS_INTERP
 
     def query(
         self,
@@ -44,9 +45,8 @@ class LabelsHandler(RasterHandler):
                 system. If None, it is inferred from forward-transforming the source
                 raster's bounds.
             image_interp: Keywords for :func:`~scipy.ndimage.map_coordinates` when sampling
-                the label image, merged over the nearest-neighbour default: ``order`` 0,
-                ``mode`` ``"grid-constant"``, ``cval`` 0, and ``prefilter`` off. A key it
-                names replaces the default's, so ``cval`` sets the fill outside the source.
+                the label image, merged over the nearest-neighbour default: a key it names
+                replaces the default's, so ``cval`` sets the fill outside the source.
             **kwargs: Further transform and tiling keywords forwarded to
                 :class:`~sidus.tools.apply_transforms.ApplyTransformsToImages`.
 

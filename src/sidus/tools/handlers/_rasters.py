@@ -24,16 +24,16 @@ class RasterHandler(DataHandlerBase):
 
     Owns the scale lookup, the raster properties, the bounds inferred from the raster's own
     extent, the transform-and-crop step, and the query loop over elements and scales. A leaf
-    sets ``IMAGE_INTERP``, the sampling default a caller's ``image_interp`` is merged over,
-    and may narrow the raster at a scale in :meth:`~.RasterHandler._select_raster`.
+    sets ``RASTER_INTERP``, the sampling default a caller's ``image_interp`` is merged over,
+    and may override :meth:`~.RasterHandler._transform_raster` to narrow the raster first.
     """
 
-    IMAGE_INTERP: ClassVar[Mapping[str, Any]]
+    RASTER_INTERP: ClassVar[Mapping[str, Any]]
 
-    def _image_at_scale(
+    def _raster_at_scale(
         self, element_id: str | None = None, scale: str | int | None = None
     ) -> DataArray:
-        """Get the full size image at the selected scale.
+        """Get the full size raster at the selected scale.
 
         Args:
             element_id: The element id to use. If None, will use the first
@@ -48,8 +48,8 @@ class RasterHandler(DataHandlerBase):
         scale = _validate_image_scale(element, scale)
         return element if scale is None else element[scale][SpatialImageCONST.IMAGE_KEY]
 
-    def _get_image_properties(self, element_id: str | None = None) -> ImageProperties:
-        """Get the image properties for the image at the selected scale.
+    def _get_raster_properties(self, element_id: str | None = None) -> ImageProperties:
+        """Get the raster properties for the raster at the selected scale.
 
         Args:
             element_id: The element id to use. If None, will use the first
@@ -78,7 +78,7 @@ class RasterHandler(DataHandlerBase):
             input pixel boundaries.
         """
         if properties is None:
-            properties = self._get_image_properties(element_id)
+            properties = self._get_raster_properties(element_id)
         #
         y_edges, x_edges = _get_bbox_edges(min_samples, max_samples, properties)
         transforms = self.get_transformation(element_id, coordinate_system)
@@ -92,36 +92,31 @@ class RasterHandler(DataHandlerBase):
         return BBox(ymin=mins[0], xmin=mins[1], ymax=maxs[0], xmax=maxs[1])
 
     def _set_default_bounds(self, element_id: str | None = None) -> None:
+        """Cache an element's bounds from its finest scale's footprint; with none, all of them."""
         #
         if element_id is None:
             self._set_spatial_extent()
             return
         #
-        image = self._image_at_scale(element_id, scale=SpatialImageCONST.SCALE0)
-        properties = ImageProperties.from_spatial_image(image)
+        raster = self._raster_at_scale(element_id, scale=SpatialImageCONST.SCALE0)
+        properties = ImageProperties.from_spatial_image(raster)
         #
         bbox = self._infer_output_bbox(element_id, properties)
         self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
 
-    def _select_raster(self, element_id: str, scale: str | int | None = None) -> DataArray:
-        """Return the raster at ``scale``; a leaf adds the selection keywords it narrows by."""
-        return self._image_at_scale(element_id, scale)
-
-    def _transform_image(
+    def _transform_and_crop(
         self,
+        raster: DataArray,
         element_id: str,
         *,
-        scale: str | int | None = None,
         coordinate_system: str | None = None,
         bbox: BBox | BBoxInputType | None = None,
         scope: UpdateScope | str | None = None,
-        selection: Mapping[str, Any] = MappingProxyType({}),
         image_interp: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> DataArray:
-        """Crop the selected raster to ``bbox``, resampled into ``coordinate_system``."""
-        element = self._select_raster(element_id, scale, **selection)
-        properties = ImageProperties.from_spatial_image(element)
+        """Crop ``raster`` to ``bbox``, resampled into ``coordinate_system``."""
+        properties = ImageProperties.from_spatial_image(raster)
         #
         bbox = self.get_bounds(element_id, bbox, scope)
         #
@@ -130,19 +125,27 @@ class RasterHandler(DataHandlerBase):
         #
         if isinstance(transforms, Identity):
             if properties.shape == output_shape:
-                return element
-            return element.sel(y=slice(bbox.ymin, bbox.ymax), x=slice(bbox.xmin, bbox.xmax))
+                return raster
+            return raster.sel(y=slice(bbox.ymin, bbox.ymax), x=slice(bbox.xmin, bbox.xmax))
         #
         transformer = ApplyTransformsToImages(
-            image=element,
+            image=raster,
             transforms=transforms,
             output_shape=output_shape,
             output_origin=output_origin,
             inverse=True,
-            image_interp={**self.IMAGE_INTERP, **image_interp},
+            image_interp={**self.RASTER_INTERP, **image_interp},
             **kwargs,
         )
         return transformer.transformed_xarray()
+
+    def _transform_raster(
+        self, element_id: str, *, scale: str | int | None = None, **kwargs
+    ) -> DataArray:
+        """Return the raster at ``scale``, transformed and cropped."""
+        return self._transform_and_crop(
+            self._raster_at_scale(element_id, scale), element_id, **kwargs
+        )
 
     def _query_rasters(
         self,
@@ -151,23 +154,13 @@ class RasterHandler(DataHandlerBase):
         scale: str | int | None = None,
         coordinate_system: str | None = None,
         bbox: BBox | BBoxInputType | None = None,
-        selection: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> DataArray | DataTree | dict[str, DataArray | DataTree]:
-        """Return the transformed raster, multiscale tree, or dict keyed by element id.
-
-        ``selection`` holds the leaf's keywords for :meth:`~.RasterHandler._select_raster`;
-        the rest are forwarded to the transform step.
-        """
+        """Return the transformed raster, multiscale tree, or dict keyed by element id."""
         if element_id is None:
             return {
                 eid: self._query_rasters(
-                    eid,
-                    scale=scale,
-                    coordinate_system=coordinate_system,
-                    bbox=bbox,
-                    selection=selection,
-                    **kwargs,
+                    eid, scale=scale, coordinate_system=coordinate_system, bbox=bbox, **kwargs
                 )
                 for eid in self.element_ids()
             }
@@ -181,12 +174,11 @@ class RasterHandler(DataHandlerBase):
             for sc in element.groups:
                 if sc == SpatialCONST.DATATREE_SEPARATOR:
                     continue
-                out_img = self._transform_image(
+                out_img = self._transform_raster(
                     element_id,
                     scale=sc,
                     coordinate_system=coordinate_system,
                     bbox=bbox,
-                    selection=selection,
                     **kwargs,
                 )
                 out_levels[sc] = out_img.to_dataset(
@@ -195,12 +187,11 @@ class RasterHandler(DataHandlerBase):
             #
             out_img = DataTree.from_dict(out_levels)
         else:
-            out_img = self._transform_image(
+            out_img = self._transform_raster(
                 element_id,
                 scale=scale,
                 coordinate_system=coordinate_system,
                 bbox=bbox,
-                selection=selection,
                 **kwargs,
             )
         #
