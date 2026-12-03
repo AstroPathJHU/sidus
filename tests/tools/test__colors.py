@@ -891,24 +891,22 @@ class TestLabelsColorTransform:
     @pytest.mark.parametrize(
         ("cmap", "rows"),
         [
-            (
-                ["red", "lime", (0.0, 0.0, 1.0, 0.2)],
-                [[0, 0, 0, 0], [1, 0, 0, 0.5], [0, 1, 0, 0.5], [0, 0, 1, 0.5], [1, 0, 0, 0.5]],
-            ),
-            (
-                {2: "#00ff0033", np.int64(4): "blue"},
-                [[0, 0, 0, 0], [0, 0, 0, 0], [0, 1, 0, 0.5], [0, 0, 0, 0], [0, 0, 1, 0.5]],
-            ),
+            (["red", "lime", (0.0, 0.0, 1.0, 0.2)], ["none", "red", "lime", "blue", "red"]),
+            ({2: "#00ff0033", 4: "blue"}, ["none", "none", "lime", "none", "blue"]),
         ],
         ids=["list", "mapping"],
     )
-    def test_colours_each_id_by_its_entry_when_cmap_varies(self, labels, cmap, rows):
-        """Each id takes its row at `alpha`; unlabeled and unmapped ids are transparent."""
-        transform = LabelsColorTransform(labels, cmap=cmap, color=None, alpha=0.5)
-        out = transform.get_display_image()
+    def test_colours_each_id_lazily_when_cmap_varies(self, labels, cmap, rows):
+        """Ids lazily take their float32 row at `alpha`; 0 and unmapped ids are transparent."""
+        table = np.asarray([mcolors.to_rgba(color, 0.5) for color in rows], np.float32)
+        with dask.config.set(scheduler=refuse_compute):
+            transform = LabelsColorTransform(labels, cmap=cmap, color=None, alpha=0.5)
+            out = transform.get_display_image()
 
-        expected = np.asarray(rows, np.float32)[labels.values]
-        np.testing.assert_array_equal(out.compute(), expected)
+        assert isinstance(out, da.Array)
+        computed = out.compute()
+        assert computed.dtype == np.float32
+        np.testing.assert_array_equal(computed, table[labels.values])
 
     @pytest.mark.parametrize(
         ("values", "dtype", "cmap", "table", "rows"),
@@ -930,14 +928,3 @@ class TestLabelsColorTransform:
 
         expected = [[0, 0, 0, 0], *([*colors[row], 1] for row in rows)]
         np.testing.assert_array_equal(out.compute(), np.asarray([expected], np.float32))
-
-    def test_returns_lazy_float32_rgba_when_labels_are_dask_backed(self, labels):
-        """Building the display array runs no compute; it is float32 shaped ``(y, x, 4)``."""
-        with dask.config.set(scheduler=refuse_compute):
-            transform = LabelsColorTransform(labels, cmap=None, color=None, alpha=0.5)
-            out = transform.get_display_image()
-
-        assert isinstance(out, da.Array)
-        computed = out.compute()
-        assert computed.dtype == np.float32
-        assert computed.shape == (6, 8, 4)

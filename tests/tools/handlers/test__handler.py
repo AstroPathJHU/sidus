@@ -12,14 +12,7 @@ from spatialdata.transformations import Scale, get_transformation, set_transform
 from xarray import DataArray
 
 from sidus.logging.exceptions import CompileError, QueryFormRefusalError
-from sidus.testing import (
-    LabelsConfig,
-    PointsConfig,
-    SpatialDataConfig,
-    create_labels,
-    create_sdata,
-    refuse_compute,
-)
+from sidus.testing import PointsConfig, SpatialDataConfig, create_sdata, refuse_compute
 from sidus.tools import agg, groupby
 from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.elements._resolver import (
@@ -336,22 +329,20 @@ class TestElementHandlerQuery:
         assert table.uns["spatialdata_attrs"] == source_attrs
 
     @pytest.mark.parametrize(
-        ("multiscale", "bbox", "expected"),
-        [(False, (0, 16, 0, 16), [1]), (True, (0, 16, 0, 16), [1]), (False, None, [1, 2, 3])],
+        ("sdata_labels", "bbox", "expected"),
+        [(False, (0, 16, 0, 16), [1]), (True, (0, 16, 0, 16), [1]), (False, None, [1, 9])],
+        indirect=["sdata_labels"],
         ids=["cropped", "cropped-multiscale", "uncropped"],
     )
-    def test_table_keeps_ids_in_crop_when_as_sdata(self, multiscale, bbox, expected):
+    def test_table_keeps_ids_in_crop_when_as_sdata(self, sdata_labels, bbox, expected):
         """A box that crops labels drops the rows of the ids outside the crop."""
-        config = LabelsConfig(shape=(32, 32), multiscale=multiscale)
-        sdata = create_sdata(SpatialDataConfig())
-        sdata.labels["test_labels"] = create_labels(config)
-        obs = pd.DataFrame({"cell": [1, 2, 3], "sampleid": "test"}, index=["0", "1", "2"])
-        obs["region"] = pd.Categorical(["test_labels"] * 3)
-        sdata.tables["test_labels_table"] = TableModel.parse(
+        obs = pd.DataFrame({"cell": [1, 9], "sampleid": "test"}, index=["0", "1"])
+        obs["region"] = pd.Categorical(["test_labels"] * 2)
+        sdata_labels.tables["test_labels_table"] = TableModel.parse(
             AnnData(obs=obs), region="test_labels", region_key="region", instance_key="cell"
         )
         handler = ElementHandler.from_inputs(
-            sdata, "test", labels="labels", tables="labels_table", bbox=bbox
+            sdata_labels, "test", labels="labels", tables="labels_table", bbox=bbox
         )
         #
         out = handler.query(as_sdata=True)

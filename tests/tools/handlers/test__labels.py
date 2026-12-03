@@ -62,14 +62,12 @@ class TestLabelsHandler:
         ids=["rotation", "downscale", "subpixel-shift", "coarse-rotation"],
     )
     def test_query_tiles_match_one_tile_when_transformed(self, level, degrees, zoom, shift):
-        """At each scale, a label image of distinct ids resampled in 8-pixel tiles matches one."""
+        """At each scale, distinct label ids resampled in 8-pixel tiles match a single tile."""
         cos, sin = zoom * np.cos(np.deg2rad(degrees)), zoom * np.sin(np.deg2rad(degrees))
-        affine = Affine(
-            [[cos, -sin, shift], [sin, cos, shift], [0, 0, 1]], ("x", "y"), ("x", "y")
-        )
+        matrix = [[cos, -sin, shift], [sin, cos, shift], [0, 0, 1]]
         ids = np.arange(1, 64 * 64 + 1, dtype=np.int32).reshape(64, 64)
         labels = create_labels(LabelsConfig(labels_data=ids, multiscale=True))
-        set_transformation(labels, affine, "moved")
+        set_transformation(labels, Affine(matrix, ("x", "y"), ("x", "y")), "moved")
         sdata = SpatialData(labels={"test_labels": labels})
         handler = LabelsHandler.from_inputs(
             sdata, labels="test_labels", coordinate_system="moved"
@@ -98,7 +96,7 @@ class TestLabelsHandler:
             np.testing.assert_array_equal(out[scale].image.y.values, source.y.values + 8)
 
     def test_query_refuses_scale_when_passed_positionally(self, sdata_labels):
-        """Only the element id is positional, where the images ``query`` takes channels next."""
+        """Only the element id is positional; the images ``query`` takes channels next."""
         handler = LabelsHandler.from_inputs(sdata_labels, "test", labels="labels")
 
         with pytest.raises(TypeError, match="positional argument"):
