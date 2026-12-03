@@ -274,8 +274,9 @@ class LabelsConfig:
         label_ids: Distinct nonzero ids, each placed as a block in its own cell of a
             near-square grid laid over the raster in row-major order. A block is its cell
             inset on each side by a quarter of the cell's side, rounded down, so unlabeled
-            pixels surround it, and each cell needs at least 4 pixels a side. With no ids
-            the raster is unlabeled. The raster is ``int32``.
+            pixels surround it. Each cell needs at least 4 pixels a side, or 16 with
+            ``multiscale``, so that every level keeps that surround. With no ids the raster
+            is unlabeled. The raster is ``int32``.
         multiscale: If True, return a :class:`~xarray.DataTree` with multiscale levels.
             If False, return a single :class:`~xarray.DataArray`.
         transform: Transforms keyed by coordinate system. If None, the label image maps to
@@ -297,8 +298,9 @@ class LabelsConfig:
     as_spatialdata: bool = False
 
 
-def _place_label_blocks(shape: tuple[int, int], label_ids: tuple[int, ...]) -> np.ndarray:
+def _place_label_blocks(config: LabelsConfig) -> np.ndarray:
     """Return an ``int32`` raster holding each id as a block; see :class:`~.LabelsConfig`."""
+    shape, label_ids = config.shape, config.label_ids
     raster = np.zeros(shape, dtype=np.int32)
     if not label_ids:
         return raster
@@ -309,14 +311,16 @@ def _place_label_blocks(shape: tuple[int, int], label_ids: tuple[int, ...]) -> n
     n_cols = math.ceil(math.sqrt(len(label_ids)))
     n_rows = math.ceil(len(label_ids) / n_cols)
     cell_y, cell_x = shape[0] // n_rows, shape[1] // n_cols
-    inset_y, inset_x = cell_y // 4, cell_x // 4
-    if not (inset_y and inset_x):
+    # the coarsest level shrinks a cell by every factor and still needs a one-pixel inset
+    min_cell = 4 * math.prod(ConfigSettings.MULTISCALE_FACTORS) if config.multiscale else 4
+    if min(cell_y, cell_x) < min_cell:
         msg = (
             "Shape %r is too small for %d label ids: each cell of the %d x %d block grid "
-            "needs at least 4 pixels a side."
+            "needs at least %d pixels a side."
         )
-        raise SidusValueError(msg, shape, len(label_ids), n_rows, n_cols)
+        raise SidusValueError(msg, shape, len(label_ids), n_rows, n_cols, min_cell)
     #
+    inset_y, inset_x = cell_y // 4, cell_x // 4
     for i, label_id in enumerate(label_ids):
         y0, x0 = (i // n_cols) * cell_y, (i % n_cols) * cell_x
         rows = slice(y0 + inset_y, y0 + cell_y - inset_y)
@@ -326,19 +330,23 @@ def _place_label_blocks(shape: tuple[int, int], label_ids: tuple[int, ...]) -> n
 
 
 def create_labels(config: LabelsConfig) -> DataArray | DataTree | SpatialData:
-    """Create a 2D label image as DataArray or multiscale DataTree.
+    """Create a synthetic 2D label image.
 
     Its coordinates are pixel centers, the first half a pixel in from the raster's edge.
 
+    Args:
+        config: The label image's raster or blocks, scales, transform, and chunks.
+
+    Returns:
+        The label image as a :class:`~xarray.DataArray`, as a :class:`~xarray.DataTree`
+        when ``multiscale`` is set, or in a :class:`~spatialdata.SpatialData` instance when
+        ``as_spatialdata`` is set.
+
     Raises:
-        :class:`~.SidusValueError`: If an id is ``0`` or repeated, or a cell of the block
-            grid is under 4 pixels on either axis.
+        :class:`~.SidusValueError`: If ``label_ids`` holds ``0`` or a repeated id, or
+            ``shape`` is too small to hold its blocks.
     """
-    raster = (
-        _place_label_blocks(config.shape, config.label_ids)
-        if config.labels_data is None
-        else config.labels_data
-    )
+    raster = _place_label_blocks(config) if config.labels_data is None else config.labels_data
     labels = Labels2DModel.parse(
         da.from_array(raster, chunks=config.chunks),
         dims=("y", "x"),
