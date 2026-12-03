@@ -18,15 +18,20 @@ class AxesInputError(SidusValueError):
 
 
 class AlphaRangeError(SidusValueError):
-    """Raised when an opacity value falls outside the range its style accepts."""
+    """Raised when an opacity falls outside ``[0, 1]``, or outside datashader's dual scale.
 
-    ALPHA_RANGE = (
+    ``dual_scale`` selects the dual scale, which reads a fraction up to ``1`` or a datashader
+    value up to ``255``.
+    """
+
+    UNIT_RANGE = "'%s' must be an opacity in [0, 1]. Got %r."
+    DUAL_SCALE_RANGE = (
         "'%s' must be an opacity fraction up to 1.0, or a datashader "
         "value in (1, 255]. Got %r."
     )
-    UNIT_RANGE = "'%s' must be an opacity in [0, 1]. Got %r."
 
-    def __init__(self, name: str, value: float, *, msg: str = ALPHA_RANGE) -> None:
+    def __init__(self, name: str, value: float, *, dual_scale: bool = False) -> None:
+        msg = self.DUAL_SCALE_RANGE if dual_scale else self.UNIT_RANGE
         super().__init__(msg, name, value)
 
 
