@@ -1,9 +1,17 @@
-"""The compiler interface between the query IR and its backends.
+"""The compiler seam between the query IR and its backends.
 
 A backend lowers an expression tree into whatever artifact it executes (e.g. the AnnData
 backend produces a :class:`~.CompiledExpr` closure, a SQL backend would produce a statement).
 The tree is compiled once and the artifact reused, so per-backend configuration -- axis,
-dialect, target table -- belongs on the compiler instance, never on the acall.
+dialect, target table -- belongs on the compiler instance, never on the call.
+
+The public surface is the compile layer, which holds one ``compile_<kind>`` per node kind
+reached through :meth:`~.BaseQueryCompiler.compile`, the clause-level lowerings an engine
+asks for by name, and the join refusal every compiler owes the coordinator. A compiler
+decides what a node lowers to and nothing more. The normalization a node owes itself stays
+on the node in :mod:`~._expr`; the semantics of one node stay with that node's evaluator in
+the backend; a rule two compile layers both apply stays with the backend's shared
+validator. A public method outside the compile layer has taken work from one of the three.
 
 Like the IR, this module stays backend-neutral; :class:`~.CompiledExpr` is the
 one exception, and is documented below. A compiler is parametrized over its
@@ -132,11 +140,13 @@ type CompiledExprGeneric = CompiledExpr | type
 
 
 class BaseQueryCompiler[CompiledExprGeneric: CompiledExpr | type](Protocol):
-    """A compiler that rejects every node with a clear message.
+    """Dispatch, refusal, and one overridable method per node kind.
 
-    Set up so that subclass backends can support as many or as few methods
-    as they want. The basic methods are set up to model the ``sidus`` IR.
-    For example, a SQL backend may not support ``agg``.
+    The base answers every node of the ``sidus`` IR with a refusal naming the compiler and
+    the node, so a backend declares what it supports by overriding. A SQL backend without
+    ``agg`` leaves :meth:`~.BaseQueryCompiler.compile_agg` alone and its caller reads that
+    sentence instead of a failure from inside the backend. Dispatch lives here too, keyed
+    on the node's ``kind``, so the IR stays pure data and a subclass writes lowering alone.
 
     Generic over the metadata artifact CompiledExprGeneric, so a fully supported
     backend should subclass the artifact and return it vs returning ``Any``.

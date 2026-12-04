@@ -1,4 +1,14 @@
-"""The AnnData backend: lowers and evaluates the query IR against one table."""
+"""The AnnData backend lowers and evaluates the query IR against one table.
+
+The backend is split by what each part has to know. :class:`~.AnnDataCompiler` holds one
+compile layer per node kind and decides only what a node lowers to. The per-node rules a
+lowering applies -- the comparison semantics of a :class:`~.Where`, the three-valued
+combination of a :class:`~.Logical`, the result shape of an :class:`~.Agg` -- belong to
+that node's evaluator in :mod:`~._anndata_evaluators`, and a rule two compile layers both
+apply belongs to :class:`~.CompiledValidator`. Where a column lives and how it is read is
+:mod:`~._anndata_store`'s. :class:`~.AnnDataEngine` holds the table and the query axis and
+answers the front end, reaching the IR only through its compiler.
+"""
 
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -50,7 +60,12 @@ from sidus.utils._tables import _get_table_keys, get_sampleid, get_sidus_keys
 class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     """Lowers the query IR into callables over an :class:`~anndata.AnnData`.
 
-    A compiled plan runs on ``table`` or a subset of it stored the same way.
+    Every public method is a compile layer that resolves its node against ``table``'s
+    schema, assembles the artifact that reads it, and leaves the node's own rules to that
+    node's evaluator. Resolution happens here because the schema is known while compiling
+    and the data is not, which is what lets a mixed axis or an unreadable field be refused
+    before a plan runs. ``table`` and ``axis`` are fixed at construction, so a compiled plan
+    runs on ``table`` or a subset of it stored the same way.
     """
 
     def __init__(self, table: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
@@ -267,7 +282,17 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
 
 
 class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
-    """Executes query plans against one :class:`~anndata.AnnData` table."""
+    """Executes query plans against one :class:`~anndata.AnnData` table.
+
+    The engine holds the table and the axis plans align to, along with the plan rewrites
+    that need the table itself rather than the IR. Those are the sample and region
+    restrictions this table can express, and the split of a filter into the conjuncts that
+    narrow the opposite axis and those that run on the query axis. Narrowing first subsets
+    the table and compiles what remains against that subset, so an opposite-axis condition
+    never has to broadcast while the plan runs. Each result form -- a mask, the projected
+    data, a table copy -- compiles through a compiler over the table its own restriction
+    left.
+    """
 
     def __init__(self, data: AnnData, axis: Literal["obs", "var"] = AnnDataCONST.OBS) -> None:
         self.data = data

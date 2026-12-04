@@ -219,10 +219,7 @@ class NIFTIImageReader(ImageReaderBase):
     def __init__(self, image_path: str | Path) -> None:
         super().__init__(image_path)
 
-    def _to_spatial_image(self, image: SpatialImage) -> DataArray:
-        properties = ImageProperties.from_ras_affine(
-            image.affine, zooms=image.header.get_zooms()
-        )
+    def _to_spatial_image(self, image: SpatialImage, properties: ImageProperties) -> DataArray:
         #
         image = _validate_image_dims(image, input_dims=ImageIOCONST.NIFTI_DIMS)
         #
@@ -260,7 +257,10 @@ class NIFTIImageReader(ImageReaderBase):
         if ndim == ImageIOCONST.NIFTI_NDIMS:
             image = da.squeeze(image)
         #
-        return self._to_spatial_image(image)
+        properties = ImageProperties.from_ras_affine(
+            nib_image.affine, zooms=nib_image.header.get_zooms()
+        )
+        return self._to_spatial_image(image, properties)
 
     def read(self, **_) -> DataArray:
         """Read the image and return as a DataArray."""

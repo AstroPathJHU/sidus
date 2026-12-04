@@ -219,7 +219,13 @@ class _AnnDataExpr(CompiledExpr):
 
 
 class CompiledValidator:
-    """Checks and derivations shared by the compilers of nodes that combine operands."""
+    """Checks and derivations shared by the compile layers of nodes that combine operands.
+
+    A rule two lowerings both apply lives here so the two cannot drift. A comparison and a
+    connective refuse mixed axes and derive their return type the same way, and a flat read
+    gains its broadcast axis the same way whichever of them combines it. A rule only one
+    node obeys stays with that node's evaluator.
+    """
 
     @staticmethod
     def check_mixed_axis(operands: tuple[_AnnDataExpr, ...]) -> None:
