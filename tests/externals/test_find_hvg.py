@@ -10,6 +10,7 @@ from sidus.externals.find_hvg import (
     basic_scanpy,
     sctransform,
 )
+from sidus.logging.exceptions import HVGWorkingLayerError
 from sidus.utils._utils import RUtils
 
 
@@ -81,7 +82,7 @@ class TestFindHVGScanpy:
     def test_named_layer_is_log_normalized_when_layer_name_set(
         self, filtered_expression_sdata
     ):
-        """With `layer_name`, the named layer is log normalized and `X` keeps the counts."""
+        """The named layer is log normalized from `counts`, again on a second run."""
         adata = filtered_expression_sdata["test_rna"]
         raw = adata.X.copy()
         layer = adata.layers["normalized"].copy()
@@ -91,10 +92,34 @@ class TestFindHVGScanpy:
         )
 
         analyzer.basic_scanpy()
+        analyzer.basic_scanpy()
 
         expected = np.log1p(layer / totals * np.median(totals))
         np.testing.assert_allclose(adata.layers["normalized"], expected, rtol=1e-6)
+        np.testing.assert_array_equal(adata.layers["counts"], layer)
         np.testing.assert_array_equal(adata.X, raw)
+
+    def test_x_untouched_when_layer_name_set_and_counts_exist(self, filtered_expression_sdata):
+        """With `layer_name`, an existing `counts` restores the named layer and leaves `X`."""
+        adata = filtered_expression_sdata["test_rna"]
+        raw = adata.X.copy()
+        adata.layers["counts"] = adata.layers["normalized"].copy()
+        analyzer = FindHVGScanpy(
+            filtered_expression_sdata, tables="test_rna", layer_name="normalized"
+        )
+
+        analyzer.basic_scanpy()
+
+        np.testing.assert_array_equal(adata.X, raw)
+
+    def test_counts_layer_name_rejected_when_given(self, filtered_expression_sdata):
+        """`layer_name="counts"` is rejected since the working layer cannot be its own backup."""
+        analyzer = FindHVGScanpy(
+            filtered_expression_sdata, tables="test_rna", layer_name="counts"
+        )
+
+        with pytest.raises(HVGWorkingLayerError, match="cannot be 'counts'"):
+            analyzer.basic_scanpy()
 
     @pytest.mark.parametrize(
         ("scope", "processed"),

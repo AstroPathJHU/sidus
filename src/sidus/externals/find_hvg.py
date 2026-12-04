@@ -13,10 +13,24 @@ import pandas as pd
 import scanpy as sc
 from anndata import AnnData
 
+from sidus.logging.exceptions import HVGWorkingLayerError
 from sidus.shared._constants import DCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.handlers._tables import TablesAnalyzer
 from sidus.utils._utils import RUtils
+
+
+def _working_matrix(adata: AnnData, layer_name: str | None) -> Any:
+    """Return the matrix a step works on, the named layer or `X` when no layer is named."""
+    return adata.X if layer_name is None else adata.layers[layer_name]
+
+
+def _set_working_matrix(adata: AnnData, layer_name: str | None, matrix: Any) -> None:
+    """Replace the matrix :func:`_working_matrix` returns."""
+    if layer_name is None:
+        adata.X = matrix
+    else:
+        adata.layers[layer_name] = matrix
 
 
 @_docstring.interpd
@@ -59,6 +73,11 @@ class FindHVGScanpy(TablesAnalyzer):
     ) -> None:
         """Run basic scanpy hvg pipeline.
 
+        The steps work on the `layer_name` layer, or :attr:`~anndata.AnnData.X` when it is
+        omitted. A table's first run copies that matrix to the `counts` layer, and each later
+        run restores the matrix from `counts` first, so every run starts from the same values.
+        `find_hvg` reads `counts` by default.
+
         Each step runs with its default keyword arguments when `True`, is skipped when `False`
         or an empty mapping, and runs with a mapping's keyword arguments merged over its
         defaults otherwise.
@@ -69,7 +88,14 @@ class FindHVGScanpy(TablesAnalyzer):
             normalize: The :func:`scanpy.pp.normalize_total` step.
             log1p: The :func:`scanpy.pp.log1p` step.
             find_hvg: The :func:`scanpy.pp.highly_variable_genes` step.
+
+        Raises:
+            HVGWorkingLayerError: If `layer_name` is "counts".
         """
+        layer_name = self.tables.layer_name
+        if layer_name == "counts":
+            raise HVGWorkingLayerError
+        #
         table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
@@ -77,9 +103,9 @@ class FindHVGScanpy(TablesAnalyzer):
         for c_table_name in table_names:
             adata = self.tables.table(c_table_name)
             if "counts" not in adata.layers:
-                adata.layers["counts"] = adata.X.copy()
+                adata.layers["counts"] = _working_matrix(adata, layer_name).copy()
             else:
-                adata.X = adata.layers["counts"].copy()
+                _set_working_matrix(adata, layer_name, adata.layers["counts"].copy())
             #
             self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("normalize"), normalize, c_table_name
@@ -105,6 +131,11 @@ def basic_scanpy(
     """`scanpy` method to normalize data and find hvg iterating on samples.
 
     Runs the normalize, log1p, and highly variable genes preprocessing steps from `scanpy`.
+    The steps work on the `layer_name` layer, or :attr:`~anndata.AnnData.X` when it is
+    omitted. A table's first run copies that matrix to the `counts` layer, and each later run
+    restores the matrix from `counts` first, so every run starts from the same values.
+    `find_hvg` reads `counts` by default.
+
     Each step runs with its default keyword arguments when `True`, is skipped when `False` or
     an empty mapping, and runs with a mapping's keyword arguments merged over its defaults
     otherwise.
@@ -113,6 +144,9 @@ def basic_scanpy(
         %{TablesAnalyzer:args}s
         %{FindHVGScanpy.basic_scanpy:args}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+
+    Raises:
+        HVGWorkingLayerError: If `layer_name` is "counts".
     """
     FindHVGScanpy(*args, **kwargs).basic_scanpy(
         on_project=on_project,
@@ -320,8 +354,7 @@ class FindHVGSCTransform(TablesAnalyzer):
     def _sctransform(self, table_name: str, **kwargs) -> None:
         #
         adata = self.tables.table(table_name)
-        layer_name = self.tables.layer_name
-        matrix = adata.X if layer_name is None else adata.layers[layer_name]
+        matrix = _working_matrix(adata, self.tables.layer_name)
         #
         if self._use_x and self._use_x not in adata.layers:
             adata.layers[self._use_x] = adata.X.copy()
