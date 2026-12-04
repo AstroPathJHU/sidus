@@ -36,18 +36,26 @@ class TestPreProcessScanpy:
 
         assert expression_sdata["test_rna"].obs["total_counts"].iloc[:3].tolist() == expected
 
-    @pytest.mark.parametrize("runs", [1, 2], ids=["once", "twice"])
-    def test_preprocess_drops_housekeeping_when_filter_on(self, expression_sdata, runs):
+    @pytest.mark.parametrize(
+        ("qc_first", "runs"),
+        [(False, 1), (False, 2), (True, 1)],
+        ids=["once", "twice", "after-qc"],
+    )
+    def test_drops_housekeeping_when_filter_on(self, expression_sdata, qc_first, runs):
         """Housekeeping genes go, `HBP1` stays, QC follows the kept genes, attrs survive."""
         sidus_attrs = dict(expression_sdata["test_rna"].uns["sidus_attrs"])
         spatialdata_attrs = dict(expression_sdata["test_rna"].uns["spatialdata_attrs"])
+        analyzer = PreProcessScanpy(expression_sdata)
+        if qc_first:
+            analyzer.sc_qc_metrics()
         for _ in range(runs):
-            PreProcessScanpy(expression_sdata).preprocess()
+            analyzer.preprocess()
         table = expression_sdata["test_rna"]
 
         expected = ["HBP1", "ABSENT", *(f"GENE{i:02d}" for i in range(24))]
         assert list(table.var_names) == expected
         assert table.obs["total_counts"].iloc[:3].tolist() == [118, 131, 125]
+        assert table.var.loc[["HBP1", "ABSENT"], "total_counts"].tolist() == [94, 0]
         assert table.uns["sidus_attrs"] == sidus_attrs
         assert table.uns["spatialdata_attrs"] == spatialdata_attrs
 
@@ -86,16 +94,6 @@ class TestPreProcessScanpy:
         )
 
         assert expression_sdata["test_rna"].shape == (n_obs, n_vars)
-
-    def test_preprocess_recomputes_qc_when_genes_removed_after_qc(self, expression_sdata):
-        """Removing housekeeping genes after an earlier QC run recomputes the QC columns."""
-        analyzer = PreProcessScanpy(expression_sdata)
-        analyzer.sc_qc_metrics()
-        analyzer.preprocess()
-        table = expression_sdata["test_rna"]
-
-        assert table.obs["total_counts"].iloc[:3].tolist() == [118, 131, 125]
-        assert table.var.loc[["HBP1", "ABSENT"], "total_counts"].tolist() == [94, 0]
 
     @pytest.mark.parametrize(
         ("on_project", "on_samples", "expected"),

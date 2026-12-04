@@ -30,14 +30,7 @@ class PreProcessScanpy(TablesAnalyzer):
     )
 
     def _sc_qc_metrics(self, table_name: str, **kwargs) -> None:
-        """Run :func:`~scanpy.pp.calculate_qc_metrics` on a single table.
-
-        Args:
-            table_name: The table to run :func:`~scanpy.pp.calculate_qc_metrics` on.
-            **kwargs: Keyword arguments for :func:`~scanpy.pp.calculate_qc_metrics`. Defaults
-                are ``inplace=True``, ``log1p=True``, ``percent_top=None``, and ``layer`` as
-                the handler's ``layer_name``.
-        """
+        """Run :func:`~scanpy.pp.calculate_qc_metrics` on one table, setting its defaults."""
         kwargs.setdefault("inplace", True)
         kwargs.setdefault("log1p", True)
         kwargs.setdefault("percent_top", None)
@@ -83,33 +76,26 @@ class PreProcessScanpy(TablesAnalyzer):
         if stale or DCONST.TOTAL_COUNTS not in self.tables.table(table_name).var.columns:
             self._sc_qc_metrics(table_name, **kwargs)
 
+    def _housekeeping_masks(self, table_name: str) -> dict[str, np.ndarray]:
+        """Map each housekeeping group to a boolean mask over the table's genes."""
+        genes = self.tables.sdata[table_name].var_names
+        patterns = self._HOUSEKEEPING_PATTERNS
+        return {group: genes.str.contains(pattern) for group, pattern in patterns.items()}
+
     def _qc_housekeeping_genes(self, table_name: str) -> None:
         """Flag the housekeeping genes as boolean ``var`` columns named by their group."""
-        adata = self.tables.sdata[table_name]
-        #
-        for group, pattern in self._HOUSEKEEPING_PATTERNS.items():
-            adata.var[group] = adata.var_names.str.contains(pattern)
+        var = self.tables.sdata[table_name].var
+        for group, mask in self._housekeeping_masks(table_name).items():
+            var[group] = mask
 
-    def _filter_housekeeping_genes(
-        self,
-        table_name: str,
-        *,
-        filter_mt: bool = True,
-        filter_ribo: bool = True,
-        filter_hb: bool = True,
-    ) -> bool:
-        """Replace the table with a copy lacking the selected housekeeping gene groups.
+    def _filter_housekeeping_genes(self, table_name: str) -> bool:
+        """Replace the table with a copy lacking the housekeeping genes.
 
         Returns:
             Whether any gene was removed.
         """
         adata = self.tables.sdata[table_name]
-        selected = {"mt": filter_mt, "ribo": filter_ribo, "hb": filter_hb}
-        #
-        _filt = np.zeros(adata.n_vars, dtype=bool)
-        for group, pattern in self._HOUSEKEEPING_PATTERNS.items():
-            if selected[group]:
-                _filt |= adata.var_names.str.contains(pattern)
+        _filt = np.logical_or.reduce(list(self._housekeeping_masks(table_name).values()))
         #
         if not _filt.any():
             return False
@@ -177,9 +163,8 @@ class PreProcessScanpy(TablesAnalyzer):
                 genes are kept, flagged in ``var`` as ``mt``, ``ribo``, and ``hb``, and their
                 share of each cell's counts is added to the QC metrics.
             qc_metrics_kwargs: Keyword argument mapping for
-                :func:`~scanpy.pp.calculate_qc_metrics`. Defaults are ``inplace=True``,
-                ``log1p=True``, ``percent_top=None``, and ``layer`` as the analyzer's
-                ``layer_name``.
+                :func:`~scanpy.pp.calculate_qc_metrics`, over the defaults listed by
+                :meth:`~.PreProcessScanpy.sc_qc_metrics`.
             filter_genes_kwargs: Keyword argument mapping for :func:`~scanpy.pp.filter_genes`,
                 with ``min_cells=1`` unless it names ``min_counts``, ``min_cells``,
                 ``max_counts``, or ``max_cells``. Genes are filtered only when it is non-empty.
@@ -267,9 +252,8 @@ def sc_qc_metrics(
         %{TablesAnalyzer:args}s
         %{PreProcessScanpy.sc_qc_metrics:args}s
         qc_metrics_kwargs: Keyword argument mapping for
-            :func:`~scanpy.pp.calculate_qc_metrics`. Defaults are ``inplace=True``,
-            ``log1p=True``, ``percent_top=None``, and ``layer`` as the analyzer's
-            ``layer_name``.
+            :func:`~scanpy.pp.calculate_qc_metrics`, over the defaults listed by
+            :meth:`~.PreProcessScanpy.sc_qc_metrics`.
         **kwargs: Keyword arguments for :class:`~.TablesAnalyzer`.
 
     Examples:
