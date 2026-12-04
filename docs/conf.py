@@ -1,21 +1,18 @@
-# pylint: skip-file
-# Configuration file for the Sphinx documentation builder.
+"""Configuration file for the Sphinx documentation builder."""
 
+# pylint: disable=invalid-name, redefined-builtin
 # -- Path setup --------------------------------------------------------------
 
 import pathlib
-import os
 import sys
 from datetime import datetime
 from importlib.metadata import metadata
+from zoneinfo import ZoneInfo
 
 pkg_name = "sidus"
 github_url = "https://github.com/AstroPathJHU/sidus"
 #
-sys.path.insert(
-    0, os.path.abspath(f"../src/{pkg_name}")
-)  # Source code dir relative to this file
-sys.path.insert(0, os.path.abspath("."))  # For extensions
+sys.path.insert(0, str(pathlib.Path().resolve()))  # For extensions
 #
 # -- Project information -----------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
@@ -23,7 +20,8 @@ sys.path.insert(0, os.path.abspath("."))  # For extensions
 info = metadata(pkg_name)
 project = info["name"]
 author = info["author"]
-copyright = f"{datetime.now():%Y}, {author}"
+tz = ZoneInfo("America/New_York")
+copyright = f"{datetime.now(tz=tz):%Y}, {author}"
 release = info["version"]
 version = release.split("+")[0]
 #
@@ -31,55 +29,69 @@ version = release.split("+")[0]
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
 #
 nitpicky = True
-nitpick_ignore = [
-    ("py:class", "datashader.reductions.Reduction"),
-    ("py:class", "dataclasses.InitVar"),
-    ("py:class", "numpy.random.RandomState"),
-    ("py:class", "pandas.core.frame.DataFrame"),
-    ("py:class", "pandas.core.series.Series"),
-    ("py:class", "Parameterized"),
-    ("py:class", "Parameters"),
+classes_to_ignore = [
+    "datashader.reductions.Reduction",
+    "matplotlib.typing.ColorType",
+    "numpy.typing.NDArray",
+    "Parameters",
+    "bokeh.models.formatters.CustomJSTickFormatter",
+]
+nitpick_ignore = [("py:class", name) for name in classes_to_ignore]
+nitpick_ignore_regex = [
+    (r"py:.*", r".*\[.*\]"),
 ]
 #
 extensions = [
     "sphinx.ext.napoleon",
-    "nbsphinx",
+    "myst_nb",
     "autoapi.extension",
     "sphinx.ext.intersphinx",
     "sphinx.ext.autodoc",
-    "_extens.force_interpd",
     "sphinx_design",
     "sphinx.ext.autosectionlabel",
     "sphinx.ext.extlinks",
-    "sphinx.ext.todo",
+    "sphinx_copybutton",
+    "_extens.force_interpd",
 ]
-autosummary_generate = False  # sphinx.ext.autosummary
+source_suffix = {".rst": "restructuredtext", ".ipynb": "myst-nb", ".myst": "myst-nb"}
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
-intersphinx_mapping = dict(
-    astropathdb=(
+intersphinx_mapping = {
+    "anndata": ("https://anndata.scverse.org/en/stable/", None),
+    "astropathdb": (
         "https://laughing-adventure-mzoz3p7.pages.github.io",
         "./_extens/astropath_objects.inv",
     ),
-    anndata=("https://anndata.readthedocs.io/en/stable", None),
-    datashader=("https://datashader.org", None),
-    geopandas=("https://geopandas.org/en/stable", None),
-    matplotlib=("https://matplotlib.org/stable", None),
-    numpy=("https://numpy.org/doc/stable/", None),
-    pandas=("http://pandas.pydata.org/pandas-docs/dev", None),
-    param=("https://param.holoviz.org", None),
-    python=("https://docs.python.org/3", None),
-    scanpy=("https://scanpy.readthedocs.io/en/stable", None),
-    sqlalchemy=("https://docs.sqlalchemy.org/en/20", None),
-    spatialdata=("https://spatialdata.scverse.org/en/stable", None),
-    spatialdata_io=(
+    "awkward": ("https://awkward-array.org/doc/main", None),
+    "cycler": ("https://matplotlib.org/cycler/", None),
+    "dask": ("https://docs.dask.org/en/stable", None),
+    "datashader": ("https://datashader.org", None),
+    "geopandas": ("https://geopandas.org/en/stable", None),
+    "holoviews": ("https://holoviews.org/", None),
+    "matplotlib": ("https://matplotlib.org/stable", None),
+    "nibabel": ("https://nipy.org/nibabel/", None),
+    "numpy": ("https://numpy.org/doc/stable/", None),
+    "packaging": ("https://packaging.pypa.io/en/stable", None),
+    "pandas": ("http://pandas.pydata.org/pandas-docs/dev", None),
+    "panel": ("https://panel.holoviz.org/", None),
+    "param": ("https://param.holoviz.org/en/docs/latest", None),
+    "pyarrow": ("https://arrow.apache.org/docs", None),
+    "pydantic": ("https://pydantic.dev/docs/validation/latest", None),
+    "python": ("https://docs.python.org/3", None),
+    "scanpy": ("https://scanpy.readthedocs.io/en/stable", None),
+    "scipy": ("https://docs.scipy.org/doc/scipy", None),
+    "shapely": ("https://shapely.readthedocs.io/en/latest/", None),
+    "sqlalchemy": ("https://docs.sqlalchemy.org/en/20", None),
+    "spatialdata": ("https://spatialdata.scverse.org/en/stable", None),
+    "spatialdata_io": (
         "https://spatialdata.scverse.org/projects/io/en/stable",
         None,
     ),
-    torch=("https://pytorch.org/docs/stable", None),
-    xarray=("https://docs.xarray.dev/en/stable", None),
-)
+    "torch": ("https://docs.pytorch.org/docs/stable", None),
+    "xarray": ("https://docs.xarray.dev/en/stable", None),
+    "zarr": ("https://zarr.readthedocs.io/en/stable/", None),
+}
 #
 # -- Options for HTML output ---------------------------
 #
@@ -97,7 +109,7 @@ html_last_updated_fmt = ""
 html_theme_options = {
     "header_links_before_dropdown": 4,
     "navigation_with_keys": False,
-    "navigation_depth": 6,
+    "navigation_depth": 5,
     "footer_start": ["copyright"],
     "footer_end": ["version", "last-updated"],
     "icon_links": [
@@ -110,33 +122,44 @@ html_theme_options = {
     ],
 }
 #
+autosummary_generate = False  # sphinx.ext.autosummary
+#
+myst_enable_extensions = ["colon_fence", "deflist"]
+nb_execution_mode = "off"
+suppress_warnings = ["mystnb.unknown_mime_type", "mystnb.exec"]
+#
 # -- Options for autosectionlabel --------------------------------------------
 #
 autosectionlabel_prefix_document = True
+autosectionlabel_maxdepth = 1
 #
-# -- Options for autodoc -----------------------------------------------------
+# -- Options for the start ---------------------------------------------------
+#
+napoleon_use_admonition_for_examples = True
+napoleon_preprocess_types = True
+#
+autodoc_typehints = "description"
+autodoc_typehints_description_target = "all"
 #
 python_use_unqualified_type_names = True
-napoleon_preprocess_types = True
-autodoc_typehints = "description"
-autodoc_preserve_defaults = False
+add_module_names = False
 #
 # -- Options for autoapi -----------------------------------------------------
 #
-autoapi_root = str("_generated")
+autoapi_root = "_generated"
 autoapi_dirs = [pathlib.Path(f"../src/{pkg_name}")]
-autoapi_own_page_level = "attribute"
+autoapi_own_page_level = "function"
 autoapi_keep_files = False
 autoapi_options = [
     "members",
     "inherited-members",
     "show-inheritance",
-    "show-module-summary",
     "private-members",
+    "undoc-members",
 ]
 autoapi_generate_api_docs = True
 autoapi_add_toctree_entry = True
-autoapi_template_dir = pathlib.Path(os.path.abspath("./_templates"))
+autoapi_template_dir = pathlib.Path("./_templates").resolve()
 #
 # extlinks
 # for use inside docstrings, links only in rst are

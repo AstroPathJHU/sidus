@@ -1,0 +1,43 @@
+# R temporary files #
+#####################
+*-Ex.R
+/*.Rcheck/
+*_cache/
+/cache/
+po/*~
+
+# OAuth2 token, see https://github.com/hadley/httr/releases/tag/v0.3 #
+######################################################################
+.httr-oauth
+
+# Python files #
+################
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+_version.py
+__pycache__/
+synced/
+
+# Logs and databases #
+######################
+*.sql
+*.sqlite
+
+# OS generated files #
+######################
+.DS_Store
+.DS_Store?
+._*
+**/.DS_Store
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# MS Office backups #
+#####################
+~$*.pptx
+
+.git/

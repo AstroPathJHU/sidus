@@ -22,23 +22,20 @@
 .. |black| replace:: `black`_
 .. _black: https://black.readthedocs.io/en/stable
 
+.. |cc_by_4| replace:: `Creative Commons Attribution 4.0 International (CC BY 4.0)`_
+.. _Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
 .. |circuss_issue| replace:: `ISSUE in circuss`_
 .. _ISSUE in circuss: https://github.com/FertigLab/circuss/issues
 
 .. |cmd| replace:: `command prompt`_
 .. _command prompt: https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands#command-line-shells
 
-.. |conda| replace:: `conda`_
-.. _conda: https://anaconda.org/anaconda/conda
-
 .. |dask| replace:: `dask`_
 .. _dask: https://www.dask.org/
 
 .. |datashader| replace:: `datashader`_
 .. _datashader: https://datashader.org/
-
-.. |fix pip| replace:: `How To Fix 'Pip' Is Not Recognized As An Internal Or External Command`_
-.. _How To Fix 'Pip' Is Not Recognized As An Internal Or External Command: https://www.alphr.com/pip-is-not-recognized-as-an-internal-or-external-command/
 
 .. |flake8| replace:: `flake8`_
 .. _flake8: https://flake8.pycqa.org/en/latest/
@@ -78,6 +75,9 @@
 .. |pypi| replace:: `PyPI`_
 .. _PyPI: https://pypi.org/
 
+.. |uv| replace:: `uv`_
+.. _uv: https://docs.astral.sh/uv/
+
 .. |sciserver| replace:: `SciServer`_
 .. _SciServer: https://sciserver.org/
 
@@ -107,3 +107,12 @@
 
 .. |xarray| replace:: `xarray`_
 .. _xarray: https://docs.xarray.dev/en/stable/
+
+.. |xenium_ileum_tiny| replace:: `Xenium Prime Fresh Frozen Mouse Ileum`_
+.. _Xenium Prime Fresh Frozen Mouse Ileum: https://www.10xgenomics.com/datasets/xenium-prime-fresh-frozen-mouse-ileum-tiny
+
+.. |xenium_ileum_tiny_zip| replace:: `Xenium_Prime_Mouse_Ileum_tiny_outs.zip`_
+.. _Xenium_Prime_Mouse_Ileum_tiny_outs.zip: https://cf.10xgenomics.com/samples/xenium/3.0.0/Xenium_Prime_Mouse_Ileum_tiny/Xenium_Prime_Mouse_Ileum_tiny_outs.zip
+
+.. |xoa| replace:: `Xenium Onboard Analysis`_
+.. _Xenium Onboard Analysis: https://www.10xgenomics.com/support/software/xenium-onboard-analysis/latest

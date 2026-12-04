@@ -1,5 +1,4 @@
-"""
-This module provides functions for calculating spatial statistics.
+"""This module provides functions for calculating spatial statistics.
 
 The neighborhood networks and lagged vectors are computed in the
 tools module, while the spatial statistics are computed here.

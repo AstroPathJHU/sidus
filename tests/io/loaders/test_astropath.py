@@ -1,0 +1,85 @@
+"""tests for path methods."""
+
+import pytest
+
+from sidus import io
+from sidus.testing.test_io import create_astropath_sample
+
+
+class TestLoadAstroPath:
+    """Tests for `io.load_astropath`."""
+
+    @pytest.mark.parametrize("sampleid", [1, "1"])
+    @pytest.mark.parametrize("slideid", [None, "sampleid_1"])
+    @pytest.mark.parametrize("test_path", ["sampleid", "slideid"])
+    def test_astropath_load(self, tmp_path, sampleid, slideid, test_path):
+        """Load an astropath sample from a generated layout."""
+        # create sample without cells so only annotations are present by default
+
+        if test_path == "sampleid" or slideid is None:
+            sample_path = create_astropath_sample(tmp_path, sampleid, dbload=True)
+        else:
+            sample_path = create_astropath_sample(
+                tmp_path, sampleid, slideid=slideid, dbload=True
+            )
+
+        spatialobj = io.load_astropath(sampleid, sample_path, slideid=slideid)
+
+        # element-wise checks: no tables, one annotation shape, no points
+        assert not spatialobj.tables
+        assert not spatialobj.points
+        #
+        if test_path == "sampleid" and slideid is not None:
+            assert "sampleid_1_annotations" not in spatialobj.shapes
+        else:
+            assert len(spatialobj.shapes) == 1
+            assert spatialobj["sampleid_1_annotations"].shape == (2, 11)
+
+    @pytest.mark.parametrize("merge_config", [False, True])
+    @pytest.mark.parametrize("cells_table", [False, True])
+    @pytest.mark.parametrize("cells_boundaries", [False, True])
+    def test_astropath_load_cells(self, tmp_path, merge_config, cells_table, cells_boundaries):
+        """Load an astropath sample with different cell/table options."""
+        sample_path = create_astropath_sample(tmp_path, "1", cells=True, dbload=True)
+        spatialobj = io.load_astropath(
+            1,
+            sample_path,
+            merge_config=merge_config,
+            cells_table=cells_table,
+            cells_boundaries=cells_boundaries,
+        )
+
+        assert spatialobj["sampleid_1_annotations"].shape == (2, 11)
+        #
+        if cells_table:
+            assert "sampleid_1_mIF" in spatialobj.tables
+            assert spatialobj["sampleid_1_mIF"].shape == (10, 7)
+            #
+            assert "sampleid_1_cells_positions" in spatialobj.points
+            assert spatialobj["sampleid_1_cells_positions"].compute().shape == (10, 4)
+        else:
+            assert "sampleid_1_mIF" not in spatialobj.tables
+        #
+        if cells_boundaries:
+            assert "sampleid_1_cells_boundaries" in spatialobj.shapes
+            assert spatialobj["sampleid_1_cells_boundaries"].shape == (10, 2)
+        else:
+            assert "sampleid_1_cells_boundaries" not in spatialobj.shapes
+
+    def test_astropath_load_inform_cells(self, tmp_path):
+        """Load synthetic raw InForm cell tables through the AstroPath loader."""
+        sample_path = create_astropath_sample(tmp_path, "1", dbload=True, inform_data=True)
+        inform_directory = sample_path / "inform_data/Phenotyped/Results/Tables"
+
+        spatialobj = io.load_astropath(
+            1,
+            sample_path,
+            cells_table=inform_directory,
+            cells_boundaries=False,
+        )
+
+        assert "sampleid_1_mIF" in spatialobj.tables
+        assert spatialobj["sampleid_1_mIF"].shape == (10, 7)
+        assert "sampleid_1_cells_positions" in spatialobj.points
+        assert spatialobj["sampleid_1_cells_positions"].compute().shape == (10, 4)
+        assert "sampleid_1_cells_boundaries" not in spatialobj.shapes

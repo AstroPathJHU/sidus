@@ -1,11 +1,9 @@
-"""
-logging class for the package
-"""
+"""logging class for the package."""
 
 import logging
 import warnings
 
-from ._log_constants import LOGDEFS
+from sidus.logging._log_constants import LOGDEFS
 
 # these messages are coming from spatialdata_io and we are ignoring it
 # because it is not something we can control / maintain thus it just
@@ -21,18 +19,14 @@ warnings.filterwarnings(
 )
 
 
-def _set_log_level(log_level=None):
-    """
-    set the log level
-    """
+def _set_log_level(log_level: int | None = None) -> None:
+    """Set the log level."""
     if log_level is not None:
         logging.getLogger(LOGDEFS.PACKAGE_NAME).setLevel(log_level)
 
 
-def _set_log_formatting():
-    """
-    set the log formatting
-    """
+def _set_log_formatting() -> None:
+    """Set the log formatting."""
     formatter = logging.Formatter(LOGDEFS.LOGGING_FORMAT)
     handler = logging.StreamHandler()
     handler.setFormatter(formatter)
@@ -42,12 +36,11 @@ def _set_log_formatting():
 sidus_logger = logging.getLogger(LOGDEFS.PACKAGE_NAME)
 
 
-def init_log(log_level):
-    """
-    set up the log for circuss
+def init_log(log_level: int | None = None) -> None:
+    """Set up the log for sidus.
 
     Args:
-        log_level:
+        log_level: the log level to set for the package logger
     """
     _set_log_level(log_level)
     _set_log_formatting()

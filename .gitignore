@@ -1,63 +1,49 @@
-# History files
+# R temporary files #
+#####################
 .Rhistory
 .Rapp.history
-
-# Session Data files
 .RData
 .RDataTmp
-
-# User-specific files
 .Ruserdata
-
-# Example code in package build process
 *-Ex.R
-
-# Output files from R CMD build
-/*.tar.gz
-
-# Output files from R CMD check
 /*.Rcheck/
-
-# RStudio files
 .Rproj.user/
-
-# produced vignettes
 vignettes/*.html
 vignettes/*.pdf
-
-# OAuth2 token, see https://github.com/hadley/httr/releases/tag/v0.3
-.httr-oauth
-
-# knitr and R markdown default cache directories
 *_cache/
 /cache/
-
-# Temporary files created by R markdown
 *.utf8.md
 *.knit.md
-
-# R Environment Variables
 .Renviron
-
-# pkgdown site
-SciScript-Python/
-
-# translation temp files
-po/*~
-
-# RStudio Connect folder
 rsconnect/
 .Rproj.user
 .Rproj
-# user credentials
-*sciserver_creds.txt
-*creds.txt
+po/*~
 
-# python
+# OAuth2 token, see https://github.com/hadley/httr/releases/tag/v0.3 #
+######################################################################
+.httr-oauth
 
-*.pyc
+# Copies #
+##########
+*copy*
+
+# SciServer files #
+###################
+SciScript-Python/
+**/*scicreds/**
+
+# Python files #
+################
+.coverage
 .ipynb_checkpoints
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
 _version.py
+__pycache__/
+
 # Compiled source #
 ###################
 *.com
@@ -71,6 +57,7 @@ _version.py
 /docs/_build
 /docs/_generated
 /_test_notebooks
+*worktrees/
 
 # Packages #
 ############
@@ -78,12 +65,13 @@ _version.py
 # git has its own built in compression methods
 *.7z
 *.dmg
-*.gz
+#*.gz
 *.iso
 *.jar
 *.rar
 *.tar
 *.zip
+*.tar.gz
 
 # Logs and databases #
 ######################
@@ -105,4 +93,7 @@ Thumbs.db
 #####################
 ~$*.pptx
 
-
+# Agent extras #
+################
+.agents/reflections/
+scratch/

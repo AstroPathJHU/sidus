@@ -1,13 +1,23 @@
 {% if obj.display %}
-   {% if is_own_page %}
-:class:`~.{{ obj.id }}`
-==============={{ "=" * obj.id | length }}
-      {% set classname = "." + obj.short_name %}
-   {% endif %}
-   {% set visible_children = obj.children|selectattr("display")|list %}
-   {% set own_page_children = visible_children|selectattr("type", "in", own_page_types)|list %}
+   {% if is_own_page %}  
+:class:`~.{{ obj.short_name }}`
+{{ "=" * obj.id | length }}{{ "=" * 100 }}
 
-.. py:{{ obj.type }}:: {{ obj.id }}{% if obj.args %}({{ obj.args }}){% endif %}
+   {% endif %}
+   {% set visible_children = obj.children | selectattr("display") | list %}
+   {% set own_page_children = visible_children | selectattr("type", "in", own_page_types) | list %}
+   {% if is_own_page and own_page_children %}
+.. toctree::
+   :hidden:
+
+      {% for child in own_page_children %}
+   {{ child.include_path }}
+      {% endfor %}
+
+   {% endif %}
+.. py:{{ obj.type }}:: {% if is_own_page %}{{ obj.id }}{% else %}{{ obj.short_name }}{% endif %}{% if obj.type_params %}[{{ obj.type_params }}]{% endif %}{% if obj.args %}({{ obj.args }}){% endif %}
+   
+   :single-line-parameter-list:
 
    {% for (args, return_annotation) in obj.overloads %}
       {{ " " * (obj.type | length) }}   {{ obj.short_name }}{% if args %}({{ args }}){% endif %}
@@ -16,7 +26,7 @@
    {% if obj.bases %}
       {% if "show-inheritance" in autoapi_options %}
 
-   Bases: {% for base in obj.bases %} :class:`~.{{ base }}` {% if not loop.last %}, {% endif %}{% endfor %}
+   Bases: {% for base in obj.bases %}:class:`~.{{ base }}`{% if not loop.last %}, {% endif %}{% endfor %}
       {% endif %}
 
       {% if "show-inheritance-diagram" in autoapi_options and obj.bases != ["object"] %}
@@ -24,71 +34,78 @@
       :parts: 1
          {% if "private-members" in autoapi_options %}
       :private-bases:
-         {% endif %}
 
+         {% endif %}
       {% endif %}
    {% endif %}
    {% if obj.docstring %}
 
-   {{ obj.docstring|indent(3) }}
+   {{ obj.docstring | indent(3) }}
    {% endif %}
-
-   
-   {% set own_page_children_public = own_page_children|selectattr("is_private_member", "equalto", False)|list %}
-   {% set own_page_children_private = own_page_children
+   {%- set visible_types = ["attribute", "property", "method", "class", "exception"] %}
+   {%- set visible_children_public = visible_children | selectattr("is_private_member", "equalto", False) | list %}
+   {%- set visible_children_private =
+      visible_children
       | selectattr("is_private_member", "equalto", True)
       | selectattr("inherited", "equalto", False)
       | list %}
+   {% macro render_summary(type, items) %}
+         {%- set visible_items = items | selectattr("type", "equalto", type) | list %}
+         {%- if visible_items %}
+            {% set titles = {"property": "Properties", "class": "Classes"} %}
 
-   {% macro render_section(type, title, items) %}
-        {% if items %}
-:class:`~.{{ obj.id }}` {{ title }}
-{{ "-" * obj.id | length }}{{ "-" * 30 }}
+:class:`~.{{ obj.id }}` *{{ titles.get(type, (type | capitalize) ~ "s") }}*
+{{ "-" * obj.id | length }}{{ "-" * 100 }}
 
 .. autoapisummary::
+   :signatures: none
 
-            {% for item in items %}
+            {% for item in visible_items %}
    {{ item.id }}
             {% endfor %}
+
         {% endif %}
-    {% endmacro %}
+   {% endmacro %}
+   {%- if visible_children_public %}
+      {%- for type in visible_types %}
+{{- render_summary(type, visible_children_public) }}
+      {%- endfor %}
+   {%- endif %}
+   {%- if visible_children %}
+      {%- block render %}
+      {%- set this_page_public_children = visible_children_public | rejectattr("type", "in", own_page_types) | list %}
+      {%- set this_page_private_children = visible_children_private | rejectattr("type", "in", own_page_types) | list %}
+      {%- if this_page_public_children or this_page_private_children %}
+         {% macro render_sections(type, prefix, items) %}
+            {%- set typed_items = items | selectattr("type", "equalto", type) | list %}
+            {%- if typed_items %}
+               {% set title = prefix ~ (type | capitalize) %}
 
-   {% if is_own_page %}
-      {% set visible_attributes = own_page_children_public | selectattr("type", "equalto", "attribute") | list %}
-{{ render_section("attribute", "Attributes", visible_attributes) }}
-        
-      {% set visible_properties = own_page_children_public | selectattr("type", "equalto", "property") | list %}
-{{ render_section("property", "Properties", visible_properties) }}
+*{{ title }} Reference*
+{{ "^" * obj.id | length }}{{ "^" * 100 }}
 
-      {% set visible_classes = own_page_children_public | selectattr("type", "equalto", "class") | list %}
-{{ render_section("class", "Classes", visible_classes) }}
+               {% for item in typed_items %}
 
-      {% set visible_methods = own_page_children_public | selectattr("type", "equalto", "method") | list %}
-{{ render_section("method", "Methods", visible_methods) }}
+{{ item.render()}}
+               {% endfor %}
 
-      {% set visible_exceptions = own_page_children_public | selectattr("type", "equalto", "exception") | list %}
-{{ render_section("exception", "Exceptions", visible_exceptions) }}
+            {% endif %}
+         {% endmacro %}
 
-      {% macro render_references(type, title, base_items) %}
-         {% set visible_base_items = base_items | selectattr("type", "equalto", type) | list %}
-         {% if visible_base_items %}
+         {% set module_name = obj.id.rsplit(".", 1)[0] %}
+:class:`~.{{ obj.id }}` *References*
+{{ "-" * obj.id | length }}{{ "-" * 100 }}
 
-.. toctree::
-   :hidden:
-   :caption: :class:`~.{{ obj.id }}` {{ title }} References
+.. py:currentmodule:: {{ obj.id }}
 
-            {% for item in visible_base_items %}
-   {{ item.include_path }}
-            {% endfor %}
-         {% endif %}
-      {% endmacro %}
-
-      {% for type, title in [("attribute", "Attribute"), ("property", "Property"), ("class", "Class"), ("method", "Method"), ("exception", "Exception")] %}
-{{ render_references(type, title, own_page_children_public) }}
-      {% endfor %}
-
-      {% for type, title in [("attribute", "Private Attribute"), ("property", "Private Property"), ("class", "Private Class"), ("method", "Private Method"), ("exception", "Private Exception")] %}
-{{ render_references(type, title, own_page_children_private) }}
-      {% endfor %}
+         {# iterate and render this page children for each type #}
+         {%- for type in visible_types %}
+{{- render_sections(type, "", this_page_public_children) }}
+         {%- endfor %}
+         {%- for type in visible_types %}
+{{- render_sections(type, "Private ", this_page_private_children) }}
+         {%- endfor %}
+      {%- endif %}
+      {%- endblock %}
    {% endif %}
 {% endif %}

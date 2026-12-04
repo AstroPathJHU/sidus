@@ -1,0 +1,9 @@
+# Line-ending policy: every text file is stored with LF in the repository.
+* text=auto
+
+# Windows batch scripts require CRLF wherever they are checked out.
+*.bat text eol=crlf
+
+# Vendor-format test fixtures: keep bytes exactly as the instruments and
+# upstream pipelines produced them; never normalize.
+tests/data/** -text

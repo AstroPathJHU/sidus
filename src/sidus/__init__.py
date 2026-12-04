@@ -1,19 +1,18 @@
-"""data visualization and stuff"""
+"""data visualization and stuff."""
 
-from . import analysis
-from . import io
-from . import logging
-from . import plotting
-from . import shared
-from . import tools
-from . import externals
+# Patch SpatialData to add support for displacement field transforms.
+from sidus.shared import _spatialdata_patch
+
+# Import submodules
+from sidus import analysis, externals, io, logging, plotting, shared, tools, utils
 
 __all__ = (
     "analysis",
+    "externals",
     "io",
     "logging",
     "plotting",
     "shared",
     "tools",
-    "externals",
+    "utils",
 )

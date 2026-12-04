@@ -19,3 +19,30 @@
     /* Ensure the image doesn't repeat */
     /* Additional background properties can be added as needed */
 }
+
+div.admonition.microscope {
+  border-color: var(--pst-color-success);
+}
+
+div.admonition.microscope > .admonition-title {
+  background-color: var(--pst-color-success-bg);
+}
+
+div.admonition.microscope > .admonition-title::after {
+  color: var(--pst-color-success);
+  content: "\f610";
+}
+
+div.admonition.microscope-secondary {
+  border-color: hsl(225deg 55% 50%) /* teal red */
+}
+
+div.admonition.microscope-secondary > .admonition-title {
+  background-color: hsl(225deg 60% 16%);
+  color: hsl(0deg 0% 100%);
+}
+
+div.admonition.microscope-secondary > .admonition-title::after {
+  color: hsl(195deg 85% 65%); 
+  content: "\f610";
+}

@@ -12,14 +12,14 @@
 
 =========================================================
 
-.. image:: https://img.shields.io/badge/Python-3.10-3776AB?style=plastic&logo=python&logoColor=ffdd54
-   :target: https://www.python.org
-   :alt: Python 3.10
-
-
-.. image:: https://img.shields.io/badge/Python-3.11-3776AB?style=plastic&logo=python&logoColor=ffdd54
-   :target: https://www.python.org
+.. image:: https://img.shields.io/badge/Python-3.11-3776AB?style=flat&logo=python&logoColor=ffdd54
    :alt: Python 3.11
+
+.. image:: https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=ffdd54
+   :alt: Python 3.12
+
+.. image:: https://img.shields.io/badge/Python-3.13-3776AB?style=flat&logo=python&logoColor=ffdd54
+   :alt: Python 3.13
 
 -------------------------------------------------------------------------------
 
@@ -35,7 +35,7 @@ visualization tools, with most plotting functionalities built on the
 |holoviews| backend for a rich, dynamic user experience.
 
 Furthermore, *sidus* supports standardized analysis by unifying element naming
-conventions and adding the :term:`sidus attributes` within the :attr:`~anndata.AnnData.uns`
+conventions and adding the :term:`sidus_attributes` within the :attr:`~anndata.AnnData.uns`
 in the :attr:`~spatialdata.SpatialData.tables` of a :class:`~spatialdata.SpatialData`
 instance. Its robust and scalable data architecture, built around a flexible
 :ref:`data_organization_doc`, ensures efficient handling and analysis of diverse

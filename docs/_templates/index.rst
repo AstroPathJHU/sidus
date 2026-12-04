@@ -40,8 +40,12 @@ Extended Documentation
 
    /_generated/sidus/logging/index
    /_generated/sidus/shared/index
+   /_generated/sidus/testing/index
+   /_generated/sidus/utils/index
 
 .. autoapisummary::
 
    sidus.logging
    sidus.shared
+   sidus.testing
+   sidus.utils

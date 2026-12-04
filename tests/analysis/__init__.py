@@ -1,1 +1,1 @@
-"""tests for analysis methods"""
+"""tests for analysis methods."""

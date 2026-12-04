@@ -1,1 +1,1 @@
-"""tests for plotting module"""
+"""tests for plotting module."""

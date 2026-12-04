@@ -1,7 +1,5 @@
-"""
-Module for cluster tools.
-"""
+"""Module for cluster tools."""
 
-from .spagcn_method import spagcn
+from sidus.tools.cluster.spagcn_method import spagcn
 
 __all__ = ("spagcn",)

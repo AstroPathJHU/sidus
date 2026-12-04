@@ -1,5 +1,4 @@
-"""
-Synthetic data generation for testing and demonstration purposes.
+"""Synthetic data generation for testing and demonstration purposes.
 
 This module provides functions to create synthetic
 tissue images with realistic cell shapes, textures,
@@ -10,19 +9,19 @@ concepts in computational biology.
 """
 
 from collections.abc import Iterable
-from typing import Union
 
 import numpy as np
 from scipy.ndimage import gaussian_filter
 
 
-def _validate_seed(seed: Union[int, np.random.Generator] = 0):
+def _validate_seed(seed: int | np.random.Generator = 0) -> np.random.Generator:
     """Validate and return a random number generator."""
     if isinstance(seed, np.random.Generator):
         return seed
     if isinstance(seed, int):
         return np.random.default_rng(seed)
-    raise ValueError("Seed must be an integer or a numpy Generator.")
+    msg = f"Seed must be an integer or a numpy Generator. Got {type(seed).__name__}."
+    raise ValueError(msg)
 
 
 class SyntheticDataGenerator:
@@ -30,10 +29,10 @@ class SyntheticDataGenerator:
 
     def __init__(
         self,
-        shape: tuple = None,
-        seed: Union[int, np.random.Generator] = 0,
+        shape: tuple[int, int] | None = None,
+        seed: int | np.random.Generator = 0,
         edge_buffer: int = 20,
-    ):
+    ) -> None:
         if not isinstance(shape, tuple) and shape is None:
             shape = (512, 512)
         self.shape = shape
@@ -49,15 +48,12 @@ class SyntheticDataGenerator:
         """Calculate the size of the buffer area."""
         return self._buffer_shape[0] * self._buffer_shape[1]
 
-    def _validate_input_list_param(
-        self, param: Union[list, float], n: int, name: str
-    ) -> list:
-        """
-        Validate that a parameter is either a list of length or a single value.
-        """
+    def _validate_input_list_param(self, param: list | float, n: int, name: str) -> list:
+        """Validate that a parameter is either a list or a single value."""
         #
         if isinstance(param, str):
-            raise TypeError(f"{name} cannot be a string.")
+            msg = f"{name} cannot be a string."
+            raise TypeError(msg)
         #
         if not isinstance(param, Iterable):
             return [param] * n
@@ -68,17 +64,19 @@ class SyntheticDataGenerator:
             return param
         #
         if len(param) == 1:
-            param = param * n
+            return param * n
         #
-        raise ValueError(
+        msg = (
             f"Length of {name} must match levels or be equal to one. "
             f"Expected {n}, got {len(param)}."
         )
-        #
+        raise ValueError(msg)
 
 
 class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
     """Generate synthetic tissue masks."""
+
+    MAX_PCT = 100.0
 
     def __init__(
         self,
@@ -86,10 +84,10 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
         tissue_sigma: float = 20.0,
         tissue_pct: float = 65.0,
         n_regions: int = 1,
-        region_sigmas: Union[list, float] = 10.0,
-        region_pcts: Union[list, float] = 90.0,
+        region_sigmas: list | float = 10.0,
+        region_pcts: list | float = 90.0,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         #
         self.tissue_sigma = tissue_sigma
@@ -105,10 +103,8 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
         #
         # equalize region pcts to be relative to the tissue mask
         total_pct = sum(self.region_pcts)
-        if total_pct > 100:
-            self.region_pcts = [
-                100 * pct / total_pct for pct in self.region_pcts
-            ]
+        if total_pct > self.MAX_PCT:
+            self.region_pcts = [self.MAX_PCT * pct / total_pct for pct in self.region_pcts]
         #
         self._tissue_mask = None
         self._region_mask = None
@@ -117,9 +113,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
     def tissue_mask(self) -> np.ndarray:
         """Generate a synthetic tissue mask."""
         if self._tissue_mask is None:
-            tissue_mask = self._generate_mask(
-                sigma=self.tissue_sigma, pct=self.tissue_pct
-            )
+            tissue_mask = self._generate_mask(sigma=self.tissue_sigma, pct=self.tissue_pct)
             # add edge buffer
             self._tissue_mask = np.zeros(self.shape, dtype=bool)
             self._tissue_mask[
@@ -141,16 +135,16 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
             ]
             #
             for i, (sigma, pct) in enumerate(
-                zip(self.region_sigmas, self.region_pcts)
+                zip(self.region_sigmas, self.region_pcts, strict=True)
             ):
                 # remove any previously assigned regions to ensure
                 # non-overlapping
                 tissue_mask = tissue_mask & (full_region_mask == 0)
                 # adjust pct so that it reflects the correct pct of the
                 # remaining tissue area relative to the original tissue mask
-                pct = pct * self.tissue_mask.sum() / tissue_mask.sum()
+                tissue_pct = pct * self.tissue_mask.sum() / tissue_mask.sum()
                 region_mask = self._generate_mask(
-                    sigma=sigma, pct=pct, tissue_mask=tissue_mask
+                    sigma=sigma, pct=tissue_pct, tissue_mask=tissue_mask
                 )
                 # label regions starting from 1
                 full_region_mask[region_mask] = i + 1
@@ -166,8 +160,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
     def _generate_mask(
         self, sigma: float, pct: float, tissue_mask: np.ndarray = None
     ) -> np.ndarray:
-        """
-        Generate a mask and optionally restrict it to an initial mask.
+        """Generate a mask and optionally restrict it to an initial mask.
 
         Can be used to create sub-regions within the tissue mask. Percentages
         should be relative to the tissue region minus the edge buffer
@@ -175,9 +168,7 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
         initial tissue mask).
         """
         # Apply Gaussian filter for realistic texture
-        mask = gaussian_filter(
-            self.rng.normal(size=self._buffer_shape), sigma=sigma
-        )
+        mask = gaussian_filter(self.rng.normal(size=self._buffer_shape), sigma=sigma)
         #
         # Threshold to create binary mask with specified percentage
         if tissue_mask is not None:
@@ -195,20 +186,18 @@ class SyntheticTissueMaskGenerator(SyntheticDataGenerator):
 
 
 class SyntheticTissueImageGenerator(SyntheticTissueMaskGenerator):
-    """
-    Render synthetic multi-channel images using a tissue mask as a basis.
-    """
+    """Render synthetic multi-channel images using a tissue mask as a basis."""
 
     def __init__(
         self,
         *args,
         n_channels: int = 4,
-        channel_sigmas: Union[list, float] = 5.0,
-        channel_levels: Union[list, float] = 0.5,
-        channel_regions: Union[list, int] = 0,
+        channel_sigmas: list | float = 5.0,
+        channel_levels: list | float = 0.5,
+        channel_regions: list | int = 0,
         noise_std: float = 0.02,
         **kwargs,
-    ):
+    ) -> None:
         super().__init__(*args, **kwargs)
         self.n_channels = n_channels
         self.channel_sigmas = self._validate_input_list_param(
@@ -255,9 +244,7 @@ class SyntheticTissueImageGenerator(SyntheticTissueMaskGenerator):
             img[c] = self._render_channel(c)
         # Add noise
         if self.noise_std > 0:
-            img += self.rng.normal(0, self.noise_std, size=img.shape).astype(
-                np.float32
-            )
+            img += self.rng.normal(0, self.noise_std, size=img.shape).astype(np.float32)
         # Zero outside tissue and clip
         img *= self.tissue_mask[None, ...]
         img = np.clip(img, 0, 1)

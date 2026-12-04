@@ -4,7 +4,7 @@
 Examples and Tutorials
 =======================
 
-Here we provided an introduction to some of the base functionality of *sidus*. 
+Here we provided an introduction to some of the base functionality of ``sidus``. 
 Full descriptions can be found in the :ref:`API<api>` section of the
 documentation.
 
@@ -25,7 +25,7 @@ Core Functionality of ``sidus``
       :link-type: doc
       :text-align: center
 
-      Learn how to load datasets with *sidus* from
+      Learn how to load datasets with ``sidus`` from
       a single sample or a project of samples with
       the :mod:`.io` module.
    
@@ -36,16 +36,49 @@ Core Functionality of ``sidus``
       :text-align: center
       
       Learn how to plot different elements
-      with *sidus* using the :mod:`.plotting`
+      with ``sidus`` using the :mod:`.plotting`
       module.
+
+   .. grid-item-card::
+      :img-top: core/imgs/selecting.png
+      :link: core/selecting_data
+      :link-type: doc
+      :text-align: center
+
+      Learn how to select elements and query
+      their data with the :func:`~.sidus.tools.query_api.query`
+      function and the query factories.
 
 
 .. toctree::
    :hidden:
-   :caption: Core Functionality of *sidus*
+   :caption: Core Functionality of sidus
 
    core/loading_data
    core/plotting_elements
+   core/selecting_data
+
+
+Spatial Data Primers
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. grid:: 1 2 3 3
+   :gutter: 2
+
+
+   .. grid-item-card:: 
+      :link: spatialdata_primers/images
+      :link-type: doc
+      :text-align: center
+
+      A primer on accessing images for those new
+      to working with ``SpatialData``.
+
+.. toctree::
+   :hidden:
+   :caption: Spatial Data Primers
+
+   spatialdata_primers/images
 
 
 Technology Focus
@@ -68,7 +101,7 @@ Technology Focus
       :text-align: center
       
       Analyze a 10x Visium slide with
-      *sidus* using the :mod:`.tools` and
+      ``sidus`` using the :mod:`.tools` and
       :mod:`.analysis` modules
    
    .. grid-item-card:: 
@@ -77,7 +110,7 @@ Technology Focus
       :text-align: center
 
       Analyze AstroPath slides with
-      *sidus*
+      ``sidus``
    
 
 .. toctree::
@@ -87,6 +120,26 @@ Technology Focus
    technology_focus/xenium
    technology_focus/visium
    technology_focus/astropath
+
+
+Spatial
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. grid:: 1 2 3 3
+   :gutter: 2
+
+   .. grid-item-card::
+      :link: spatial/spatial_clustering
+      :link-type: doc
+      :text-align: center
+
+      Perform spatial clustering
+
+.. toctree::
+   :hidden:
+   :caption: Spatial
+
+   spatial/spatial_clustering
+
 
 Help Building & Adding to Documentation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

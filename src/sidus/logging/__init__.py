@@ -1,10 +1,6 @@
-"""Classes and methods to manage the logs"""
+"""Classes and methods to manage the logs."""
 
+from ._log_constants import LOGDEFS, WARN
 from .sidus_logging import sidus_logger
-from ._log_constants import WARN, LOGDEFS
 
-__all__ = (
-    "sidus_logger",
-    "WARN",
-    "LOGDEFS",
-)
+__all__ = ("LOGDEFS", "WARN", "sidus_logger")

@@ -1,30 +1,34 @@
 {
-    "pylint.importStrategy": "fromEnvironment",
     "flake8.args": [
         "--config=${workspaceFolder}/.flake8"
     ],
     "black-formatter.importStrategy": "fromEnvironment",
     "[python]": {
-        "editor.defaultFormatter": "ms-python.black-formatter"
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.fixAll": "explicit",
+            "source.organizeImports": "explicit"
+        },
+        "editor.defaultFormatter": "charliermarsh.ruff",
     },
     "editor.formatOnSave": true,
+    "notebook.formatOnSave.enabled": true,
+    "notebook.codeActionsOnSave": {
+        "notebook.source.fixAll": "explicit",
+        "notebook.source.organizeImports": "explicit",
+    },
     "editor.tokenColorCustomizations": {
         "textMateRules": [
             {
                 "scope": "string.quoted.docstring.multi.python",
                 "settings": {
-                    "foreground": "#5C9148" // Change this to your preferred colour for docstrings and block comments
+                    "foreground": "#5C9148" // docstrings and block comments
                 }
             }
         ],
-        "comments": "#5C9148" // Change this to your preferred colour for single-line comments
+        //"comments": "#5C9148" // single-line comments
     },
-    "terminal.integrated.shellIntegration.enabled": false,
-    "python-envs.defaultEnvManager": "ms-python.python:conda",
-    "python-envs.defaultPackageManager": "ms-python.python:conda",
-    "python.testing.pytestArgs": [
-        "tests"
-    ],
-    "python.testing.unittestEnabled": false,
-    "python.testing.pytestEnabled": true,
+    "editor.fontSize": 13,
+    "files.eol": "\n",
 }
+   

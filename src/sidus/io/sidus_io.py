@@ -1,39 +1,41 @@
-"""
-build a spatial project with multiple sample objects.
-"""
+"""build a spatial project with multiple sample objects."""
 
-from typing import Optional, Union
+import json
+from collections.abc import Callable
+from typing import Any, ClassVar
 
-
-from pandas import read_csv
+from pandas import isna, read_csv, to_numeric
 from spatialdata import SpatialData
 from spatialdata import concatenate as sd_concat
 
-from .loaders import load_visium, load_astropath, load_xenium
-from ..logging import sidus_logger
-from ..tools.sdata_utils.helpers import AttrsHandler, concat_tables
-from ..shared._constants import PCONST
-from ..shared._docs import _docstring
-from .paths.projectrefs import ProjectSpatialPaths
+from sidus.io.loaders import load_astropath, load_visium, load_xenium
+from sidus.io.paths.project import ProjectSpatialPaths
+from sidus.logging import sidus_logger
+from sidus.logging.exceptions import SamplesCsvError
+from sidus.shared._constants import PathCONST
+from sidus.shared._docs import _docstring
+from sidus.utils._tables import _get_table_groups, concat_tables
 
-LOADERS_MAPPING = {
-    "astropath": load_astropath,
-    "visium": load_visium,
-    "xenium": load_xenium,
-}
+LOADERS_MAPPING = {"astropath": load_astropath, "visium": load_visium, "xenium": load_xenium}
+COMMON_ALLOWED_KWARGS = [
+    "sampleid",
+    "slideid",
+    "batchid",
+    "datatype",
+    "merged_key",
+    "sample_path",
+]
 LOADERS_ALLOWED_KWARGS = {
     "astropath": [
         "image",
-        "annotations",
-        "annotations_metadata",
-        "fields",
+        "dbload",
         "cells_table",
         "cells_boundaries",
+        "nucleus_boundaries",
         "slideid",
         "batchid",
         "merge_config",
-        "datatype",
-        "merged_key",
+        *COMMON_ALLOWED_KWARGS,
     ],
     "visium": [
         "h5ad_file",
@@ -44,34 +46,62 @@ LOADERS_ALLOWED_KWARGS = {
         "spatial_io_kwargs",
         "datatype",
         "merged_key",
+        *COMMON_ALLOWED_KWARGS,
     ],
     "xenium": [
         "spatial_rna",
         "cells_boundaries",
         "nucleus_boundaries",
+        "transcripts",
         "cells_labels",
         "nucleus_labels",
-        "transcripts",
+        "cells_table",
+        "cells_table_kwargs_io",
         "morphology_focus",
         "aligned_images",
-        "cells_table",
-        "imread_kwargs",
-        "image_models_kwargs",
+        "aligned_images_kwargs_io",
+        "raster_store",
         "labels_models_kwargs",
-        "create_image_backing",
-        "datatype",
-        "merged_key",
+        "gex_only",
+        *COMMON_ALLOWED_KWARGS,
     ],
 }
 
 
+def _read_samples_csv_cell(sampleid: str, column: str, cell: Any) -> Any:
+    """Read a non-empty samples.csv cell as the value its sample's loader receives.
+
+    A mapping column's cell is a JSON object, a ``true`` or ``false`` text cell is a bool, a
+    text cell holding a number is that number, and any other cell is kept as pandas read it.
+    pandas reads a column holding any text as text, so a number is read again here.
+    """
+    if column.endswith(PathCONST.MAPPING_COLUMN_SUFFIXES):
+        try:
+            mapping = json.loads(cell)
+        except (TypeError, json.JSONDecodeError) as error:
+            raise SamplesCsvError(
+                SamplesCsvError.NOT_A_JSON_OBJECT, sampleid, column
+            ) from error
+        if not isinstance(mapping, dict):
+            raise SamplesCsvError(SamplesCsvError.NOT_A_JSON_OBJECT, sampleid, column)
+        return mapping
+    if not isinstance(cell, str):
+        return cell
+    text = cell.strip().lower()
+    if text in PathCONST.BOOL_CELLS:
+        return PathCONST.BOOL_CELLS[text]
+    try:
+        return to_numeric(cell).item()
+    except ValueError:
+        return cell
+
+
 @_docstring.interpd
 class BaseProject:
-    """
-    Base class for implementing project level operations.
+    """Base class for implementing project level operations.
 
     Args:
-        %(ProjectSpatialPaths:args)s
+        %{ProjectSpatialPaths:args}s
         sampleids: A single or a list of :term:`sampleid`\\s to filter.
             Defaults to `None` which will load all :term:`sample`\\s in
             the :term:`samples_csv_path`\\.
@@ -79,33 +109,25 @@ class BaseProject:
             (namely: ``project_path``, ``samples_path``).
     """
 
-    OPERATION_MAPPING = {}
-    OPERATION_ALLOWED_KWARGS = {}
+    OPERATION_MAPPING: ClassVar[dict[str, Callable]] = {}
+    OPERATION_ALLOWED_KWARGS: ClassVar[dict[str, list[str]]] = {}
 
     def __init__(
-        self,
-        *args,
-        sampleids: Optional[Union[str, list[str]]] = None,
-        **kwargs,
+        self, *args, sampleids: str | list[str] | None = None, **kwargs
     ) -> SpatialData:
         #
         self.paths = ProjectSpatialPaths(*args, **kwargs)
-        self.sampleids = (
-            [sampleids] if isinstance(sampleids, (int, str)) else sampleids
-        )
+        self.sampleids = [sampleids] if isinstance(sampleids, (int, str)) else sampleids
+        self.sampleids = list(self.sampleids) if self.sampleids is not None else None
         if self.sampleids:
             self.sampleids = [str(sample) for sample in self.sampleids]
         #
         self.operation_key = ""
 
-    def _process_sample(self, sampleid, **input_args):
-        """load a sample"""
-        sidus_logger.debug(
-            "Processing sample %s with %s", sampleid, self.operation_key
-        )
-        sidus_logger.debug(
-            "kwargs: %s", {**input_args, **self.paths.project_kwargs}
-        )
+    def _process_sample(self, sampleid: str, **input_args) -> SpatialData:
+        """Load a sample."""
+        sidus_logger.debug("Processing sample %s with %s", sampleid, self.operation_key)
+        sidus_logger.debug("kwargs: %s", {**input_args, **self.paths.project_kwargs})
         if self.OPERATION_ALLOWED_KWARGS:
             subset_args = {
                 k: v
@@ -114,56 +136,53 @@ class BaseProject:
             }
         else:
             subset_args = {**input_args, **self.paths.project_kwargs}
-        return self.OPERATION_MAPPING[self.operation_key](
-            sampleid=sampleid,
-            sample_path=self.paths.append_project_path(sampleid),
-            **subset_args,
-        )
+        #
+        subset_args.setdefault(PathCONST.SAMPLE_PATH, self.paths.append_project_path(sampleid))
+        return self.OPERATION_MAPPING[self.operation_key](sampleid=sampleid, **subset_args)
 
-    def _process_samples_from_list(self, sampleids, **input_args):
-        """
-        If the samples_path is not valid and a list of sampleids are provided
-        """
+    def _process_samples_from_list(
+        self, sampleids: list[str], **input_args
+    ) -> list[SpatialData]:
+        """Process samples from a list of sampleids."""
         sidus_logger.debug("Processing %d samples", len(sampleids))
-        return [
-            self._process_sample(sampleid, **input_args)
-            for sampleid in sampleids
-        ]
+        return [self._process_sample(sampleid, **input_args) for sampleid in sampleids]
 
-    def _process_samples_from_file(self, **kwargs):
+    def _process_samples_from_file(self, **kwargs) -> list[SpatialData]:
+        """Process samples from the samples file.
+
+        The cells of every row that loads are read before any sample loads, and an empty cell
+        is dropped so the loader's default applies. Nullable dtypes keep an integer column with
+        an empty cell integer.
         """
-        If the samples_path is valid use this file to load the samples
-        """
-        sdatas = []
+        rows = []
         #
-        samples_df = read_csv(self.paths.samples)
+        samples_df = read_csv(self.paths.samples, dtype_backend="numpy_nullable")
         samples_df.columns = map(str.lower, samples_df.columns)
-        samples_df["sampleid"] = samples_df["sampleid"].astype(str)
-        if self.sampleids:
-            total_samples = len(self.sampleids)
-        elif "isgood" in samples_df.columns:
-            total_samples = samples_df["isgood"].sum()
-        else:
-            total_samples = len(samples_df.index)
-        #
-        sidus_logger.debug("Processing %d samples", total_samples)
+        samples_df[PathCONST.SAMPLEID] = samples_df[PathCONST.SAMPLEID].astype(str)
         #
         samples_dict = samples_df.to_dict(orient="records")
         #
         for sample_row in samples_dict:
             #
-            sampleid = sample_row.pop(PCONST.SAMPLES_ID)
-            isgood = sample_row.pop("isgood", 1)
+            sampleid = sample_row.pop(PathCONST.SAMPLEID)
+            cells = {column: cell for column, cell in sample_row.items() if not isna(cell)}
+            isgood = _read_samples_csv_cell(
+                sampleid, PathCONST.IS_GOOD, cells.pop(PathCONST.IS_GOOD, 1)
+            )
             #
-            if (
-                self.sampleids and sampleid not in self.sampleids
-            ) or isgood == 0:
+            if (self.sampleids and sampleid not in self.sampleids) or isgood == 0:
                 continue
             #
-            sdatas += [self._process_sample(sampleid, **kwargs, **sample_row)]
-        return sdatas
+            sample_kwargs = {
+                column: _read_samples_csv_cell(sampleid, column, cell)
+                for column, cell in cells.items()
+            }
+            rows.append((sampleid, sample_kwargs))
+        #
+        sidus_logger.debug("Processing %d samples", len(rows))
+        return [self._process_sample(sampleid, **kwargs, **row) for sampleid, row in rows]
 
-    def _process_samples(self, **kwargs):
+    def _process_samples(self, **kwargs) -> list[SpatialData]:
         #
         if not self.paths.samples.is_file():
             return self._process_samples_from_list(self.sampleids, **kwargs)
@@ -173,8 +192,7 @@ class BaseProject:
 
 @_docstring.interpd
 class LoadProject(BaseProject):
-    """
-    Load a project of samples with optional filtering and merging.
+    """Load a project of samples with optional filtering and merging.
 
     This function loads data organized according to the
     :ref:`data_organization_doc`. It supports loading specific datatypes and
@@ -183,7 +201,7 @@ class LoadProject(BaseProject):
     for additional details.
 
     Args:
-        %(ProjectSpatialPaths:args)s
+        %{ProjectSpatialPaths:args}s
         sampleids: A single or a list of :term:`sampleid`\\s to filter.
             Defaults to `None` which will load all :term:`sample`\\s in
             the :term:`samples_csv_path`\\.
@@ -218,17 +236,15 @@ class LoadProject(BaseProject):
     def __init__(
         self,
         *args,
-        modality: Optional[str] = None,
-        datatypes: Optional[Union[str, list[str]]] = None,
-        samples: Optional[Union[SpatialData, list[SpatialData]]] = None,
-        merge_tables: Optional[bool] = False,
+        modality: str | None = None,
+        datatypes: str | list[str] | None = None,
+        samples: SpatialData | list[SpatialData] | None = None,
+        merge_tables: bool = False,
         **kwargs,
-    ):
+    ) -> None:
         #
         super().__init__(*args, **kwargs)
-        self.datatypes = (
-            [datatypes] if isinstance(datatypes, str) else datatypes
-        )
+        self.datatypes = [datatypes] if isinstance(datatypes, str) else datatypes
         #
         self.samples = samples
         self.operation_key = modality
@@ -236,25 +252,26 @@ class LoadProject(BaseProject):
         #
         self._validate_input()
 
-    def _validate_input(self):
+    def _validate_input(self) -> None:
         #
         if self.samples is not None:
             return
         if self.sampleids is None and not self.paths.samples.is_file():
-            raise ValueError(
-                "One of samples_path, sampleids, or samples is required"
-            )
+            msg = "One of samples_path, sampleids, or samples is required"
+            raise ValueError(msg)
         #
         if self.operation_key is None:
-            raise ValueError("Either modality or a list of samples is required")
+            msg = "Either modality or a list of samples is required"
+            raise ValueError(msg)
         #
         if self.operation_key not in self.OPERATION_MAPPING:
-            raise ValueError(f"Modality {self.operation_key} is not valid")
+            msg = f"Modality {self.operation_key} is not valid"
+            raise ValueError(msg)
 
-    def _process_samples_from_list(self, sampleids, **input_args):
-        """
-        If the samples_path is not valid and a list of sampleids are provided
-        """
+    def _process_samples_from_list(
+        self, sampleids: list[str], **input_args
+    ) -> list[SpatialData]:
+        """Process samples from sampleids with modality and datatypes."""
         if self.datatypes:
             return [
                 self._process_sample(sampleid, datatype=datatype, **input_args)
@@ -264,31 +281,27 @@ class LoadProject(BaseProject):
         #
         return super()._process_samples_from_list(sampleids, **input_args)
 
-    def _process_samples(self, **kwargs):
+    def _process_samples(self, **kwargs) -> list[SpatialData]:
         #
         if self.samples is not None:
-            return (
-                self.samples
-                if isinstance(self.samples, list)
-                else [self.samples]
-            )
+            return self.samples if isinstance(self.samples, list) else [self.samples]
         #
         return super()._process_samples(**kwargs)
 
     def load_project(self) -> SpatialData:
-        """load the project with the given inputs"""
+        """Load the project with the given inputs."""
         sdatas = self._process_samples()
         sdata = sd_concat(sdatas)
         if self.merge_tables:
-            for dtype in AttrsHandler(sdata).table_datatypes.keys():
+            _, table_datatypes, _ = _get_table_groups(sdata)
+            for dtype in table_datatypes:
                 concat_tables(sdata, dtype)
         return sdata
 
 
 @_docstring.interpd
 def load_project(*args, **kwargs) -> SpatialData:
-    """
-    Load a project of samples with optional filtering and merging.
+    """Load a project of samples with optional filtering and merging.
 
     This function loads data organized according to the
     :ref:`data_organization_doc` using the various single modality loading
@@ -307,9 +320,12 @@ def load_project(*args, **kwargs) -> SpatialData:
     adding additional columns to the :ref:`samples_csv` file, using the column
     names as the desired input variables in the respective :term:`sample`
     level loading functions to replace and the rows to specify updated inputs.
+    Each cell is read by the rules the :ref:`samples_csv` page states, so an empty cell keeps
+    the loader's default, a column whose name ends in ``_kwargs`` or ``_kwargs_io`` holds a
+    JSON object, and the text ``true`` or ``false`` is a bool.
 
     Args:
-        %(ProjectSpatialPaths:args)s
+        %{ProjectSpatialPaths:args}s
         sampleids: A single or a list of :term:`sampleid`\\s to filter.
             Defaults to `None` which will load all :term:`sample`\\s in
             the :term:`samples_csv_path`\\.
@@ -333,8 +349,10 @@ def load_project(*args, **kwargs) -> SpatialData:
         data.
 
     Raises:
-        ValueError: If no samples are found for the given `sampleids` or
-        `datatypes`.
+        ValueError: If no samples are found for the given ``sampleids`` or
+            ``datatypes``.
+        SamplesCsvError: If a cell in a column whose name ends in ``_kwargs`` or
+            ``_kwargs_io`` is not a JSON object.
 
 
     .. see also::

@@ -1,441 +1,570 @@
-"""
-build a xenium sample object.
-"""
+"""Load a Xenium Onboard Analysis (XOA) output."""
 
-from typing import Optional
+from collections.abc import Mapping
+from functools import partial
+from itertools import combinations
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
 
+import dask.dataframe as dd
+import h5py
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import zarr
 from anndata import AnnData
 from dask.array import from_zarr
-from dask.dataframe import read_parquet as dd_read_parquet
 from geopandas import GeoDataFrame
-from orjson import loads
-import numpy as np
-from pandas import Series, Index
+from pyarrow.parquet import ParquetFile
 from pyarrow.parquet import read_table as pq_read_table
 from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData, read_zarr
-from spatialdata.models import ShapesModel, Labels2DModel, TableModel
-from spatialdata.models.models import _parse_transformations
-from spatialdata.transformations import Scale, Identity
-from spatialdata_io import xenium as xenium_sdata_io
-from spatialdata_io.readers.xenium import (
-    _parse_version_of_xenium_analyzer,
-    _get_tables_and_circles,
-    _decode_cell_id_column,
-    _initialize_raster_models_kwargs,
+from spatialdata._io._utils import _get_transformations_from_ngff_dict
+from spatialdata.models import Labels2DModel, PointsModel, ShapesModel, TableModel
+from spatialdata.transformations import (
+    Identity,
+    Scale,
+    get_transformation,
+    set_transformation,
 )
+from spatialdata_io.readers.xenium import cell_id_str_from_prefix_suffix_uint32
+from xarray import DataTree
+from zarr.storage import ZipStore
 
-import zarr
-
-from .._ioutils import PathUtils
-from ..paths.xeniumrefs import XeniumSpatialPaths
-from ...shared._constants import (
-    XeniumCONST,
+from sidus.io._utils import PathUtils
+from sidus.io.loaders._transforms import validate_transform_dict
+from sidus.io.loaders._utils import _read_as_spatialdata_image
+from sidus.io.paths.xenium import XeniumSpatialPaths
+from sidus.logging._log_constants import LOGDEFS
+from sidus.logging.exceptions import XOAOutputError
+from sidus.logging.warnings import _quiet_logger
+from sidus.shared._constants import (
     MODALITYCONST,
-    SpatialDataCONST as SDCONST,
+    SIDUSCONST,
+    SpatialDataCONST,
+    SpatialImageCONST,
+    TransformCONST,
+    XeniumCONST,
 )
-from ...shared._docs import _docstring
-from ...tools.sdata_utils.helpers import update_sidus_attrs, sidus_element_label
+from sidus.shared._docs import _docstring
+from sidus.utils._spatial import _compare_affine_transformations
+from sidus.utils._tables import rename_table_with_sampleid
+from sidus.utils.sdata_utils import sidus_element_label
+
+# scanpy releases with a scanpy.io package warn on the top-level name; older ones have only that
+try:
+    from scanpy.io import read_10x_h5
+except ImportError:
+    from scanpy import read_10x_h5
+
+
+def _read_boundaries(path: Path) -> GeoDataFrame:
+    """Read a boundary file as one polygon per run of vertex rows sharing a ``label_id``.
+
+    The file repeats ``cell_id`` on every vertex row, so it is read batch by batch and kept
+    at each run's first row.
+    """
+    with ParquetFile(path) as parquet:
+        columns = [XeniumCONST.LABEL_ID, XeniumCONST.VERTEX_X, XeniumCONST.VERTEX_Y]
+        vertices = parquet.read(columns=columns)
+        label_id = vertices[XeniumCONST.LABEL_ID].to_numpy()
+        if not label_id.size:
+            raise XOAOutputError(XOAOutputError.EMPTY_BOUNDARIES, path)
+        starts = np.flatnonzero(np.r_[True, label_id[1:] != label_id[:-1]])
+        #
+        cell_ids, first_row = [], 0
+        for batch in parquet.iter_batches(columns=[XeniumCONST.CELL_ID]):
+            end_row = first_row + batch.num_rows
+            low, high = np.searchsorted(starts, [first_row, end_row])
+            cell_ids.append(batch[XeniumCONST.CELL_ID].take(starts[low:high] - first_row))
+            first_row = end_row
+    #
+    coords = np.column_stack(
+        [
+            vertices[XeniumCONST.VERTEX_X].to_numpy(),
+            vertices[XeniumCONST.VERTEX_Y].to_numpy(),
+        ]
+    )
+    offsets = (np.r_[starts, label_id.size], np.arange(starts.size + 1))
+    polygons = from_ragged_array(GeometryType.POLYGON, coords, offsets=offsets)
+    ids = pa.table(
+        {
+            XeniumCONST.CELL_ID: pa.chunked_array(cell_ids),
+            XeniumCONST.LABEL_ID: vertices[XeniumCONST.LABEL_ID].take(starts),
+        }
+    )
+    return GeoDataFrame(ids.to_pandas(), geometry=polygons)
+
+
+def _read_feature_names(path: Path) -> list[str]:
+    """Read the sorted ``feature_name`` values of a transcripts file by row group."""
+    names = set()
+    with ParquetFile(path, read_dictionary=[XeniumCONST.FEATURE_NAME]) as parquet:
+        for group in range(parquet.num_row_groups):
+            column = parquet.read_row_group(group, columns=[XeniumCONST.FEATURE_NAME])
+            for chunk in column[XeniumCONST.FEATURE_NAME].chunks:
+                names.update(chunk.dictionary.to_pylist())
+    return sorted(names)
+
+
+def _read_feature_matrix(path: Path, *, gex_only: bool) -> AnnData:
+    """Read the feature matrix, its protein counts divided by the fixed-point factor it stores.
+
+    A file that stores no factor keeps its protein counts as written.
+    """
+    table = read_10x_h5(path, gex_only=gex_only)
+    proteins = table.var[XeniumCONST.FEATURE_TYPES] == XeniumCONST.PROTEIN_EXPRESSION
+    if not proteins.any():
+        return table
+    with h5py.File(path, "r") as h5:
+        factor = h5.attrs.get(XeniumCONST.PROTEIN_SCALING_FACTOR)
+    if factor is not None:
+        # X is cells by features in CSR, so each stored value's column index is its feature
+        table.X.data[proteins.to_numpy()[table.X.indices]] /= factor
+    return table
+
+
+def _read_segmentation_obs(path: Path, names: list[str]) -> pd.DataFrame:
+    """Read the named ``cell_summary`` columns and the cells label image value, by cell id.
+
+    XOA chunks ``cell_summary`` by column, so only the named columns are read.
+    """
+    with ZipStore(path, read_only=True) as store:
+        root = zarr.open_group(store, mode="r")
+        prefix, suffix = root[XeniumCONST.CELL_ID][...].T
+        summary = root[XeniumCONST.CELL_SUMMARY_ARRAY]
+        stored = summary.attrs[XeniumCONST.CELL_SUMMARY_NAMES]
+        obs = pd.DataFrame(
+            {name: summary[:, stored.index(name)] for name in names},
+            index=cell_id_str_from_prefix_suffix_uint32(prefix, suffix),
+        )
+        polygon_cells = root[XeniumCONST.CELLS_POLYGON_CELLS][...]
+    # the cells polygon at row p is painted p + 1 in the cells mask, the value its cell takes
+    labels = np.zeros(len(obs), dtype=np.int64)
+    labels[polygon_cells] = np.arange(1, polygon_cells.size + 1)
+    obs[SIDUSCONST.CELLS_LABELS] = labels
+    return obs
+
+
+def _read_cells_segmentation(path: Path) -> AnnData:
+    """Read the cell segmentation's ``z_level`` and cells label image value, by cell id."""
+    return AnnData(obs=_read_segmentation_obs(path, [XeniumCONST.Z_LEVEL]))
+
+
+def _to_anndata(obs: pd.DataFrame, centroids: list[str]) -> AnnData:
+    """Build a table from ``obs``, its ``centroids`` columns moved into ``obsm["spatial"]``."""
+    return AnnData(
+        obs=obs.drop(columns=centroids),
+        obsm={SpatialDataCONST.SPATIAL: obs[centroids].to_numpy()},
+    )
+
+
+def _read_cells_segmentation_with_measures(path: Path) -> AnnData:
+    """Read the cell segmentation for a table without the cell summary, by cell id.
+
+    Beside ``z_level`` and the cells label image value, it gives the areas, ``nucleus_count``,
+    and centroids under the cell summary's names and dtypes, the centroids into ``obsm``.
+    """
+    obs = _read_segmentation_obs(path, XeniumCONST.CELL_SUMMARY_COLS)
+    obs = obs.astype({XeniumCONST.NUCLEUS_COUNT: np.int64})
+    return _to_anndata(obs, XeniumCONST.CELL_SUMMARY_CENTROIDS)
+
+
+def _read_cells_summary(path: Path) -> AnnData:
+    """Read the cell summary's columns, its centroids into ``obsm["spatial"]``, by cell id."""
+    obs = pq_read_table(path).to_pandas().set_index(XeniumCONST.CELL_ID)
+    obs[XeniumCONST.SEGMENTATION_METHOD] = obs[XeniumCONST.SEGMENTATION_METHOD].astype(
+        "category"
+    )
+    return _to_anndata(obs, XeniumCONST.CENTROIDS)
+
+
+def _join_cells_table_files(parts: list[tuple[Path, AnnData]]) -> AnnData:
+    """Join each file's table into a new one, ``X`` and ``var`` the first's, ``cell_id`` first.
+
+    Every pair of files must list the same cell ids in the same order.
+    """
+    for (path, part), (other_path, other) in combinations(parts, 2):
+        if not part.obs_names.equals(other.obs_names):
+            raise XOAOutputError(XOAOutputError.CELL_ID_MISMATCH, path, other_path)
+    #
+    tables = [part for _, part in parts]
+    obs = pd.concat([table.obs for table in tables], axis=1).rename_axis(index=None)
+    obs.insert(0, XeniumCONST.CELL_ID, obs.index)
+    obsm = {key: value for table in tables for key, value in table.obsm.items()}
+    return AnnData(X=tables[0].X, obs=obs, var=tables[0].var, obsm=obsm)
 
 
 @_docstring.interpd
 class XeniumSample(PathUtils):
-    """Base class to load xenium spatial rna data.
+    """One sample's Xenium Onboard Analysis (XOA) output.
 
-    The class builds an instance of :class:`~spatialdata.SpatialData`
-    for xenium data using :func:`spatialdata_io.xenium` and stores it and
-    returns it using :meth:`~.XeniumSample.load_xenium` with a few notable
-    changes to the default :class:`~spatialdata.SpatialData` xenium reader
-    for improved downstream scalability with multiple data modalities and
-    samples.
-
-    First, we rename the :attr:`~spatialdata.SpatialData.tables`
-    default ``table`` field to ":term:`sampleid`\\_rna". Next we add the
-    key input variables (defined in the parameters section below) to new
-    named keys in the ``sidus_attrs``.
+    Constructing the sample resolves its paths and reads the XOA version from the manifest,
+    so an output that cannot be loaded is refused before any data is read;
+    :meth:`~.XeniumSample.load_xenium` then returns the requested elements. XOA versions
+    2.0.0 through major 4 are supported. A newer major version logs a warning and loads as
+    an XOA 4 output.
 
     Args:
-        %(XeniumSpatialPaths:args)s
-        **kwargs: keyword arguments for the :class:`.XeniumSpatialPaths`.
+        %{XeniumSpatialPaths:args}s
+        gex_only: Whether the cells table keeps only the gene expression features, or every
+            feature of the feature matrix.
+        labels_models_kwargs: Keyword arguments for
+            :meth:`~spatialdata.models.Labels2DModel.parse`, applied to both label images.
+            Each key replaces one of two defaults. ``chunks`` defaults to the chunking the
+            masks are stored with, and ``scale_factors`` to ``[2, 2, 2, 2]``, which gives
+            five levels.
+        merged_key: The group of samples to concatenate and analyze together downstream,
+            recorded as the table's :term:`merged_key`.
+        **kwargs: Keyword arguments for :class:`~.XeniumSpatialPaths`.
 
+    Raises:
+        XOAOutputError: If the manifest holds no readable XOA version, or the version is
+            below 2.0.0.
+        FileNotFoundError: If ``morphology_focus`` is on and the focus directory lacks the
+            first channel's file as the XOA version names it.
+        AlignedImageError: If an aligned image search finds two images of one kind.
 
-    %(path_io_note)s
+    %{path_io_note}s
     """
 
     def __init__(
         self,
         *args,
-        datatype_key: str = MODALITYCONST.RNA_DATATYPE,
+        datatype: str = MODALITYCONST.RNA_DATATYPE,
         merged_key: str = MODALITYCONST.RNA_MERGED_KEY,
+        gex_only: bool = True,
+        labels_models_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
-    ):
+    ) -> None:
+        super().__init__()
         self.paths: XeniumSpatialPaths = XeniumSpatialPaths(*args, **kwargs)
-        """
-        A dataclass to hold applicable paths for loading the data.
-        """
-        self._datatype_key = datatype_key
+        """The resolved paths of the sample's XOA output."""
+        self._datatype = datatype
         self._merged_key = merged_key
-        self.specs = None
-        self.xenium_version = None
+        self._gex_only = gex_only
+        self._labels_models_kwargs = labels_models_kwargs
 
     @property
-    def scale(self) -> Scale:
-        """Scale of the spatial data in the x and y axes."""
-        return Scale(
-            [1.0 / self.specs["pixel_size"], 1.0 / self.specs["pixel_size"]],
-            axes=("x", "y"),
-        )
+    def coordinate_system(self) -> str:
+        """The sample's coordinate system, the focus image's pixel space."""
+        return f"{SIDUSCONST.SAMPLE_LABEL}_{self.paths.sampleid}"
 
     @property
-    def transformations(self) -> dict:
-        """Transformations of the spatial data."""
-        return {"global": self.scale}
+    def pixel_scale(self) -> dict[str, Scale]:
+        """The transformation from microns into :attr:`~.XeniumSample.coordinate_system`."""
+        scale = 1.0 / self.paths.pixel_size
+        return {self.coordinate_system: Scale([scale, scale], axes=XeniumCONST.AXES)}
 
-    def _compare_xenium_version(self, version: str) -> bool:
-        """Compare the current xenium version with a given version.
+    def _read_images(self) -> dict[str, DataTree]:
+        """Read the requested focus image and aligned images, keyed by element label.
 
-        Args:
-            version: The version to compare against.
-
-        Returns:
-            True if the current version is greater than or equal to the
-            given version, False otherwise.
+        An aligned image maps by identity into its kind's coordinate system and, when it has
+        an alignment, by that into :attr:`~.XeniumSample.coordinate_system`.
         """
-        if self.xenium_version is None:
-            return False
-        return self.xenium_version >= self._parse_version(version)
-
-    def _load_images(self):
-        """
-        The images are loaded using the :func:`spatialdata_io.xenium`.
-
-        The rest of the data is loaded using slightly modified methods.
-        """
-        if not (
-            self.paths.spatial_io_kwargs["morphology_focus"]
-            or self.paths.spatial_io_kwargs["algined_images"]
-        ):
-            return SpatialData()
+        sampleid = self.paths.sampleid
+        images = {}
+        if self.paths.morphology_focus is not None:
+            label = sidus_element_label(sampleid, SIDUSCONST.IMAGES, sample_label=True)
+            images[label] = _read_as_spatialdata_image(
+                self.paths.morphology_focus, self.coordinate_system
+            )
         #
-        if self.paths.xenium_sdata.exists():
-            return read_zarr(self.paths.xenium_sdata)
-        #
-        sdata = xenium_sdata_io(
-            self.paths.spatial_rna,
-            nucleus_boundaries=False,
-            cells_as_circles=False,
-            transcripts=False,
-            cells_boundaries=False,
-            cells_labels=False,
-            nucleus_labels=False,
-            cells_table=False,
-            **self.paths.spatial_io_kwargs,
-        )
-        #
-        # rename the images to include the sampleid
-        #
-        for imname in list(sdata.images.keys()):
-            label = sidus_element_label(self.paths.sampleid, imname)
-            sdata[label] = sdata.images.pop(imname)
-        #
-        return sdata
-
-    def _load_labels(self, sdata, label):
-        #
-        mask_id = 1
-        labels_label = sidus_element_label(self.paths.sampleid, label)
-        #
-        if labels_label in sdata:
-            return
-        if label == XeniumCONST.CELLS_LABELS and not self.paths.cells_labels:
-            return
-        if label == XeniumCONST.NUCLEUS_LABELS:
-            if not self.paths.nucleus_labels:
-                return
-            mask_id = 0
-        #
-        _, labels_model_kwargs = _initialize_raster_models_kwargs(
-            {}, self.paths.labels_models_kwargs
-        )
-        labels = Labels2DModel.parse(
-            from_zarr(
-                self.paths.spatial_rna / XeniumCONST.CELLS_LABELS_SPEC,
-                component=f"masks/{mask_id}",
-            ),
-            dims=("y", "x"),
-            transformations={"global": Identity()},
-            **labels_model_kwargs,
-        )
-        #
-        sdata[labels_label] = labels
-
-    def _create_image_backing(self, sdata: SpatialData) -> None:
-        """Create image backing for the spatial data.
-
-        This method creates an image backing for the spatial data using
-        the :attr:`~spatialdata.SpatialData.images` attribute.
-        """
-        if not self.paths.create_image_backing:
-            return sdata
-        #
-        if self.paths.xenium_sdata.exists():
-            # check if each element is in the backing
-            elements_not_in_zarr = [
-                eid
-                for elem, eid, _ in sdata.gen_elements()
-                if ("/").join((elem, eid)) not in sdata.elements_paths_on_disk()
-            ]
-            if len(elements_not_in_zarr) > 0:
-                sdata.write_element(elements_not_in_zarr)
-                return read_zarr(self.paths.xenium_sdata)
-            return sdata
-        #
-        sdata.write(self.paths.xenium_sdata)
-        #
-        return read_zarr(self.paths.xenium_sdata)
-
-    def _parse_xenium_analyzer_specs(self) -> None:
-        """Parse the xenium analyzer specs file and version."""
-        with open(
-            self.paths.spatial_rna / XeniumCONST.XENIUM_SPECS, encoding="utf-8"
-        ) as f:
-            self.specs = loads(f.read())
-        self.xenium_version = _parse_version_of_xenium_analyzer(
-            self.specs, hide_warning=False
-        )
-
-    def _get_table_target(self) -> str:
-
-        if self.paths.cells_boundaries:
-            return XeniumCONST.CELLS_BOUNDARIES
-        # we can plot these right now with the table b/c there
-        # are multiple nuclei per cell, sdata needs the instance key
-        # to be a string... I am storing these as a list right now
-        # if self.paths.nucleus_labels:
-        #    return XeniumCONST.NUCLEUS_LABELS
-        if self.paths.nucleus_boundaries:
-            return XeniumCONST.NUCLEUS_BOUNDARIES
-        if self.paths.cells_labels:
-            return XeniumCONST.CELLS_LABELS
-        #    "No cells or nucleus boundaries / labels requested, "
-        #    "need annotation target for cells table."
-        return XeniumCONST.CELLS_LABELS
-
-    def _get_cell_metadata(self, adata: AnnData) -> None:
-        """Get the cell metadata from the cells table.
-
-        Returns:
-            An AnnData object containing the cell metadata.
-        """
-        if not self._compare_xenium_version("2.0.0"):
-            if self._compare_xenium_version("1.3.0"):
-                print(
-                    f"Xenium version is {self.xenium_version} which "
-                    "has not been tested, please report this."
+        for kind, (path, align) in self.paths.aligned_images.items():
+            own_system = sidus_element_label(sampleid, kind, sample_label=True)
+            image = _read_as_spatialdata_image(path, own_system)
+            if align is not None:
+                step = {TransformCONST.PATH: str(align), **XeniumCONST.ALIGNMENT_TRANSFORM}
+                scale_0 = image[SpatialImageCONST.SCALE0][SpatialImageCONST.IMAGE_KEY]
+                step = validate_transform_dict(
+                    scale_0, transform=step, output_name=self.coordinate_system
                 )
-                return
-            return
-        store = zarr.storage.ZipStore(
-            self.paths.spatial_rna / XeniumCONST.CELLS_LABELS_SPEC,
-            read_only=True,
-        )
-        zgroup = zarr.open(store, mode="r")
-        # this is in version greater than 2.0.0
-        x = zgroup["cell_summary"]
-        adata.obs[XeniumCONST.Z_LEVEL] = x[
-            :, x.attrs["column_names"].index(XeniumCONST.Z_LEVEL)
-        ]
-        adata.obs[XeniumCONST.NUCLEUS_COUNT] = x[
-            :, x.attrs["column_names"].index(XeniumCONST.NUCLEUS_COUNT)
-        ]
-        # in versions between 1.3.0 and 2.0.0 could use
-        # zgroup["seg_mask_value"][...] for labels
-        adata.obs[XeniumCONST.CELLS_LABELS] = (
-            zgroup["polygon_sets"]["1"]["cell_index"][...] + 1
-        ).astype(str)
+                transform = _get_transformations_from_ngff_dict([step])[self.coordinate_system]
+                set_transformation(image, transform, self.coordinate_system)
+            #
+            label = sidus_element_label(
+                sampleid, f"{SIDUSCONST.IMAGES}_{kind}", sample_label=True
+            )
+            images[label] = image
         #
-        nuclei_labels = zgroup["polygon_sets"]["0"]["cell_index"][...]
-        nuclei_label_list = [[] for _ in range(adata.shape[0])]
-        for i, label in enumerate(nuclei_labels):
-            nuclei_label_list[label].append(i + 1)
-        #
-        adata.obs[XeniumCONST.NUCLEUS_LABELS] = nuclei_label_list
-        #
-        store.close()
+        return images
 
-    def _load_cells_table(self, sdata) -> AnnData:
-        """Load the cells table from the xenium spatial data.
-
-        The cells table is loaded from the
-        :attr:`~.XeniumSpatialPaths.spatial_rna` path using the
-        :func:`spatialdata_io._get_tables_and_circles` function.
-        The cells table is returned as an :class:`~anndata.AnnData` object.
-
-        The wrapper is used because spatialdata_io only allows the table to
-        target the cells labels or points derived from the cells.
-        """
-        if not self.paths.cells_table:
-            return
-        #
-        target = self._get_table_target()
-        self.specs["region"] = sidus_element_label(self.paths.sampleid, target)
-        table = _get_tables_and_circles(
-            self.paths.spatial_rna, False, self.specs, False
-        )
-        #
-        self._get_cell_metadata(table)
-        if "labels" in target:
-            table.uns[TableModel.ATTRS_KEY][TableModel.INSTANCE_KEY] = target
-        #
-        sdata[SDCONST.TABLE_ID] = table
-        #
-        update_sidus_attrs(
-            sdata,
-            table_key=SDCONST.TABLE_ID,
-            datatype_key=self._datatype_key,
-            modality_key=MODALITYCONST.XENIUM_MODALITY_ID,
-            merged_key=self._merged_key,
-            sampleid=self.paths.sampleid,
+    def _read_label_image(self, segmentation: Path, mask: str) -> DataTree:
+        """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
+        array = zarr.open_array(ZipStore(segmentation, read_only=True), path=mask, mode="r")
+        return Labels2DModel.parse(
+            from_zarr(array),
+            transformations={self.coordinate_system: Identity()},
+            **{
+                "chunks": array.chunks,
+                "scale_factors": list(XeniumCONST.LABELS_SCALE_FACTORS),
+                **self._labels_models_kwargs,
+            },
         )
 
-    def _load_polygons(self, sdata, file, label):
-        """
-        significant performance improvement loading the polygons
-        """
-        #
-        if not file:
-            return
-        #
-        df = pq_read_table(file).to_pandas()
-        #
-        cell_groups = df.groupby(["cell_id"], sort=False, observed=True)
-        cell_index = Series(cell_groups.indices.keys())
-        cell_index = _decode_cell_id_column(cell_index)
-        # pylint: disable=unexpected-keyword-arg
-        offsets = (
-            np.concatenate(
-                ([0], cell_groups.size().cumsum().to_numpy()), dtype=int
-            ),
-            np.linspace(
-                0,
-                len(cell_groups.size()),
-                len(cell_groups.size()) + 1,
-                endpoint=True,
-                dtype=int,
-            ),
-        )
-        #
-        coords = np.ascontiguousarray(
-            df.loc[:, ["vertex_x", "vertex_y"]].values
-        )
-        out = from_ragged_array(
-            GeometryType.POLYGON, coords=coords, offsets=offsets
-        )
-        #
-        gdf = GeoDataFrame(
-            {"geometry": out}, index=Index(cell_index, name="cell_id")
-        )
-        #
-        shape_label = sidus_element_label(self.paths.sampleid, label)
-        #
-        sdata[shape_label] = ShapesModel.parse(
-            gdf, transformations=self.transformations
-        )
-
-    def _load_transcripts(self, sdata):
-        """Load transcript points from a file and add them to the spatial data.
-
-        Args:
-            sdata: The :class:`~spatialdata.SpatialData` instance.
-        """
-        if not self.paths.transcripts:
-            return
-        #
-        data = dd_read_parquet(self.paths.transcripts)
-        data["feature_name"] = data["feature_name"].apply(
-            lambda x: x.decode("utf-8") if isinstance(x, bytes) else str(x),
-            meta=("feature_name", "object"),
-        )
-        #
-        data.attrs["spatialdata_attrs"] = {
-            "feature_key": "feature_name",
-            "instance_key": "cell_id",
+    def _read_label_images(self) -> dict[str, DataTree]:
+        """Read the requested label images, keyed by element label."""
+        masks = {
+            SIDUSCONST.CELLS_LABELS: (self.paths.cells_labels, XeniumCONST.CELLS_MASK),
+            SIDUSCONST.NUCLEUS_LABELS: (self.paths.nucleus_labels, XeniumCONST.NUCLEUS_MASK),
         }
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                self._read_label_image(segmentation, mask)
+            )
+            for label, (segmentation, mask) in masks.items()
+            if segmentation is not None
+        }
+
+    def _read_raster_store(self) -> SpatialData:
+        """Read the raster store's images and label images, quieting ome-zarr's reader log."""
+        with _quiet_logger(LOGDEFS.OME_ZARR_READER_LOGGER):
+            return read_zarr(
+                self.paths.raster_store,
+                selection=(SpatialDataCONST.IMAGES, SpatialDataCONST.LABELS),
+            )
+
+    def _store_rasters(self, rasters: SpatialData) -> SpatialData:
+        """Write the rasters the raster store lacks and return the store's copy of each.
+
+        A raster the store holds is trusted by element label for its pixels only: it takes the
+        built raster's transformations, which are written to the store where they differ. With
+        the store off, or no raster requested, ``rasters`` is returned as given.
+        """
+        store = self.paths.raster_store
+        names = [name for _, name, _ in rasters.gen_elements()]
+        if store is None or not names:
+            return rasters
+        if not store.exists():
+            rasters.write(store)
         #
-        table = pq_read_table(self.paths.transcripts, columns=["feature_name"])
-        unique_values = table.column("feature_name").unique()
+        stored = self._read_raster_store()
+        missing = [name for name in names if name not in stored]
+        if missing:
+            for name in missing:
+                stored[name] = rasters[name]
+            stored.write_element(missing)
+            stored = self._read_raster_store()
         #
-        data["feature_name"] = (
-            data["feature_name"].astype(str).astype("category")
+        for name in names:
+            built = get_transformation(rasters[name], get_all=True)
+            written = get_transformation(stored[name], get_all=True)
+            set_transformation(stored[name], built, set_all=True)
+            if not _compare_affine_transformations(written, built):
+                stored.write_transformations(name)
+        return stored.subset(names)
+
+    def _read_shapes(self) -> dict[str, GeoDataFrame]:
+        """Read the requested cell and nucleus boundaries, keyed by element label."""
+        boundaries = {}
+        if self.paths.cells_boundaries is not None:
+            cells = _read_boundaries(self.paths.cells_boundaries)
+            boundaries[SIDUSCONST.CELLS_BOUNDARIES] = cells.set_index(
+                XeniumCONST.CELL_ID
+            ).drop(columns=XeniumCONST.LABEL_ID)
+        if self.paths.nucleus_boundaries is not None:
+            nuclei = _read_boundaries(self.paths.nucleus_boundaries)
+            boundaries[SIDUSCONST.NUCLEUS_BOUNDARIES] = nuclei.set_index(
+                XeniumCONST.LABEL_ID
+            ).rename_axis(XeniumCONST.LABEL_INDEX)
+        return {
+            sidus_element_label(self.paths.sampleid, label, sample_label=True): (
+                ShapesModel.parse(frame, transformations=self.pixel_scale)
+            )
+            for label, frame in boundaries.items()
+        }
+
+    def _read_points(self) -> dict[str, dd.DataFrame]:
+        """Read the requested transcripts, lazily and whole, keyed by element label.
+
+        The columns are renamed and ordered here because the parse keeps the input order only
+        when it renames nothing.
+        """
+        if self.paths.transcripts is None:
+            return {}
+        frame = dd.read_parquet(self.paths.transcripts)
+        frame = frame.rename(columns=XeniumCONST.TRANSCRIPTS_COORDINATES)
+        leading = [
+            *XeniumCONST.TRANSCRIPTS_COORDINATES.values(),
+            XeniumCONST.FEATURE_NAME,
+            XeniumCONST.CELL_ID,
+        ]
+        rest = [column for column in frame.columns if column not in leading]
+        frame = frame[[*leading, *rest]]
+        frame[XeniumCONST.FEATURE_NAME] = frame[XeniumCONST.FEATURE_NAME].astype(
+            pd.CategoricalDtype(_read_feature_names(self.paths.transcripts))
         )
-        data["feature_name"] = data["feature_name"].cat.set_categories(
-            unique_values
-        )
         #
-        data = data.rename(
-            columns={"x_location": "x", "y_location": "y", "z_location": "z"}
+        label = sidus_element_label(
+            self.paths.sampleid, SIDUSCONST.TRANSCRIPTS, sample_label=True
         )
-        #
-        default_columns = ["x", "y", "z", "feature_name", "cell_id"]
-        ordered_columns = default_columns + list(
-            set(data.columns) - set(default_columns)
+        return {
+            label: PointsModel.parse(
+                frame,
+                feature_key=XeniumCONST.FEATURE_NAME,
+                instance_key=XeniumCONST.CELL_ID,
+                sort=True,
+                transformations=self.pixel_scale,
+            )
+        }
+
+    def _annotation_target(self, table: AnnData) -> tuple[str | None, str | None]:
+        """Return the first loaded cell element the table can annotate and its instance key.
+
+        Both are ``None`` when no such element is loaded.
+        """
+        targets = (
+            (self.paths.cells_boundaries, SIDUSCONST.CELLS_BOUNDARIES, XeniumCONST.CELL_ID),
+            (self.paths.cells_labels, SIDUSCONST.CELLS_LABELS, SIDUSCONST.CELLS_LABELS),
         )
-        data = data[ordered_columns]
-        _parse_transformations(data, self.transformations)
-        #
-        points_label = sidus_element_label(
-            self.paths.sampleid, XeniumCONST.TRANSCRIPTS
+        for path, label, instance_key in targets:
+            if path is not None and instance_key in table.obs:
+                region = sidus_element_label(self.paths.sampleid, label, sample_label=True)
+                return region, instance_key
+        return None, None
+
+    def _read_tables(self) -> dict[str, AnnData]:
+        """Read the cells table from the cells table files present, under its default name.
+
+        Without the cell summary, the cell segmentation gives the measures in its place.
+        """
+        read_segmentation = _read_cells_segmentation
+        if self.paths.cells_summary is None:
+            read_segmentation = _read_cells_segmentation_with_measures
+        readers = (
+            (self.paths.cells_table, partial(_read_feature_matrix, gex_only=self._gex_only)),
+            (self.paths.cells_summary, _read_cells_summary),
+            (self.paths.cells_segmentation, read_segmentation),
         )
+        parts = [(path, read(path)) for path, read in readers if path is not None]
+        if not parts:
+            return {}
+        table = _join_cells_table_files(parts)
         #
-        sdata[points_label] = data
+        region, instance_key = self._annotation_target(table)
+        region_key = None
+        if region is not None:
+            region_key = TableModel.REGION_KEY
+            table.obs[region_key] = pd.Categorical.from_codes(
+                np.zeros(table.n_obs, dtype=np.int8), categories=[region]
+            )
+        table = TableModel.parse(
+            table, region=region, region_key=region_key, instance_key=instance_key
+        )
+        return {SpatialDataCONST.TABLE_ID: table}
 
     def load_xenium(self) -> SpatialData:
-        """Load the default xenium :class:`~spatialdata.SpatialData`.
+        """Load the requested elements of the XOA output.
 
-        Renames the :attr:`~spatialdata.SpatialData.tables` default ``table``
-        field to ":term:`sampleid`\\_rna". Next we add the following key
-        to the ``spatialdata_attrs``.
+        Returns:
+            The requested elements of the XOA output.
 
-        New ``spatialdata_attrs`` keys:
-            - ``datatype_key`` (defaults to "rna")
-            - ``merged_key`` (defaults to "merged")
+        Raises:
+            XOAOutputError: If the cells table files disagree on their cell ids, or a
+                requested boundary file holds no polygons.
+            TIFFReadError: If an aligned image is neither interleaved RGB nor channel-first.
         """
-        #
-        sdata = self._load_images()
-        self._load_labels(sdata, XeniumCONST.CELLS_LABELS)
-        self._load_labels(sdata, XeniumCONST.NUCLEUS_LABELS)
-        sdata = self._create_image_backing(sdata)
-        #
-        self._parse_xenium_analyzer_specs()
-        self._load_cells_table(sdata)
-        #
-        self._load_polygons(
-            sdata, self.paths.cells_boundaries, XeniumCONST.CELLS_BOUNDARIES
+        rasters = self._store_rasters(
+            SpatialData(images=self._read_images(), labels=self._read_label_images())
         )
-        self._load_polygons(
-            sdata, self.paths.nucleus_boundaries, XeniumCONST.NUCLEUS_BOUNDARIES
+        sdata = SpatialData(
+            images=rasters.images,
+            labels=rasters.labels,
+            points=self._read_points(),
+            shapes=self._read_shapes(),
+            tables=self._read_tables(),
         )
-        self._load_transcripts(sdata)
-
-        # sidus keys
+        if sdata.tables:
+            rename_table_with_sampleid(
+                sdata,
+                table_name=SpatialDataCONST.TABLE_ID,
+                sampleid=self.paths.sampleid,
+                datatype=self._datatype,
+                modality=MODALITYCONST.XENIUM_MODALITY_ID,
+                merged_key=self._merged_key,
+                sample_label=True,
+            )
         return sdata
 
 
-def load_xenium(
-    *args, datatype: Optional[str] = MODALITYCONST.RNA_DATATYPE, **kwargs
-) -> SpatialData:
-    """
-    load a spatial data of type ``datatype``
+@_docstring.interpd
+def load_xenium(*args, datatype: str = MODALITYCONST.RNA_DATATYPE, **kwargs) -> SpatialData:
+    """Load one sample's Xenium Onboard Analysis (XOA) output as a SpatialData.
+
+    XOA versions 2.0.0 through major 4 are supported. A newer major version logs a warning
+    and loads as an XOA 4 output.
+
+    By default the cells table, the cell boundaries, and the focus image load, and the raster
+    store is on. Each other element loads when its keyword is on.
+
+    With ``morphology_focus`` on, the focus image loads as ``sampleid_<id>_image``, mapped by
+    identity into the sample's coordinate system ``sampleid_<id>``. Its levels are the pyramid
+    levels its OME-TIFF stores, read lazily, so a coarse read never decodes full resolution.
+    It holds every channel the output stores, one for a DAPI-only output and four for a
+    segmentation-kit output, under the channel names its files carry.
+
+    With ``aligned_images`` on, each aligned H&E, IF, or IHC image loads as
+    ``sampleid_<id>_image_<kind>`` from the levels its OME-TIFF stores, an interleaved RGB
+    image under the channels ``r``, ``g``, and ``b`` and a channel-first image under the
+    channel names its file carries. It maps by identity into a coordinate system of its own,
+    ``sampleid_<id>_<kind>``. An image with an alignment file also maps into
+    ``sampleid_<id>``, so it overlays the cells: the file's 3 by 3 matrix, written in
+    ``(x, y)`` order, is the affine from the image's pixels to the focus image's pixels and is
+    stored on the image's ``(y, x)`` axes.
+    Xenium Explorer's pixel-origin convention is unverified, so this placement may be off by
+    an amount not bounded here, in the sample's pixels; on 10x's public breast cancer H&E
+    image the error can reach 1.35 pixels. An image without an alignment file loads
+    unregistered, in its own coordinate system alone.
+
+    With ``raster_store`` on, the default, the requested images and label images are returned
+    from the raster store, so later full-resolution reads are faster. A load writes the
+    requested rasters the store lacks and returns only the rasters it requests. The store
+    holds rasters only, and an aligned image takes the transformations its files give on every
+    load.
+
+    With ``transcripts`` on, the transcripts load lazily as the points
+    ``sampleid_<id>_transcripts``: every row and column of *transcripts.parquet*, with
+    ``feature_name`` categorical. A transcript outside every cell keeps the ``cell_id``
+    ``"UNASSIGNED"``, and ``cell_id`` is the only link to the cells table.
+
+    With ``cells_table`` on, the cells table loads as ``sampleid_<id>_rna`` from the cells
+    table files found, one row per cell named by its ``cell_id``. The
+    *cell_feature_matrix.h5* feature matrix gives the counts of each feature, protein counts
+    divided by the fixed-point scaling factor the file stores; a file that stores none keeps
+    them as written. The *cells.parquet* cell summary gives its columns and the centroids in
+    ``obsm["spatial"]``. The *cells.zarr.zip* cell segmentation gives ``z_level`` and the
+    cell's value in the cells label image as ``cells_labels``, and gives the areas,
+    ``nucleus_count``, and the centroids when there is no cell summary. Without the feature
+    matrix the table holds the other files' columns and no features. The table annotates the
+    first of these elements that is loaded: the cell boundaries, keyed by ``cell_id``, then
+    the cells label image, keyed by ``cells_labels`` if the table was built with the cell
+    segmentation. Otherwise the table annotates no element.
 
     Args:
-        %(XeniumSample:args)s
-        datatype: the data type for the spatial sample. Options are 'rna'.
-        **kwargs: Keyword arguments for loading the data.
+        %{XeniumSample:args}s
+        datatype: The data type of the sample; ``"rna"`` is the only option.
+        **kwargs: Keyword arguments for :class:`~.XeniumSample`.
 
-    %(path_io_note)s
+    Returns:
+        The requested elements of the XOA output.
+
+    Raises:
+        ValueError: If ``datatype`` is not ``"rna"``.
+        FileNotFoundError: If the manifest is missing, a requested element or explicit path
+            does not exist, a search finds no cells table file or aligned image, or
+            ``morphology_focus`` is on and the focus directory lacks the first channel's file.
+        InvalidInputPathError: If ``cells_table``, ``aligned_images``, or ``raster_store``
+            is neither a bool nor a path.
+        XOAOutputError: If the manifest holds no readable XOA version, if the version is
+            below 2.0.0, if the cells table files disagree on their cell ids, or if a
+            requested boundary file holds no polygons.
+        AlignedImageError: If an aligned image search finds two images of one kind.
+        TIFFReadError: If an aligned image is neither interleaved RGB nor channel-first.
+
+    %{path_io_note}s
     """
-    # if datatype in (DCONST.MULTI_MODALITY_ID, DCONST.IR_MODALITY_ID):
-    #    return XeniumIRSample(*args, **kwargs).spatial
     if datatype == MODALITYCONST.RNA_DATATYPE:
-        return XeniumSample(*args, **kwargs).load_xenium()
-    raise ValueError(f"{datatype} not valid")
+        return XeniumSample(*args, datatype=datatype, **kwargs).load_xenium()
+    msg = f"{datatype} not valid"
+    raise ValueError(msg)

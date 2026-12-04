@@ -1,153 +1,188 @@
 """Constants used throughout the package for data methods."""
 
 from dataclasses import dataclass
+from typing import Any, ClassVar
 
 from spatialdata.transformations.transformations import Identity
 
-
-@dataclass
-class DCONST:
-    """generic constants used throughout the package"""
-
-    #
-    EMPTY_STRING = ""
-    UNIQUE_INDEX_SPACER = "-"
-    LABEL_SPACER = "_"
-    #
-    IN_TISSUE_ID = "in_tissue"
-    IN_TISSUE_TRUE_VALUE = 1
-    IN_TISSUE_FALSE_VALUE = 0
-    #
-    OUTER_JOIN = "outer"
-    RIGHT_JOIN = "right"
-    DICT_ORIENT_INDEX = "index"
-    #
-    SUM_FUNC = "sum"
-    COUNT_FUNC = "count"
-    SHANNON_FUNC = "shannon"
-    #
-    GEX_OBS_ID = "GEX"
-    GEN_OBS_ID = "GEN"
-    VARIABLE_COL_ID = "variable"
-    #
-    LEVENSHTIEN_DISTANCE = "levenshtein"
-    #
-    COLOR = "color"
-    #
-    TOTAL_COUNTS = "total_counts"
-    SCORE_EXTEN = "score"
-    COUNTS_EXTEN = "counts"
+from sidus.shared._constants.dataconst import DCONST
 
 
-@dataclass
+@dataclass(frozen=True)
 class SIDUSCONST:
-    """constants for the SpatialData sidus system alignment"""
+    """constants for the SpatialData sidus system alignment."""
 
-    #
-    ATTRS_KEY = "sidus_attrs"
-    #
-    DATATYPE_KEY = "datatype_key"
-    MODALITY_KEY = "modality_key"
-    MERGED_KEY = "merged_key"
-    MERGED_KEY_ID = "merged"
-    SAMPLEID_KEY = "sampleid_key"
-    #
-    SPOTS_LABEL = "spots"
-    SAMPLE_LABEL = "sampleid"
+    ATTRS_KEY: ClassVar[str] = "sidus_attrs"
+    """
+    Name of the attribute used to store sidus attributes in the SpatialData object.
+    """
+    DATATYPE_KEY: ClassVar[str] = "datatype_key"
+    """
+    Default key name for the datatype key annotation.
+    """
+    MODALITY_KEY: ClassVar[str] = "modality_key"
+    """
+    Key name for the modality key annotation.
+    """
+    MERGED_KEY: ClassVar[str] = "merged_key"
+    """
+    Key name for the merged key annotation.
+    """
+    SAMPLEID_KEY: ClassVar[str] = "sampleid_key"
+    """
+    Key name for the sample id annotation.
+    """
+    SIDUS_KEYS: ClassVar[list[str]] = [DATATYPE_KEY, MODALITY_KEY, MERGED_KEY, SAMPLEID_KEY]
+    """
+    Key names for the sidus annotations.
+    """
+    MERGED_KEY_ID: ClassVar[str] = "merged"
+    """
+    Default value for the merged key annotation.
+    """
+    SAMPLEID: ClassVar[str] = "sampleid"
     """
     Label used to identify a sample's data.
     """
-    ANNOTATIONS = "annotations"
+    SAMPLE_LABEL: ClassVar[str] = SAMPLEID
+    """
+    Alias for the label used to identify a sample's data.
+    """
+    ANNOTATIONS: ClassVar[str] = "annotations"
     """
     Label used to identify a sample's annotations.
     """
-    IMAGES = "image"
+    IMAGES: ClassVar[str] = "image"
     """
     Label used to identify a sample's image.
     """
-    RGBS_LABEL = "rgb"
+    RGBS_LABEL: ClassVar[str] = "rgb"
     """
     Label used to identify a sample's rgb image.
     """
-    CELLS_LABEL = "cells"
+    LABELS: ClassVar[str] = "labels"
+    """Used to identify labels in a sample."""
+    CELLS_LABEL: ClassVar[str] = "cells"
     """
     Label used to identify a sample's cell data.
     """
-    CELLS_BOUNDARIES = f"{CELLS_LABEL}_boundaries"
+    CELLS_BOUNDARIES: ClassVar[str] = f"{CELLS_LABEL}_boundaries"
     """
     Label used to identify a sample's cell geometry data.
     """
-    CELLS_POSITIONS = f"{CELLS_LABEL}_positions"
+    CELLS_LABELS: ClassVar[str] = f"{CELLS_LABEL}_labels"
+    CELLS_POSITIONS: ClassVar[str] = f"{CELLS_LABEL}_positions"
     """
     Label used to identify a sample's cell geom point data.
     """
-    CELLS_POINTS = f"{CELLS_LABEL}_points"
+    CELLS_POINTS: ClassVar[str] = f"{CELLS_LABEL}_points"
     """
     Label used to identify a sample's cell x,y point data.
     """
-    CELLS_TABLE = f"{CELLS_LABEL}_table"
+    CELLS_TABLE: ClassVar[str] = f"{CELLS_LABEL}_table"
     """
     Label used to identify a sample's cell x,y point data.
     """
+    NUCLEUS_BOUNDARIES: ClassVar[str] = "nucleus_boundaries"
+    NUCLEUS_LABELS: ClassVar[str] = "nucleus_labels"
+    TRANSCRIPTS: ClassVar[str] = "transcripts"
+    SPOTS_LABEL: ClassVar[str] = "spots"
+    """
+    Label used to identify a sample's spot data.
+    """
+    DEFAULT_SIDUS_KEYS: ClassVar[list[str | None]] = [None, None, MERGED_KEY_ID, SAMPLEID]
+    """
+    Default values for the sidus annotations.
+    """
+    SIDUS_DEFAULT_ATTRS_LIST: ClassVar[tuple[list[str], list[str | None]]] = (
+        SIDUS_KEYS,
+        DEFAULT_SIDUS_KEYS,
+    )
+    """
+    A tuple of the sidus keys and their default values.
+    """
+    UNKNOWN_KEY: ClassVar[str] = "unknown"
+    """Used when a sampleid is not provided in an element."""
+    ELEMENT_ID: ClassVar[str] = "element_id"
+    """An identifier for a specific element in the dataset."""
 
 
-@dataclass
+@dataclass(frozen=True)
 class MODALITYCONST:
-    """A list of accepted data modalities"""
+    """A list of accepted data modalities."""
 
     #
-    MULTI_MODALITY_ID = "multi"
-    VISIUM_MODALITY_ID = "visium"
-    XENIUM_MODALITY_ID = "xenium"
-    VECTRA_MODALITY_ID = "vectra"
-    POLARIS_MODALITY_ID = "polaris"
+    MULTI_MODALITY_ID: ClassVar[str] = "multi"
+    VISIUM_MODALITY_ID: ClassVar[str] = "visium"
+    XENIUM_MODALITY_ID: ClassVar[str] = "xenium"
+    VECTRA_MODALITY_ID: ClassVar[str] = "vectra"
+    POLARIS_MODALITY_ID: ClassVar[str] = "polaris"
     #
-    MULTI_DATATYPE = "multi"
-    RNA_DATATYPE = "rna"
-    MIF_DATATYPE = "mIF"
+    MULTI_DATATYPE: ClassVar[str] = "multi"
+    RNA_DATATYPE: ClassVar[str] = "rna"
+    MIF_DATATYPE: ClassVar[str] = "mIF"
     #
-    RNA_MERGED_KEY = DCONST.LABEL_SPACER.join(
-        (SIDUSCONST.MERGED_KEY_ID, RNA_DATATYPE)
+    RNA_MERGED_KEY: ClassVar[str] = (
+        f"{SIDUSCONST.MERGED_KEY_ID}{DCONST.LABEL_SPACER}{RNA_DATATYPE}"
     )
-    MIF_MERGED_KEY = DCONST.LABEL_SPACER.join(
-        (SIDUSCONST.MERGED_KEY_ID, MIF_DATATYPE)
+    MIF_MERGED_KEY: ClassVar[str] = (
+        f"{SIDUSCONST.MERGED_KEY_ID}{DCONST.LABEL_SPACER}{MIF_DATATYPE}"
     )
 
 
-@dataclass
+@dataclass(frozen=True)
+class SpatialImageCONST:
+    """Constants for spatial image package."""
+
+    SCALE0: ClassVar[str] = "scale0"
+    SCALE1: ClassVar[str] = "scale1"
+    IMAGE_KEY: ClassVar[str] = "image"
+
+
+@dataclass(frozen=True)
+class AnnDataCONST:
+    """constants for working with AnnData elements."""
+
+    # anndata join variables
+    MERGE_TYPE: ClassVar[str] = "unique"
+    UNS_MERGE_TYPE: ClassVar[str] = "unique"
+    JOIN_TYPE: ClassVar[str] = DCONST.OUTER_JOIN
+    FILL_VALUE: ClassVar[int] = 0
+    #
+    DATA_N_UNIQUE: ClassVar[str] = "data_nunique"
+    OBS: ClassVar[str] = "obs"
+    VAR: ClassVar[str] = "var"
+    OBSM: ClassVar[str] = "obsm"
+    LAYERS: ClassVar[str] = "layers"
+    AXES: ClassVar[tuple[str, str]] = (OBS, VAR)
+    DIM: ClassVar[str] = "dim"
+    X: ClassVar[str] = "X"
+    #
+    AWKWARD_ARRAY_ID_SEP: ClassVar[str] = ":"
+
+
+@dataclass(frozen=True)
 class SpatialDataCONST:
-    """constants associated with the SpatialData generic package"""
+    """constants for variables the SpatialData package uses to label things."""
 
-    TABLE_ID = "table"
-    SCALE0 = "scale0"
-    SCALE1 = "scale1"
-    MULTISCALE = "multiscale"
+    TABLE_ID: ClassVar[str] = "table"
+    SPATIAL: ClassVar[str] = "spatial"
     #
-    DEF_IMAGE_DIMS = ("c", "y", "x")
-    #
-    GLOBAL_CS = "global"
-    LOWRES_CS = "downscaled_lowres"
-    HIRES_CS = "downscaled_hires"
-    #
-    HIRES_IMAGE = "hires_image"
-    LOWRES_IMAGE = "lowres_image"
-    #
-    SPATIAL = "spatial"
-    #
-    DEF_SHAPE_TRANSFORMATIONS = {
+    GLOBAL_CS: ClassVar[str] = "global"
+    DEF_SHAPE_TRANSFORMATIONS: ClassVar[dict[str, Any]] = {
         GLOBAL_CS: Identity(),
     }
+    IMAGES: ClassVar[str] = "images"
+    LABELS: ClassVar[str] = "labels"
+    SHAPES: ClassVar[str] = "shapes"
+    POINTS: ClassVar[str] = "points"
+    TABLES: ClassVar[str] = "tables"
 
 
-@dataclass
-class AnndataCONST:
-    """constants for working with AnnData elements"""
+@dataclass(frozen=True)
+class GeoPandasCONST:
+    """constants for variables the GeoPandas package uses to label things."""
 
-    #
-    # anndata join variables
-    #
-    MERGE_TYPE = "unique"
-    UNS_MERGE_TYPE = "unique"
-    JOIN_TYPE = DCONST.OUTER_JOIN
-    FILL_VALUE = 0
-    OBS_ID = "obs"
+    GEOMETRY: ClassVar[str] = "geometry"
+    RADIUS: ClassVar[str] = "radius"
+    LABEL: ClassVar[str] = "label"

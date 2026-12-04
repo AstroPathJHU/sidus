@@ -1,0 +1,214 @@
+"""Reference paths for the spatial rna data."""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+from sidus.io.paths.sample import SampleSpatialPaths
+from sidus.logging import sidus_logger
+from sidus.logging._log_constants import WARN
+from sidus.shared._constants import VisiumCONST
+from sidus.shared._docs import _docstring
+
+
+@_docstring.interpd
+@dataclass(init=False)
+class VisiumSpatialPaths(SampleSpatialPaths):
+    """Base class for spatial RNA sequencing paths of a single sample.
+
+    Input paths are held in class properties for easier downstream referencing
+    with default locations defined relative to the input argument
+    :term:`sample_path` and :term:`sampleid`.The code assumes that the RNA data
+    is in a "spatial_rna" subdirectory of the :term:`sample_path`. This
+    location can be modified by the :term:`spatial_rna` argument.
+
+    Args:
+        %{SampleSpatialPaths:args}s
+        spatial_rna: The path to the spatial rna data
+            folder. The folder should have the :spaceranger:`\\ ` data.
+            This defaults to ":term:`sample_path`/spatial_rna",
+            see :term:`spatial_rna` for more details.
+        counts_file: Which file in the spatial directory to use as the
+            count file when building the :class:`~anndata.AnnData` or
+            :class:`~spatialdata.SpatialData`. Typically either
+            *filtered_feature_bc_matrix.h5* (default) or
+            *raw_feature_bc_matrix.h5*. Must be in the *spatial* path. The
+            default is the filtered_features. To change either pass a new file
+            name or pass one of: ``'barcodes'`` , ``'features'`` ,
+            ``'filtered_feature_bc_matrix'`` ,
+            ``'raw_feature_bc_matrix'`` , ``'matrix'`` ; the code
+            will append the proper default extension. *Note*: The path passed
+            must be relative to the spatial path.
+        spatial_io_kwargs: keyword arguments passed to
+            :func:`spatialdata_io.visium`.
+        **kwargs: Keyword arguments for :class:`.SampleSpatialPaths`.
+
+    .. warning::
+
+        From the :term:`spatial_rna` the directory structure must follow
+        the standard :spaceranger:`\\ `. This is because the read functions are
+        derived from :spatialdata_io:`\\ ` which relies on all files being in
+        the same directory. The ``counts_file`` to use for the RNA data can be
+        configured using the argument of the same name (see the argument
+        description below for more details).
+
+    %{path_io_note}s
+    """
+
+    spatial_rna: Path | None
+    """
+    Path to the spatial rna data, see :term:`spatial_rna` for more details.
+    """
+    counts_file: Path | str | None
+    annotations: Path | None
+    spatial_io_kwargs: Mapping[str, Any] = field(default_factory=MappingProxyType({}))
+    """
+    kwargs passed to :func:`spatialdata_io.visium`.
+    """
+
+    def __init__(
+        self,
+        *args,
+        spatial_rna: Path | str | bool | None = None,
+        counts_file: Path | str | None = None,
+        cell_annotations: Path | str | None = None,
+        spatial_io_kwargs: Mapping[str, Any] = MappingProxyType({}),
+        **kwargs,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.spatial_rna = self._validate_element_args(
+            defaults=VisiumCONST.SPATIAL_RNA_SPEC, input_path=spatial_rna, use_dirname=True
+        )
+        """
+        The full path to the spatial rna data folder (i.e. spaceranger output).
+
+        By default the path is built as
+        ":attr:`~.SampleSpatialPaths.sample`/spatial_rna". The
+        folder should have the :spaceranger:`\\ ` data. Use the input
+        variable ``spatial_rna`` to modify the value, see
+        :term:`spatial_rna` for more details.
+        """
+        self.counts_file = counts_file
+        if not isinstance(cell_annotations, (Path, str)) and self.spatial_rna is None:
+            cell_annotations = False
+        #
+        self.cell_annotations = self._validate_element_args(
+            VisiumCONST.CELL_ANNOTATIONS,
+            append_to_method=self.__append_spatial_rna_path,
+            input_path=cell_annotations,
+        )
+        self.spatial_io_kwargs: dict[str, Any] = dict(spatial_io_kwargs)
+
+    @property
+    def spaceranger_spatial(self) -> Path:
+        """Path to the spaceranger *spatial* path from :spaceranger:`\\ `.
+
+        The location will be relative to the
+        :attr:`~.VisiumSpatialPaths.spatial_rna`.
+        """
+        return self.__append_spatial_rna_path(VisiumCONST.SPATIAL_SPEC)
+
+    @property
+    def barcodes(self) -> Path:
+        """Path to the *barcodes* file from :spaceranger:`\\ `.
+
+        The location will be relative to the
+        :attr:`~.VisiumSpatialPaths.spatial_rna`.
+        """
+        return self.__append_spatial_rna_path(VisiumCONST.BARCODES_SPEC)
+
+    @property
+    def features(self) -> Path:
+        """Path to the *features* file from :spaceranger:`\\ `.
+
+        The location will be relative to the
+        :attr:`~.VisiumSpatialPaths.spatial_rna`.
+        """
+        return self.__append_spatial_rna_path(VisiumCONST.FEATURES_SPEC)
+
+    @property
+    def filtered_features(self) -> Path:
+        """Path to the *filtered_features* file from :spaceranger:`\\ `.
+
+        The location will be relative to the
+        :attr:`~.VisiumSpatialPaths.spatial_rna`.
+        """
+        #
+        return self.__append_spatial_rna_path(VisiumCONST.FILTERED_COUNTS_SPEC)
+
+    @property
+    def matrix(self) -> Path:
+        """Path to the *matrix.mtx* file from :spaceranger:`\\ `.
+
+        The location will be relative to the
+        :attr:`~.VisiumSpatialPaths.spatial_rna`.
+        """
+        return self.__append_spatial_rna_path(VisiumCONST.MATRIX_SPEC)
+
+    @property
+    def tissue_positions_list(self) -> Path:
+        """Path to the *tissue_positions_list* from :spaceranger:`\\ `.
+
+        The location will be relative to the
+        :attr:`~.VisiumSpatialPaths.spaceranger_spatial`. Logic for building
+        the path is from :func:`spatialdata_io.visium`.
+        """
+        if self.__append_spaceranger_spatial_path(
+            VisiumCONST.TISSUE_POSITIONS_SPEC_1
+        ).is_file():
+            return self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_1)
+        #
+        if self.__append_spaceranger_spatial_path(
+            VisiumCONST.TISSUE_POSITIONS_SPEC_2
+        ).is_file():
+            return self.__append_spaceranger_spatial_path(VisiumCONST.TISSUE_POSITIONS_SPEC_2)
+        #
+        sidus_logger.warning(WARN.SPOTS_FILE_WARNING)
+        #
+        return self.spaceranger_spatial
+
+    @property
+    def counts_file(self) -> Path:
+        """Which file in the spatial directory to use as the count file.
+
+        Typically either *filtered_feature_bc_matrix.h5* or
+        *raw_feature_bc_matrix.h5*. Must be in the
+        :attr:`~.VisiumSpatialPaths.spatial_rna` path. The default
+        is the *filtered_features*.
+        """
+        return self.__counts_file
+
+    @counts_file.setter
+    def counts_file(self, value: Path | str | None) -> None:
+        #
+        if value is not None:
+            sr_file = list(filter(re.compile(value + r"\..*").match, VisiumCONST.FILE_NAMES))
+            if not sr_file:
+                self.__counts_file = Path(value)
+            else:
+                self.__counts_file = sr_file[0]
+        else:
+            self.__counts_file = VisiumCONST.FILTERED_COUNTS_SPEC
+
+    def __append_spatial_rna_path(self, value: Path | str | None) -> Path:
+        """Return a new path with ``value`` appended.
+
+        Appends to the :attr:`~.VisiumSpatialPaths.spatial_rna` path.
+
+        Args:
+            value: the value to append the path with
+        """
+        return self.spatial_rna.joinpath(value)
+
+    def __append_spaceranger_spatial_path(self, value: Path | str | None) -> Path:
+        """Return a new path with ``value`` appended.
+
+        Appends to the :attr:`~.VisiumSpatialPaths.spaceranger_spatial` path.
+
+        Args:
+            value: the value to append the path with
+        """
+        return self.spaceranger_spatial.joinpath(value)

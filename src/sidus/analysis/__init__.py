@@ -1,5 +1,5 @@
 """The methods for analyzing the data."""
 
-from .metrics import score_vars, count_vars
+from sidus.analysis.metrics import count_vars, score_vars
 
-__all__ = ("score_vars", "count_vars")
+__all__ = ("count_vars", "score_vars")
