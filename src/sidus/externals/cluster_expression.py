@@ -101,7 +101,7 @@ class ClusterExprScanpy(TablesAnalyzer):
         Raises:
             ValueError: If a CSV column is already in the table's ``obs``.
         """
-        clusters = pd_read_csv(clusters_filename, index_col="index")
+        clusters = pd_read_csv(clusters_filename, index_col="index", dtype={"index": str})
         clusters = clusters.drop(columns="Unnamed: 0", errors="ignore")
         adata = self.tables.table(table_name)
         adata.obs = adata.obs.join(clusters)

@@ -96,6 +96,18 @@ class TestImportClusters:
         np.testing.assert_array_equal(table.obs["cluster"], np.arange(60) % 3)
         assert "Unnamed: 0" not in table.obs
 
+    def test_joins_clusters_when_obs_names_look_numeric(self, expression_sdata, tmp_path):
+        """Observation names made only of digits join as the text they are."""
+        table = expression_sdata["test_rna"]
+        table.obs_names = [str(i) for i in range(60)]
+        clusters = pd.DataFrame({"index": table.obs_names, "cluster": np.arange(60) % 3})
+        path = tmp_path / "clusters.csv"
+        clusters.to_csv(path, index=False)
+
+        ClusterExprScanpy(expression_sdata).import_clusters("test_rna", path)
+
+        np.testing.assert_array_equal(table.obs["cluster"], np.arange(60) % 3)
+
     def test_unlisted_observations_get_nan(self, expression_sdata, tmp_path):
         """Observations the CSV does not list get NaN."""
         table = expression_sdata["test_rna"]
