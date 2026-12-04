@@ -1,14 +1,19 @@
 """Base class for analysis."""
 
+import warnings
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import scanpy as sc
 from anndata import AnnData
 from numpy.typing import NDArray
 
+from sidus.logging._log_constants import WARN
 from sidus.logging.exceptions import RNAAnalysisInputError
+from sidus.logging.warnings import sidus_warning
 from sidus.shared._constants import DCONST, GENESETCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.handlers._tables import TablesAnalyzer
@@ -27,39 +32,37 @@ class GetMetrics(TablesAnalyzer):
     @staticmethod
     def validate_var_sets(
         var_sets: str | Mapping[str, Any],
-    ) -> dict[str, Any]:
-        """Checks var set inputs and returns defaults if requested.
-
-        Can be used to return the default var set list. If both inputs
-        are empty or both are added, will return an error.
+    ) -> Mapping[str, Any]:
+        """Return the var sets to analyze, looking up a default var set by name.
 
         Args:
-            var_sets: must be passed as a mapping of ID to (var names,) or as
-                string for default var sets (i.e. "t_cells" or "b_cells").
+            var_sets: A named default var set ("t_cells" or "b_cells") or a mapping of ID
+                to (var names,).
+
+        Returns:
+            The default var sets for a name, or the given mapping.
+
+        Raises:
+            RNAAnalysisInputError: If ``var_sets`` names no default var set or is empty.
         """
+        default_sets = GENESETCONST.DEFAULT_LYMPHOCYTE_GENE_SETS
         if isinstance(var_sets, str):
-            var_sets = GENESETCONST.DEFAULT_LYMPHOCYTE_GENE_SETS.get(var_sets)
-        if len(var_sets) == 0:
-            raise RNAAnalysisInputError
+            if var_sets not in default_sets:
+                raise RNAAnalysisInputError(
+                    RNAAnalysisInputError.UNKNOWN_VAR_SET, var_sets, list(default_sets)
+                )
+            return default_sets[var_sets]
+        if not var_sets:
+            raise RNAAnalysisInputError(RNAAnalysisInputError.EMPTY_VAR_SETS)
         return var_sets
 
     def _score_vars(
         self,
         table_name: str,
-        var_sets: str | Mapping[str, Any],
+        var_sets: Mapping[str, Any],
         **kwargs,
     ) -> None:
-        """Use :func:`scanpy.tl.score_genes` to score a mapping of var sets.
-
-        Args:
-            table_name: The table name to perform the scoring on.
-            var_sets: A mapping of ID to (var names,) where the ID is the name
-                of the score added to :attr:`~anndata.AnnData.obs` as a
-                column, converted to lower case and spaces replaced with
-                "_" and appended with "_score".
-            **kwargs: Keyword arguments that are passed to
-                :func:`~scanpy.tl.score_genes`.
-        """
+        """Score each var set on `table_name` with :func:`~scanpy.tl.score_genes`."""
         for var_set_id, var_ids in var_sets.items():
             kwargs["score_name"] = _get_std_label(var_set_id, DCONST.SCORE_EXTEN)
             adata = self.tables.table(table_name)
@@ -74,22 +77,21 @@ class GetMetrics(TablesAnalyzer):
         on_samples: bool = True,
         **kwargs,
     ) -> None:
-        """Scores a mapping of var sets iterating on the datatype tables.
-
-        Uses :meth:`~.GetMetrics._score_vars` to loop through the mappings
-        and run each var set. That method in turn implements
-        :func:`scanpy.tl.score_genes`.
+        """Score var sets on each selected table with :func:`~scanpy.tl.score_genes`.
 
         Args:
-            var_sets: A named default var set (i.e. "t_cells" or "b_cells")
-                or a mapping of ID to (var names,) where the ID is the name of
-                the score added to :attr:`~anndata.AnnData.obs` as a column,
-                converted to lower case and spaces replaced with "_" and
-                appended with "_score".
+            var_sets: A named default var set ("t_cells" or "b_cells") or a mapping of ID
+                to (var names,). Each ID names the score column added to
+                :attr:`~anndata.AnnData.obs`, lower-cased with spaces replaced by "_" and
+                suffixed "_score".
             %{on_project}s
             %{on_samples}s
-            **kwargs: Keyword arguments that are passed to
-                :func:`~scanpy.tl.score_genes`.
+            **kwargs: Keyword arguments for :func:`~scanpy.tl.score_genes`; ``layer``
+                defaults to the analyzer's ``layer_name``.
+
+        Raises:
+            RNAAnalysisInputError: If ``var_sets`` names no default var set or is empty.
+            RuntimeError: If scoring fails on a table.
         """
         var_sets = self.validate_var_sets(var_sets)
         #
@@ -105,40 +107,42 @@ class GetMetrics(TablesAnalyzer):
 
     @staticmethod
     def _index_and_count_vars(
-        adata: AnnData, var_names: str | list[str]
-    ) -> NDArray[np.floating[Any]]:
-        """Do a summation on the `var_name` columns.
+        adata: AnnData, table_name: str, var_set_id: str, var_names: str | list[str]
+    ) -> NDArray[Any]:
+        """Sum the `var_names` columns of `X` per observation, in the dtype of `X`.
 
-        Args:
-            adata: The AnnData to perform the counting on.
-            var_names: The var names to count. Can be a single var name or a
-                list of var names.
-
-        Returns:
-            A numpy array of the counts for each observation.
+        Names absent from `adata` are left out with a warning that `table_name` and
+        `var_set_id` label, and the count fails when none is present.
         """
-        var_names = [var_names] if isinstance(var_names, str) else var_names
-        idx = adata.var.index.get_indexer(var_names)
-        return np.ravel(np.sum(adata.X[:, idx], axis=1))
+        var_names = pd.Index([var_names] if isinstance(var_names, str) else var_names)
+        idx = adata.var_names.get_indexer(var_names)
+        absent = list(var_names[idx == -1])
+        #
+        if len(absent) == len(var_names):
+            raise RNAAnalysisInputError(
+                RNAAnalysisInputError.NO_VARS_IN_TABLE, var_set_id, absent, table_name
+            )
+        if absent:
+            with sidus_warning():
+                warnings.warn(
+                    WARN.VARS_ABSENT_FROM_TABLE % (var_set_id, absent, table_name),
+                    UserWarning,
+                    stacklevel=2,
+                )
+        return np.ravel(np.sum(adata.X[:, idx[idx != -1]], axis=1))
 
     def _count_vars(
         self,
         table_name: str,
-        var_sets: str | Mapping[str, Any],
+        var_sets: Mapping[str, Any],
     ) -> None:
-        """Counts the total number of a set of vars and adds a column in obs.
-
-        Args:
-            table_name: The table name to perform the counting on.
-            var_sets: A mapping of ID to (vars,) where the ID is the name of
-                the count added to :attr:`~anndata.AnnData.obs` as a column,
-                converted to lower case and spaces replaced with "_" and
-                appended with "_counts".
-        """
+        """Add the per-observation sum of each var set to `obs` of `table_name`."""
         adata = self.tables.table(table_name)
         for var_set_id, var_ids in var_sets.items():
             count_name = _get_std_label(var_set_id, DCONST.COUNTS_EXTEN)
-            adata.obs[count_name] = self._index_and_count_vars(adata, var_ids)
+            adata.obs[count_name] = self._index_and_count_vars(
+                adata, table_name, var_set_id, var_ids
+            )
 
     @_docstring.interpd
     def count_vars(
@@ -148,16 +152,21 @@ class GetMetrics(TablesAnalyzer):
         on_project: bool = True,
         on_samples: bool = True,
     ) -> None:
-        """Counts a mapping of var sets iterating on the datatype tables.
+        """Count var sets on each selected table as the per-cell sum of their vars in ``X``.
+
+        Vars of a set that a table lacks are left out of its count with a warning.
 
         Args:
-            var_sets: A named default var set (i.e. "t_cells" or "b_cells")
-                or a mapping of ID to (vars,) where the ID is the name of
-                the score added to :attr:`~anndata.AnnData.obs` as a column,
-                converted to lower case and spaces replaced with "_" and
-                appended with "_score".
+            var_sets: A named default var set ("t_cells" or "b_cells") or a mapping of ID
+                to (var names,). Each ID names the count column added to
+                :attr:`~anndata.AnnData.obs`, lower-cased with spaces replaced by "_" and
+                suffixed "_counts".
             %{on_project}s
             %{on_samples}s
+
+        Raises:
+            RNAAnalysisInputError: If ``var_sets`` names no default var set or is empty.
+            RuntimeError: If a var set has none of its vars in a table.
         """
         var_sets = self.validate_var_sets(var_sets)
         self.tables.apply_method_to_tables(
@@ -174,23 +183,29 @@ def score_vars(
     var_sets: str | Mapping[str, Any],
     on_project: bool = True,
     on_samples: bool = True,
+    score_genes_kwargs: Mapping[str, Any] = MappingProxyType({}),
     **kwargs,
 ) -> None:
-    """Counts a mapping of var sets iterating on the datatype tables.
+    """Score var sets on each selected table with :func:`~scanpy.tl.score_genes`.
 
     Args:
         %{TablesAnalyzer:args}s
-        var_sets: A named default var set (i.e. "t_cells" or "b_cells")
-            or a mapping of ID to (vars,) where the ID is the name of
-            the score added to :attr:`~anndata.AnnData.obs` as a column,
-            converted to lower case and spaces replaced with "_" and
-            appended with "_score".
+        var_sets: A named default var set ("t_cells" or "b_cells") or a mapping of ID
+            to (var names,). Each ID names the score column added to
+            :attr:`~anndata.AnnData.obs`, lower-cased with spaces replaced by "_" and
+            suffixed "_score".
         %{on_project}s
         %{on_samples}s
+        score_genes_kwargs: Keyword argument mapping for :func:`~scanpy.tl.score_genes`;
+            ``layer`` defaults to ``layer_name``.
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+
+    Raises:
+        RNAAnalysisInputError: If ``var_sets`` names no default var set or is empty.
+        RuntimeError: If scoring fails on a table.
     """
     GetMetrics(*args, **kwargs).score_vars(
-        var_sets=var_sets, on_project=on_project, on_samples=on_samples
+        var_sets=var_sets, on_project=on_project, on_samples=on_samples, **score_genes_kwargs
     )
 
 
@@ -202,22 +217,23 @@ def count_vars(
     on_samples: bool = True,
     **kwargs,
 ) -> None:
-    """Counts a mapping of var sets iterating on the datatype tables.
+    """Count var sets on each selected table as the per-cell sum of their vars in ``X``.
 
-    Uses :meth:`~.GetMetrics._count_vars` to loop through the mappings
-    and run each var set. That method in turn implements
-    :func:`scanpy.tl.score_genes`.
+    Vars of a set that a table lacks are left out of its count with a warning.
 
     Args:
         %{TablesAnalyzer:args}s
-        var_sets: A named default var set (i.e. "t_cells" or "b_cells")
-            or a mapping of ID to (vars,) where the ID is the name of
-            the score added to :attr:`~anndata.AnnData.obs` as a column,
-            converted to lower case and spaces replaced with "_" and
-            appended with "_score".
+        var_sets: A named default var set ("t_cells" or "b_cells") or a mapping of ID
+            to (var names,). Each ID names the count column added to
+            :attr:`~anndata.AnnData.obs`, lower-cased with spaces replaced by "_" and
+            suffixed "_counts".
         %{on_project}s
         %{on_samples}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
+
+    Raises:
+        RNAAnalysisInputError: If ``var_sets`` names no default var set or is empty.
+        RuntimeError: If a var set has none of its vars in a table.
     """
     GetMetrics(*args, **kwargs).count_vars(
         var_sets=var_sets, on_project=on_project, on_samples=on_samples

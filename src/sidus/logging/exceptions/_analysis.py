@@ -4,9 +4,12 @@ from sidus.logging.exceptions._base_exceptions import SidusValueError
 
 
 class RNAAnalysisInputError(SidusValueError):
-    """Either gene_sets or use_default_set must be passed and not both."""
+    """Raised when the var sets given to an RNA analysis name no vars to analyze.
 
-    RNA_ANALYSIS_NO_GENES = "either gene_sets or use_default_set must be passed and not both"
+    Raised for a var set name that is not a default var set, for an empty mapping of var
+    sets, and for a var set with none of its vars in a table.
+    """
 
-    def __init__(self) -> None:
-        super().__init__(self.RNA_ANALYSIS_NO_GENES)
+    UNKNOWN_VAR_SET = "'%s' is not a default var set; expected one of %s or a mapping."
+    EMPTY_VAR_SETS = "'var_sets' holds no var sets; pass a default var set or a mapping."
+    NO_VARS_IN_TABLE = "Var set '%s' has none of its vars %s in table '%s'."
