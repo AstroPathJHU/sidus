@@ -126,7 +126,7 @@ class ImageLayer(RasterLayer):
     STYLE = ImageStyle
 
     def __init__(self, imshow_kwargs: MutableMapping[str, Any] = MappingProxyType({})) -> None:
-        super().__init__(imshow_kwargs)
+        super().__init__(style_kwargs=imshow_kwargs)
 
 
 class LabelsLayer(RasterLayer):
@@ -137,7 +137,7 @@ class LabelsLayer(RasterLayer):
     STYLE = LabelsStyle
 
     def __init__(self, labels_kwargs: Mapping[str, Any] = MappingProxyType({})) -> None:
-        super().__init__(labels_kwargs)
+        super().__init__(style_kwargs=labels_kwargs)
 
 
 class ShapesLayer(SpatialLayer):

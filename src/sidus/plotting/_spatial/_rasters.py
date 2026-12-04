@@ -102,7 +102,7 @@ class RasterRenderer(SpatialPlotRenderer[DataArray, RasterStyle]):
         """Return the array :meth:`~matplotlib.axes.Axes.imshow` draws for ``data``."""
 
     def extent_from_center_coords(self) -> list[float]:
-        """Return the :meth:`~matplotlib.axes.Axes.imshow` extent from the raster's pixel-centre coordinates.
+        """Return the raster's :meth:`~matplotlib.axes.Axes.imshow` extent from pixel centres.
 
         Raster ``y`` coordinates ascend with row index, so row 0 sits at ``ymin``; the axes
         style maps that onto the configured origin.
