@@ -1,9 +1,15 @@
 """The execution seam between the query front end and storage backends.
 
-An engine owns whatever executes a compiled plan -- an AnnData table here, a connection for a SQL
-backend, a GeoDataFrame for a spatial-join backend -- and exposes the operations
-:mod:`sidus.tools._query._query` is written against. Adding a backend means implementing this
-protocol; the front end does not change.
+An engine owns whatever executes a compiled plan -- an AnnData table here, a connection for
+a SQL backend, a GeoDataFrame for a spatial-join backend -- and exposes the operations
+:mod:`sidus.tools._query._query` is written against. Adding a backend means implementing
+this protocol; the front end does not change.
+
+Three layers divide the work a query reaches here. The engine holds the store and answers
+the front end, its compiler holds every decision that needs the store's layout, and the
+coordinator holds what spans two engines. The split is what keeps a backend addable -- the
+front end learns one protocol, and everything a new store brings with it is private to its
+compiler.
 
 Cross-engine joins happen *above* the engines. An engine returns relations where a projection
 comes back as what it read, with no row labels of its own. The coordinator projects the
@@ -39,12 +45,17 @@ type EngineExprGeneric = CompiledExpr | type
 class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Protocol):
     """The operations the query front end needs from a backend.
 
-    An engine owns the table in ``data`` and the join ``axis`` queries align to. The lowers a
+    An engine owns the table in ``data`` and the join ``axis`` queries align to. It lowers a
     plan through its compiler into a reusable artifact (:meth:`~.QueryEngine.compile`) and
     runs that artifact against ``data`` (:meth:`~.QueryEngine.execute`). Reads return
     relations which are either a mask along the join axis, a projection as the bare read or a
     frame of the projected fields. A coordinator aligns relations by the keys they project,
     without knowing how each engine stores data.
+
+    A method earns its place here by being something the front end or the coordinator must
+    ask of any backend, such as restricting a plan to a sample or a region, taking a mask,
+    or taking data. How a plan is lowered, and every decision that needs the store's
+    layout, stays in the engine's compiler, which callers reach only through this protocol.
     """
 
     data: DataGeneric
@@ -98,7 +109,9 @@ class QueryEngine[DataGeneric: type, EngineExprGeneric: CompiledExpr | type](Pro
 class MergableEngine(Protocol):
     """The join-execution capability of the engine that owns the spatial frame.
 
-    See :class:`~.QueryCoordinator` for additional details on the join execution.
+    Merging sits outside :class:`~.QueryEngine` because only the engine holding the relation
+    a join lands on can perform it; the coordinator requires it of its left engine, and of
+    no other. See :class:`~.QueryCoordinator` for additional details on the join execution.
     """
 
     def merge(
