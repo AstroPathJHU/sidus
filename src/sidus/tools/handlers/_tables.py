@@ -33,7 +33,9 @@ class TablesHandler(DataHandlerBase):
 
     element_type = DataElementType.TABLES
 
-    def __init__(self, *args, dtype: str | None = None, **kwargs) -> None:
+    def __init__(
+        self, *args, dtype: str | None = None, layer_name: str | None = None, **kwargs
+    ) -> None:
         #
         super().__init__(*args, **kwargs)
         #
@@ -45,7 +47,7 @@ class TablesHandler(DataHandlerBase):
         `datatype` or 'project'. Downstream methods will only run on
         this `table_name` if provided.
         """
-        self.layer_name: str | None = None
+        self.layer_name: str | None = layer_name
         """The table layer methods read, ``None`` for :attr:`~anndata.AnnData.X`."""
         #
         self.sidus_key_groups = _get_table_groups(
@@ -626,8 +628,8 @@ class TablesAnalyzer:
         #
         kwargs = dict(kwargs)
         kwargs.setdefault("strict", False)
-        self.tables = TablesHandler.from_inputs(*args, cls_kwargs={"dtype": dtype}, **kwargs)
-        self.tables.layer_name = layer_name
+        cls_kwargs = {"dtype": dtype, "layer_name": layer_name}
+        self.tables = TablesHandler.from_inputs(*args, cls_kwargs=cls_kwargs, **kwargs)
 
 
 def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:
