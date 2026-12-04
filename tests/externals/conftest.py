@@ -5,6 +5,7 @@ import pytest
 from scipy.sparse import csr_matrix
 from spatialdata import SpatialData
 
+from sidus.externals import preprocess
 from sidus.testing import AnnDataConfig, SpatialDataConfig, create_sdata
 
 
@@ -36,3 +37,13 @@ def expression_sdata(request: pytest.FixtureRequest) -> SpatialData:
         count=60, table_config=table_config, merged_samples=("test", "dummy")
     )
     return create_sdata(config)
+
+
+@pytest.fixture
+def filtered_expression_sdata(expression_sdata: SpatialData) -> SpatialData:
+    """`expression_sdata` after `preprocess` drops the all-zero cell and housekeeping genes.
+
+    Sample tables keep 59 cells and `merged_rna` 118, each with the 26 genes from `HBP1` on.
+    """
+    preprocess(expression_sdata, filter_cells_kwargs={"min_counts": 1})
+    return expression_sdata
