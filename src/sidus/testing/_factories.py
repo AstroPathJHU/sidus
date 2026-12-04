@@ -6,6 +6,7 @@ random generation uses a fixed seed for reproducibility.
 """
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
@@ -701,17 +702,23 @@ class AnnDataConfig:
 
 
 def create_anndata(config: AnnDataConfig) -> AnnData | SpatialData:
-    """Create an AnnData instance."""
+    """Create an AnnData instance that owns copies of the config's fields."""
+    # AnnData keeps the arrays and mappings it is given and adds `layers[None]` to the mapping
+    fields = deepcopy(
+        {
+            "X": config.x_,
+            "layers": config.layers_,
+            "obsm": config.obsm_,
+            "varm": config.varm_,
+            "obsp": config.obsp_,
+            "varp": config.varp_,
+            "uns": config.uns_,
+        }
+    )
     table = AnnData(
-        X=config.x_,
         obs=pd.DataFrame(index=config.obs_names_),
         var=pd.DataFrame(index=config.var_names_),
-        layers=config.layers_,
-        obsm=config.obsm_,
-        varm=config.varm_,
-        obsp=config.obsp_,
-        varp=config.varp_,
-        uns=config.uns_,
+        **fields,
     )
     #
     config.get_col_values(table, "var")

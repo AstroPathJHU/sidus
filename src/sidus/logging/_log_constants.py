@@ -40,3 +40,6 @@ class WARN:
         "result. Pass 'as_sdata=True' to request this form, or select one element to "
         "return its result directly."
     )
+    VARS_ABSENT_FROM_TABLE = (
+        "Var set '%s' names vars %s absent from table '%s'; counting the set without them."
+    )

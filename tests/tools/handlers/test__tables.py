@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+import scanpy as sc
 from pydantic import ValidationError
 from spatialdata import SpatialData
 
@@ -120,6 +121,28 @@ class TestTablesHandler:
         #
         assert dview.sample_keys == ["test"]
         assert dview.table_keys == [table_name]
+
+    @pytest.mark.parametrize(
+        ("cls_kwargs", "x_row", "layer_row"),
+        [
+            ({"layer_name": "normalized"}, [0, 1, 2], [4.615121, 4.624973, 4.634729]),
+            ({}, [0.0, 0.693147, 1.098612], [100, 101, 102]),
+        ],
+        ids=["named-layer", "x"],
+    )
+    def test_layer_placeholder_reads_handler_layer_when_named_and_x_otherwise(
+        self, sdata, cls_kwargs, x_row, layer_row
+    ):
+        """The ``"<layer_name>"`` placeholder passes the handler's layer, or ``X`` unnamed."""
+        table = sdata["test_rna"]
+        dview = TablesHandler.from_inputs(sdata, sampleid="test", cls_kwargs=cls_kwargs)
+        method = {"name": sc.pp.log1p, "layer": "<layer_name>"}
+        dview.apply_method_to_tables_from_dict(
+            method, input_kwargs=True, table_name="test_rna"
+        )
+        #
+        np.testing.assert_allclose(table.X[0], x_row, rtol=1e-6)
+        np.testing.assert_allclose(table.layers["normalized"][0], layer_row, rtol=1e-6)
 
 
 class TestTablesHandlerQuery:
