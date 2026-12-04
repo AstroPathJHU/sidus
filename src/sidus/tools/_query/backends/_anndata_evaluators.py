@@ -1,4 +1,15 @@
-"""The AnnData backend's evaluators: run compiled reads against one table."""
+"""The per-node rules behind the AnnData backend's compile layers.
+
+One evaluator answers for one node kind, so :class:`~.AnnDataCompiler` can lower a tree
+without holding the rules any single node obeys, among them how a comparison treats a
+missing value or a literal of the wrong kind, how a connective combines masks that may be
+missing entries, what an aggregate reduces to and along which axis, how a projection of
+several reads is assembled, and how a grouped plan reads, validates, and reduces its
+operands. Each entry point takes compiled artifacts and returns the callable or the derived
+metadata its compile layer puts on the artifact, so a node's rules stay in one place instead
+of spreading across the layers that reach it. A rule two compile layers both apply is
+:class:`~.CompiledValidator`'s instead.
+"""
 
 import operator
 from collections.abc import Callable, Hashable, Sequence
