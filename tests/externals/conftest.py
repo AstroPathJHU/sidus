@@ -5,7 +5,6 @@ import pytest
 from scipy.sparse import csr_matrix
 from spatialdata import SpatialData
 
-from sidus.externals import preprocess
 from sidus.testing import AnnDataConfig, SpatialDataConfig, create_sdata
 
 
@@ -72,10 +71,31 @@ def clustering_sdata(request: pytest.FixtureRequest) -> SpatialData:
 
 
 @pytest.fixture
-def filtered_expression_sdata(expression_sdata: SpatialData) -> SpatialData:
-    """`expression_sdata` after `preprocess` drops the all-zero cell and housekeeping genes.
+def fixed_totals_sdata(request: pytest.FixtureRequest) -> SpatialData:
+    """Count tables `test_rna` and `dummy` sharing one 20 by 30 `X`, and `merged_rna` of both.
 
-    Sample tables keep 59 cells and `merged_rna` 118, each with the 26 genes from `HBP1` on.
+    `X` holds seeded Poisson counts with a mean of 2, raised to 15 for `GENE00` to `GENE04` in
+    the first ten cells and for `GENE05` to `GENE09` in the last ten; `GENE29` fills each cell
+    to a total that alternates 200 and 400 from cell 0, so the median total is 300. Cell 0
+    starts `17, 5` and cell 1 `18, 15`. The `normalized` layer holds the cells of `X` in
+    reverse order, so its cell 0 starts `2, 2` in a total of 400 and its cell 1 `2, 1` in a
+    total of 200. Accepts `param` from `request` as a boolean to store `X` as CSR; dense by
+    default.
     """
-    preprocess(expression_sdata, filter_cells_kwargs={"min_counts": 1})
-    return expression_sdata
+    sparse = getattr(request, "param", False)
+    means = np.full((20, 29), 2.0)
+    means[:10, :5] = means[10:, 5:10] = 15.0
+    counts = np.random.default_rng(0).poisson(means)
+    totals = np.where(np.arange(20) % 2 == 0, 200, 400)
+    counts = np.column_stack([counts, totals - counts.sum(axis=1)])
+    #
+    table_config = AnnDataConfig(
+        n_vars=30,
+        x=csr_matrix(counts) if sparse else counts,
+        layers={"normalized": counts[::-1].copy()},
+        var_names=[f"GENE{i:02d}" for i in range(30)],
+    )
+    config = SpatialDataConfig(
+        count=20, table_config=table_config, merged_samples=("test", "dummy")
+    )
+    return create_sdata(config)

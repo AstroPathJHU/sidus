@@ -73,24 +73,23 @@ class FindHVGScanpy(TablesAnalyzer):
     ) -> None:
         """Run basic scanpy hvg pipeline.
 
-        The steps work on the `layer_name` layer, or :attr:`~anndata.AnnData.X` when it is
-        omitted. A table's first run copies that matrix to the `counts` layer, and each later
-        run restores the matrix from `counts` first, so every run starts from the same values.
-        `find_hvg` reads `counts` by default.
-
-        Each step runs with its default keyword arguments when `True`, is skipped when `False`
-        or an empty mapping, and runs with a mapping's keyword arguments merged over its
-        defaults otherwise.
+        The steps work on the ``layer_name`` layer, or :attr:`~anndata.AnnData.X` when it is
+        omitted. A table's first run copies that matrix to the ``counts`` layer, and each
+        later run restores the matrix from ``counts`` first, so every run starts from the same
+        values. ``find_hvg`` reads ``counts`` by default.
 
         Args:
             %{on_project}s
             %{on_samples}s
-            normalize: The :func:`scanpy.pp.normalize_total` step.
-            log1p: The :func:`scanpy.pp.log1p` step.
-            find_hvg: The :func:`scanpy.pp.highly_variable_genes` step.
+            normalize: The :func:`scanpy.pp.normalize_total` step. ``True`` runs a step with its
+                default keyword arguments, ``False`` or an empty mapping skips it, and a
+                mapping runs it with its keyword arguments merged over the defaults.
+            log1p: The :func:`scanpy.pp.log1p` step, in the forms ``normalize`` takes.
+            find_hvg: The :func:`scanpy.pp.highly_variable_genes` step, in the forms
+                ``normalize`` takes.
 
         Raises:
-            HVGWorkingLayerError: If `layer_name` is "counts".
+            HVGWorkingLayerError: If ``layer_name`` is ``"counts"``.
         """
         layer_name = self.tables.layer_name
         if layer_name == "counts":
@@ -130,15 +129,9 @@ def basic_scanpy(
 ) -> None:
     """`scanpy` method to normalize data and find hvg iterating on samples.
 
-    Runs the normalize, log1p, and highly variable genes preprocessing steps from `scanpy`.
-    The steps work on the `layer_name` layer, or :attr:`~anndata.AnnData.X` when it is
-    omitted. A table's first run copies that matrix to the `counts` layer, and each later run
-    restores the matrix from `counts` first, so every run starts from the same values.
-    `find_hvg` reads `counts` by default.
-
-    Each step runs with its default keyword arguments when `True`, is skipped when `False` or
-    an empty mapping, and runs with a mapping's keyword arguments merged over its defaults
-    otherwise.
+    Runs the normalize, log1p, and highly variable genes preprocessing steps from `scanpy` on
+    the matrix, and with the ``counts`` backup, that :meth:`~.FindHVGScanpy.basic_scanpy`
+    describes.
 
     Args:
         %{TablesAnalyzer:args}s
@@ -146,7 +139,7 @@ def basic_scanpy(
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
 
     Raises:
-        HVGWorkingLayerError: If `layer_name` is "counts".
+        HVGWorkingLayerError: If ``layer_name`` is ``"counts"``.
     """
     FindHVGScanpy(*args, **kwargs).basic_scanpy(
         on_project=on_project,
@@ -168,8 +161,8 @@ class FindHVGSCTransform(TablesAnalyzer):
         %{TablesAnalyzer:args}s
         use_x: Put the `SCTransform` scaled data into :attr:`~anndata.AnnData.X` and keep the
             prior :attr:`~anndata.AnnData.X` in the :attr:`~anndata.AnnData.layers` entry this
-            names, leaving an existing entry of that name unchanged. When falsy, the scaled
-            data goes to a layer instead.
+            names, leaving an existing entry of that name unchanged. ``None`` does not put the
+            scaled data in :attr:`~anndata.AnnData.X`; it goes to a layer instead.
         key_added: A prefix for the output names. When set, the output layers are named
             `{key_added}_counts`, `{key_added}_data`, and `{key_added}_scale_data`, and the
             results are added as a new table named `{table}_{key_added}`. Otherwise the layers
@@ -188,8 +181,8 @@ class FindHVGSCTransform(TablesAnalyzer):
 
     .. seealso::
 
-        :func:`~.find_hvg.sctransform` and :meth:`~.FindHVGSCTransform.run_sctransform` for
-        details on the actual implementation.
+        :meth:`~.FindHVGSCTransform.sctransform` for the results and
+        :meth:`~.FindHVGSCTransform.run_sctransform` for the `SCTransform` workflow.
     """
 
     ASSAY = "sobj@assays$SCT"
@@ -199,7 +192,7 @@ class FindHVGSCTransform(TablesAnalyzer):
     def __init__(
         self,
         *args,
-        use_x: str = "raw",
+        use_x: str | None = "raw",
         key_added: str | bool = False,
         mimic_seurat_v3: bool = True,
         r_path: str | None = None,
@@ -388,7 +381,17 @@ class FindHVGSCTransform(TablesAnalyzer):
     ) -> None:
         """Runs SCTransform on the selected tables.
 
-        The results are those :func:`~.find_hvg.sctransform` describes.
+        Adds the corrected counts and log1p corrected counts as
+        :attr:`~anndata.AnnData.layers` named ``counts`` and ``data``, and the scaled data to
+        :attr:`~anndata.AnnData.X` or a layer named ``scale_data`` as ``use_x`` directs, each
+        name prefixed by ``key_added`` when it is set. Adds columns for highly variable genes,
+        means, variances, and normalized variances (the residual variances) to
+        :attr:`~anndata.AnnData.var`, and drops the genes `SCTransform` excludes. With
+        ``key_added`` the results are added as a new table; otherwise they replace the input
+        table.
+
+        For ``vars_to_regress``, pass the columns as a list and be sure that they exist in
+        :attr:`~anndata.AnnData.obs`.
 
         Args:
             %{on_project}s
@@ -414,21 +417,11 @@ def sctransform(
 ) -> None:
     """Runs SCTransform from R on the selected tables.
 
-    Adds the corrected counts and log1p corrected counts as :attr:`~anndata.AnnData.layers`
-    named `counts` and `data`, and the scaled data to :attr:`~anndata.AnnData.X` or a layer
-    named `scale_data` as `use_x` directs, each name prefixed by `key_added` when it is set.
-    Adds columns for highly variable genes, means, variances, and normalized variances (the
-    residual variances) to :attr:`~anndata.AnnData.var`, and drops the genes `SCTransform`
-    excludes. With `key_added` the results are added as a new table; otherwise they replace
-    the input table.
-
-    For `vars_to_regress`, pass the columns as a list and be sure that they
-    exist in :attr:`~anndata.AnnData.obs`.
+    Adds the results :meth:`~.FindHVGSCTransform.sctransform` describes.
 
     Args:
         %{FindHVGSCTransform:args}s
-        %{on_project}s
-        %{on_samples}s
+        %{FindHVGSCTransform.sctransform:args}s
         sctransform_kwargs: Keyword arguments passed to `SCTransform`. For the arg names, use
             '_' instead of '.'.
         **kwargs: Keyword arguments for :class:`~.FindHVGSCTransform`.
