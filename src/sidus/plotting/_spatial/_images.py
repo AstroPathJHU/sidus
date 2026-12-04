@@ -131,7 +131,7 @@ class ImageRenderer(SpatialPlotRenderer[DataArray, ImageStyle]):
         x = np.asarray(self.data.coords["x"].values)
         y = np.asarray(self.data.coords["y"].values)
         if min(len(x), len(y)) < SpatialPlotDefaults.MIN_EXTENT_PIXELS:
-            raise ImageCropTooSmallError(len(x), len(y))
+            raise ImageCropTooSmallError(self.plot_context.context.bounds, len(x), len(y))
 
         dx = np.median(np.diff(x))
         dy = np.median(np.diff(y))
