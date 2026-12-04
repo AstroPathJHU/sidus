@@ -50,7 +50,7 @@ class TestGetMetrics:
         [({}, {}, -1.0), ({"layer_name": "alt"}, {}, 10.0), ({}, {"layer": "alt"}, 10.0)],
         ids=["x", "analyzer-layer-name", "scanpy-layer"],
     )
-    def test_score_vars_scores_selected_layer(
+    def test_score_vars_reads_layer_when_selected_and_x_otherwise(
         self, sdata_vars, analyzer_kwargs, score_kwargs, expected
     ):
         """The score is the set mean less the control (`G1`, `G3`) mean in the chosen layer.
@@ -72,7 +72,7 @@ class TestGetMetrics:
         ],
         ids=["project-and-samples", "project-only", "samples-only"],
     )
-    def test_count_vars_sums_set_on_selected_tables(
+    def test_count_vars_sums_set_when_table_selected(
         self, sdata_vars, on_project, on_samples, counted
     ):
         """Each selected table gains the per-cell sum of the set's vars; the rest do not."""
@@ -123,7 +123,7 @@ class TestGetMetrics:
     [{"layer_name": "alt"}, {"score_genes_kwargs": {"layer": "alt"}}],
     ids=["analyzer-layer-name", "scanpy-layer"],
 )
-def test_score_vars_routes_arguments(sdata_vars, kwargs):
+def test_layer_and_selection_apply_when_passed_to_score_vars(sdata_vars, kwargs):
     """The wrapper routes analyzer, table selection, and scanpy arguments to their owners."""
     score_vars(sdata_vars, var_sets={"G Set": ["G0", "G2"]}, on_project=False, **kwargs)
 
@@ -136,7 +136,7 @@ def test_score_vars_routes_arguments(sdata_vars, kwargs):
     [({"sampleid": "a"}, ["a_rna"]), ({"on_samples": False}, ["merged_rna"])],
     ids=["analyzer-sampleid", "table-selection"],
 )
-def test_count_vars_routes_arguments(sdata_vars, kwargs, counted):
+def test_table_selection_applies_when_passed_to_count_vars(sdata_vars, kwargs, counted):
     """The wrapper routes analyzer arguments and table selection to their owners."""
     count_vars(sdata_vars, var_sets={"G Set": ["G0", "G2"]}, **kwargs)
 

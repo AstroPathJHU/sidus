@@ -190,19 +190,10 @@ def score_vars(
 
     Args:
         %{TablesAnalyzer:args}s
-        var_sets: A named default var set ("t_cells" or "b_cells") or a mapping of ID
-            to (var names,). Each ID names the score column added to
-            :attr:`~anndata.AnnData.obs`, lower-cased with spaces replaced by "_" and
-            suffixed "_score".
-        %{on_project}s
-        %{on_samples}s
+        %{GetMetrics.score_vars:args}s
         score_genes_kwargs: Keyword argument mapping for :func:`~scanpy.tl.score_genes`;
             ``layer`` defaults to ``layer_name``.
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
-
-    Raises:
-        RNAAnalysisInputError: If ``var_sets`` names no default var set or is empty.
-        RuntimeError: If scoring fails on a table.
     """
     GetMetrics(*args, **kwargs).score_vars(
         var_sets=var_sets, on_project=on_project, on_samples=on_samples, **score_genes_kwargs
@@ -223,17 +214,8 @@ def count_vars(
 
     Args:
         %{TablesAnalyzer:args}s
-        var_sets: A named default var set ("t_cells" or "b_cells") or a mapping of ID
-            to (var names,). Each ID names the count column added to
-            :attr:`~anndata.AnnData.obs`, lower-cased with spaces replaced by "_" and
-            suffixed "_counts".
-        %{on_project}s
-        %{on_samples}s
+        %{GetMetrics.count_vars:args}s
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
-
-    Raises:
-        RNAAnalysisInputError: If ``var_sets`` names no default var set or is empty.
-        RuntimeError: If a var set has none of its vars in a table.
     """
     GetMetrics(*args, **kwargs).count_vars(
         var_sets=var_sets, on_project=on_project, on_samples=on_samples
