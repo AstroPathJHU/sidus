@@ -2,12 +2,13 @@
 
 import numpy as np
 import pytest
+import scanpy as sc
 from pydantic import ValidationError
 from spatialdata import SpatialData
 
 from sidus.testing import SpatialDataConfig, create_sdata
 from sidus.tools import agg, groupby
-from sidus.tools.handlers._tables import TablesHandler
+from sidus.tools.handlers._tables import TablesAnalyzer, TablesHandler
 
 
 @pytest.fixture
@@ -120,6 +121,28 @@ class TestTablesHandler:
         #
         assert dview.sample_keys == ["test"]
         assert dview.table_keys == [table_name]
+
+    @pytest.mark.parametrize(
+        ("kwargs", "x_row", "layer_row"),
+        [
+            ({"layer_name": "normalized"}, [0, 1, 2], [4.615121, 4.624973, 4.634729]),
+            ({}, [0.0, 0.693147, 1.098612], [100, 101, 102]),
+        ],
+        ids=["named-layer", "x"],
+    )
+    def test_layer_placeholder_reads_handler_layer_when_named_and_x_otherwise(
+        self, sdata, kwargs, x_row, layer_row
+    ):
+        """The ``"<layer_name>"`` placeholder passes the handler's layer, or ``X`` unnamed."""
+        table = sdata["test_rna"]
+        tables = TablesAnalyzer(sdata, sampleid="test", **kwargs).tables
+        method = {"name": sc.pp.log1p, "layer": "<layer_name>"}
+        tables.apply_method_to_tables_from_dict(
+            method, input_kwargs=True, table_name="test_rna"
+        )
+        #
+        np.testing.assert_allclose(table.X[0], x_row, rtol=1e-6)
+        np.testing.assert_allclose(table.layers["normalized"][0], layer_row, rtol=1e-6)
 
 
 class TestTablesHandlerQuery:
@@ -306,3 +329,16 @@ class TestTablesHandlerGroupedRelation:
             ValidationError, match="a grouping key or an aggregation over a non-key column"
         ):
             handler.query("test_rna", column="var2")
+
+
+class TestTablesAnalyzer:
+    """Tests for `TablesAnalyzer`."""
+
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [({"layer_name": "normalized"}, "normalized"), ({}, None)],
+        ids=["named", "omitted"],
+    )
+    def test_handler_carries_layer_name_when_given(self, sdata, kwargs, expected):
+        """The analyzer's handler carries the given layer name, ``None`` when omitted."""
+        assert TablesAnalyzer(sdata, **kwargs).tables.layer_name == expected
