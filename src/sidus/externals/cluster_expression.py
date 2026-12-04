@@ -51,15 +51,15 @@ class ClusterExprScanpy(TablesAnalyzer):
     ) -> None:
         """Run the scale, PCA, neighbors, UMAP, and leiden steps on each selected table.
 
-        A step argument of ``True`` runs the step with the pipeline defaults, a mapping runs
-        it with those keyword arguments over the defaults, and ``False`` or an empty mapping
-        skips it. Leiden clusters are written to ``obs["leiden"]``.
+        Leiden clusters are written to ``obs["leiden"]``.
 
         Args:
             %{on_project}s
             %{on_samples}s
             scale: The :func:`~scanpy.pp.scale` step, which scales the layer the analysis
-                reads in place.
+                reads in place. This and each step argument below take ``True`` to run the
+                step with the pipeline defaults, a mapping of keyword arguments to run it
+                with over those defaults, or ``False`` or an empty mapping to skip it.
             pca: The :func:`~scanpy.pp.pca` step on the layer the analysis reads.
             neighbors: The :func:`~scanpy.pp.neighbors` step.
             umap: The :func:`~scanpy.tl.umap` step.
@@ -121,9 +121,7 @@ def cluster_leiden(
 ) -> None:
     """Cluster expression tables with PCA, the neighbors graph, UMAP, and leiden.
 
-    A step argument of ``True`` runs the step with the pipeline defaults, a mapping runs it
-    with those keyword arguments over the defaults, and ``False`` or an empty mapping skips
-    it. Leiden clusters are written to ``obs["leiden"]``.
+    Leiden clusters are written to ``obs["leiden"]``.
 
     Args:
         %{TablesAnalyzer:args}s
@@ -152,14 +150,15 @@ def apply_umap(
     """Embed expression tables with UMAP over an existing neighbors graph.
 
     Run :func:`~.cluster_expression.cluster_leiden` with ``umap=False`` first to build the
-    graph. A ``umap`` of ``True`` runs the step with its defaults, a mapping runs it with
-    those keyword arguments over the defaults, and ``False`` or an empty mapping skips it.
+    graph.
 
     Args:
         %{TablesAnalyzer:args}s
         %{on_project}s
         %{on_samples}s
-        umap: The :func:`~scanpy.tl.umap` step.
+        umap: The :func:`~scanpy.tl.umap` step. ``True`` runs it with the pipeline
+            defaults, a mapping of keyword arguments runs it with those over the defaults,
+            and ``False`` or an empty mapping skips it.
         **kwargs: Keyword arguments for :class:`~.TablesAnalyzer`.
     """
     ClusterExprScanpy(*args, **kwargs).cluster_leiden(
@@ -188,9 +187,7 @@ def apply_leiden(
     """Cluster expression tables with leiden over an existing neighbors graph.
 
     By default only the leiden step runs; run :func:`~.cluster_expression.cluster_leiden`
-    with ``leiden=False`` first to build the graph. A step argument of ``True`` runs the
-    step with the pipeline defaults, a mapping runs it with those keyword arguments over the
-    defaults, and ``False`` or an empty mapping skips it. Leiden clusters are written to
+    with ``leiden=False`` first to build the graph. Leiden clusters are written to
     ``obs["leiden"]``.
 
     Args:
@@ -243,16 +240,15 @@ class RankAndDendrogramScanpy(TablesAnalyzer):
     ) -> None:
         """Rank genes per leiden cluster and build the cluster dendrogram on each table.
 
-        A step argument of ``True`` runs the step with the pipeline defaults, a mapping runs
-        it with those keyword arguments over the defaults, and ``False`` or an empty mapping
-        skips it.
-
         Args:
             %{on_project}s
             %{on_samples}s
             rank_genes_groups: The :func:`~scanpy.tl.rank_genes_groups` step on the layer the
                 analysis reads, by default a Wilcoxon test over the genes
-                ``var["highly_variable"]`` marks.
+                ``var["highly_variable"]`` marks. This and the step argument below take
+                ``True`` to run the step with the pipeline defaults, a mapping of keyword
+                arguments to run it with over those defaults, or ``False`` or an empty
+                mapping to skip it.
             dendrogram: The :func:`~scanpy.tl.dendrogram` step.
         """
         table_names = self.tables.get_tables_to_iter(
@@ -280,10 +276,6 @@ def rank_groups_and_get_dendrogram(
     **kwargs,
 ) -> None:
     """Rank genes per leiden cluster and build the cluster dendrogram.
-
-    A step argument of ``True`` runs the step with the pipeline defaults, a mapping runs it
-    with those keyword arguments over the defaults, and ``False`` or an empty mapping skips
-    it.
 
     Args:
         %{TablesAnalyzer:args}s

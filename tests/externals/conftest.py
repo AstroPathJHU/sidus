@@ -40,6 +40,38 @@ def expression_sdata(request: pytest.FixtureRequest) -> SpatialData:
 
 
 @pytest.fixture
+def clustering_sdata(request: pytest.FixtureRequest) -> SpatialData:
+    """Clustering-ready tables `test_rna` and `dummy` sharing one 60 by 20 `X`, and `merged_rna`.
+
+    `X` holds log1p counts per 10,000 of seeded Poisson counts: three groups of 20 cells, group
+    `g` raising `GENE{5g}` to `GENE{5g + 4}` from a mean of 2 to 15; `GENE15` to `GENE19` are
+    background. `var["highly_variable"]` marks the 15 marker genes, `GENE15`, and `GENE16`.
+    Each table keeps the builder's `normalized` layer beside `X`. Accepts `param` from
+    `request` as a boolean to store `X` as CSR; dense by default.
+    """
+    sparse = getattr(request, "param", False)
+    rng = np.random.default_rng(0)
+    means = np.full((60, 20), 2.0)
+    for group in range(3):
+        means[group * 20 : (group + 1) * 20, group * 5 : (group + 1) * 5] = 15.0
+    counts = rng.poisson(means)
+    x = np.log1p(counts / counts.sum(axis=1, keepdims=True) * 1e4)
+    #
+    table_config = AnnDataConfig(
+        n_vars=20,
+        x=csr_matrix(x) if sparse else x,
+        var_names=[f"GENE{i:02d}" for i in range(20)],
+    )
+    config = SpatialDataConfig(
+        count=60, table_config=table_config, merged_samples=("test", "dummy")
+    )
+    sdata = create_sdata(config)
+    for table in sdata.tables.values():
+        table.var["highly_variable"] = np.arange(20) < 17
+    return sdata
+
+
+@pytest.fixture
 def filtered_expression_sdata(expression_sdata: SpatialData) -> SpatialData:
     """`expression_sdata` after `preprocess` drops the all-zero cell and housekeeping genes.
 
