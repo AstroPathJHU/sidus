@@ -18,7 +18,6 @@ from dask.array import from_zarr
 from geopandas import GeoDataFrame
 from pyarrow.parquet import ParquetFile
 from pyarrow.parquet import read_table as pq_read_table
-from scanpy import read_10x_h5
 from shapely import GeometryType, from_ragged_array
 from spatialdata import SpatialData, read_zarr
 from spatialdata._io._utils import _get_transformations_from_ngff_dict
@@ -52,6 +51,12 @@ from sidus.shared._docs import _docstring
 from sidus.utils._spatial import _compare_affine_transformations
 from sidus.utils._tables import rename_table_with_sampleid
 from sidus.utils.sdata_utils import sidus_element_label
+
+# scanpy releases with a scanpy.io package warn on the top-level name; older ones have only that
+try:
+    from scanpy.io import read_10x_h5
+except ImportError:
+    from scanpy import read_10x_h5
 
 
 def _read_boundaries(path: Path) -> GeoDataFrame:
