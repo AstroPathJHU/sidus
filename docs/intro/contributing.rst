@@ -27,13 +27,11 @@ that all checks are passing before merging/closing the request.
 
 Code formatting
 ==============================================
-GitHub Actions are set up this repository to check the code formatting during
-a |PR| or |push|, the format is checked using |black| formatter and linted with
-|pylint| as well as |flake8|. 
+GitHub Actions check the code on every |PR| and |push|. |ruff| checks the formatting and lints
+the code, and |pylint| runs further lint checks.
 
-Some of the settings for this repository are unique, for example line length is 
-specified to |linelength| for |black|, |pylint|, and |flake8|. Please try to
-adhear to those standards when developing. 
+The repository sets its own line lengths. |ruff| formats code to 95 characters, and |pylint|
+accepts lines up to 100. Please follow these settings when developing.
 
 Documentation
 ==============================================

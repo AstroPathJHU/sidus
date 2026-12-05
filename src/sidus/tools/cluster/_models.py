@@ -56,11 +56,7 @@ class GraphConvolution1L(nn.Module):
             torch.Tensor: Output feature matrix.
         """
         support = x @ self.weight  # (N, Fout)
-        z = (
-            torch_sparse.mm(a_hat, support)  # pylint: disable=not-callable
-            if a_hat.is_sparse
-            else a_hat.mm(support)
-        )
+        z = torch_sparse.mm(a_hat, support) if a_hat.is_sparse else a_hat.mm(support)
         if self.bias is not None:
             z = z + self.bias
         return z

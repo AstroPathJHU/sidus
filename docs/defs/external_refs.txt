@@ -5,7 +5,7 @@
 .. _AstroPath: https://www.astropath.org/
 
 .. |astropathdb| replace:: `astropathdb`_
-.. _astropathdb: https://laughing-adventure-mzoz3p7.pages.github.io
+.. _astropathdb: https://astropathjhu.github.io/astropathpy-db/
 
 .. |astropathdb_issue| replace:: `ISSUE in astropathdb`_
 .. _ISSUE in astropathdb: https://github.com/AstroPathJHU/astropathpy-db/issues
@@ -18,9 +18,6 @@
 
 .. |bids| replace:: `Brain Imaging Data Structure (BIDS)`_
 .. _Brain Imaging Data Structure (BIDS): https://www.nature.com/articles/sdata201644
-
-.. |black| replace:: `black`_
-.. _black: https://black.readthedocs.io/en/stable
 
 .. |cc_by_4| replace:: `Creative Commons Attribution 4.0 International (CC BY 4.0)`_
 .. _Creative Commons Attribution 4.0 International (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
@@ -37,9 +34,6 @@
 .. |datashader| replace:: `datashader`_
 .. _datashader: https://datashader.org/
 
-.. |flake8| replace:: `flake8`_
-.. _flake8: https://flake8.pycqa.org/en/latest/
-
 .. |geopandas| replace:: `geopandas`_
 .. _geopandas: https://geopandas.org/en/stable/
 
@@ -51,8 +45,6 @@
 
 .. |jupyter| replace:: `Jupyter`_
 .. _Jupyter: https://jupyter.org/
-
-.. |linelength| replace:: 80
 
 .. |main| replace:: `main`_
 .. _main: https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/about-branches#about-branches
@@ -75,6 +67,9 @@
 .. |pypi| replace:: `PyPI`_
 .. _PyPI: https://pypi.org/
 
+.. |ruff| replace:: `ruff`_
+.. _ruff: https://docs.astral.sh/ruff/
+
 .. |uv| replace:: `uv`_
 .. _uv: https://docs.astral.sh/uv/
 
@@ -88,7 +83,7 @@
 .. _Sloan Digital Sky Survey (SDSS): https://www.sdss.org/
 
 .. |sidus| replace:: `sidus`_
-.. _sidus: https://redesigned-waddle-y65p2r9.pages.github.io/
+.. _sidus: https://astropathjhu.github.io/sidus/
 
 .. |sidus_issue| replace:: `ISSUE in sidus`_
 .. _ISSUE in sidus: https://github.com/AstroPathJHU/sidus/issues

@@ -94,7 +94,8 @@ class TestLoadXeniumProject:
     """`io.load_project` on a project of xenium samples, read from its samples.csv."""
 
     @pytest.fixture(scope="class")
-    def project(self, tmp_path_factory):
+    @classmethod
+    def project(cls, tmp_path_factory):
         """Two default XOA outputs, which every test loads with the raster store off."""
         project = tmp_path_factory.mktemp("xenium_project")
         create_xenium_sample(project, Data.SAMPLEID)

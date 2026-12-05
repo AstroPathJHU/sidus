@@ -9,10 +9,10 @@
 [![python](https://img.shields.io/badge/Python-3.13-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 #
 *sidus* is a package for spatial data visualization and analysis. The full documentation for the package can be found
-[here](https://redesigned-waddle-y65p2r9.pages.github.io/).
+[here](https://astropathjhu.github.io/sidus/).
 
 ### Contributing
-See the [Contributing Page](https://redesigned-waddle-y65p2r9.pages.github.io/intro/contributing.html) for details on how to contribute.
+See the [Contributing Page](https://astropathjhu.github.io/sidus/intro/contributing.html) for details on how to contribute.
 
 # Installation and Getting Started
 ## Installation

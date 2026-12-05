@@ -11,10 +11,11 @@ import param
 from anndata import AnnData
 from matplotlib.colors import LinearSegmentedColormap, rgb2hex
 from matplotlib.pyplot import get_cmap
-from pandas import DataFrame
+from pandas import CategoricalDtype, DataFrame, Series
 from scipy.sparse import csr_matrix, issparse, isspmatrix_coo
 from spatialdata import SpatialData
 
+from sidus.logging.exceptions import PlotTableNameError
 from sidus.shared._constants.plotconst import PlotOptions, PlotWidgets
 from sidus.shared._docs import PlotDocs, _docstring
 from sidus.tools.handlers._tables import _select_adata_elements_by_nunique, set_adata_nunique
@@ -137,16 +138,17 @@ class HVRenderBase(param.Parameterized):
         watched_params = [p for p in self.param if p not in ("_nrenders", "name")]
         self.watchers = self.param.watch(self._refresh, list(watched_params))
 
-    def _set_loading(self, loading: str = "on") -> None:
+    def _set_loading(self, *, loading: bool) -> None:
         """Set the loading state of the panel grid.
 
+        Watchers are removed while loading so parameter updates do not retrigger a refresh.
+
         Args:
-            loading: Whether to set the loading state to True or False.
+            loading: Whether the panel grid is loading.
         """
         if not self.as_layout and self._dynamic:
             self.__panel_grid.loading = loading
-            # so we don't retrigger the watchers while loading
-            if loading == "on":
+            if loading:
                 self.param.unwatch(self.watchers)
             else:
                 self._set_watchers()
@@ -157,11 +159,11 @@ class HVRenderBase(param.Parameterized):
         Args:
             event: The parameter change event.
         """
-        self._set_loading("on")
+        self._set_loading(loading=True)
         if hasattr(self, "_on_" + event.name + "_change"):
             getattr(self, "_on_" + event.name + "_change")()
         self._nrenders += 1
-        self._set_loading("off")
+        self._set_loading(loading=False)
 
     def render_output(self) -> pn.GridSpec | Any:
         """Render the output of the plot."""
@@ -214,9 +216,9 @@ class ParamUtils(param.Parameterized):
             if isinstance(ndims, str) and ndims == "reset":
                 setattr(self, param_name, new_params)
                 return
-            # list selectors of length=ndims
-            c_new_params = c_param
-            for dim in range(ndims):
+            # list selectors of up to ndims entries, replaced in a copy so watchers fire
+            c_new_params = list(c_param)
+            for dim in range(min(ndims, len(c_new_params))):
                 if c_new_params[dim] not in new_params:
                     c_new_params[dim] = new_params[dim]
             if c_new_params != c_param:
@@ -298,7 +300,11 @@ class ParamPlotBase(ParamUtils):
     def _get_lims(
         self, x: np.ndarray, y: np.ndarray
     ) -> tuple[tuple[float, float], tuple[float, float]]:
-        return ((0.95 * np.min(x), 1.05 * np.max(x)), (0.95 * np.min(y), 1.05 * np.max(y)))
+        """Return x and y limits padded outward by 5 % of each bound's magnitude."""
+        return tuple(
+            (np.min(v) - 0.05 * abs(np.min(v)), np.max(v) + 0.05 * abs(np.max(v)))
+            for v in (x, y)
+        )
 
     def _check_uselog(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         # should probably also be sure to pop from plot_options
@@ -323,22 +329,38 @@ class ParamPlotBase(ParamUtils):
         #
         return x, y
 
+    # pylint: disable-next=unused-argument
+    def _palette_order(self, colorby: Any) -> list[str] | None:  # noqa: ARG002
+        """Return the category order a stored list palette pairs with, ``None`` if unknown."""
+        return None
+
     def _get_discrete_cmap(
         self, uns: Mapping[str, Any], colorby: Any, categories: list[Any]
     ) -> dict[str, str]:
-        """Get a discrete colormap for the given column, using the uns dict."""
+        """Map categories to colors from the palette stored in ``uns`` as ``<colorby>_colors``.
+
+        A dict palette maps categories directly. A list palette pairs with
+        :meth:`~.ParamPlotBase._palette_order`, or with ``categories`` when that is ``None``.
+        Without a palette covering every category, tab20 colors are generated, and stored
+        only when no palette exists.
+        """
         color_key = f"{colorby}_colors"
         categories = list(map(str, categories))
+        order = self._palette_order(colorby) or categories
+        palette = uns.get(color_key) if uns else None
         #
-        if uns and color_key in uns and all(key in uns[color_key] for key in categories):
-            colors = uns[color_key]
-            if isinstance(colors, dict):
-                return colors
-            return dict(zip(categories, colors, strict=True))
-        colors = [rgb2hex(color) for color in get_cmap("tab20", lut=len(categories)).colors]
-        if uns:
+        if palette is not None and not isinstance(palette, Mapping):
+            palette = (
+                dict(zip(order, palette, strict=True)) if len(palette) == len(order) else None
+            )
+        if palette is not None and all(key in palette for key in categories):
+            return dict(palette)
+        #
+        order += [key for key in categories if key not in order]
+        colors = [rgb2hex(color) for color in get_cmap("tab20", lut=len(order)).colors]
+        if uns and color_key not in uns:
             uns[color_key] = colors
-        return dict(zip(categories, colors, strict=True))
+        return dict(zip(order, colors, strict=True))
 
     def _get_cmap(
         self,
@@ -417,8 +439,8 @@ class HVSDataPlotBase(ParamPlotBase):
     def __init__(
         self,
         sdata: SpatialData | AnnData,
-        table_name: str | None = None,
-        column: str | list[str] | None = None,
+        table_name: str | list[str] | None = None,
+        column: str | list[str] | dict[str, str | list[str]] | None = None,
         colorby_groups: list[str] | None = None,
         groupby_groups: list[str] | None = None,
         **params,
@@ -428,11 +450,14 @@ class HVSDataPlotBase(ParamPlotBase):
         self.column_id, self.columns, self.table_names = None, [None], [None]
         #
         self._init_column_widget(column, params.get("colorby"))
-        table_name = table_name or next(iter(sdata.tables.keys()))
+        table_name = self._init_iterable_param(
+            "table_names", table_name or next(iter(sdata.tables.keys()))
+        )
+        self._validate_table_names(sdata)
         #
         super().__init__(
             sdata=sdata,
-            table_name=self._init_iterable_param("table_names", table_name),
+            table_name=table_name,
             colorby_groups=self._init_grouping_input(colorby_groups),
             groupby_groups=self._init_grouping_input(groupby_groups),
             column_value=self.column.value,
@@ -491,7 +516,7 @@ class HVSDataPlotBase(ParamPlotBase):
     def _validate_sdata_input(self, sdata: SpatialData | AnnData) -> SpatialData:
         """Initialize the SpatialData inputs for the plot."""
         if isinstance(sdata, AnnData):
-            sdata = SpatialData(tables=sdata)
+            sdata = SpatialData(tables={"table": sdata})
         #
         if not isinstance(sdata, SpatialData):
             input_error_msg = (
@@ -505,14 +530,23 @@ class HVSDataPlotBase(ParamPlotBase):
             raise ValueError(msg)
         return sdata
 
+    def _validate_table_names(self, sdata: SpatialData) -> None:
+        """Check that every requested table in ``table_names`` is in ``sdata``."""
+        for table_name in self.table_names:
+            if table_name not in sdata.tables:
+                raise PlotTableNameError(table_name, list(sdata.tables))
+
     def _init_column_input(
-        self, column: str | list[str] | None = None, colorby: str | None = None
+        self,
+        column: str | list[str] | dict[str, str | list[str]] | None = None,
+        colorby: str | None = None,
     ) -> list[str]:
-        """Handle the column input."""
-        column = [column] if not column or isinstance(column, str) else column
+        """Normalize ``column`` to a list, taking a dict's single entry as id and columns."""
+        column = [column] if column is None or isinstance(column, str) else column
         self.columns = column
         if isinstance(column, dict):
             self.column_id, column = next(iter(column.items()))
+            column = [column] if isinstance(column, str) else column
         if not isinstance(column, list):
             column_msg = (
                 "Expected `column` to be a string, list, "
@@ -539,7 +573,9 @@ class HVSDataPlotBase(ParamPlotBase):
         self.column_value = event.new
 
     def _init_column_widget(
-        self, column: str | list[str] | None = None, colorby: str | None = None
+        self,
+        column: str | list[str] | dict[str, str | list[str]] | None = None,
+        colorby: str | None = None,
     ) -> None:
         # This is done here because the number of allowed inputs can vary.
         # so we need access to the panel object rather than the param object
@@ -578,9 +614,9 @@ class HVSDataPlotBase(ParamPlotBase):
 
     def _update_obs_column_options(self) -> list[str]:
         """On obs basis options."""
+        obs_cols_nunique = set(_select_adata_elements_by_nunique(self.adata, "obs", 5))
         obs_cols_numeric = self.adata.obs.select_dtypes(include=np.number).columns
-        obs_cols_nunique = _select_adata_elements_by_nunique(self.adata, "obs", 5)
-        return list(set(obs_cols_numeric) & set(obs_cols_nunique))
+        return [col for col in obs_cols_numeric if col in obs_cols_nunique]
 
     def _update_var_column_options(self) -> list[str]:
         """On var basis options check for var_column."""
@@ -634,7 +670,7 @@ class HVSDataPlotBase(ParamPlotBase):
         #
         if issparse(_x):
             _x.eliminate_zeros()
-            _x = _x.todense()
+            _x = _x.toarray()
         #
         if _x.ndim >= 1 and _x.shape[-1] == 1:
             return np.ravel(_x)
@@ -652,14 +688,13 @@ class HVSDataPlotBase(ParamPlotBase):
         #
         if column is not None:
             if self.var_column not in (None, "None"):
-                adata = adata[
-                    :,
-                    adata.var.loc[:, self.var_column].isin(
-                        column if isinstance(column, list) else [column]
-                    ),
-                ]
-            else:
-                adata = adata[:, column]
+                var_names = Series(
+                    adata.var_names.to_numpy(), index=adata.var[self.var_column].to_numpy()
+                )
+                column = var_names.loc[
+                    column if isinstance(column, list) else [column]
+                ].tolist()
+            adata = adata[:, column]
         return self._layer(adata)
 
     def _get_var_columns_data(
@@ -680,21 +715,22 @@ class HVSDataPlotBase(ParamPlotBase):
     def _get_data(
         self,
         element: str | None = None,
-        column: str | list[str] | None = None,
+        *,
+        column: str | int | list[str] | list[int],
         field: str | None = None,
         **kwargs,
     ) -> np.ndarray | DataFrame:
-        """Returns the data from the specified element."""
+        """Return ``column`` from ``element``, inferring ``element`` from names when ``None``.
+
+        Names are looked up in var names (or ``var_column`` values), then obs columns, then
+        var columns. An ``obsm`` read takes dimension indices from the ``field`` array.
+        """
         column = [column] if not isinstance(column, list) else column
         #
         if element is None:
-            if (
-                column is None
-                or set(column).issubset(self.adata.var_names)
-                or (
-                    self.var_column not in (None, "None")
-                    and set(column).issubset(self.adata.var[self.var_column].values)
-                )
+            if set(column).issubset(self.adata.var_names) or (
+                self.var_column not in (None, "None")
+                and set(column).issubset(self.adata.var[self.var_column].values)
             ):
                 element = "var"
             elif set(column).issubset(self.adata.obs.columns):
@@ -711,19 +747,24 @@ class HVSDataPlotBase(ParamPlotBase):
     def _get_grouping_options(
         self, grouping_col: str, option_type: str = "categorical"
     ) -> list[str]:
-        # possible adata_element usage
-        if grouping_col not in ("columns", "None") and self.basis == "var_columns":
-            col_data = self.adata.var.loc[:, grouping_col]
-        elif grouping_col in self.adata.obs:
-            col_data = self.adata.obs.loc[:, grouping_col]
-        else:
-            col_data = None
-        #
+        """Return the values of ``grouping_col`` in the basis element as strings.
+
+        A column absent from the element, or continuous when ``option_type`` is not
+        categorical, offers no options.
+        """
+        col_data = self.adata_element().get(grouping_col)
         if col_data is None or (
             option_type != "categorical" and not _is_discrete(col_data, 20)
         ):
             return []
         return list(map(str, col_data.unique().tolist()))
+
+    def _palette_order(self, colorby: Any) -> list[str] | None:
+        """Return the category order of a categorical ``colorby`` column, as scanpy uses it."""
+        column = self.adata_element().get(colorby)
+        if isinstance(getattr(column, "dtype", None), CategoricalDtype):
+            return list(map(str, column.cat.categories))
+        return None
 
     def _get_updated_opts(self, param_name: str, new_opts: list[str]) -> list[str]:
         """Update the options for a parameter based on the new options."""

@@ -12,9 +12,6 @@
 
 =========================================================
 
-.. image:: https://img.shields.io/badge/Python-3.11-3776AB?style=flat&logo=python&logoColor=ffdd54
-   :alt: Python 3.11
-
 .. image:: https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=ffdd54
    :alt: Python 3.12
 

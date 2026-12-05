@@ -41,6 +41,7 @@ from sidus.logging.exceptions._plotting import (
     AlphaRangeError,
     AxesInputError,
     ImageCropTooSmallError,
+    PlotTableNameError,
     SchemeNonNumericColumnError,
 )
 from sidus.logging.exceptions._query import (
@@ -94,6 +95,7 @@ __all__ = [
     "MissingHighResImageError",
     "MissingLowResImageError",
     "OperationInputError",
+    "PlotTableNameError",
     "QueryCoordinationError",
     "QueryFormRefusalError",
     "QueryMaskError",

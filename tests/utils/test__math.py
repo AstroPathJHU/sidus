@@ -410,4 +410,4 @@ class TestNestByGroup:
         """Codes ``0, 0, 2, -1, 0`` over three groups: row 3 drops and group 1 stays empty."""
         out = nest_by_group(members, np.array([0, 0, 2, -1, 0]), 3)
         assert isinstance(out, ak.Array)
-        assert out.to_list() == expected  # pylint: disable=no-member
+        assert out.to_list() == expected
