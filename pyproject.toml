@@ -138,6 +138,7 @@ testpaths = ["src", "tests"]
 omit = ["*/_docs/*", "*/testing/*"]
 
 [tool.pylint.main]
+jobs=0
 extension-pkg-allow-list = ["cv2", "torch"]
 extension-pkg-whitelist = ["cv2", "torch"]
 source-roots = ["src", "."]
