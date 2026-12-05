@@ -6,24 +6,40 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false # let a started Pages deploy finish
+
+permissions:
+  contents: read
 
 jobs:
-  pages:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    # The docs show the package version, which hatch-vcs reads from the git history.
+    - name: checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - name: Build the docs
+      id: build
+      uses: ./.github/actions/setup-sphinx
+    - name: Upload the docs
+      uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      with:
+        path: ${{ steps.build.outputs.html-dir }}
+  # Only this job holds the Pages write permissions, so the docs build never runs with them.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     permissions:
       pages: write
       id-token: write
-      contents: read
-      packages: read
     steps:
-    - name: checkout code
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Run Sphinx Deployment
+    - name: Deploy to GitHub Pages
       id: deployment
-      uses: ./.github/actions/setup-sphinx
-      with:
-        publish_docs: 'true'
+      uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

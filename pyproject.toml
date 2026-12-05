@@ -47,8 +47,6 @@ jupyter = [
 [dependency-groups]
 test = [
     "anndata2ri >= 1.3.1",
-    "black >= 24.2.0",
-    "flake8 >= 7.1.0",
     "pre-commit >= 4.0.0",
     "pylint >= 4.0.6",
     "pylint-pydantic >= 0.4.0",
@@ -61,8 +59,6 @@ test = [
 docs = [
     "ipykernel >= 6.29.0",
     "myst-nb >= 1.4.0",
-    "nbsphinx >= 0.9.5",
-    "pandoc >= 2.4",
     "py2puml >= 0.9.1",
     "pydata-sphinx-theme >= 0.16.0",
     "sphinx >= 7.4.7",
@@ -79,6 +75,32 @@ dev = [
     "jupyter-bokeh >= 4.0.5",
     "selenium >= 4.9.1",
 ]
+
+# PyTorch build selectors for uv project environments. With neither group torch comes
+# from PyPI: the CUDA build on Linux, the CPU-only build on Windows and macOS.
+cpu = ["torch >= 2.6.0"]
+gpu = ["torch >= 2.6.0"]
+
+[tool.uv]
+conflicts = [[{ group = "cpu" }, { group = "gpu" }]]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", group = "cpu" },
+    { index = "pytorch-cuda", group = "gpu" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+# Each PyTorch CUDA index serves one CUDA release: move the url when torch stops
+# publishing cu132 wheels.
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [tool.hatch.build.targets.wheel]
 packages = ['src/sidus']
@@ -146,13 +168,9 @@ min-similarity-lines = 10 # 4
 [tool.pylint.typecheck]
 generated-members = ['cv2.*', 'torch.*']
 
-[tool.black]
-line-length = 95
-target-version = ['py312']
-
 [tool.ruff]
 line-length = 95
-include = ["src/**/*.py", "tests/**/*.py"]
+include = ["src/**/*.py", "tests/**/*.py", "docs/**/*.py"]
 
 [tool.ruff.format]
 docstring-code-format = true
@@ -167,7 +185,7 @@ ignore = [
     "D107",   # missing docstring in __init__
     "D105",   # missing docstring in magic method
     "D301",   # use r formatting for docstrings with backslashes
-    "E501",   # line too long, black compatibility
+    "E501",   # line too long, left to the formatter
     "PD",
     "PLR2044",
     "S311",
