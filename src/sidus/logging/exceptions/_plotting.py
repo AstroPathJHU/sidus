@@ -1,6 +1,9 @@
 """Exceptions for plotting in sidus."""
 
+from typing import Any
+
 from sidus.logging.exceptions._base_exceptions import SidusValueError
+from sidus.shared._constants.plotconst import SpatialPlotDefaults
 
 
 class AxesInputError(SidusValueError):
@@ -54,12 +57,31 @@ class SchemeNonNumericColumnError(SidusValueError):
 
 
 class ImageCropTooSmallError(SidusValueError):
-    """Raised when a bbox crops an image to fewer than 2 pixels along an axis."""
+    """Raised when a bbox crops an image below the minimum pixel count along an axis."""
 
     IMAGE_CROP_TOO_SMALL = (
-        "Cropped image was too small. The BBox must crop image "
-        "to at least 2 pixels along both axes. Got: x:%r, y:%r."
+        "The bbox (xmin=%s, xmax=%s, ymin=%s, ymax=%s) crops the image to %d x %d "
+        "pixels (x by y); it must keep at least %d pixels along both axes. Widen the "
+        "bbox along the short axis."
     )
 
-    def __init__(self, x_len: int, y_len: int) -> None:
-        super().__init__(self.IMAGE_CROP_TOO_SMALL, x_len, y_len)
+    def __init__(self, bbox: Any, x_len: int, y_len: int) -> None:
+        super().__init__(
+            self.IMAGE_CROP_TOO_SMALL,
+            bbox.xmin,
+            bbox.xmax,
+            bbox.ymin,
+            bbox.ymax,
+            x_len,
+            y_len,
+            SpatialPlotDefaults.MIN_EXTENT_PIXELS,
+        )
+
+
+class PlotTableNameError(SidusValueError):
+    """Raised when a requested plot table is not among the SpatialData tables."""
+
+    PLOT_TABLE_NAME = "Table %r is not in the SpatialData object; available tables are %s."
+
+    def __init__(self, table_name: str, tables: list[str]) -> None:
+        super().__init__(self.PLOT_TABLE_NAME, table_name, tables)

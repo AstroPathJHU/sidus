@@ -476,14 +476,13 @@ class GeomStyle(ShapeStyle):
     Upper bound of the color scale for a continuous column.
     """
 
-    # pylint: disable=arguments-differ
     def __post_init__(
         self,
         column: str | Projection | Predicate | Mapping[str, Any] | list | tuple | None,
         where: str | Predicate | Mapping[str, Any] | list | tuple | None,
-        as_datashader: bool,
-        as_geopandas: bool,
-        legend_kwargs: Mapping[str, Any],
+        as_datashader: bool = False,  # noqa: RUF033
+        as_geopandas: bool = False,  # noqa: RUF033
+        legend_kwargs: Mapping[str, Any] = MappingProxyType({}),  # noqa: RUF033
     ) -> None:
         super().__post_init__(column, where, as_datashader, as_geopandas)
         legend_kwds = {"legend": self.legend, **legend_kwargs, **self.legend_kwds}

@@ -541,10 +541,10 @@ class ScatterPlotBase(HVSDataPlotBase):
         return dimensions[ndim]
 
     def _on_x_dimension_change(self) -> None:
-        self.dimensions[0] = self.x_dimension
+        self.dimensions = [self.x_dimension, self.dimensions[1]]
 
     def _on_y_dimension_change(self) -> None:
-        self.dimensions[1] = self.y_dimension
+        self.dimensions = [self.dimensions[0], self.y_dimension]
 
     def _update_dimensions_options(self) -> None:
         """Update ``dimensions`` options based on the selected ``basis``."""

@@ -2,6 +2,7 @@
 
 import anndata as ad
 import awkward as ak
+import dask.dataframe as dd
 import numpy as np
 import pandas as pd
 import pytest
@@ -32,8 +33,8 @@ def degenerate_adata(request: pytest.FixtureRequest):
     )
 
 
-@pytest.fixture
-def wide(adata_awkward: ad.AnnData) -> ad.AnnData:
+@pytest.fixture(name="wide")
+def fixture_wide(adata_awkward: ad.AnnData) -> ad.AnnData:
     """``adata_awkward`` with dense ``obsm`` stores ``X_pca`` (``arange(8)``) and ``X_umap``.
 
     Both are ``(4, 2)``; ``X_umap`` holds ``arange(100, 108)``. ``coords`` is a frame-valued
@@ -82,6 +83,21 @@ def adata_missing(request: pytest.FixtureRequest, adata: ad.AnnData) -> ad.AnnDa
     values, dtype = request.param
     adata.obs["m"] = pd.array(values, dtype=dtype)
     return adata
+
+
+@pytest.fixture(params=["pandas", "dask"])
+def missing_frame(request):
+    """Three rows of every missing-capable dtype, the middle one missing, and a full column."""
+    data = pd.DataFrame(
+        {
+            "nullable_int": pd.array([1, None, 2], dtype="Int64"),
+            "nullable_str": pd.array(["a", None, "b"], dtype="string"),
+            "categorical": pd.Categorical(["a", None, "b"]),
+            "float_nan": np.array([1.0, np.nan, 2.0]),
+            "full": [1, 2, 3],
+        }
+    )
+    return data if request.param == "pandas" else dd.from_pandas(data, npartitions=2)
 
 
 @pytest.fixture
