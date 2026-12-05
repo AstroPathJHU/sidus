@@ -22,21 +22,6 @@ from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
 from sidus.utils._utils import _safe_compute
 
 
-@pytest.fixture(params=["pandas", "dask"])
-def missing_frame(request):
-    """Three rows of every missing-capable dtype, the middle one missing, and a full column."""
-    data = pd.DataFrame(
-        {
-            "nullable_int": pd.array([1, None, 2], dtype="Int64"),
-            "nullable_str": pd.array(["a", None, "b"], dtype="string"),
-            "categorical": pd.Categorical(["a", None, "b"]),
-            "float_nan": np.array([1.0, np.nan, 2.0]),
-            "full": [1, 2, 3],
-        }
-    )
-    return data if request.param == "pandas" else dd.from_pandas(data, npartitions=2)
-
-
 class TestColumnSelection:
     """Columns resolve to the frame's columns or its index, or fail naming why not."""
 

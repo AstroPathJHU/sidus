@@ -50,7 +50,6 @@ test = [
     "pre-commit >= 4.0.0",
     "pylint >= 4.0.6",
     "pylint-pydantic >= 0.4.0",
-    "pylint-pytest >= 1.1.8",
     "pytest >= 8.2.0, < 9.2.0",
     "pytest-cov >= 6.0.0",
     "pytest-mock >= 3.14.0",
@@ -141,7 +140,7 @@ omit = ["*/_docs/*", "*/testing/*"]
 jobs=0
 extension-pkg-allow-list = ["cv2", "torch"]
 extension-pkg-whitelist = ["cv2", "torch"]
-source-roots = ["src", "tests"]
+source-roots = ["src", "."]
 unsafe-load-any-extension = true
 load-plugins = ["pylint_pydantic"]
 

@@ -219,8 +219,8 @@ def points() -> dd.DataFrame:
     return create_points(config)
 
 
-@pytest.fixture
-def image() -> DataArray:
+@pytest.fixture(name="image")
+def fixture_image() -> DataArray:
     """A single 3 channel spatial image."""
     return create_image(
         ImageConfig(

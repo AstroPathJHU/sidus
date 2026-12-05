@@ -321,7 +321,6 @@ class Column(ValueExpression):
         the primary matrix resolves to ``None`` so a backend reads ``A.X``.
         Everything else resolves to ``field``.
         """
-        # pylint: disable=unsupported-membership-test
         if self.id_column is not None and (
             self.table_key is None or any(v in self.table_key for v in AnnDataCONST.AXES)
         ):

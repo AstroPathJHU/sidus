@@ -3662,19 +3662,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pylint-pytest"
-version = "1.1.9.post1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "pylint" },
-    { name = "pytest" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/42/11/86f97af405888731d0b1372389e2cf0f55a24ae4dadcda14e445a979a20f/pylint_pytest-1.1.9.post1.tar.gz", hash = "sha256:38dd69126bdfdd3162d9e91bfde90c7ec347a5a21f732f3a13f227cad8931cad", size = 13080, upload-time = "2026-09-29T19:13:36.514Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4e/aa/62efb5cb22b8bbdd7eed512aed006c6b3e0899532ce3c4f234caf4a67c50/pylint_pytest-1.1.9.post1-py3-none-any.whl", hash = "sha256:857bccbad6c0069b0030df9becbb2e54036f26204648d2f65cb81fc556d5298d", size = 11014, upload-time = "2026-09-29T19:13:35.48Z" },
-]
-
-[[package]]
 name = "pynndescent"
 version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -4494,7 +4481,6 @@ dev = [
     { name = "pydata-sphinx-theme" },
     { name = "pylint" },
     { name = "pylint-pydantic" },
-    { name = "pylint-pytest" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-mock" },
@@ -4525,7 +4511,6 @@ test = [
     { name = "pre-commit" },
     { name = "pylint" },
     { name = "pylint-pydantic" },
-    { name = "pylint-pytest" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-mock" },
@@ -4574,7 +4559,6 @@ dev = [
     { name = "pydata-sphinx-theme", specifier = ">=0.16.0" },
     { name = "pylint", specifier = ">=4.0.6" },
     { name = "pylint-pydantic", specifier = ">=0.4.0" },
-    { name = "pylint-pytest", specifier = ">=1.1.8" },
     { name = "pytest", specifier = ">=8.2.0,<9.2.0" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
     { name = "pytest-mock", specifier = ">=3.14.0" },
@@ -4603,7 +4587,6 @@ test = [
     { name = "pre-commit", specifier = ">=4.0.0" },
     { name = "pylint", specifier = ">=4.0.6" },
     { name = "pylint-pydantic", specifier = ">=0.4.0" },
-    { name = "pylint-pytest", specifier = ">=1.1.8" },
     { name = "pytest", specifier = ">=8.2.0,<9.2.0" },
     { name = "pytest-cov", specifier = ">=6.0.0" },
     { name = "pytest-mock", specifier = ">=3.14.0" },
