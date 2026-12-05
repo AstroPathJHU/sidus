@@ -141,9 +141,9 @@ omit = ["*/_docs/*", "*/testing/*"]
 jobs=0
 extension-pkg-allow-list = ["cv2", "torch"]
 extension-pkg-whitelist = ["cv2", "torch"]
-source-roots = ["src", "."]
+source-roots = ["src", "tests"]
 unsafe-load-any-extension = true
-load-plugins = ["pylint_pydantic", "pylint_pytest"]
+load-plugins = ["pylint_pydantic"]
 
 [tool.pylint.messages_control]
 enable = ["useless-suppression"]
