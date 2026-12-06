@@ -20,7 +20,7 @@ from sidus.tools.handlers._tables import TablesAnalyzer
 
 
 def compute_igraph_modularity(
-    adata: AnnData, labels: np.ndarray, graph: spmatrix | sparray | str | None = None
+    adata: AnnData, labels: list[int], graph: spmatrix | sparray | str | None = None
 ) -> float:
     """Compute the modularity of a graph using igraph.
 
@@ -28,7 +28,7 @@ def compute_igraph_modularity(
 
     Args:
         adata: AnnData object containing the graph data.
-        labels: Array-like of labels for the nodes in the graph.
+        labels: The integer community index of each node in the graph.
         graph: A sparse matrix or array representing the graph, or the
             :attr:`~anndata.AnnData.obsp` key of one. If None, uses
             ``adata.obsp['connectivities']``.
