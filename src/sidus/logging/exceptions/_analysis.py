@@ -31,6 +31,20 @@ class TableAnalysisSelectionError(SidusValueError):
     )
 
 
+class ClusterEvalInputError(SidusValueError):
+    """Raised when a clustering evaluation cannot run as configured.
+
+    Raised for a clustering method it does not run, and for Leiden keyword arguments that
+    set what the evaluation sets on each run.
+    """
+
+    UNKNOWN_METHOD = "'%s' is not a clustering method; expected one of %s."
+    OWNED_LEIDEN_KWARGS = (
+        "'leiden_kwargs' cannot set %s; the evaluation sets 'key_added' from "
+        "'cluster_prefix', 'resolution' from 'param_list', and 'neighbors_key' itself."
+    )
+
+
 class HVGWorkingLayerError(SidusValueError):
     """Raised when the layer a highly variable gene pipeline works on cannot be used.
 

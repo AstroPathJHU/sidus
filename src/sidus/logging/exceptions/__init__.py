@@ -1,6 +1,7 @@
 """Package exceptions for sidus."""
 
 from sidus.logging.exceptions._analysis import (
+    ClusterEvalInputError,
     HVGWorkingLayerError,
     RNAAnalysisInputError,
     TableAnalysisSelectionError,
@@ -73,6 +74,7 @@ __all__ = [
     "AnnotationTableLookupError",
     "AxesInputError",
     "ChunkBatchSizeError",
+    "ClusterEvalInputError",
     "ColumnInputError",
     "CompileError",
     "CompileIncompatibleComparisonError",
