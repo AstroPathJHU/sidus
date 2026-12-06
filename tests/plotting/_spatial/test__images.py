@@ -113,5 +113,5 @@ class TestImageRenderer:
         renderer_factory = ImageRendererFactory(
             images=image_handler, plot_context=plot_context, style=ImageStyle()
         )
-        with pytest.raises(ImageCropTooSmallError, match="at least 2 pixels"):
+        with pytest.raises(ImageCropTooSmallError, match="pixels along both axes"):
             renderer_factory.resolve_renderer("test_hires_image").render()

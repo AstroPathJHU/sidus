@@ -11,12 +11,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     env:
       MPLBACKEND: Agg
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.12", "3.13"]
@@ -27,15 +32,18 @@ jobs:
       uses: ./.github/actions/setup-repo
       with:
         python-version: ${{ matrix.python-version }}
+        free-disk-space: 'true'
     - name: Install dependencies
-      run: uv sync --locked --no-default-groups --group test
+      run: uv sync --locked --no-default-groups --group test --group cpu
     - name: run pytest
-      run: uv run --locked pytest
+      run: uv run --no-sync pytest
   minimal-deps:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       MPLBACKEND: Agg
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
     steps:
@@ -45,10 +53,28 @@ jobs:
         uses: ./.github/actions/setup-repo
         with:
           python-version: ${{ matrix.python-version }}
+          free-disk-space: 'true'
+      # No cpu group here: under lowest-direct the CPU index's lowest torch is 2.6.0
+      # without +cpu, which has macOS wheels only, so this job installs PyPI torch.
       - name: Install minimal dependencies
         run: |
           uv lock --resolution lowest-direct
           uv sync --frozen --no-default-groups --group test
       - name: Run pytest with minimal dependencies
-        run: uv run --frozen --no-default-groups --group test pytest
+        run: uv run --no-sync pytest
+  # One stable check name for branch rulesets: passes only when every pytest leg passes.
+  tests-pass:
+    if: always()
+    needs: pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Require every pytest leg to pass
+      env:
+        PYTEST_RESULT: ${{ needs.pytest.result }}
+      run: |
+        if [[ "$PYTEST_RESULT" != "success" ]]; then
+          echo "::error::The pytest matrix finished with result '$PYTEST_RESULT'."
+          exit 1
+        fi
 

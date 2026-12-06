@@ -4,20 +4,9 @@ import numpy as np
 import pytest
 import scanpy as sc
 from pydantic import ValidationError
-from spatialdata import SpatialData
 
-from sidus.testing import SpatialDataConfig, create_sdata
 from sidus.tools import agg, groupby
 from sidus.tools.handlers._tables import TablesHandler
-
-
-@pytest.fixture
-def sdata_merged() -> SpatialData:
-    """The root tables beside ``merged_rna``.
-
-    Samples ``test`` and ``other``, ``X`` as ``arange(24)``.
-    """
-    return create_sdata(SpatialDataConfig(merged_samples=("test", "other")))
 
 
 class TestTablesHandler:

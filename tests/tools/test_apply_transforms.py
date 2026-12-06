@@ -10,13 +10,12 @@ from shapely import Polygon
 from spatialdata.transformations import set_transformation
 from spatialdata.transformations.transformations import (
     Affine,
-    BaseTransformation,
     Identity,
     Sequence,
 )
 
 from sidus.shared._spatialdata_patch import Bijection
-from sidus.testing import ImageConfig, TransformConfig, create_image, create_transforms
+from sidus.testing import ImageConfig, create_image
 from sidus.tools.apply_transforms import (
     ApplyTransforms,
     ApplyTransformsToImages,
@@ -27,18 +26,6 @@ from sidus.tools.apply_transforms import (
     transform_bbox,
 )
 from sidus.utils._spatial import BBox
-
-
-@pytest.fixture
-def translation() -> BaseTransformation:
-    """An affine translating y by 10 and x by 20; asymmetric to expose axis swaps."""
-    return create_transforms(TransformConfig(transform_type="translation"))["global"]
-
-
-@pytest.fixture
-def displacement() -> BaseTransformation:
-    """A displacement field transform, which has no inverse."""
-    return create_transforms(TransformConfig(transform_type="displacement"))["global"]
 
 
 class TestApplyTransforms:

@@ -59,10 +59,7 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
 intersphinx_mapping = {
     "anndata": ("https://anndata.scverse.org/en/stable/", None),
-    "astropathdb": (
-        "https://laughing-adventure-mzoz3p7.pages.github.io",
-        "./_extens/astropath_objects.inv",
-    ),
+    "astropathdb": ("https://astropathjhu.github.io/astropathpy-db/", None),
     "awkward": ("https://awkward-array.org/doc/main", None),
     "cycler": ("https://matplotlib.org/cycler/", None),
     "dask": ("https://docs.dask.org/en/stable", None),

@@ -1,21 +1,28 @@
 name: Update Dependencies and Run Tests
 
 on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch:
-    
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   update-deps-and-test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       MPLBACKEND: Agg
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13"]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,9 +30,8 @@ jobs:
         uses: ./.github/actions/setup-repo
         with:
           python-version: ${{ matrix.python-version }}
-          os: ${{ matrix.os }}
+          free-disk-space: 'true'
       - name: Install maximal dependencies
-        run: |
-          uv sync --upgrade 
+        run: uv sync --upgrade --no-default-groups --group test --group cpu
       - name: Run pytest with maximal dependencies
-        run: uv run pytest
+        run: uv run --no-sync pytest

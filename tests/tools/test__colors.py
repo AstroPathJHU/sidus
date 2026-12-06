@@ -22,18 +22,6 @@ from sidus.tools._colors import (
 )
 
 
-@pytest.fixture
-def dataframe_cmap() -> pd.DataFrame:
-    """A DataFrame colormap keyed on ``group`` and ``layer`` with a hex ``color`` column."""
-    return pd.DataFrame(
-        {
-            "group": pd.Categorical(["b", "a"], categories=["b", "a"]),
-            "layer": ["b", "a"],
-            "color": ["#0000ff", "#ff0000"],
-        }
-    )
-
-
 class TestColor:
     """`Color.from_color_input` normalizes one colour into float RGB and hex."""
 

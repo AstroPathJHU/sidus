@@ -1,17 +1,25 @@
 name: 'Setup repo for tests and format checks'
-description: 'Sets up repo for the checks to keep things in sync and clean up linux runners (only 15G of space on ubuntu-latest and I need ~5-15G for the test runs)'
+description: 'Installs uv with the requested Python and, where rpy2 needs it, R. Test jobs can free disk space on linux runners first.'
 
 inputs:
   python-version:
     description: 'The Python version to use'
     required: true
     default: '3.12'
+  install-r:
+    description: 'Whether to install R on linux runners, which build rpy2 from source; macOS and Windows install rpy2 wheels and never need R'
+    required: false
+    default: 'true'
+  free-disk-space:
+    description: 'Remove preinstalled toolchains on linux runners (about a minute). ubuntu-latest has about 15G free and the test runs need 5-15G.'
+    required: false
+    default: 'false'
 
 runs:
   using: 'composite'
   steps:
   - name: Free up disk space on linux runners
-    if: ${{ runner.os == 'Linux' }}
+    if: ${{ inputs.free-disk-space == 'true' && runner.os == 'Linux' }}
     shell: bash
     run: |
       echo "Disk before cleanup:"
@@ -26,9 +34,10 @@ runs:
       echo "Disk after cleanup:"
       df -h
   - id: setup-r
-    uses: r-lib/actions/setup-r@v2
+    if: ${{ inputs.install-r == 'true' && runner.os == 'Linux' }}
+    uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
   - name: Install uv and Python ${{ inputs.python-version }}
-    uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+    uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
     with:
       python-version: ${{ inputs.python-version }}
       enable-cache: true

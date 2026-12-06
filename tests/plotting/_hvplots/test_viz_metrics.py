@@ -387,3 +387,23 @@ class TestScatterPlot:
         assert df.shape[1] == 3
         assert not spl.param.colorby_groups.objects
         assert spl._get_cmap_sp(df) == "magma"
+
+    @pytest.mark.parametrize(
+        ("dimension", "expected"),
+        [("x_dimension", ["MS4A1", "CD8A"]), ("y_dimension", ["CD3E", "MS4A1"])],
+        ids=["x", "y"],
+    )
+    def test_dimension_change_assigns_new_dimensions_when_dynamic(
+        self, sdata_metrics, dimension, expected
+    ):
+        """An x or y dimension change assigns a new ``dimensions`` list that watchers see."""
+        pl.ensure_backend()
+        spl = ScatterPlot(sdata_metrics, basis="var", dimensions=["CD3E", "CD8A"])
+        spl.render_output()
+        before, events = spl.dimensions, []
+        spl.param.watch(lambda event: events.append(event.new), "dimensions")
+        setattr(spl, dimension, "MS4A1")
+
+        assert spl.dimensions == expected
+        assert events == [expected]
+        assert before == ["CD3E", "CD8A"]

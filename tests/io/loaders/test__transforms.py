@@ -14,12 +14,6 @@ from sidus.io.loaders._transforms import (
 from sidus.testing import create_axes
 
 
-@pytest.fixture
-def axes2d():
-    """Create standard 2D axes configuration for testing."""
-    return create_axes()
-
-
 class TestNormalizeTransformParameters:
     """Tests for _normalize_transform_parameters function."""
 
