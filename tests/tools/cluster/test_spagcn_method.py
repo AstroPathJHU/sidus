@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 import torch
 from sklearn.metrics import adjusted_rand_score
-from spatialdata.transformations import get_transformation
+from spatialdata.transformations import Translation, get_transformation
 
 from sidus import tools as tl
 from sidus.logging.exceptions import SpaGCNInputError, TableAnalysisSelectionError
@@ -46,11 +46,7 @@ class TestDomains:
 
     @pytest.mark.parametrize("n_clusters", [5, 6], ids=["five", "six"])
     def test_pred_has_n_clusters_levels_when_more_than_planted(self, domain_sdata, n_clusters):
-        """``pred`` and ``refined_pred`` have ``n_clusters`` levels beyond the planted two.
-
-        Five and six are counts that a fit seeded once per sample, or tuned at a rate of 0.5,
-        misses.
-        """
+        """``pred`` and ``refined_pred`` have ``n_clusters`` levels beyond the planted two."""
         tl.spagcn(domain_sdata, sampleid="pt01", n_clusters=n_clusters)
 
         obs = domain_sdata["pt01_rna"].obs
@@ -91,13 +87,14 @@ class TestSpotAlignment:
         domain_sdata["pt01_rna"].obsm["X_pca"][[2, 27]] = 1.5
         order = np.r_[0:30:2, 1:30:2]
         domain_sdata.shapes["pt01_shapes"] = domain_sdata["pt01_shapes"].iloc[order]
+        reordered = list(domain_sdata["pt01_shapes"].index)
 
         tl.spagcn(domain_sdata, sampleid="pt01", n_clusters=2)
 
         obs = domain_sdata["pt01_rna"].obs
         assert adjusted_rand_score(obs["domain"], obs["refined_pred"]) == 1
         shapes = domain_sdata["pt01_shapes"]
-        assert list(shapes.index) == [f"pt01_cell_{i + 1}" for i in order]
+        assert list(shapes.index) == reordered
         assert list(get_transformation(shapes, get_all=True)) == ["global"]
 
     def test_shapes_outside_table_ignored_when_table_has_six_rows(self, domain_sdata):
@@ -138,6 +135,12 @@ class TestSpotAlignment:
         with pytest.raises(SpaGCNInputError, match="no contrast"):
             tl.spagcn(sdata, sampleid="pt01", n_clusters=2, **select)
 
+    @pytest.mark.parametrize(
+        "placed_sdata",
+        [(2, Translation, ([100.0, 200.0], ("x", "y")))],
+        indirect=True,
+        ids=["translated-scale1"],
+    )
     def test_domains_recovered_when_image_placed(self, placed_sdata):
         """The placed image and spots give the planted domains, as unplaced ones do."""
         sdata, select = placed_sdata
@@ -152,11 +155,32 @@ class TestRefusals:
     """Each input SpaGCN cannot run on is refused."""
 
     @pytest.mark.parametrize("broken", ["pt01", "pt02"], ids=["pt01-broken", "pt02-broken"])
-    def test_no_table_written_when_any_sample_refused(self, domain_sdata, broken):
-        """Every sample is checked before any table is written, whichever runs first."""
+    def test_raises_before_any_write_when_spot_covers_no_pixel(self, domain_sdata, broken):
+        """A spot too small to cover a pixel center is refused before any table is written."""
         domain_sdata[f"{broken}_shapes"].loc[f"{broken}_cell_4", "radius"] = 0.01
 
         with pytest.raises(SpaGCNInputError, match="cover no pixel"):
+            tl.spagcn(domain_sdata, n_clusters=2)
+        assert not any("pred" in table.obs for table in domain_sdata.tables.values())
+
+    @pytest.mark.parametrize("broken", ["pt01", "pt02"], ids=["pt01-broken", "pt02-broken"])
+    def test_raises_before_any_write_when_spot_covers_nan(self, domain_sdata, broken):
+        """A NaN pixel under a spot is refused before any table is written."""
+        pixels = domain_sdata[f"{broken}_image"].to_numpy()
+        pixels[:, 0, 0] = np.nan
+        config = ImageConfig(shape=(64, 64), image_data=pixels)
+        domain_sdata.images[f"{broken}_image"] = create_image(config)
+
+        with pytest.raises(SpaGCNInputError, match="cover non-finite pixels"):
+            tl.spagcn(domain_sdata, n_clusters=2)
+        assert not any("pred" in table.obs for table in domain_sdata.tables.values())
+
+    @pytest.mark.parametrize("broken", ["pt01", "pt02"], ids=["pt01-broken", "pt02-broken"])
+    def test_raises_before_any_write_when_use_rep_holds_nan(self, domain_sdata, broken):
+        """A NaN in a spot's ``use_rep`` row is refused before any table is written."""
+        domain_sdata[f"{broken}_rna"].obsm["X_pca"][0, 0] = np.nan
+
+        with pytest.raises(SpaGCNInputError, match="is non-finite in"):
             tl.spagcn(domain_sdata, n_clusters=2)
         assert not any("pred" in table.obs for table in domain_sdata.tables.values())
 
@@ -192,13 +216,6 @@ class TestRefusals:
         domain_sdata.shapes["pt01_shapes"] = pd.concat([shapes, shapes.iloc[3:4]])
 
         with pytest.raises(SpaGCNInputError, match="more than once"):
-            tl.spagcn(domain_sdata, sampleid="pt01")
-
-    def test_raises_when_spot_covers_no_pixel(self, domain_sdata):
-        """A spot too small to cover a pixel center is refused."""
-        domain_sdata["pt01_shapes"].loc["pt01_cell_4", "radius"] = 0.01
-
-        with pytest.raises(SpaGCNInputError, match="cover no pixel"):
             tl.spagcn(domain_sdata, sampleid="pt01")
 
     @pytest.mark.parametrize(
