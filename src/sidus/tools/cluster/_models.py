@@ -161,10 +161,10 @@ class TrainConfig:
 class DECTrainer:
     """Trainer for Deep Embedded Clustering (DEC) using GCN encoder.
 
-    Modeled after SpaGCN's training procedure. Every ``update_interval`` epochs (10 by default)
-    the DEC target is refreshed, and the fit stops once fewer than ``tol`` of the hard
-    assignments changed since the previous check; SpaGCN refreshes every 3 epochs and compares
-    consecutive epochs. :class:`~.SpaGCNModel` holds the defaults used for spatial domains.
+    Modeled after SpaGCN's training procedure. Every ``update_interval`` epochs the DEC target
+    is refreshed, and the fit stops once fewer than ``tol`` of the hard assignments changed
+    since the previous check. :class:`~.SpaGCNModel` holds the defaults used for spatial
+    domains.
 
     Args:
         model: GCDEC1L model to be trained.

@@ -94,8 +94,8 @@ class TestDECTrainer:
         ],
         ids=["kmeans", "leiden", "predefined", "sgd"],
     )
-    def test_fit_predict_recovers_planted_blobs_when_setup_varies(self, blobs, build):
-        """Each initialization and optimizer recovers the blobs as arrays with ``q`` rows of 1."""
+    def test_fit_predict_recovers_blobs_when_init_or_optimizer_varies(self, blobs, build):
+        """Each initialization and optimizer recovers the blobs; ``q`` rows sum to 1."""
         torch.manual_seed(0)
         x, a_hat, labels = blobs
         cfg = TrainConfig(max_epochs=50, n_clusters=2, init_labels=labels, **build)
