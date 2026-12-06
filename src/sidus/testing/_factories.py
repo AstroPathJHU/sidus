@@ -884,10 +884,13 @@ def _create_merged_table(config: AnnDataConfig, sampleids: tuple[str, ...]) -> A
     return merged
 
 
-def _create_other_samples(
+def _create_secondary_elements(
     config: SpatialDataConfig, adata_config: AnnDataConfig, polygons: gpd.GeoDataFrame
 ) -> dict[str, AnnData | gpd.GeoDataFrame | dd.DataFrame | DataArray | DataTree]:
-    """Build the elements of `config.other_samples`, or the dummy table and shapes if unset."""
+    """Build the elements beside the primary sample's.
+
+    These are the elements of `config.other_samples`, or the dummy table and shapes if unset.
+    """
     if config.other_samples is None:
         dummy = create_anndata(
             replace(
@@ -946,7 +949,7 @@ def create_sdata(config: SpatialDataConfig) -> SpatialData:
         f"{config.sampleid}_{adata_config.dtype}": first,
         f"{config.sampleid}_shapes": polygons,
         f"{config.sampleid}_points": create_points(points_config),
-        **_create_other_samples(config, adata_config, polygons),
+        **_create_secondary_elements(config, adata_config, polygons),
     }
     #
     if config.points_table:
