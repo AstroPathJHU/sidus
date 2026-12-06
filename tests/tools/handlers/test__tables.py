@@ -5,8 +5,9 @@ import pytest
 import scanpy as sc
 from pydantic import ValidationError
 
+from sidus.logging.exceptions import SidusTypeError
 from sidus.tools import agg, groupby
-from sidus.tools.handlers._tables import TablesHandler
+from sidus.tools.handlers._tables import TablesAnalyzer, TablesHandler
 
 
 class TestTablesHandler:
@@ -154,14 +155,6 @@ class TestTablesHandlerQuery:
         assert list(every) == ["test_rna", "test_mIF"]
         np.testing.assert_array_equal(every["test_mIF"], [5, 10, 15, 20])
         assert absent_sample == {}
-
-    def test_query_accepts_a_bare_table(self, sdata):
-        """An AnnData in place of the table name is queried directly."""
-        handler = TablesHandler.from_inputs(sdata, sampleid="test")
-
-        out = handler.query(sdata["test_rna"], column="total_counts")
-
-        np.testing.assert_array_equal(out, [5, 10, 15, 20])
 
     def test_query_mask_returns_the_filter_mask(self, sdata):
         """The attached filter's mask, joined with an added predicate, or keyed by table."""
@@ -318,3 +311,27 @@ class TestTablesHandlerGroupedRelation:
             ValidationError, match="a grouping key or an aggregation over a non-key column"
         ):
             handler.query("test_rna", column="var2")
+
+
+class TestTablesAnalyzer:
+    """An analyzer selects its tables by sample id and table name alone."""
+
+    def test_tables_resolve_when_selectors_are_sequences(self, sdata):
+        """Sequences of sample ids and table names select the tables they name."""
+        analyzer = TablesAnalyzer(sdata, ["test"], tables=["rna"])
+
+        assert analyzer.tables.element_ids() == ["test_rna"]
+
+    @pytest.mark.parametrize(
+        ("argname", "value"),
+        [
+            ("tables", {"rna": {"where": "cell_id"}}),
+            ("sampleid", {"test": {"elements": {"rna": {"where": "cell_id"}}}}),
+            ("tables", [["rna"]]),
+        ],
+        ids=["tables-mapping", "sampleid-mapping", "nested-sequence"],
+    )
+    def test_selector_raises_when_not_a_name_or_id(self, sdata, argname, value):
+        """A mapping config or a nested sequence for ``sampleid`` or ``tables`` is refused."""
+        with pytest.raises(SidusTypeError, match="a string, an integer, or a sequence"):
+            TablesAnalyzer(sdata, **{argname: value})

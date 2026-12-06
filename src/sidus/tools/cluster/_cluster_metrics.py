@@ -122,7 +122,7 @@ class ClusterEval(TablesAnalyzer):
     def _leiden_clustering(self, c_table_name: str, param: float) -> np.ndarray:
         apply_leiden(
             self.tables.sdata,
-            table_name=c_table_name,
+            tables=c_table_name,
             leiden={
                 "resolution": param,
                 "key_added": self.cluster_key(param),
@@ -136,7 +136,7 @@ class ClusterEval(TablesAnalyzer):
     def _kmeans_clustering(self, c_table_name: str, param: int) -> np.ndarray:
         adata = self.tables.table(table_name=c_table_name)
         kmeans = KMeans(n_clusters=param, n_init="auto", random_state=0)
-        data = self.tables.query(adata, layer_name=self._use_rep)
+        data = self.tables.query(c_table_name, layer_name=self._use_rep)
         labels = kmeans.fit_predict(data).astype(str)
         adata.obs[self.cluster_key(param)] = labels
         return labels
@@ -149,7 +149,7 @@ class ClusterEval(TablesAnalyzer):
         if n_clusters < self.MIN_CLUSTERS:
             return
         ch_index = calinski_harabasz_score(
-            self.tables.query(adata, layer_name=self._use_rep), labels
+            self.tables.query(c_table_name, layer_name=self._use_rep), labels
         )
         sidus_logger.debug("Calinski-Harabasz Index: %.2f", ch_index)
         if self._method == "leiden":
@@ -215,7 +215,7 @@ def evaluate_clustering(
     neighbors_key: str = "neighbors",
     leiden_kwargs: Mapping[str, Any] = MappingProxyType({}),
     **kwargs,
-) -> ClusterEval:
+) -> DataFrame:
     """Evaluate clustering quality across resolutions (Leiden) or k (KMeans).
 
     Args:

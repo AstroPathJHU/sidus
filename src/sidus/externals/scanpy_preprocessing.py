@@ -5,13 +5,14 @@ filter genes and run qc metrics
 
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
 import scanpy as sc
 
 from sidus.logging.warnings import deprecated_arg_name
 from sidus.shared._constants import DCONST
+from sidus.shared._constants.dataconst import GENESETCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.handlers._tables import TablesAnalyzer
 
@@ -21,13 +22,6 @@ class PreProcessScanpy(TablesAnalyzer):
 
     Runs filter genes/cells and run qc metrics.
     """
-
-    _HOUSEKEEPING_PATTERNS: ClassVar[Mapping[str, str]] = MappingProxyType(
-        {"mt": "^MT-", "ribo": "^RP[SL]", "hb": "^HB[^P]"}
-    )
-    _GENE_THRESHOLDS: ClassVar[frozenset[str]] = frozenset(
-        {"min_counts", "min_cells", "max_counts", "max_cells"}
-    )
 
     def _sc_qc_metrics(self, table_name: str, **kwargs) -> None:
         """Run :func:`~scanpy.pp.calculate_qc_metrics` on one table, setting its defaults."""
@@ -40,11 +34,7 @@ class PreProcessScanpy(TablesAnalyzer):
 
     @_docstring.interpd
     def sc_qc_metrics(
-        self,
-        *,
-        on_project: bool = True,
-        on_samples: bool = True,
-        **kwargs,
+        self, *, on_project: bool = True, on_samples: bool = True, **kwargs
     ) -> None:
         """Get QC metrics iterating on the datatype tables.
 
@@ -59,10 +49,7 @@ class PreProcessScanpy(TablesAnalyzer):
                 the analyzer's ``layer_name``.
         """
         self.tables.apply_method_to_tables(
-            self._sc_qc_metrics,
-            on_project=on_project,
-            on_samples=on_samples,
-            **kwargs,
+            self._sc_qc_metrics, on_project=on_project, on_samples=on_samples, **kwargs
         )
 
     def _ensure_qc_metrics(self, table_name: str, *, stale: bool, **kwargs) -> None:
@@ -79,8 +66,10 @@ class PreProcessScanpy(TablesAnalyzer):
     def _housekeeping_masks(self, table_name: str) -> dict[str, np.ndarray]:
         """Map each housekeeping group to a boolean mask over the table's genes."""
         genes = self.tables.sdata[table_name].var_names
-        patterns = self._HOUSEKEEPING_PATTERNS
-        return {group: genes.str.contains(pattern) for group, pattern in patterns.items()}
+        return {
+            group: genes.str.contains(pattern)
+            for group, pattern in GENESETCONST.HOUSEKEEPING_PATTERNS.items()
+        }
 
     def _qc_housekeeping_genes(self, table_name: str) -> None:
         """Flag the housekeeping genes as boolean ``var`` columns named by their group."""
@@ -121,18 +110,15 @@ class PreProcessScanpy(TablesAnalyzer):
             qc_stale = self._filter_housekeeping_genes(table_name)
         else:
             self._qc_housekeeping_genes(table_name)
-            qc_metrics_kwargs = {
-                "qc_vars": list(self._HOUSEKEEPING_PATTERNS),
-                **qc_metrics_kwargs,
-            }
+            qc_metrics_kwargs = {**GENESETCONST.QC_GROUPS, **qc_metrics_kwargs}
             qc_stale = True
         #
         self._ensure_qc_metrics(table_name, stale=qc_stale, **qc_metrics_kwargs)
         #
         if filter_genes_kwargs:
             filter_genes_kwargs = dict(filter_genes_kwargs)
-            if filter_genes_kwargs.keys().isdisjoint(self._GENE_THRESHOLDS):
-                filter_genes_kwargs["min_cells"] = 1
+            if filter_genes_kwargs.keys().isdisjoint(GENESETCONST.GENE_THRESHOLDS):
+                filter_genes_kwargs[GENESETCONST.MIN_CELLS] = 1
             sc.pp.filter_genes(self.tables.table(table_name), **filter_genes_kwargs)
         #
         if filter_cells_kwargs:

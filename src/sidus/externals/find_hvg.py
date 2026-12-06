@@ -20,19 +20,6 @@ from sidus.tools.handlers._tables import TablesAnalyzer
 from sidus.utils._utils import RUtils
 
 
-def _working_matrix(adata: AnnData, layer_name: str | None) -> Any:
-    """Return the matrix a step works on, the named layer or `X` when no layer is named."""
-    return adata.X if layer_name is None else adata.layers[layer_name]
-
-
-def _set_working_matrix(adata: AnnData, layer_name: str | None, matrix: Any) -> None:
-    """Replace the matrix :func:`_working_matrix` returns."""
-    if layer_name is None:
-        adata.X = matrix
-    else:
-        adata.layers[layer_name] = matrix
-
-
 @_docstring.interpd
 class FindHVGScanpy(TablesAnalyzer):
     """`scanpy` method to normalize data and find hvg iterating on samples.
@@ -102,9 +89,13 @@ class FindHVGScanpy(TablesAnalyzer):
         for c_table_name in table_names:
             adata = self.tables.table(c_table_name)
             if "counts" not in adata.layers:
-                adata.layers["counts"] = _working_matrix(adata, layer_name).copy()
+                adata.layers["counts"] = self.tables.query(
+                    c_table_name, layer_name=layer_name
+                ).copy()
+            elif layer_name is None:
+                adata.X = adata.layers["counts"].copy()
             else:
-                _set_working_matrix(adata, layer_name, adata.layers["counts"].copy())
+                adata.layers[layer_name] = adata.layers["counts"].copy()
             #
             self.tables.apply_method_to_tables_from_dict(
                 self.methods.get("normalize"), normalize, c_table_name
@@ -347,7 +338,7 @@ class FindHVGSCTransform(TablesAnalyzer):
     def _sctransform(self, table_name: str, **kwargs) -> None:
         #
         adata = self.tables.table(table_name)
-        matrix = _working_matrix(adata, self.tables.layer_name)
+        matrix = self.tables.query(table_name, layer_name=self.tables.layer_name)
         #
         if self._use_x and self._use_x not in adata.layers:
             adata.layers[self._use_x] = adata.X.copy()
