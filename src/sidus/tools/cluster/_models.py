@@ -68,7 +68,7 @@ def _row_l2(x: torch.Tensor, eps: float = 1e-12) -> torch.Tensor:
 
 
 class GCDEC1L(nn.Module):
-    """1-layer GCN encoder with Student-t soft assignment to cluster centres ``mu``.
+    """1-layer GCN encoder with Student-t soft assignment to cluster centers ``mu``.
 
     Modeled after SpaGCN's architecture; :class:`~.DECTrainer` sets ``mu`` when it fits.
 
@@ -77,8 +77,8 @@ class GCDEC1L(nn.Module):
         n_hidden: Number of hidden units.
         alpha: Degrees of freedom of the Student's t-distribution.
         use_residual: Whether to add a linear skip connection to the encoding.
-        row_l2: Whether embeddings and centres are compared after row-wise L2 normalization.
-        update_mu: Whether the cluster centres are trained along with the encoder.
+        row_l2: Whether embeddings and centers are compared after row-wise L2 normalization.
+        update_mu: Whether the cluster centers are trained along with the encoder.
     """
 
     def __init__(
@@ -102,7 +102,7 @@ class GCDEC1L(nn.Module):
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
-        """Reset the cluster centres to a Xavier-uniform draw."""
+        """Reset the cluster centers to a Xavier-uniform draw."""
         nn.init.xavier_uniform_(self.mu)
 
     def encode(self, x: torch.Tensor, a_hat: torch.Tensor) -> torch.Tensor:
@@ -197,7 +197,7 @@ class DECTrainer:
 
     @no_grad()
     def init_centers(self, x: torch.Tensor, a_hat: torch.Tensor) -> None:
-        """Initialize the centres as the means of an initial clustering of the embeddings."""
+        """Initialize the centers as the means of an initial clustering of the embeddings."""
         z = self.model.encode(x, a_hat)
         if self.model.row_l2:
             z = _row_l2(z)
@@ -228,9 +228,9 @@ class DECTrainer:
             )
             raise ValueError(msg)
 
-        centres = torch.as_tensor(cluster_means(z_np, y_pred), dtype=z.dtype)
-        self.model.mu = nn.Parameter(centres, requires_grad=self.model.mu.requires_grad)
-        self.mu_ema = centres.clone()
+        centers = torch.as_tensor(cluster_means(z_np, y_pred), dtype=z.dtype)
+        self.model.mu = nn.Parameter(centers, requires_grad=self.model.mu.requires_grad)
+        self.mu_ema = centers.clone()
         self._p = None
         self._y_prev = None
 
