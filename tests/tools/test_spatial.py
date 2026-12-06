@@ -6,10 +6,14 @@ import geopandas as gpd
 import numpy as np
 import pytest
 import shapely
-from spatialdata.models import Labels2DModel, ShapesModel
+from spatialdata.models import Image2DModel, Labels2DModel, ShapesModel
 from spatialdata.transformations import Identity, Scale, get_transformation
 
-from sidus.logging.exceptions import LabelDtypeRangeError, RasterShapeUndefinedError
+from sidus.logging.exceptions import (
+    LabelDtypeRangeError,
+    RasterShapeUndefinedError,
+    SidusValueError,
+)
 from sidus.shared._constants import SpatialCONST
 from sidus.testing import refuse_compute
 from sidus.tools.spatial import label_matrix_from_geometries, mask_to_geom
@@ -316,6 +320,55 @@ class TestLabelMatrixFromGeometries:
         np.testing.assert_array_equal(mapped.values, expected)
         assert get_transformation(mapped, get_all=True) == {"global": Identity()}
 
+    @pytest.mark.parametrize(
+        ("origin", "spacing", "scale", "bounds", "rows", "cols"),
+        [
+            ((0.5, 0.5), 1, 1, (1, 1, 4, 3), (1, 3), (1, 4)),
+            ((2.25, 3.75), 1, 1, (5, 4, 8, 6), (2, 4), (2, 5)),
+            ((1, 1), 2, 1, (2, 2, 7, 6), (1, 3), (1, 3)),
+            ((0.5, 0.5), 1, 2, (1, 1, 3, 2), (2, 4), (2, 6)),
+        ],
+        ids=["plain-grid", "translated", "spacing-two", "scaled-shapes"],
+    )
+    def test_box_fills_image_pixels_when_image_given(
+        self, origin, spacing, scale, bounds, rows, cols
+    ):
+        """A box fills the image pixels whose centers it covers; the labels map onto them."""
+        y, x = (o + spacing * np.arange(n) for o, n in zip(origin, (4, 6), strict=True))
+        image = Image2DModel.parse(np.zeros((1, 4, 6)), dims=("c", "y", "x"))
+        image = image.assign_coords(y=y, x=x)
+        to_global = {"global": Scale([scale, scale], axes=("x", "y"))}
+        gdf = gpd.GeoDataFrame(geometry=[shapely.box(*bounds)])
+        shapes = ShapesModel.parse(gdf, transformations=to_global)
+        expected = np.zeros((4, 6), dtype=np.int32)
+        expected[slice(*rows), slice(*cols)] = 1
+
+        out = label_matrix_from_geometries(shapes, coordinate_system="global", image=image)
+        affine = get_transformation(out, "global").to_affine_matrix(("x", "y"), ("x", "y"))
+        ix, iy = [0, -1, 0], [0, 0, -1]
+        mapped = affine @ [out.x.values[ix], out.y.values[iy], np.ones(3)]
+
+        Labels2DModel.validate(out)
+        np.testing.assert_array_equal(out.values, expected)
+        np.testing.assert_allclose(mapped[:2], [image.x.values[ix], image.y.values[iy]])
+
+    def test_labels_follow_shapes_frame_when_image_given_without_coordinate_system(self):
+        """An image in the shapes' frame sets the grid; the labels keep their transform."""
+        image = Image2DModel.parse(np.zeros((1, 3, 4)), dims=("c", "y", "x"))
+        to_global = {"global": Scale([2, 2], axes=("x", "y"))}
+        gdf = gpd.GeoDataFrame(geometry=[shapely.box(1, 1, 3, 2)])
+        shapes = ShapesModel.parse(gdf, transformations=to_global)
+        expected = np.zeros((3, 4), dtype=np.int32)
+        expected[1, 1:3] = 1
+
+        out = label_matrix_from_geometries(shapes, image=image)
+        affine = get_transformation(out, "global").to_affine_matrix(("x", "y"), ("x", "y"))
+        ix, iy = [0, -1, 0], [0, 0, -1]
+        mapped = affine @ [out.x.values[ix], out.y.values[iy], np.ones(3)]
+
+        np.testing.assert_array_equal(out.values, expected)
+        np.testing.assert_allclose(mapped[:2], [[1, 7, 1], [1, 1, 5]])
+
     def test_raises_when_label_does_not_fit_dtype(self):
         """A label past the ``dtype`` range raises rather than wrapping."""
         gdf = gpd.GeoDataFrame({"cell": [300]}, geometry=[shapely.box(0, 0, 1, 1)])
@@ -327,6 +380,14 @@ class TestLabelMatrixFromGeometries:
         """An empty frame has no extent, so the output shape must be given."""
         with pytest.raises(RasterShapeUndefinedError, match="give `shape`"):
             label_matrix_from_geometries(gpd.GeoDataFrame(geometry=[]))
+
+    def test_raises_when_shape_and_image_both_given(self):
+        """``image`` sets the raster shape, so a ``shape`` beside it is refused."""
+        image = Image2DModel.parse(np.zeros((1, 2, 2)), dims=("c", "y", "x"))
+        gdf = gpd.GeoDataFrame(geometry=[shapely.box(0, 0, 1, 1)])
+
+        with pytest.raises(SidusValueError, match="not both"):
+            label_matrix_from_geometries(gdf, shape=(2, 2), image=image)
 
     def test_source_raster_returns_when_round_tripped_through_mask_to_geom(self, labels):
         """Vectorizing a labels element and rasterizing it at its shape gives it back."""

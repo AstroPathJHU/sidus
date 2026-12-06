@@ -11,11 +11,15 @@ import shapely
 from shapely.affinity import translate
 from spatialdata import SpatialData
 from spatialdata.models import Labels2DModel
-from spatialdata.transformations import Identity
+from spatialdata.transformations import Identity, Scale, Sequence, Translation
 from spatialdata.transformations._utils import _get_transformations
 from xarray import DataArray
 
-from sidus.logging.exceptions import LabelDtypeRangeError, RasterShapeUndefinedError
+from sidus.logging.exceptions import (
+    LabelDtypeRangeError,
+    RasterShapeUndefinedError,
+    SidusValueError,
+)
 from sidus.shared._constants import GeoPandasCONST, SpatialCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
@@ -198,6 +202,18 @@ def _points_to_polygons(
     the polygons land on a returned shallow copy.
     """
     return _GeomUtils(gdf, inplace=inplace).points_to_polygons(buffer_size)
+
+
+def _pixel_edge_frame(image: DataArray) -> tuple[np.ndarray, np.ndarray]:
+    """Return the ``(x, y)`` spacing and first pixel corner mapping pixel edges onto ``image``.
+
+    Pixel-edge coordinates, where pixel ``(row, col)`` spans ``col`` to ``col + 1`` and ``row``
+    to ``row + 1``, map to ``image``'s coordinates as ``xy * spacing + corner``.
+    """
+    # origin and spacing are in (y, x) order
+    props = ImageProperties.from_spatial_image(image)
+    spacing = props.spacing[::-1]
+    return spacing, props.origin[::-1] - spacing / 2
 
 
 class _ScanlineFill:
@@ -414,10 +430,11 @@ class RasterizeGeometries:
     index plus one half on each axis, lies inside the geometry; a center exactly on the
     boundary is outside. Holes stay background, and where geometries overlap the later row
     wins. Only polygon parts fill, so multipart geometries and collections fill through their
-    polygons, and lines and unbuffered points fill nothing. The grid starts at the origin, and
-    geometry outside the output shape is clipped. The output carries the transformations of
-    ``gdf``, so it sits beside the shapes it came from in a
-    :class:`~spatialdata.SpatialData` object.
+    polygons, and lines and unbuffered points fill nothing. The grid starts at the origin, or
+    is the pixel grid of the image given to
+    :meth:`~.RasterizeGeometries.label_matrix_from_geometries`, and geometry outside the grid
+    is clipped. The output carries the transformations of ``gdf``, so it sits beside the
+    shapes it came from in a :class:`~spatialdata.SpatialData` object.
 
     The image is computed lazily in fixed-size square tiles, one dask chunk per tile, with
     smaller tiles along the bottom and right edges. Each tile is an independent task.
@@ -452,6 +469,8 @@ class RasterizeGeometries:
         >>> int((labels.values == 1).sum())
         9
     """
+
+    SHAPE_AND_IMAGE = "Give `shape` or `image`, not both; `image` sets the raster shape."
 
     def __init__(
         self,
@@ -569,8 +588,31 @@ class RasterizeGeometries:
         #
         return da.block([blocks[i : i + n_cols] for i in range(0, len(blocks), n_cols)])
 
+    def _on_image_grid(
+        self, image: DataArray
+    ) -> tuple[np.ndarray, tuple[int, int], dict[str, Sequence]]:
+        """Map the geometries into the pixel-edge frame of ``image``'s grid.
+
+        Returns the mapped geometries, the grid's ``(y, x)`` shape, and transformations that
+        carry the grid where those of the geometries' frame carry it.
+        """
+        spacing, corner = _pixel_edge_frame(image)
+        geometries = shapely.transform(
+            self._gdf.geometry.to_numpy(), lambda xy: (xy - corner) / spacing
+        )
+        to_frame = [Scale(spacing, axes=("x", "y")), Translation(corner, axes=("x", "y"))]
+        transformations = {
+            name: Sequence([*to_frame, transform])
+            for name, transform in self._transformations.items()
+        }
+        shape = (image.sizes[SpatialCONST.Y], image.sizes[SpatialCONST.X])
+        return geometries, shape, transformations
+
     def label_matrix_from_geometries(
-        self, shape: tuple[int, int] | None = None, dtype: type[np.generic] = np.int32
+        self,
+        shape: tuple[int, int] | None = None,
+        dtype: type[np.generic] = np.int32,
+        image: DataArray | None = None,
     ) -> DataArray:
         """Rasterize the geometries to a labels spatial image.
 
@@ -578,22 +620,35 @@ class RasterizeGeometries:
             shape: The size of the output label matrix as (height, width). If None,
                 the size will be inferred from the bounds of the geometries.
             dtype: The data type of the output label matrix.
+            image: An image whose pixel grid the labels take. Its pixel-center ``y`` and ``x``
+                coordinates lie in ``coordinate_system`` when one is given, as an image queried
+                in that coordinate system carries them, and otherwise in the geometries' own
+                coordinates. A pixel takes a geometry's label when the image pixel of the same
+                index has its center inside the geometry.
 
         Returns:
-            A dask-backed labels spatial image with dimensions ``(y, x)``.
+            A dask-backed labels spatial image with dimensions ``(y, x)``. Given ``image``, it
+            has the image's ``y`` and ``x`` size, and its transformations place each pixel on
+            the image pixel of the same index.
 
         Raises:
             LabelDtypeRangeError: If a label value does not fit ``dtype``.
-            RasterShapeUndefinedError: If ``shape`` is not given and ``gdf`` holds
-                no geometry to infer it from.
+            RasterShapeUndefinedError: If neither ``shape`` nor ``image`` is given and ``gdf``
+                holds no geometry to infer a shape from.
+            SidusValueError: If both ``shape`` and ``image`` are given.
         """
+        if shape is not None and image is not None:
+            raise SidusValueError(self.SHAPE_AND_IMAGE)
+        #
+        geometries, transformations = self._gdf.geometry.to_numpy(), self._transformations
+        if image is not None:
+            geometries, shape, transformations = self._on_image_grid(image)
+        #
         shape = shape or self._infer_shape()
-        raster = self._fill_tiles(
-            self._gdf.geometry.to_numpy(), self._label_values(dtype), shape, dtype
-        )
+        raster = self._fill_tiles(geometries, self._label_values(dtype), shape, dtype)
         #
         return Labels2DModel.parse(
-            raster, dims=SpatialCONST.LABEL_DIMS_2D, transformations=self._transformations
+            raster, dims=SpatialCONST.LABEL_DIMS_2D, transformations=transformations
         )
 
 
@@ -608,6 +663,7 @@ def label_matrix_from_geometries(
     copy: bool = True,
     shape: tuple[int, int] | None = None,
     dtype: type[np.generic] = np.int32,
+    image: DataArray | None = None,
 ) -> DataArray:
     """Rasterize geometries to a labels spatial image.
 
@@ -616,14 +672,22 @@ def label_matrix_from_geometries(
         shape: The size of the output label matrix as (height, width). If None,
             the size will be inferred from the bounds of the geometries.
         dtype: The data type of the output label matrix.
+        image: An image whose pixel grid the labels take. Its pixel-center ``y`` and ``x``
+            coordinates lie in ``coordinate_system`` when one is given, as an image queried in
+            that coordinate system carries them, and otherwise in the geometries' own
+            coordinates. A pixel takes a geometry's label when the image pixel of the same
+            index has its center inside the geometry.
 
     Raises:
         LabelDtypeRangeError: If a label value does not fit ``dtype``.
-        RasterShapeUndefinedError: If ``shape`` is not given and ``gdf`` holds
-            no geometry to infer it from.
+        RasterShapeUndefinedError: If neither ``shape`` nor ``image`` is given and ``gdf``
+            holds no geometry to infer a shape from.
+        SidusValueError: If both ``shape`` and ``image`` are given.
 
     Returns:
-        A dask-backed labels spatial image with dimensions ``(y, x)``.
+        A dask-backed labels spatial image with dimensions ``(y, x)``. Given ``image``, it has
+        the image's ``y`` and ``x`` size, and its transformations place each pixel on the image
+        pixel of the same index.
 
     .. seealso::
 
@@ -637,7 +701,7 @@ def label_matrix_from_geometries(
         inverse=inverse,
         label_col=label_col,
         copy=copy,
-    ).label_matrix_from_geometries(shape=shape, dtype=dtype)
+    ).label_matrix_from_geometries(shape=shape, dtype=dtype, image=image)
 
 
 class VectorizeLabels:
@@ -805,12 +869,8 @@ class VectorizeLabels:
         self, geometries: list[shapely.MultiPolygon | shapely.Polygon]
     ) -> np.ndarray:
         """Map pixel-edge geometries to the raster's coordinates."""
-        # origin and spacing are in (y, x) order
-        props = ImageProperties.from_spatial_image(self._labels)
-        (sy, sx), (oy, ox) = props.spacing, props.origin
-        return shapely.transform(
-            geometries, lambda xy: xy * (sx, sy) + (ox - sx / 2, oy - sy / 2)
-        )
+        spacing, corner = _pixel_edge_frame(self._labels)
+        return shapely.transform(geometries, lambda xy: xy * spacing + corner)
 
     def mask_to_geom(self) -> gpd.GeoDataFrame:
         """Convert the labels element into one pixel-footprint geometry per label.
