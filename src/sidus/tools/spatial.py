@@ -17,8 +17,8 @@ from xarray import DataArray
 
 from sidus.logging.exceptions import (
     LabelDtypeRangeError,
+    RasterGridInputError,
     RasterShapeUndefinedError,
-    SidusValueError,
 )
 from sidus.shared._constants import GeoPandasCONST, SpatialCONST
 from sidus.shared._docs import _docstring
@@ -210,10 +210,9 @@ def _pixel_edge_frame(image: DataArray) -> tuple[np.ndarray, np.ndarray]:
     Pixel-edge coordinates, where pixel ``(row, col)`` spans ``col`` to ``col + 1`` and ``row``
     to ``row + 1``, map to ``image``'s coordinates as ``xy * spacing + corner``.
     """
-    # origin and spacing are in (y, x) order
+    # image properties are in (y, x) order
     props = ImageProperties.from_spatial_image(image)
-    spacing = props.spacing[::-1]
-    return spacing, props.origin[::-1] - spacing / 2
+    return props.spacing[::-1], props.bbox_physical[::-1, 0]
 
 
 class _ScanlineFill:
@@ -446,17 +445,13 @@ class RasterizeGeometries:
             "radius" column in the GeoDataFrame to use as the buffer size. If
             the geometries are not points, this parameter is ignored.
         coordinate_system: The coordinate system to rasterize in. The geometries are
-            transformed into it, and the output carries an identity transformation to it.
+            transformed into it, and the output carries a transformation to it, an identity
+            unless an image sets the grid.
         inverse: Whether to apply the inverse of the transformation to
             ``coordinate_system``. Used only when ``coordinate_system`` is given.
         label_col: The name of the column to use for label values. If None,
             labels will be generated as a sequence starting from 1.
         copy: Whether to copy the input GeoDataFrame or modify in place.
-
-    Raises:
-        LabelDtypeRangeError: If a label value does not fit ``dtype``.
-        RasterShapeUndefinedError: If ``shape`` is not given and ``gdf`` holds
-            no geometry to infer it from.
 
     Example:
         >>> import geopandas as gpd
@@ -469,12 +464,6 @@ class RasterizeGeometries:
         >>> int((labels.values == 1).sum())
         9
     """
-
-    SHAPE_AND_IMAGE = "Give `shape` or `image`, not both; `image` sets the raster shape."
-    IMAGE_NOT_IN_SYSTEM = (
-        "`image` must carry an Identity transformation to %r, as an image queried in that "
-        "coordinate system does; it carries %r."
-    )
 
     def __init__(
         self,
@@ -598,27 +587,24 @@ class RasterizeGeometries:
     ) -> tuple[np.ndarray, tuple[int, int], dict[str, Sequence]]:
         """Map the geometries into the pixel-edge frame of ``image``'s grid.
 
-        Returns the mapped geometries, the grid's ``(y, x)`` shape, and transformations that
-        carry the grid where those of the geometries' frame carry it.
+        Returns the mapped geometries, the grid's ``(y, x)`` shape, and the transformations
+        that place the grid in the coordinate system.
         """
-        if self._coordinate_system is not None:
-            placement = (_get_transformations(image) or {}).get(self._coordinate_system)
-            if not isinstance(placement, Identity):
-                raise SidusValueError(
-                    self.IMAGE_NOT_IN_SYSTEM, self._coordinate_system, placement
-                )
+        placement = (_get_transformations(image) or {}).get(self._coordinate_system)
+        if not isinstance(placement, Identity):
+            raise RasterGridInputError(
+                RasterGridInputError.NOT_IN_SYSTEM, self._coordinate_system, placement
+            )
         #
         spacing, corner = _pixel_edge_frame(image)
         geometries = shapely.transform(
             self._gdf.geometry.to_numpy(), lambda xy: (xy - corner) / spacing
         )
-        to_frame = [Scale(spacing, axes=("x", "y")), Translation(corner, axes=("x", "y"))]
-        transformations = {
-            name: Sequence([*to_frame, transform])
-            for name, transform in self._transformations.items()
-        }
+        to_system = Sequence(
+            [Scale(spacing, axes=("x", "y")), Translation(corner, axes=("x", "y"))]
+        )
         shape = (image.sizes[SpatialCONST.Y], image.sizes[SpatialCONST.X])
-        return geometries, shape, transformations
+        return geometries, shape, {self._coordinate_system: to_system}
 
     def label_matrix_from_geometries(
         self,
@@ -632,27 +618,29 @@ class RasterizeGeometries:
             shape: The size of the output label matrix as (height, width). If None,
                 the size will be inferred from the bounds of the geometries.
             dtype: The data type of the output label matrix.
-            image: An image whose pixel grid the labels take. With ``coordinate_system``, it is
-                an image queried in that coordinate system: its pixel-center ``y`` and ``x``
-                coordinates lie there, and it carries an Identity transformation to it. Without
-                one, its coordinates lie in the geometries' own frame. A pixel takes a
-                geometry's label when the image pixel of the same index has its center inside
-                the geometry.
+            image: An image whose pixel grid the labels take, as queried in
+                ``coordinate_system``: its pixel-center ``y`` and ``x`` coordinates lie in that
+                coordinate system, and it carries an Identity transformation to it. A pixel
+                takes a geometry's label when the image pixel of the same index has its center
+                inside the geometry. Requires ``coordinate_system``, and sets the raster shape
+                in place of ``shape``.
 
         Returns:
             A dask-backed labels spatial image with dimensions ``(y, x)``. Given ``image``, it
-            has the image's ``y`` and ``x`` size, and its transformations place each pixel on
-            the image pixel of the same index.
+            has the image's ``y`` and ``x`` size, and its transformation to
+            ``coordinate_system`` places each pixel on the image pixel of the same index.
 
         Raises:
             LabelDtypeRangeError: If a label value does not fit ``dtype``.
             RasterShapeUndefinedError: If neither ``shape`` nor ``image`` is given and ``gdf``
                 holds no geometry to infer a shape from.
-            SidusValueError: If both ``shape`` and ``image`` are given, or if ``image`` carries
-                no Identity transformation to ``coordinate_system``.
+            RasterGridInputError: If ``image`` is given beside ``shape`` or without
+                ``coordinate_system``, or carries no Identity transformation to it.
         """
         if shape is not None and image is not None:
-            raise SidusValueError(self.SHAPE_AND_IMAGE)
+            raise RasterGridInputError(RasterGridInputError.SHAPE_AND_IMAGE)
+        if image is not None and self._coordinate_system is None:
+            raise RasterGridInputError(RasterGridInputError.NO_COORDINATE_SYSTEM)
         #
         geometries, transformations = self._gdf.geometry.to_numpy(), self._transformations
         if image is not None:
@@ -683,26 +671,19 @@ def label_matrix_from_geometries(
 
     Args:
         %{RasterizeGeometries:args}s
-        shape: The size of the output label matrix as (height, width). If None,
-            the size will be inferred from the bounds of the geometries.
-        dtype: The data type of the output label matrix.
-        image: An image whose pixel grid the labels take. With ``coordinate_system``, it is an
-            image queried in that coordinate system: its pixel-center ``y`` and ``x``
-            coordinates lie there, and it carries an Identity transformation to it. Without
-            one, its coordinates lie in the geometries' own frame. A pixel takes a geometry's
-            label when the image pixel of the same index has its center inside the geometry.
+        %{RasterizeGeometries.label_matrix_from_geometries:args}s
 
     Raises:
         LabelDtypeRangeError: If a label value does not fit ``dtype``.
         RasterShapeUndefinedError: If neither ``shape`` nor ``image`` is given and ``gdf``
             holds no geometry to infer a shape from.
-        SidusValueError: If both ``shape`` and ``image`` are given, or if ``image`` carries no
-            Identity transformation to ``coordinate_system``.
+        RasterGridInputError: If ``image`` is given beside ``shape`` or without
+            ``coordinate_system``, or carries no Identity transformation to it.
 
     Returns:
         A dask-backed labels spatial image with dimensions ``(y, x)``. Given ``image``, it has
-        the image's ``y`` and ``x`` size, and its transformations place each pixel on the image
-        pixel of the same index.
+        the image's ``y`` and ``x`` size, and its transformation to ``coordinate_system``
+        places each pixel on the image pixel of the same index.
 
     .. seealso::
 
