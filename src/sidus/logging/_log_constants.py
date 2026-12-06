@@ -40,3 +40,8 @@ class WARN:
         "result. Pass 'as_sdata=True' to request this form, or select one element to "
         "return its result directly."
     )
+    UNSUPPORTED_ASTROPATH_IMAGE_VERSION = (
+        "Unsupported AstroPath ImageVersion. Expected '1.0', got %s (Note a "
+        "value of 0.0 may indicate this is not an AstroPath OME ZARR image "
+        "which is not yet implemented)."
+    )
