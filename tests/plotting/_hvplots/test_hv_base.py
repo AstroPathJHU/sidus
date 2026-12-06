@@ -5,6 +5,7 @@ import numpy as np
 import panel as pn
 import param
 import pytest
+from bokeh.models import Plot
 from spatialdata import SpatialData
 
 from sidus.logging.exceptions import PlotTableNameError
@@ -45,6 +46,40 @@ class TestHVRenderBase:
         plot = MetricsPlot(sdata_metrics, column="total_counts", **kwargs)
 
         assert isinstance(plot.render_output(), expected)
+
+    @pytest.mark.parametrize("dynamic", [True, False], ids=["dynamic", "static"])
+    @pytest.mark.parametrize(
+        ("options", "expected"),
+        [(None, [(700, 350)]), ({"width": 500, "height": 250}, [(500, 250)])],
+        ids=["params", "plot-options"],
+    )
+    def test_figure_takes_params_size_when_options_have_none(
+        self, sdata_metrics, options, expected, dynamic
+    ):
+        """The ``width`` and ``height`` params size the figure unless the plot options do."""
+        plot = MetricsPlot(
+            sdata_metrics, width=700, height=350, plot_options=options, dynamic=dynamic
+        )
+        root = pn.panel(plot.render_output()).get_root()
+
+        assert [(fig.width, fig.height) for fig in root.select({"type": Plot})] == expected
+
+    @pytest.mark.parametrize(
+        ("plot_options", "width"),
+        [(None, 800), ({"width": 900, "height": 300}, 900)],
+        ids=["params", "plot-options"],
+    )
+    def test_graph_centres_in_track_wider_than_figure_when_dynamic(
+        self, sdata_metrics, plot_options, width
+    ):
+        """The grid cannot shrink the graph's track below its figure, centred in the track."""
+        grid = MetricsPlot(
+            sdata_metrics, column="total_counts", plot_options=plot_options
+        ).render_output()
+        (_, start, _, stop), graph = list(grid.objects.items())[-1]
+
+        assert grid.min_width * ((stop or grid.ncols) - start) / grid.ncols > width
+        assert graph.align == "center"
 
     def test_widget_change_runs_its_hook_when_rendered_dynamic(self, sdata_metrics):
         """After a dynamic render, a widget change runs its ``_on_<name>_change`` hook."""
@@ -111,6 +146,18 @@ class TestParamUtils:
         host._update_param("picks", ["x", "y"])  # pylint: disable=protected-access
 
         assert host.picks == ["x"]
+
+    @pytest.mark.parametrize(
+        ("options", "expected"),
+        [(["x"], ["x", "x"]), (["a"], ["a", "a"])],
+        ids=["none-valid", "first-valid"],
+    )
+    def test_list_selector_takes_last_option_when_fewer_than_ndims(self, options, expected):
+        """With fewer options than ``ndims``, each invalid entry takes the last option."""
+        host = _ParamsHost()
+        host._update_param("picks", options)  # pylint: disable=protected-access
+
+        assert host.picks == expected
 
     def test_list_selector_takes_all_options_when_reset(self):
         """``ndims="reset"`` replaces the value with every new option."""

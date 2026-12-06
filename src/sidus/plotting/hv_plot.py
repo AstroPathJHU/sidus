@@ -15,7 +15,8 @@ from anndata import AnnData
 from spatialdata import SpatialData
 
 from sidus.plotting._hvplots.viz_metric_heatmaps import CompositeHeatmap, PCAHeatmap
-from sidus.plotting._hvplots.viz_metrics import MetricsPlot, ScatterPlot
+from sidus.plotting._hvplots.viz_metrics import MetricsPlot
+from sidus.plotting._hvplots.viz_scatter import ScatterPlot
 from sidus.shared._docs import _docstring
 
 
@@ -44,6 +45,8 @@ def metrics_plot(
     kde: bool | None = True,
     dynamic: bool = True,
     debug: bool = False,
+    width: int | None = None,
+    height: int | None = None,
     **plot_options,
 ) -> hv.HoloMap:
     """Creates a visualization of a table in SpatialData.
@@ -51,6 +54,10 @@ def metrics_plot(
     Args:
         %{MetricsPlot:args}s
         dynamic: %{DYNAMIC}s
+        width: Width of each plot in pixels. ``None`` gives 800 for a single plot and the
+            HoloViews default for each plot of a layout.
+        height: Height of each plot in pixels. ``None`` gives 400 for a single plot and the
+            HoloViews default for each plot of a layout.
         **plot_options: Custom Holoviews options for the plot kind.
 
     Returns:
@@ -58,6 +65,8 @@ def metrics_plot(
         plot or a layout with multiple plots (will not render widgets).
     """
     ensure_backend("bokeh")
+    sizes = {"width": width, "height": height}
+    plot_options.update({key: size for key, size in sizes.items() if size is not None})
     #
     return MetricsPlot(
         sdata=sdata,
