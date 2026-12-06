@@ -42,20 +42,28 @@ class TestCreateSdata:
         assert sdata["dummy_shapes"].geom_equals(sdata["test_shapes"]).all()
 
     @pytest.mark.parametrize(
-        ("sampleids", "single"),
-        [(["pt02"], True), (["pt02"], False), (["pt02", "pt03"], False)],
-        ids=["one-config", "list-of-one", "list-of-two"],
+        ("sampleids", "expected"),
+        [([], ["test"]), (["pt02", "pt03"], ["test", "pt02", "pt03"])],
+        ids=["empty-list", "list-of-two"],
     )
-    def test_other_samples_replace_dummy_when_given(self, sampleids, single):
-        """Each further sample adds its own table, shapes and points and no dummy elements."""
-        configs = [SpatialDataConfig(sampleid=sampleid) for sampleid in sampleids]
-        other_samples = configs[0] if single else configs
+    def test_listed_samples_replace_dummy_when_given(self, sampleids, expected):
+        """Each listed sample adds its own table, shapes and points; no dummy elements remain."""
+        other_samples = [SpatialDataConfig(sampleid=sampleid) for sampleid in sampleids]
         sdata = create_sdata(SpatialDataConfig(other_samples=other_samples))
 
-        sampleids = ["test", *sampleids]
-        assert list(sdata.tables) == [f"{sampleid}_rna" for sampleid in sampleids]
-        assert list(sdata.shapes) == [f"{sampleid}_shapes" for sampleid in sampleids]
-        assert list(sdata.points) == [f"{sampleid}_points" for sampleid in sampleids]
-        for sampleid in sampleids:
+        assert list(sdata.tables) == [f"{sampleid}_rna" for sampleid in expected]
+        assert list(sdata.shapes) == [f"{sampleid}_shapes" for sampleid in expected]
+        assert list(sdata.points) == [f"{sampleid}_points" for sampleid in expected]
+        for sampleid in expected:
             assert set(sdata[f"{sampleid}_rna"].obs["sampleid"]) == {sampleid}
             assert set(sdata[f"{sampleid}_shapes"]["sampleid"]) == {sampleid}
+
+    def test_one_config_replaces_dummy_when_given(self):
+        """A single config adds that one sample's elements in place of the dummy elements."""
+        other_samples = SpatialDataConfig(sampleid="pt02")
+        sdata = create_sdata(SpatialDataConfig(other_samples=other_samples))
+
+        assert list(sdata.tables) == ["test_rna", "pt02_rna"]
+        assert list(sdata.shapes) == ["test_shapes", "pt02_shapes"]
+        assert list(sdata.points) == ["test_points", "pt02_points"]
+        assert set(sdata["pt02_rna"].obs["sampleid"]) == {"pt02"}
