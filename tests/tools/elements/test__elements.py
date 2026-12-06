@@ -339,6 +339,17 @@ class TestBaseElement:
         assert element_config.bbox == BBox.from_input([0, 0, 10, 10])
         assert element_config.bounds == BBox.from_input([1, 1, 9, 9])
 
+    @pytest.mark.parametrize(
+        ("layer_name", "expected"),
+        [("X", None), ("counts", "counts"), (None, None)],
+        ids=["primary-matrix", "named-layer", "unset"],
+    )
+    def test_tables_element_layer_is_none_when_primary_matrix(self, layer_name, expected):
+        """A table's ``layer_name`` of ``"X"`` names the primary matrix, held as ``None``."""
+        element_config = TablesElement(element_id="sample_table", layer_name=layer_name)
+
+        assert element_config.layer_name == expected
+
 
 class TestSpatialContext:
     """Tests for `SpatialContext` normalization and validation."""

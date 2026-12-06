@@ -1,6 +1,10 @@
 """Package exceptions for sidus."""
 
-from sidus.logging.exceptions._analysis import RNAAnalysisInputError
+from sidus.logging.exceptions._analysis import (
+    HVGWorkingLayerError,
+    RNAAnalysisInputError,
+    TableAnalysisSelectionError,
+)
 from sidus.logging.exceptions._base_exceptions import (
     OperationInputError,
     SidusTypeError,
@@ -81,6 +85,7 @@ __all__ = [
     "ElementLookupError",
     "ElementPathNotFoundError",
     "ElementTypeError",
+    "HVGWorkingLayerError",
     "ImageCropTooSmallError",
     "ImageDimensionalityError",
     "InvalidAstroPathSampleIDError",
@@ -109,5 +114,6 @@ __all__ = [
     "SidusTypeError",
     "SidusValueError",
     "TIFFReadError",
+    "TableAnalysisSelectionError",
     "XOAOutputError",
 ]

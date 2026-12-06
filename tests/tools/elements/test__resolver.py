@@ -57,6 +57,29 @@ class TestElementResolver:
             resolver.resolve()
 
     @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            ({"layer_name": "normalized"}, ["normalized", "normalized"]),
+            (
+                {"tables": {"test_rna": {"layer_name": "normalized"}, "dummy": {}}},
+                ["normalized", None],
+            ),
+        ],
+        ids=["global", "table-mapping"],
+    )
+    def test_tables_carry_layer_name_when_global_or_mapped(self, sdata, kwargs, expected):
+        """A global ``layer_name`` lands on every table and a mapped one on its table alone."""
+        resolver = ElementResolver.from_inputs(
+            data=sdata, element_type="tables", strict=False, **kwargs
+        )
+
+        elements, _ = resolver.resolve()
+
+        assert [element.element_id for element in elements] == ["test_rna", "dummy"]
+        assert [element.layer_name for element in elements] == expected
+        assert not any(element.query for element in elements)
+
+    @pytest.mark.parametrize(
         ("element_type", "key", "column"),
         [
             ("shapes", "test_shapes", "phenotype"),

@@ -185,6 +185,7 @@ class DCONST:
     }
     DTYPE: ClassVar[str] = "dtype"
     """Used to identify the datatype of a sample."""
+    LAYER_NAME: ClassVar[str] = "layer_name"
 
 
 @dataclass(frozen=True)
@@ -409,3 +410,20 @@ class GENESETCONST:
         "t_cells": T_CELL_SETS,
         "b_cells": B_CELL_SETS,
     }
+    #
+
+    HOUSEKEEPING_PATTERNS: ClassVar[dict[str, str]] = {
+        "mt": "^MT-",
+        "ribo": "^RP[SL]",
+        "hb": "^HB[^P]",
+    }
+    QC_GROUPS: ClassVar[dict[str, list[str]]] = {"qc_vars": list(HOUSEKEEPING_PATTERNS)}
+    MIN_CELLS: ClassVar[str] = "min_cells"
+    GENE_THRESHOLDS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "min_counts",
+            MIN_CELLS,
+            "max_counts",
+            "max_cells",
+        }
+    )

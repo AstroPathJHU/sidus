@@ -74,7 +74,8 @@ def query_mask(
             after it.
         axis: The table axis the mask aligns to, ``"obs"`` for observations or ``"var"``
             for features.
-        **kwargs: Further element properties applied to the selected table, such as ``dtype``.
+        **kwargs: Further element properties applied to the selected table, such as ``dtype``
+            or the ``layer_name`` a filter on a feature reads.
 
     Returns:
         The mask aligned to ``axis``: a plain boolean NumPy array with no missing entry,
@@ -177,7 +178,7 @@ def query(  # noqa: PLR0913
         as_sdata: Whether to return a :class:`~spatialdata.SpatialData` even when one
             element is selected.
         **kwargs: Further element properties applied to the selected elements, such as
-            ``channels``.
+            ``channels``, or the ``layer_name`` a table read defaults to.
 
     Returns:
         The selected element's result when one element is selected; a dict of results
