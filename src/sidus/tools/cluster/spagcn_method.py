@@ -5,51 +5,69 @@ but is not longer maintained. This version has been modified to fit into
 the Sidus framework and to use current best practices.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 import torch
+from anndata import AnnData
+from geopandas import GeoDataFrame
 from scipy.spatial.distance import cdist
 from skimage import measure
 from spatialdata.models import get_table_keys
+from spatialdata.transformations import (
+    Scale,
+    Translation,
+    get_transformation,
+    set_transformation,
+)
+from spatialdata.transformations import Sequence as TransformSequence
+from xarray import DataArray
 
+from sidus.logging.exceptions import SpaGCNInputError, TableAnalysisSelectionError
 from sidus.shared._docs import _docstring
+from sidus.tools._query._query import Query
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
 from sidus.tools.cluster._models import GCDEC1L, DECTrainer, _set_rand_seeds
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.tools.spatial import label_matrix_from_geometries
+from sidus.utils._images import ImageProperties
 from sidus.utils._math import choose_bandwidth
+
+_PIXEL_GRID = "_spagcn_pixel_grid"
+_MATRIX_NDIM = 2
+_N_CHANNELS = 3
+_CONTRAST_RTOL = 1e-6
+_N_REFINE_NEIGHBORS = 6
+_MAX_IDS_SHOWN = 10
 
 
 @dataclass
 class SpaGCNTrainConfig:
-    """Configuration for training DECTrainer."""
+    """Configuration for training :class:`~.SpaGCNModel`, with SpaGCN's defaults."""
 
     optimizer_name: str = "adam"  # "sgd" or "adam"
-    row_l2: bool = False
     lr: float = 0.005
     weight_decay: float = 0.0
     max_epochs: int = 2000
     update_interval: int = 10
     tol: float = 1e-3
     init_mode: str = "leiden"  # "kmeans", "leiden", "predefined"
-    init_labels = None  # used if init_mode == "predefined"
+    init_labels: Sequence[int] | np.ndarray | None = None  # used if init_mode == "predefined"
     n_clusters: int = 7
     n_neighbors: int = 10  # for leiden init
     resolution: float = 0.4  # for leiden init
-    update_mu: bool = False
-    ema_mu: float = 1  # EMA centers
-    ema_p: float = 1  # EMA targets
+    ema_mu: float = 0.0  # EMA centers
+    ema_p: float = 0.0  # EMA targets
     grad_clip: float = 0.0
-    verbose: bool = False
 
 
 class SpaGCNModel(DECTrainer):
-    """SpaGCN model trainer."""
+    """SpaGCN model trainer, seeded when built so that every fit starts from the same state."""
 
     def __init__(self, *args, n_features: int = 50, n_hidden: int = 50, **kwargs) -> None:
-
+        _set_rand_seeds()
         model = GCDEC1L(n_features, n_hidden, alpha=0.2)
         cfg = SpaGCNTrainConfig(*args, **kwargs)
         super().__init__(model, cfg)
@@ -62,7 +80,7 @@ def _tune_resolution(
     res: float = 0.4,
     step: float = 0.1,
     tol: float = 5e-3,
-    lr: float = 0.5,
+    lr: float = 0.05,
     max_epochs: int = 10,
     max_run: int = 100,
 ) -> float:
@@ -79,7 +97,6 @@ def _tune_resolution(
             tol=tol,
             lr=lr,
             max_epochs=max_epochs,
-            verbose=False,
         )
         _, _, y_pred = clf.fit_predict(embed, adjacency_matrix)
         return len(set(y_pred))
@@ -100,13 +117,26 @@ def _tune_resolution(
     return res
 
 
+def _shown(ids: Sequence) -> list:
+    """Return the first ids of ``ids``, as many as an error message lists."""
+    return list(ids[:_MAX_IDS_SHOWN])
+
+
 @_docstring.interpd
 class ClusterSpatialSpaGCN:
-    """Default pipelines to cluster based on expression data (i.e. non-spatial).
+    """Cluster the spots of each selected sample into spatial domains with SpaGCN.
 
-    Three pipelines exist, one for basic workflow in `scanpy`, one using
-    `sctransform` with an R extension (R must be installed), and a third
-    to import a file with the clustering data.
+    A sample's spots are its one shapes element, annotated by its one table, on its one
+    image. Spots are linked by their distance in the coordinate system, with the image's
+    variance-weighted mean colour over each spot as a third axis, and clustered on the
+    table's ``use_rep`` through that graph. Every sample is validated and its spot inputs
+    built before any table is written.
+
+    Args:
+        *args: The data and element selection, passed to :class:`~.ElementHandler`.
+        coordinate_system: The coordinate system spot distances are measured in.
+        %{strict}s
+        **kwargs: Further element selection arguments, passed to :class:`~.ElementHandler`.
     """
 
     def __init__(
@@ -124,181 +154,238 @@ class ClusterSpatialSpaGCN:
         self.input_coordinate_system = coordinate_system
 
     def _get_sample_context(self, sampleid: str) -> ElementHandler:
-        """Get an ElementHandler for a given sampleid."""
+        """Get the handler of one sample, refusing a selection SpaGCN cannot run on."""
         sample_context = self.ehandler.get_sample_context(
             sampleid=sampleid, coordinate_system=self.input_coordinate_system
         )
-        n_tables = len(sample_context.tables)
-        n_images = len(sample_context.images)
-        n_shapes = len(sample_context.shapes)
-        #
-        if n_tables != 1 or n_images != 1 or n_shapes != 1:
-            msg = (
-                "Exactly one table, one image, and one shape must be present "
-                f"per sample to run SpaGCN. Got the following for {sampleid=} "
-                f"elements: {n_tables} tables, {n_images} images, and "
-                f"{n_shapes} shapes, with ids {sample_context.element_ids}. "
-                "Please filter the elements to meet this requirement."
+        counts = (
+            len(sample_context.tables),
+            len(sample_context.images),
+            len(sample_context.shapes),
+        )
+        if counts != (1, 1, 1):
+            raise SpaGCNInputError(
+                SpaGCNInputError.ELEMENT_COUNTS, sampleid, *counts, sample_context.element_ids
             )
-            raise ValueError(msg)
+        #
+        table_name = sample_context.tables.element_ids()[0]
+        if Query(sample_context.tables.get_attr("query", element_id=table_name)):
+            raise TableAnalysisSelectionError(
+                TableAnalysisSelectionError.QUERY_CLAUSES, table_name
+            )
         #
         return sample_context
 
-    def _label_to_adjacency(
-        self, label_matrix: np.ndarray, image: np.ndarray, x: np.ndarray, y: np.ndarray
-    ) -> np.ndarray:
-        #
-        image_data = image.transpose("y", "x", "c").data.compute()
-        stats = measure.regionprops_table(
-            label_matrix,
-            intensity_image=image_data,
-            properties=["label", "mean_intensity"],
-        )
-        c0, c1, c2 = (
-            stats["mean_intensity-0"],
-            stats["mean_intensity-1"],
-            stats["mean_intensity-2"],
-        )
-        c3 = (c0 * np.var(c0) + c1 * np.var(c1) + c2 * np.var(c2)) / (
-            np.var(c0) + np.var(c1) + np.var(c2)
-        )
-        c4 = (c3 - np.mean(c3)) / np.std(c3)
-        z = c4 * np.max([np.std(x), np.std(y)]) * 1
-        _x = np.array([x, y, z]).T.astype(np.float32)
-        #
-        return cdist(_x, _x, metric="euclidean")
+    @staticmethod
+    def _get_features(sample_context: ElementHandler, use_rep: str) -> np.ndarray:
+        """Get the sample table's ``use_rep``, one row per table row."""
+        table_name = sample_context.tables.element_ids()[0]
+        x = sample_context.tables.query(table_name, layer_name=use_rep)
+        if np.ndim(x) != _MATRIX_NDIM:
+            raise SpaGCNInputError(
+                SpaGCNInputError.NOT_A_MATRIX, use_rep, table_name, np.shape(x)
+            )
+        return x
 
-    def _get_adjacency(self, sample_context: ElementHandler) -> tuple[np.ndarray, np.ndarray]:
-        #
-        scale = sample_context.images.get_scale()
-        scale = scale if scale is not None else "0"
-        image_id = sample_context.images.element_ids()[0]
-        image = sample_context.images.query(image_id, scale=scale)
-        #
-        anno = sample_context.shapes.get_element()
+    @staticmethod
+    def _shapes_in_table_order(sample_context: ElementHandler) -> GeoDataFrame:
+        """Get the sample's shapes indexed by instance id, one row per table row in its order.
+
+        The instance id is the shapes' column named by the table's instance key, or their
+        index when there is no such column.
+        """
         table = sample_context.tables.get_element()
+        shapes_name = sample_context.shapes.element_ids()[0]
+        shapes = sample_context.shapes.get_element()
         _, _, instance_key = get_table_keys(table)
+        if instance_key in shapes.columns:
+            shapes = shapes.set_index(instance_key)
         #
-        if anno.index.name != instance_key:
-            anno = anno.set_index(instance_key)
+        ids = pd.Index(table.obs[instance_key].to_numpy())
+        if len(missing := ids[~ids.isin(shapes.index)]):
+            raise SpaGCNInputError(
+                SpaGCNInputError.MISSING_INSTANCES,
+                sample_context.tables.element_ids()[0],
+                len(missing),
+                shapes_name,
+                _shown(missing),
+            )
+        repeated = shapes.index[shapes.index.duplicated() & shapes.index.isin(ids)].unique()
+        if len(repeated):
+            raise SpaGCNInputError(
+                SpaGCNInputError.DUPLICATE_INSTANCES,
+                shapes_name,
+                len(repeated),
+                _shown(repeated),
+            )
         #
-        anno = anno.loc[anno.index.notna()]
-        common_mask = anno.index.isin(table.obs.loc[:, instance_key])
-        anno = anno.loc[common_mask]
-        #
-        label_matrix = label_matrix_from_geometries(
-            anno,
-            coordinate_system=sample_context.context.coordinate_system,
-            shape=image.shape[-2:],
-        ).to_numpy()
-        #
-        gdf = apply_transforms_to_geodataframe(
-            anno,
-            coordinate_system=sample_context.context.coordinate_system,
-            copy=True,
+        return shapes.loc[ids]
+
+    @staticmethod
+    def _label_matrix(
+        shapes: GeoDataFrame, image: DataArray, coordinate_system: str
+    ) -> np.ndarray:
+        """Rasterize ``shapes`` on the pixel grid of ``image``, row ``i`` as label ``i + 1``.
+
+        ``image`` carries pixel-center ``y`` and ``x`` coordinates in ``coordinate_system``;
+        the shapes are mapped into the image's pixel frame, where pixel edges are integers.
+        """
+        properties = ImageProperties.from_spatial_image(image)
+        (spacing_y, spacing_x), (origin_y, origin_x) = properties.spacing, properties.origin
+        to_grid = TransformSequence(
+            [
+                get_transformation(shapes, coordinate_system),
+                Translation(
+                    [spacing_x / 2 - origin_x, spacing_y / 2 - origin_y], axes=("x", "y")
+                ),
+                Scale([1 / spacing_x, 1 / spacing_y], axes=("x", "y")),
+            ]
         )
-        #
-        y = gdf.geometry.x.to_numpy()
-        x = gdf.geometry.y.to_numpy()
-        #
-        adj = self._label_to_adjacency(label_matrix, image, x, y)
-        #
-        bandwidth = choose_bandwidth(adj, k_target=0.5)
-        px = np.array([x, y]).T.astype(np.float32)
-        #
-        return np.exp(-1 * (adj**2) / (2 * (bandwidth**2))), px
+        grid_shapes = shapes.copy()
+        set_transformation(grid_shapes, to_grid, _PIXEL_GRID)
+        return label_matrix_from_geometries(
+            grid_shapes,
+            coordinate_system=_PIXEL_GRID,
+            shape=(image.sizes["y"], image.sizes["x"]),
+            copy=False,
+        ).to_numpy()
 
-    def _refine_spagcn(self, labels: np.ndarray, px: np.ndarray) -> list[str]:
-        #
-        adj_2d = cdist(px, px, metric="euclidean")
-        #
-        cat = pd.Categorical(labels)
-        lab_codes = cat.codes
-        code_to_label = dict(enumerate(cat.categories))
-        #
-        nb_idx = np.argpartition(adj_2d, kth=6, axis=1)[:, :7]
-        #
-        out_codes = []
-        for i in range(adj_2d.shape[0]):
-            #
-            uniq, cnts = np.unique(lab_codes[nb_idx[i]], return_counts=True)
-            maj = uniq[np.argmax(cnts)]
-            self_code = lab_codes[i]
-            self_cnt = cnts[uniq == self_code][0] if (uniq == self_code).any() else 0
-            if self_cnt < 6 / 2 < cnts.max():
-                out_codes.append(maj)
-            else:
-                out_codes.append(self_code)
+    @staticmethod
+    def _histology(
+        labels: np.ndarray, image: DataArray, ids: pd.Index, names: tuple[str, str]
+    ) -> np.ndarray:
+        """Get each spot's z-scored colour, its channel means weighted by their variance.
 
-        return [code_to_label[c] for c in out_codes]
+        ``names`` are the image's and the shapes' element ids, for the error messages.
+        """
+        pixels = np.asarray(image.transpose("y", "x", "c").data)
+        stats = measure.regionprops_table(
+            labels, intensity_image=pixels, properties=("label", "mean_intensity")
+        )
+        rows = stats["label"] - 1
+        covered = np.zeros(len(ids), dtype=bool)
+        covered[rows] = True
+        if not covered.all():
+            uncovered = ids[~covered]
+            raise SpaGCNInputError(
+                SpaGCNInputError.SPOTS_WITHOUT_PIXELS,
+                len(uncovered),
+                names[1],
+                names[0],
+                _shown(uncovered),
+            )
+        #
+        means = np.empty((len(ids), image.sizes["c"]))
+        means[rows] = np.column_stack(
+            [stats[f"mean_intensity-{c}"] for c in range(image.sizes["c"])]
+        )
+        weights = means.var(axis=0)
+        # every channel constant across the spots: any weighting gives one constant
+        combined = means @ weights / weights.sum() if weights.sum() else means.mean(axis=1)
+        spread = combined.std()
+        if spread <= _CONTRAST_RTOL * np.abs(combined).max():
+            raise SpaGCNInputError(SpaGCNInputError.NO_CONTRAST, *names)
+        #
+        return (combined - combined.mean()) / spread
 
-    def _store_results(
-        self, sample_context: ElementHandler, y_pred: np.ndarray, px: np.ndarray
+    def _spot_coordinates(self, sample_context: ElementHandler) -> np.ndarray:
+        """Get each spot's ``x``, ``y``, and scaled histology, one row per table row.
+
+        The histology z-score is scaled by the larger spread of ``x`` and ``y``.
+        """
+        coordinate_system = sample_context.context.coordinate_system
+        image_name = sample_context.images.element_ids()[0]
+        scale = sample_context.images.get_scale()
+        image = sample_context.images.query(image_name, scale=scale or "0")
+        if image.sizes["c"] < _N_CHANNELS:
+            raise SpaGCNInputError(SpaGCNInputError.FEW_CHANNELS, image_name, image.sizes["c"])
+        image = image.isel(c=slice(0, _N_CHANNELS))
+        #
+        shapes = self._shapes_in_table_order(sample_context)
+        labels = self._label_matrix(shapes, image, coordinate_system)
+        names = (image_name, sample_context.shapes.element_ids()[0])
+        histology = self._histology(labels, image, shapes.index, names)
+        #
+        centroids = apply_transforms_to_geodataframe(
+            shapes, coordinate_system=coordinate_system, copy=True
+        ).centroid
+        xy = np.column_stack([centroids.x, centroids.y])
+        return np.column_stack([xy, histology * xy.std(axis=0).max()])
+
+    @staticmethod
+    def _adjacency(coordinates: np.ndarray) -> np.ndarray:
+        """Get the Gaussian kernel of the spots' distances, its bandwidth set by their degree."""
+        distances = cdist(coordinates, coordinates, metric="euclidean")
+        bandwidth = choose_bandwidth(distances, k_target=0.5)
+        return np.exp(-1 * (distances**2) / (2 * (bandwidth**2)))
+
+    @staticmethod
+    def _refine(labels: np.ndarray, xy: np.ndarray) -> np.ndarray:
+        """Give each spot in a minority among its nearest spots their majority label.
+
+        The nearest spots are the six closest, or all the others in a smaller sample.
+        """
+        n_neighbors = min(_N_REFINE_NEIGHBORS, len(labels) - 1)
+        nearest = np.argpartition(cdist(xy, xy), kth=n_neighbors, axis=1)[:, : n_neighbors + 1]
+        #
+        values, codes = np.unique(labels, return_inverse=True)
+        counts = (codes[nearest][:, :, None] == np.arange(len(values))).sum(axis=1)
+        own = counts[np.arange(len(codes)), codes]
+        relabel = (own < n_neighbors / 2) & (counts.max(axis=1) > n_neighbors / 2)
+        return values[np.where(relabel, counts.argmax(axis=1), codes)]
+
+    def _spagcn(
+        self, table: AnnData, x: np.ndarray, coordinates: np.ndarray, n_clusters: int
     ) -> None:
-        #
-        adata = self.ehandler.tables.table(sample_context.tables.table_name)
-        adata.obs["pred"] = y_pred
-        adata.obs["pred"] = adata.obs["pred"].astype("category")
-        #
-        refined_pred = self._refine_spagcn(adata.obs["pred"], px)
-        #
-        adata.obs["refined_pred"] = refined_pred
-        adata.obs["refined_pred"] = adata.obs["refined_pred"].astype("category")
-
-    def _spagcn(self, sample: ElementHandler, n_clusters: int, use_rep: str) -> None:
-        #
-        sample_context = self._get_sample_context(sample)
-        #
-        table_id = sample_context.tables.element_ids()[0]
-        x = sample_context.tables.query(table_id, layer_name=use_rep)
-        #
-        adj, px = self._get_adjacency(sample_context)
-        #
-        _set_rand_seeds()
-        tuned_res = _tune_resolution(x, adj, n_clusters)
+        """Cluster one sample's spots and write ``pred`` and ``refined_pred`` to its table."""
+        adjacency = self._adjacency(coordinates)
+        tuned_res = _tune_resolution(x, adjacency, n_clusters)
         #
         clf = SpaGCNModel(n_features=x.shape[1], n_hidden=x.shape[1], resolution=tuned_res)
         _, _, y_pred = clf.fit_predict(
             torch.tensor(x.copy(), dtype=torch.float32),
-            torch.tensor(adj.copy(), dtype=torch.float32),
+            torch.tensor(adjacency, dtype=torch.float32),
         )
+        refined_pred = self._refine(y_pred, coordinates[:, :2])
         #
-        self._store_results(sample_context, y_pred, px)
+        table.obs["pred"] = pd.Categorical(y_pred)
+        table.obs["refined_pred"] = pd.Categorical(refined_pred)
 
-    @_docstring.interpd
-    def spagcn(
-        self,
-        *,
-        on_project: bool = True,
-        on_samples: bool = True,
-        n_clusters: int = 7,
-        use_rep: str = "X_pca",
-    ) -> None:
-        """Run SpaGCN on a set of samples.
+    def spagcn(self, *, n_clusters: int = 7, use_rep: str = "X_pca") -> None:
+        """Cluster every selected sample, see :func:`~.spagcn`.
 
         Args:
-            %{on_project}s
-            %{on_samples}s
-            n_clusters: Number of clusters to converge on (Defaults to 7).
-            use_rep: Table layer or embedding key to use as input.
+            n_clusters: The number of domains to find in each sample.
+            use_rep: The table layer or ``obsm`` key holding the spot features.
         """
-        samples = self.ehandler.tables.get_samples_to_iter(
-            on_project=on_project, on_samples=on_samples
-        )
-        for sample in samples:
-            self._spagcn(sample, n_clusters, use_rep)
+        samples = []
+        for sampleid in self.ehandler.tables.get_samples_to_iter(on_project=False):
+            sample_context = self._get_sample_context(sampleid)
+            samples.append(
+                (
+                    sample_context.tables.get_element(),
+                    self._get_features(sample_context, use_rep),
+                    self._spot_coordinates(sample_context),
+                )
+            )
+        #
+        for table, x, coordinates in samples:
+            self._spagcn(table, x, coordinates, n_clusters)
 
 
 @_docstring.interpd
-def spagcn(
-    *args,
-    on_project: bool = True,
-    on_samples: bool = True,
-    n_clusters: int = 7,
-    use_rep: str = "X_pca",
-    **kwargs,
-) -> None:
-    """Preprocess the data by running qc metrics and filter cells/genes.
+def spagcn(*args, n_clusters: int = 7, use_rep: str = "X_pca", **kwargs) -> None:
+    """Cluster the spots of each sample into spatial domains with SpaGCN.
+
+    SpaGCN groups spots that are alike in expression, lie close together, and sit on
+    similar histology. Each selected sample needs exactly one table, the spots it annotates
+    as one shapes element, and the image beneath them; each sample is clustered on its own,
+    and a project table is left as it is. The histology of a spot is the mean colour of the
+    image pixels whose centers it covers, read from the image's first three channels. Each
+    sample table gains two categorical ``obs`` columns: ``pred``, the domain of each spot,
+    and ``refined_pred``, the same domains after each spot in a minority among its six
+    nearest spots, or all the others in a smaller sample, takes their majority domain. A run
+    on the same data gives the same labels.
 
     Args:
         %{data}s
@@ -306,18 +393,28 @@ def spagcn(
         %{images}s
         %{shapes}s
         %{tables}s
-        %{coordinate_system}s
-        %{bbox}s
-        %{on_project}s
-        %{on_samples}s
-        n_clusters: Number of clusters to converge on (Defaults to 7).
-        use_rep: Table layer or embedding key to use as input
-            (Defaults to "X_pca").
-        **kwargs: Arguments to pass to the ElementHandler.
+        coordinate_system: The coordinate system spot distances are measured in. When
+            omitted, the one the selected elements share.
+        n_clusters: The number of domains to find in each sample.
+        use_rep: The table layer or ``obsm`` key holding each spot's features as a 2-D
+            matrix.
+        **kwargs: Further element selection arguments.
+
+    Raises:
+        SpaGCNInputError: If a sample lacks exactly one table, image, and shapes element;
+            if ``use_rep`` is not a 2-D matrix; if a table row's instance is missing from
+            the shapes or held there more than once; if a spot covers no pixel center of the
+            image; or if the image has fewer than three channels or no contrast across the
+            spots.
+        TableAnalysisSelectionError: If a table is selected with a query, since SpaGCN
+            clusters the whole table.
+
+    Example:
+        .. code-block:: python
+
+            from sidus import tools as tl
+
+            tl.spagcn(sdata, n_clusters=7, use_rep="X_pca")
+            sdata["sample1_rna"].obs[["pred", "refined_pred"]]
     """
-    ClusterSpatialSpaGCN(*args, **kwargs).spagcn(
-        on_project=on_project,
-        on_samples=on_samples,
-        n_clusters=n_clusters,
-        use_rep=use_rep,
-    )
+    ClusterSpatialSpaGCN(*args, **kwargs).spagcn(n_clusters=n_clusters, use_rep=use_rep)

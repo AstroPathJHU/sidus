@@ -4,6 +4,7 @@ from sidus.logging.exceptions._analysis import (
     ClusterEvalInputError,
     HVGWorkingLayerError,
     RNAAnalysisInputError,
+    SpaGCNInputError,
     TableAnalysisSelectionError,
 )
 from sidus.logging.exceptions._base_exceptions import (
@@ -117,6 +118,7 @@ __all__ = [
     "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",
+    "SpaGCNInputError",
     "TIFFReadError",
     "TableAnalysisSelectionError",
     "XOAOutputError",
