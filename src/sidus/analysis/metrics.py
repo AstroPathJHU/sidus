@@ -63,6 +63,8 @@ class GetMetrics(TablesAnalyzer):
         **kwargs,
     ) -> None:
         """Score each var set on `table_name` with :func:`~scanpy.tl.score_genes`."""
+        kwargs.setdefault("layer", self.tables.get_attr("layer_name", element_id=table_name))
+        #
         for var_set_id, var_ids in var_sets.items():
             kwargs["score_name"] = _get_std_label(var_set_id, DCONST.SCORE_EXTEN)
             adata = self.tables.table(table_name)
@@ -87,15 +89,13 @@ class GetMetrics(TablesAnalyzer):
             %{on_project}s
             %{on_samples}s
             **kwargs: Keyword arguments for :func:`~scanpy.tl.score_genes`; ``layer``
-                defaults to the analyzer's ``layer_name``.
+                defaults to each table's ``layer_name``.
 
         Raises:
             RNAAnalysisInputError: If ``var_sets`` names no default var set or is empty.
             RuntimeError: If scoring fails on a table.
         """
         var_sets = self.validate_var_sets(var_sets)
-        #
-        kwargs.setdefault("layer", self.tables.layer_name)
         #
         self.tables.apply_method_to_tables(
             self._score_vars,

@@ -1,8 +1,7 @@
 """Methods for accessing elements in with :class:`~spatialdata.SpatialData`."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from copy import deepcopy
-from numbers import Integral
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -11,15 +10,14 @@ import numpy as np
 from anndata import AnnData
 from spatialdata import SpatialData
 
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import TableAnalysisSelectionError
 from sidus.shared._constants.pkgconst import SIDUSCONST, AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._types import QueryResultType
 from sidus.tools._query._query import Query
-from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._handler_base import DataHandlerBase, concat_grouped
 from sidus.utils._tables import _get_table_groups, get_sidus_keys
-from sidus.utils._utils import _is_seq
 from sidus.utils.sdata_utils import lookup_element
 
 
@@ -35,9 +33,7 @@ class TablesHandler(DataHandlerBase):
 
     element_type = DataElementType.TABLES
 
-    def __init__(
-        self, *args, dtype: str | None = None, layer_name: str | None = None, **kwargs
-    ) -> None:
+    def __init__(self, *args, **kwargs) -> None:
         #
         super().__init__(*args, **kwargs)
         #
@@ -49,25 +45,17 @@ class TablesHandler(DataHandlerBase):
         `datatype` or 'project'. Downstream methods will only run on
         this `table_name` if provided.
         """
-        self.layer_name: str | None = layer_name
-        """The table layer methods read, ``None`` for :attr:`~anndata.AnnData.X`."""
         #
         self.sidus_key_groups = _get_table_groups(
             self.sdata.tables, elements=self.element_ids()
         )
         #
-        key_table_name = self._find_table_for_keys_inference(dtype)
+        key_table_name = self._find_table_for_keys_inference()
         if key_table_name is not None:
             keys = get_sidus_keys(self.sdata[key_table_name])
         else:
             keys = [None, None]
         #
-        if dtype is not None and dtype != keys[0]:
-            msg = (
-                f"datatype key of detected table ({keys[0]}) does"
-                f" not match dtype input ({dtype})."
-            )
-            raise ValueError(msg)
         self.dtype: str = keys[0]
         """
         The :term:`datatype_key` for the accessor.
@@ -116,14 +104,13 @@ class TablesHandler(DataHandlerBase):
         #
         return datatype_group[self.dtype]
 
-    def _find_table_for_keys_inference(self, dtype: str | None = None) -> str:
+    def _find_table_for_keys_inference(self) -> str:
         """Infers a table to get the ``project_table_name`` and ``dtype``.
 
-        If a table name is input or if there is only one table in the instance
-        the project table name is inferred from that. If a ``dtype`` is input
-        or if there is only one datatype in the instance the project table name
-        is inferred from one of those tables. Otherwise the first "merged"
-        table or the first table is used to infer the project name.
+        If there is only one table in the instance the project table name is inferred
+        from that. If there is only one datatype in the instance the project table name
+        is inferred from one of its tables. Otherwise the first "merged" table is used
+        to infer the project name.
         """
         tables = self.element_ids()
         #
@@ -131,10 +118,7 @@ class TablesHandler(DataHandlerBase):
             self.table_name = tables[0]
             return tables[0]
         #
-        if dtype is None and len(self.sidus_key_groups[1]) == 1:
-            dtype = next(iter(self.sidus_key_groups[1]))
-        #
-        if dtype is None:
+        if len(self.sidus_key_groups[1]) != 1:
             merged_tables = lookup_element(
                 tables, sampleid=SIDUSCONST.MERGED_KEY_ID, expected=False
             )
@@ -144,6 +128,7 @@ class TablesHandler(DataHandlerBase):
             # infered from merged table 0 warning
             return merged_tables[0]
         #
+        dtype = next(iter(self.sidus_key_groups[1]))
         dtype_tables = self.sidus_key_groups[1][dtype]
         #
         _elements = {e.element_id for e in self.elements if e.element_id in dtype_tables}
@@ -166,6 +151,31 @@ class TablesHandler(DataHandlerBase):
             self.table_name = dtype_tables[0]
         return dtype_tables[0]
 
+    def _is_unresolved_project_table(self, table_name: str | None) -> bool:
+        """Whether ``table_name`` is the project table, present but outside the elements."""
+        return (
+            table_name is not None
+            and table_name == self.project_table_name
+            and self.has_project_table
+            and table_name not in self.element_ids()
+        )
+
+    def get_attr(
+        self,
+        attr_name: str,
+        attr: Any | None = None,
+        element_id: str | None = None,
+        scope: UpdateScope | str | None = None,
+    ) -> Any | None:
+        """Get an attribute for the table.
+
+        A project table outside the handler's elements holds no settings, so it returns
+        the input ``attr``.
+        """
+        if self._is_unresolved_project_table(element_id):
+            return attr
+        return super().get_attr(attr_name, attr, element_id, scope)
+
     def search_tables(
         self, table_name: str | None = None, sampleid: str | int | None = None
     ) -> list[str]:
@@ -184,6 +194,9 @@ class TablesHandler(DataHandlerBase):
             #
             if sampleid is None and table_name is None:
                 table_name = self.table_keys[0]
+        #
+        if self._is_unresolved_project_table(table_name):
+            return [table_name]
         #
         return lookup_element(self.element_ids(), table_name, sampleid, expected=True)
 
@@ -368,10 +381,10 @@ class TablesHandler(DataHandlerBase):
             raise ValueError(msg)
         #
         combined_kwargs = {**method_kwargs, **input_kwargs}
-        # values with "<>" are references to attributes of the class
+        # values with "<>" are references to settings of the table
         for key, value in combined_kwargs.items():
             if isinstance(value, str) and value.startswith("<") and value.endswith(">"):
-                combined_kwargs[key] = getattr(self, value[1:-1])
+                combined_kwargs[key] = self.get_attr(value[1:-1], element_id=table_name)
         #
         method(self.table(table_name), **combined_kwargs)
 
@@ -408,6 +421,8 @@ class TablesHandler(DataHandlerBase):
         sampleid: str | None = None,
         where: str | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        *,
+        layer_name: str | None = None,
         **kwargs: Any,
     ) -> np.ndarray | ak.Array | dict[str, np.ndarray | ak.Array | None] | None:
         """Return the boolean mask of the rows the tables' query filters keep.
@@ -426,6 +441,8 @@ class TablesHandler(DataHandlerBase):
                 the table does not carry restricts nothing and logs a warning.
             where: The field of an added predicate, AND-joined onto the attached filter.
             axis: The axis the mask aligns to (obs or var).
+            layer_name: The layer a filter on a feature reads when it names none. Defaults
+                to the table's own layer, and to ``X`` when the table names none.
             **kwargs: Further fields for the added predicate: ``value``, ``operator``,
                 an ``agg`` reduction, or column field inputs such as ``table_key``.
 
@@ -447,14 +464,25 @@ class TablesHandler(DataHandlerBase):
         """
         if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
             return self._apply_query_to_tables(
-                "query_mask", element_id, sampleid, where, axis, **kwargs
+                "query_mask",
+                element_id,
+                sampleid,
+                where,
+                axis,
+                layer_name=layer_name,
+                **kwargs,
             )
         #
         table_name = self._resolve_table_name(element_id, sampleid)
         query = Query(self.get_attr("query", element_id=table_name))
         #
         return query.masks_from_query(
-            table=self.table(table_name), sampleid=sampleid, where=where, axis=axis, **kwargs
+            table=self.table(table_name),
+            sampleid=sampleid,
+            where=where,
+            axis=axis,
+            layer_name=self.get_attr("layer_name", layer_name, element_id=table_name),
+            **kwargs,
         )
 
     def query(
@@ -465,6 +493,7 @@ class TablesHandler(DataHandlerBase):
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         *,
         as_table: bool = False,
+        layer_name: str | None = None,
         **kwargs: Any,
     ) -> QueryResultType | dict[str, QueryResultType]:
         """Select data from the handler's tables by their queries.
@@ -491,6 +520,8 @@ class TablesHandler(DataHandlerBase):
             column: The field to project into the values.
             axis: The axis the result aligns to (obs or var).
             as_table: Whether to return a copy of the table subset by the query.
+            layer_name: The layer a feature reads when its column names none. Defaults to
+                the table's own layer, and to ``X`` when the table names none.
             **kwargs: Further column fields for the added projection.
 
         Returns:
@@ -500,7 +531,7 @@ class TablesHandler(DataHandlerBase):
 
             - With a projection, the projected values aligned to ``axis``, restricted
               by the filter.
-            - With nothing projected, the table's ``X`` matrix cut to the rows the
+            - With nothing projected, the matrix of the layer read, cut to the rows the
               filter keeps on ``obs`` or the columns it keeps on ``var``; a filter
               spanning both axes returns the whole matrix as a masked array with the
               failing entries masked.
@@ -537,10 +568,17 @@ class TablesHandler(DataHandlerBase):
             groupby = next((groupby for groupby in groupbys if groupby is not None), None)
             if groupby is None or as_table:
                 return self._apply_query_to_tables(
-                    "query", element_id, sampleid, column, axis, as_table=as_table, **kwargs
+                    "query",
+                    element_id,
+                    sampleid,
+                    column,
+                    axis,
+                    as_table=as_table,
+                    layer_name=layer_name,
+                    **kwargs,
                 )
             relations = {
-                name: self.query(name, sampleid, column, axis, **kwargs)
+                name: self.query(name, sampleid, column, axis, layer_name=layer_name, **kwargs)
                 for name in table_names
             }
             return concat_grouped(relations, groupby.order)
@@ -549,7 +587,12 @@ class TablesHandler(DataHandlerBase):
         query = Query(self.get_attr("query", element_id=table_name))
         form = query.table_from_query if as_table else query.data_from_query
         return form(
-            table=self.table(table_name), sampleid=sampleid, column=column, axis=axis, **kwargs
+            table=self.table(table_name),
+            sampleid=sampleid,
+            column=column,
+            axis=axis,
+            layer_name=self.get_attr("layer_name", layer_name, element_id=table_name),
+            **kwargs,
         )
 
 
@@ -561,44 +604,52 @@ class TablesAnalyzer:
         data: The :class:`~spatialdata.SpatialData` instance or an
             :class:`~anndata.AnnData` instance containing the table of
             interest.
-        sampleid: The :term:`sampleid` of the tables to analyze, or a sequence of them.
-        tables: The tables to analyze, by table name or name suffix, or a sequence of those.
-        dtype: The datatype for the view. By default will be inferred from
-            the `table_name` :term:`datatype_key`.
+        %{sampleid}s
+        %{tables}s
+        dtype: The :term:`datatype_key` of the tables to analyze, leaving out the tables of
+            any other datatype. Applies to every table unless a mapping gives a table its
+            own.
         layer_name: The table layer the analysis reads, :attr:`~anndata.AnnData.X` when
-            omitted.
+            omitted. Applies to every table unless a mapping gives a table its own.
 
     Raises:
-        SidusTypeError: If ``sampleid`` or ``tables`` holds a value other than a string or an
-            integer.
+        TableAnalysisSelectionError: If a table is selected with a ``column``, ``where``, or
+            ``groupby`` clause, since an analysis runs on the whole table, or if a table
+            lacks the layer it is to be read from.
     """
-
-    SELECTOR_TYPES = "a string, an integer, or a sequence of those"
 
     def __init__(
         self,
         data: SpatialData | AnnData,
-        sampleid: str | int | Sequence[str | int] | None = None,
+        sampleid: str | Mapping[str, Any] | list[str | Mapping[str, Any]] | None = None,
         *,
-        tables: str | Sequence[str] | None = None,
+        tables: str | list | Mapping[str, Any] | AnnData | None = None,
         dtype: str | None = None,
         layer_name: str | None = None,
     ) -> None:
         #
-        for argname, value in (("sampleid", sampleid), ("tables", tables)):
-            if not self._is_selector(value):
-                raise SidusTypeError(argname, self.SELECTOR_TYPES, value)
-        #
-        cls_kwargs = {"dtype": dtype, "layer_name": layer_name}
         self.tables = TablesHandler.from_inputs(
-            data, sampleid, tables=tables, strict=False, cls_kwargs=cls_kwargs
+            data, sampleid, tables=tables, dtype=dtype, layer_name=layer_name, strict=False
         )
+        self._validate_selection()
 
-    @staticmethod
-    def _is_selector(value: Any) -> bool:
-        """Whether ``value`` is ``None``, a string or integer, or a flat sequence of those."""
-        values = value if _is_seq(value) else [value]
-        return value is None or all(isinstance(v, str | Integral) for v in values)
+    def _validate_selection(self) -> None:
+        """Refuse a table selected with a query clause or lacking its layer."""
+        for table_name in self.tables.element_ids():
+            #
+            if Query(self.tables.get_attr("query", element_id=table_name)):
+                raise TableAnalysisSelectionError(
+                    TableAnalysisSelectionError.QUERY_CLAUSES, table_name
+                )
+            #
+            layer_name = self.tables.get_attr("layer_name", element_id=table_name)
+            if (
+                layer_name is not None
+                and layer_name not in self.tables.sdata[table_name].layers
+            ):
+                raise TableAnalysisSelectionError(
+                    TableAnalysisSelectionError.MISSING_LAYER, table_name, layer_name
+                )
 
 
 def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:

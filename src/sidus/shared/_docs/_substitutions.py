@@ -98,7 +98,8 @@ SUB_QUERY_ELEMENT_KINDS = """
   ``where``, see :meth:`~.ShapesHandler.query`.
 - Points: the lazy frame annotated the same way, see :meth:`~.PointsHandler.query`.
 - Tables: the projected values aligned to ``axis``; with nothing projected, the table's
-  ``X`` matrix restricted to the rows ``where`` keeps. See :meth:`~.TablesHandler.query`.
+  ``X`` matrix, or its ``layer_name`` layer, restricted to the rows ``where`` keeps. See
+  :meth:`~.TablesHandler.query`.
 - Shapes, points, and tables whose query groups: the computed grouped relation, one row
   per group, see the Grouped plans section of :mod:`~.sidus.tools.query_api`.
 """

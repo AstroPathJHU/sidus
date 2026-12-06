@@ -60,38 +60,43 @@ class FindHVGScanpy(TablesAnalyzer):
     ) -> None:
         """Run basic scanpy hvg pipeline.
 
-        The steps work on the ``layer_name`` layer, or :attr:`~anndata.AnnData.X` when it is
-        omitted. A table's first run copies that matrix to the ``counts`` layer, and each
-        later run restores the matrix from ``counts`` first, so every run starts from the same
-        values. ``find_hvg`` reads ``counts`` by default.
+        The steps work on each table's ``layer_name`` layer, or :attr:`~anndata.AnnData.X`
+        when it has none. A table's first run copies that matrix to the ``counts`` layer, and
+        each later run restores the matrix from ``counts`` first, so every run starts from the
+        same values. ``find_hvg`` reads ``counts`` by default.
 
         Args:
             %{on_project}s
             %{on_samples}s
             normalize: The :func:`scanpy.pp.normalize_total` step. ``True`` runs a step with its
                 default keyword arguments, ``False`` or an empty mapping skips it, and a
-                mapping runs it with its keyword arguments merged over the defaults.
+                mapping runs it with its keyword arguments merged over the defaults. The step
+                works on each table's ``layer_name``, so the mapping takes no ``layer``.
             log1p: The :func:`scanpy.pp.log1p` step, in the forms ``normalize`` takes.
             find_hvg: The :func:`scanpy.pp.highly_variable_genes` step, in the forms
                 ``normalize`` takes.
 
         Raises:
-            HVGWorkingLayerError: If ``layer_name`` is ``"counts"``.
+            HVGWorkingLayerError: If a table's ``layer_name`` is ``"counts"``, or if
+                ``normalize`` or ``log1p`` names a ``layer``.
         """
-        layer_name = self.tables.layer_name
-        if layer_name == "counts":
-            raise HVGWorkingLayerError
+        for step_name, step in (("normalize", normalize), ("log1p", log1p)):
+            if isinstance(step, Mapping) and "layer" in step:
+                raise HVGWorkingLayerError(HVGWorkingLayerError.STEP_LAYER, step_name)
         #
         table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
+        layer_names = {
+            name: self.tables.get_attr("layer_name", element_id=name) for name in table_names
+        }
+        if "counts" in layer_names.values():
+            raise HVGWorkingLayerError(HVGWorkingLayerError.COUNTS_LAYER)
         #
-        for c_table_name in table_names:
+        for c_table_name, layer_name in layer_names.items():
             adata = self.tables.table(c_table_name)
             if "counts" not in adata.layers:
-                adata.layers["counts"] = self.tables.query(
-                    c_table_name, layer_name=layer_name
-                ).copy()
+                adata.layers["counts"] = self.tables.query(c_table_name).copy()
             elif layer_name is None:
                 adata.X = adata.layers["counts"].copy()
             else:
@@ -130,7 +135,8 @@ def basic_scanpy(
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
 
     Raises:
-        HVGWorkingLayerError: If ``layer_name`` is ``"counts"``.
+        HVGWorkingLayerError: If a table's ``layer_name`` is ``"counts"``, or if ``normalize``
+            or ``log1p`` names a ``layer``.
     """
     FindHVGScanpy(*args, **kwargs).basic_scanpy(
         on_project=on_project,
@@ -338,7 +344,7 @@ class FindHVGSCTransform(TablesAnalyzer):
     def _sctransform(self, table_name: str, **kwargs) -> None:
         #
         adata = self.tables.table(table_name)
-        matrix = self.tables.query(table_name, layer_name=self.tables.layer_name)
+        matrix = self.tables.query(table_name)
         #
         if self._use_x and self._use_x not in adata.layers:
             adata.layers[self._use_x] = adata.X.copy()

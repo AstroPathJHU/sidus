@@ -85,14 +85,12 @@ class TestDataHandlerBase:
         assert out["element_id"] == "test_hires_image"
         assert out["sampleid"] == "test"
 
-    def test_from_inputs_should_validate_handler_typing_and_cls_kwargs(self, sdata):
-        """from_inputs should require typed handlers and pass cls kwargs."""
+    def test_from_inputs_should_validate_handler_typing(self, sdata):
+        """from_inputs should require typed handlers and build one from resolved inputs."""
         with pytest.raises(TypeError, match="typed handler class"):
             DataHandlerBase.from_inputs(sdata, sampleid="test")
 
-        handler = TablesHandler.from_inputs(
-            sdata, sampleid="test", cls_kwargs={"dtype": "rna"}
-        )
+        handler = TablesHandler.from_inputs(sdata, sampleid="test", dtype="rna")
         assert isinstance(handler, TablesHandler)
         assert handler.dtype == "rna"
 

@@ -26,15 +26,29 @@ class TestPreProcessScanpy:
         assert not [col for col in obs.columns if col.startswith("pct_counts_in_top")]
 
     @pytest.mark.parametrize(
-        ("qc_kwargs", "expected"),
-        [({}, [3435, 4335, 5235]), ({"layer": None}, [128, 143, 133])],
-        ids=["layer-name", "explicit-x"],
+        ("analyzer_kwargs", "qc_kwargs", "expected", "dummy_expected"),
+        [
+            ({"layer_name": "normalized"}, {}, [3435, 4335, 5235], [3435, 4335, 5235]),
+            (
+                {"tables": {"test_rna": {"layer_name": "normalized"}, "dummy": {}}},
+                {},
+                [3435, 4335, 5235],
+                [128, 143, 133],
+            ),
+            ({"layer_name": "normalized"}, {"layer": None}, [128, 143, 133], [128, 143, 133]),
+        ],
+        ids=["layer-name", "table-layer-name", "explicit-x"],
     )
-    def test_qc_reads_layer_when_layer_name_set(self, expression_sdata, qc_kwargs, expected):
-        """QC sums the analyzer's layer unless scanpy's `layer` is passed explicitly."""
-        PreProcessScanpy(expression_sdata, layer_name="normalized").sc_qc_metrics(**qc_kwargs)
+    def test_qc_reads_layer_when_layer_name_set(
+        self, expression_sdata, analyzer_kwargs, qc_kwargs, expected, dummy_expected
+    ):
+        """QC sums each table's layer unless scanpy's `layer` is passed explicitly."""
+        PreProcessScanpy(expression_sdata, **analyzer_kwargs).sc_qc_metrics(**qc_kwargs)
 
         assert expression_sdata["test_rna"].obs["total_counts"].iloc[:3].tolist() == expected
+        assert (
+            expression_sdata["dummy"].obs["total_counts"].iloc[:3].tolist() == dummy_expected
+        )
 
     @pytest.mark.parametrize(
         ("qc_first", "runs"),

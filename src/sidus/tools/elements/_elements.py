@@ -17,6 +17,7 @@ from spatialdata import SpatialData
 from spatialdata.transformations import Identity, get_transformation
 
 from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
+from sidus.shared._constants import AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools._query._query import Query, QueryNormalizer
@@ -535,12 +536,21 @@ class PointsElement(AnnotatedSpatialElement):
 
 @dataclass(repr=False)
 class TablesElement(AnnotatedElement):
-    """Specification for table elements and query targets."""
+    """Specification for table elements and query targets.
+
+    ``layer_name`` is the layer a read of the table defaults to; ``"X"`` names the primary
+    matrix and is held as ``None``.
+    """
 
     element_type: ClassVar[DataElementType] = DataElementType.TABLES
 
     layer_name: str | None = None
     dtype: str | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if self.layer_name == AnnDataCONST.X:
+            self.layer_name = None
 
 
 ElementObjectType: TypeAlias = (

@@ -5,8 +5,8 @@ import pytest
 import scanpy as sc
 from pydantic import ValidationError
 
-from sidus.logging.exceptions import SidusTypeError
-from sidus.tools import agg, groupby
+from sidus.logging.exceptions import TableAnalysisSelectionError
+from sidus.tools import agg, col, groupby
 from sidus.tools.handlers._tables import TablesAnalyzer, TablesHandler
 
 
@@ -112,20 +112,37 @@ class TestTablesHandler:
         assert dview.sample_keys == ["test"]
         assert dview.table_keys == [table_name]
 
+    def test_project_table_is_served_when_selection_left_it_out(self, sdata_merged):
+        """The project table left out of the selection is found by name and reads ``X``."""
+        handler = TablesHandler.from_inputs(
+            sdata_merged, tables=["test_rna", "dummy"], layer_name="normalized"
+        )
+
+        assert handler.element_ids() == ["test_rna", "dummy"]
+        assert handler.search_tables("merged_rna") == ["merged_rna"]
+        assert handler.table("merged_rna") is sdata_merged["merged_rna"]
+        assert handler.get_attr("layer_name", element_id="merged_rna") is None
+        np.testing.assert_array_equal(handler.query("merged_rna"), np.arange(24).reshape(8, 3))
+
     @pytest.mark.parametrize(
-        ("cls_kwargs", "x_row", "layer_row"),
+        ("kwargs", "x_row", "layer_row"),
         [
             ({"layer_name": "normalized"}, [0, 1, 2], [4.615121, 4.624973, 4.634729]),
+            (
+                {"tables": {"test_rna": {"layer_name": "normalized"}}},
+                [0, 1, 2],
+                [4.615121, 4.624973, 4.634729],
+            ),
             ({}, [0.0, 0.693147, 1.098612], [100, 101, 102]),
         ],
-        ids=["named-layer", "x"],
+        ids=["named-layer", "table-mapping", "x"],
     )
-    def test_layer_placeholder_reads_handler_layer_when_named_and_x_otherwise(
-        self, sdata, cls_kwargs, x_row, layer_row
+    def test_layer_placeholder_reads_table_layer_when_named_and_x_otherwise(
+        self, sdata, kwargs, x_row, layer_row
     ):
-        """The ``"<layer_name>"`` placeholder passes the handler's layer, or ``X`` unnamed."""
+        """The ``"<layer_name>"`` placeholder passes the table's layer, or ``X`` unnamed."""
         table = sdata["test_rna"]
-        dview = TablesHandler.from_inputs(sdata, sampleid="test", cls_kwargs=cls_kwargs)
+        dview = TablesHandler.from_inputs(sdata, sampleid="test", **kwargs)
         method = {"name": sc.pp.log1p, "layer": "<layer_name>"}
         dview.apply_method_to_tables_from_dict(
             method, input_kwargs=True, table_name="test_rna"
@@ -186,6 +203,52 @@ class TestTablesHandlerQuery:
         out = handler.query("test_rna")
 
         np.testing.assert_array_equal(out, [[3, 4, 5], [6, 7, 8]])
+
+    @pytest.mark.parametrize(
+        ("attached", "added", "expected"),
+        [
+            ({}, {}, np.arange(12).reshape(4, 3) + 100),
+            ({"column": "var2"}, {}, [101, 104, 107, 110]),
+            ({}, {"column": "var2"}, [101, 104, 107, 110]),
+            ({}, {"column": "total_counts"}, [5, 10, 15, 20]),
+            ({}, {"column": col("var2", layer_name="X")}, [1, 4, 7, 10]),
+            ({"column": "var2"}, {"layer_name": "X"}, [1, 4, 7, 10]),
+        ],
+        ids=[
+            "nothing-projected",
+            "attached-feature",
+            "added-feature",
+            "obs-column",
+            "column-layer-wins",
+            "call-layer-wins",
+        ],
+    )
+    def test_query_reads_the_tables_layer_unless_a_column_or_the_call_names_one(
+        self, sdata, attached, added, expected
+    ):
+        """A read defaults to the table's layer; a column's or the call's own layer wins."""
+        handler = TablesHandler.from_inputs(
+            sdata, sampleid="test", tables="rna", layer_name="normalized", **attached
+        )
+
+        out = handler.query("test_rna", **added)
+
+        np.testing.assert_array_equal(out, expected)
+
+    def test_query_mask_and_table_follow_the_tables_layer(self, sdata):
+        """A feature filter reads the table's layer; ``as_table`` copies the whole table."""
+        handler = TablesHandler.from_inputs(
+            sdata, sampleid="test", tables="rna", layer_name="normalized"
+        )
+
+        mask = handler.query_mask("test_rna", where="var2", operator="gt", value=105)
+        table = handler.query("test_rna", as_table=True)
+
+        np.testing.assert_array_equal(mask, [False, False, True, True])
+        np.testing.assert_array_equal(table.X, np.arange(12).reshape(4, 3))
+        np.testing.assert_array_equal(
+            table.layers["normalized"], np.arange(12).reshape(4, 3) + 100
+        )
 
     def test_query_raises_for_an_unresolved_table(self, handler):
         """A table name outside the handler's tables is refused."""
@@ -314,7 +377,7 @@ class TestTablesHandlerGroupedRelation:
 
 
 class TestTablesAnalyzer:
-    """An analyzer selects its tables by sample id and table name alone."""
+    """An analyzer selects whole tables through the element selector grammar."""
 
     def test_tables_resolve_when_selectors_are_sequences(self, sdata):
         """Sequences of sample ids and table names select the tables they name."""
@@ -322,16 +385,44 @@ class TestTablesAnalyzer:
 
         assert analyzer.tables.element_ids() == ["test_rna"]
 
+    def test_tables_carry_their_own_layer_when_selected_by_mapping(self, sdata):
+        """A layer given to one table in a mapping is that table's alone."""
+        tables = {"test_rna": {"layer_name": "normalized"}, "dummy": {}}
+
+        analyzer = TablesAnalyzer(sdata, tables=tables)
+
+        names = analyzer.tables.element_ids()
+        assert names == ["test_rna", "dummy"]
+        assert [analyzer.tables.get_attr("layer_name", element_id=name) for name in names] == [
+            "normalized",
+            None,
+        ]
+
+    def test_dtype_keeps_only_its_tables_when_samples_hold_another_datatype(self, sdata):
+        """``dtype`` leaves out a selected sample's tables of another datatype."""
+        sdata["dummy_rna"] = sdata["dummy"].copy()
+        for sampleid in ("test", "dummy"):
+            sdata[f"{sampleid}_mIF"] = sdata[f"{sampleid}_rna"].copy()
+            sdata[f"{sampleid}_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
+
+        analyzer = TablesAnalyzer(sdata, ["test", "dummy"], dtype="rna")
+
+        assert sorted(analyzer.tables.element_ids()) == ["dummy_rna", "test_rna"]
+        assert sorted(analyzer.tables.get_tables_to_iter()) == ["dummy_rna", "test_rna"]
+
     @pytest.mark.parametrize(
-        ("argname", "value"),
+        ("kwargs", "match"),
         [
-            ("tables", {"rna": {"where": "cell_id"}}),
-            ("sampleid", {"test": {"elements": {"rna": {"where": "cell_id"}}}}),
-            ("tables", [["rna"]]),
+            (
+                {"tables": {"rna": {"where": {"total_counts": [10, 15]}}}},
+                "selected with a query",
+            ),
+            ({"tables": {"rna": {"column": "var1"}}}, "selected with a query"),
+            ({"tables": "rna", "layer_name": "absent"}, "has no layer"),
         ],
-        ids=["tables-mapping", "sampleid-mapping", "nested-sequence"],
+        ids=["where", "column", "missing-layer"],
     )
-    def test_selector_raises_when_not_a_name_or_id(self, sdata, argname, value):
-        """A mapping config or a nested sequence for ``sampleid`` or ``tables`` is refused."""
-        with pytest.raises(SidusTypeError, match="a string, an integer, or a sequence"):
-            TablesAnalyzer(sdata, **{argname: value})
+    def test_raises_when_a_table_cannot_be_analyzed_as_selected(self, sdata, kwargs, match):
+        """A table selected with a query clause, or lacking its layer, is refused."""
+        with pytest.raises(TableAnalysisSelectionError, match=match):
+            TablesAnalyzer(sdata, **kwargs)

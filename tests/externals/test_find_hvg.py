@@ -104,10 +104,40 @@ class TestFindHVGScanpy:
 
     def test_counts_layer_name_rejected_when_given(self, fixed_totals_sdata):
         """`layer_name="counts"` is rejected since the working layer cannot be its own backup."""
+        adata = fixed_totals_sdata["test_rna"]
+        adata.layers["counts"] = adata.X.copy()
         analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna", layer_name="counts")
 
         with pytest.raises(HVGWorkingLayerError, match="cannot be 'counts'"):
             analyzer.basic_scanpy()
+
+    @pytest.mark.parametrize("step", ["normalize", "log1p"])
+    def test_step_layer_rejected_before_any_table_changes(self, fixed_totals_sdata, step):
+        """A step naming its own `layer` is rejected; the tables name the working layer."""
+        analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna")
+
+        with pytest.raises(HVGWorkingLayerError, match="cannot name a `layer`"):
+            analyzer.basic_scanpy(**{step: {"layer": "normalized"}})
+
+        assert "counts" not in fixed_totals_sdata["test_rna"].layers
+
+    def test_each_table_works_on_its_own_layer_when_given_by_mapping(self, fixed_totals_sdata):
+        """A layer given to one table is its working layer; the other table works on `X`."""
+        named, plain = fixed_totals_sdata["test_rna"], fixed_totals_sdata["dummy"]
+        raw, layer = named.X.copy(), named.layers["normalized"].copy()
+        tables = {"test_rna": {"layer_name": "normalized"}, "dummy": {}}
+
+        FindHVGScanpy(fixed_totals_sdata, tables=tables).basic_scanpy(on_project=False)
+
+        # the layer's cells scale by 300 / 400 and 300 / 200; those of `X` the other way
+        in_layer = np.log1p([[1.5, 1.5], [3.0, 1.5]])
+        in_x = np.log1p([[25.5, 7.5], [13.5, 11.25]])
+        np.testing.assert_allclose(named.layers["normalized"][:2, :2], in_layer, rtol=1e-6)
+        np.testing.assert_array_equal(named.layers["counts"], layer)
+        np.testing.assert_array_equal(named.X, raw)
+        np.testing.assert_allclose(plain.X[:2, :2], in_x, rtol=1e-6)
+        np.testing.assert_array_equal(plain.layers["counts"], raw)
+        np.testing.assert_array_equal(plain.layers["normalized"], layer)
 
     @pytest.mark.parametrize(
         ("scope", "processed"),

@@ -64,7 +64,7 @@ class Query(RootModel[Select]):
         QueryCONST.MAP,
         *QueryCONST.CLAUSE_KEYS,
         QueryCONST.HOW,
-        *sorted(_ParseQueryInput.CONFIG_KEYS - {DCONST.DTYPE}),
+        *sorted(_ParseQueryInput.CONFIG_KEYS - {DCONST.DTYPE, DCONST.LAYER_NAME}),
     )
 
     DATA_CLAUSES: ClassVar[tuple[_SelectClauseT, ...]] = (
@@ -423,6 +423,8 @@ class Query(RootModel[Select]):
         sampleid: str | None = None,
         where: str | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        *,
+        layer_name: str | None = None,
         **kwargs,
     ) -> np.ndarray | pd.Series | ak.Array | None:
         """Builds axis-aligned masks from a where query.
@@ -436,6 +438,7 @@ class Query(RootModel[Select]):
                 query's existing filter. A convenience for the common case of
                 filtering by one field without building a predicate by hand.
             axis: The axis the resulting mask aligns to.
+            layer_name: The layer every column naming none reads from.
             **kwargs: Further fields for the added predicate -- ``value``,
                 ``operator``, an ``agg`` reduction, or column field inputs
                 such as ``table_key`` locating ``where`` in the table.
@@ -457,10 +460,8 @@ class Query(RootModel[Select]):
             )
         )
         #
-        input_query = _engine.on_sampleid(
-            self.root.model_copy(update={"where": updates}), sampleid
-        )
-        return _engine.select_masks(input_query)
+        plan = self._on_layer(self.root.model_copy(update={"where": updates}), layer_name)
+        return _engine.select_masks(_engine.on_sampleid(plan, sampleid))
 
     def _with_column(self, column: str | Projection | None = None, **kwargs: Any) -> Select:
         """Return the plan with a call-time ``column`` projected ahead of its own projections.
@@ -478,12 +479,28 @@ class Query(RootModel[Select]):
             )
         return self.root
 
+    @staticmethod
+    def _on_layer(plan: Select, layer_name: str | None) -> Select:
+        """Return ``plan`` with every column that names no layer reading ``layer_name``."""
+        if layer_name is None:
+            return plan
+        #
+        query = Query(plan)
+        unbound = [
+            column
+            for column in query.walk_query(expr_type=Column)
+            if column.layer_name is None
+        ]
+        return query.with_columns(unbound, layer_name=layer_name).root
+
     def data_from_query(
         self,
         table: AnnData,
         sampleid: str | None = None,
         column: str | Projection | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        *,
+        layer_name: str | None = None,
         **kwargs,
     ) -> np.ndarray | pd.Series | pd.DataFrame | ak.Array | None:
         """Selects data from a table for a column query.
@@ -496,6 +513,7 @@ class Query(RootModel[Select]):
                 projection -- a :class:`~.Column`, an :class:`~.Agg`, or an
                 :class:`~.Alias`.
             axis: The axis being selected along.
+            layer_name: The layer every column naming none reads from.
             **kwargs: Additional keys for the added column query.
 
         Returns:
@@ -503,11 +521,13 @@ class Query(RootModel[Select]):
             pandas extension array for metadata, an array for a matrix column,
             an ``ak.Array`` for a ragged field. Several return a
             ``(n_entities, n_fields)`` frame, so they sit side by side rather
-            than stacking. With nothing projected this falls back to the
-            primary matrix, which is what a caller asking only for a layer
-            expects.
+            than stacking. With nothing projected and no grouping this falls back
+            to ``layer_name``, or to the primary matrix when no layer is given.
         """
         out_select = self._with_column(column, **kwargs)
+        if not out_select.column and out_select.groupby is None and layer_name is not None:
+            out_select = self._with_column(layer_name=layer_name)
+        out_select = self._on_layer(out_select, layer_name)
         _engine = self._engine(table, axis=axis)
         return _engine.select_data(_engine.on_sampleid(out_select, sampleid))
 
@@ -517,6 +537,8 @@ class Query(RootModel[Select]):
         sampleid: str | None = None,
         column: str | Projection | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
+        *,
+        layer_name: str | None = None,
         **kwargs: Any,
     ) -> AnnData:
         """Selects a copy of the table subset by this query.
@@ -529,13 +551,14 @@ class Query(RootModel[Select]):
                 projection -- a :class:`~.Column`, an :class:`~.Agg`, or an
                 :class:`~.Alias`.
             axis: The axis the filter selects rows along.
+            layer_name: The layer every column naming none reads from.
             **kwargs: Additional keys for the added column query.
 
         Returns:
             A copy of ``table`` holding the rows the filter keeps on ``axis``, narrowed
             to the projected fields; see :meth:`~.AnnDataEngine.select_table`.
         """
-        out_select = self._with_column(column, **kwargs)
+        out_select = self._on_layer(self._with_column(column, **kwargs), layer_name)
         _engine = self._engine(table, axis=axis)
         return _engine.select_table(_engine.on_sampleid(out_select, sampleid))
 

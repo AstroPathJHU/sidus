@@ -185,6 +185,7 @@ class DCONST:
     }
     DTYPE: ClassVar[str] = "dtype"
     """Used to identify the datatype of a sample."""
+    LAYER_NAME: ClassVar[str] = "layer_name"
 
 
 @dataclass(frozen=True)

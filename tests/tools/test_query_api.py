@@ -86,6 +86,16 @@ class TestQuery:
         #
         assert list(out) == [5, 10, 15]
 
+    def test_a_table_query_reads_the_layer_named_beside_its_clauses(self, sdata_image):
+        """A top-level ``layer_name`` is the layer a projected feature or the matrix reads."""
+        feature = query(
+            sdata_image, "test", tables="rna", column="var2", layer_name="normalized"
+        )
+        matrix = query(sdata_image, "test", tables="rna", layer_name="normalized")
+        #
+        assert list(feature) == [101, 104, 107, 110]
+        np.testing.assert_array_equal(matrix, np.arange(12).reshape(4, 3) + 100)
+
     @pytest.mark.parametrize(
         ("fixture", "where_clause", "expected"),
         [

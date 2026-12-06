@@ -46,22 +46,27 @@ class TestGetMetrics:
         assert GetMetrics.validate_var_sets(var_sets) is var_sets
 
     @pytest.mark.parametrize(
-        ("analyzer_kwargs", "score_kwargs", "expected"),
-        [({}, {}, -1.0), ({"layer_name": "alt"}, {}, 10.0), ({}, {"layer": "alt"}, 10.0)],
-        ids=["x", "analyzer-layer-name", "scanpy-layer"],
+        ("analyzer_kwargs", "score_kwargs", "sample_score", "project_score"),
+        [
+            ({}, {}, -1.0, -1.0),
+            ({"layer_name": "alt"}, {}, 10.0, 10.0),
+            ({"tables": {"a_rna": {"layer_name": "alt"}, "dummy": {}}}, {}, 10.0, -1.0),
+            ({}, {"layer": "alt"}, 10.0, 10.0),
+        ],
+        ids=["x", "analyzer-layer-name", "table-layer-name", "scanpy-layer"],
     )
     def test_score_vars_reads_layer_when_selected_and_x_otherwise(
-        self, sdata_vars, analyzer_kwargs, score_kwargs, expected
+        self, sdata_vars, analyzer_kwargs, score_kwargs, sample_score, project_score
     ):
-        """The score is the set mean less the control (`G1`, `G3`) mean in the chosen layer.
+        """The score is the set mean less the control (`G1`, `G3`) mean in each table's layer.
 
         In `X` that is `4r + 1 - (4r + 2) = -1` on every row; in `alt`, `10 - 0 = 10`.
         """
         metrics = GetMetrics(sdata_vars, **analyzer_kwargs)
         metrics.score_vars({"G Set": ["G0", "G2"]}, **score_kwargs)
 
-        assert list(sdata_vars["a_rna"].obs["g_set_score"]) == [expected] * 6
-        assert list(sdata_vars["merged_rna"].obs["g_set_score"]) == [expected] * 12
+        assert list(sdata_vars["a_rna"].obs["g_set_score"]) == [sample_score] * 6
+        assert list(sdata_vars["merged_rna"].obs["g_set_score"]) == [project_score] * 12
 
     @pytest.mark.parametrize(
         ("on_project", "on_samples", "counted"),

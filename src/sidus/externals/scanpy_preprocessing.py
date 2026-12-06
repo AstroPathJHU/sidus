@@ -28,7 +28,7 @@ class PreProcessScanpy(TablesAnalyzer):
         kwargs.setdefault("inplace", True)
         kwargs.setdefault("log1p", True)
         kwargs.setdefault("percent_top", None)
-        kwargs.setdefault("layer", self.tables.layer_name)
+        kwargs.setdefault("layer", self.tables.get_attr("layer_name", element_id=table_name))
         #
         sc.pp.calculate_qc_metrics(self.tables.table(table_name), **kwargs)
 
@@ -38,15 +38,15 @@ class PreProcessScanpy(TablesAnalyzer):
     ) -> None:
         """Get QC metrics iterating on the datatype tables.
 
-        Runs :func:`~scanpy.pp.calculate_qc_metrics` across the input tables, reading the
-        analyzer's ``layer_name``.
+        Runs :func:`~scanpy.pp.calculate_qc_metrics` across the input tables, reading each
+        table's ``layer_name``.
 
         Args:
             %{on_project}s
             %{on_samples}s
             **kwargs: Keyword arguments for :func:`~scanpy.pp.calculate_qc_metrics`. Defaults
                 are ``inplace=True``, ``log1p=True``, ``percent_top=None``, and ``layer`` as
-                the analyzer's ``layer_name``.
+                each table's ``layer_name``.
         """
         self.tables.apply_method_to_tables(
             self._sc_qc_metrics, on_project=on_project, on_samples=on_samples, **kwargs
