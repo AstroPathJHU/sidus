@@ -471,6 +471,10 @@ class RasterizeGeometries:
     """
 
     SHAPE_AND_IMAGE = "Give `shape` or `image`, not both; `image` sets the raster shape."
+    IMAGE_NOT_IN_SYSTEM = (
+        "`image` must carry an Identity transformation to %r, as an image queried in that "
+        "coordinate system does; it carries %r."
+    )
 
     def __init__(
         self,
@@ -498,6 +502,7 @@ class RasterizeGeometries:
             )
         #
         self._gdf = gdf
+        self._coordinate_system = coordinate_system
         self._label_col = label_col
 
     def _infer_shape(self) -> tuple[int, int]:
@@ -596,6 +601,13 @@ class RasterizeGeometries:
         Returns the mapped geometries, the grid's ``(y, x)`` shape, and transformations that
         carry the grid where those of the geometries' frame carry it.
         """
+        if self._coordinate_system is not None:
+            placement = (_get_transformations(image) or {}).get(self._coordinate_system)
+            if not isinstance(placement, Identity):
+                raise SidusValueError(
+                    self.IMAGE_NOT_IN_SYSTEM, self._coordinate_system, placement
+                )
+        #
         spacing, corner = _pixel_edge_frame(image)
         geometries = shapely.transform(
             self._gdf.geometry.to_numpy(), lambda xy: (xy - corner) / spacing
@@ -620,11 +632,12 @@ class RasterizeGeometries:
             shape: The size of the output label matrix as (height, width). If None,
                 the size will be inferred from the bounds of the geometries.
             dtype: The data type of the output label matrix.
-            image: An image whose pixel grid the labels take. Its pixel-center ``y`` and ``x``
-                coordinates lie in ``coordinate_system`` when one is given, as an image queried
-                in that coordinate system carries them, and otherwise in the geometries' own
-                coordinates. A pixel takes a geometry's label when the image pixel of the same
-                index has its center inside the geometry.
+            image: An image whose pixel grid the labels take. With ``coordinate_system``, it is
+                an image queried in that coordinate system: its pixel-center ``y`` and ``x``
+                coordinates lie there, and it carries an Identity transformation to it. Without
+                one, its coordinates lie in the geometries' own frame. A pixel takes a
+                geometry's label when the image pixel of the same index has its center inside
+                the geometry.
 
         Returns:
             A dask-backed labels spatial image with dimensions ``(y, x)``. Given ``image``, it
@@ -635,7 +648,8 @@ class RasterizeGeometries:
             LabelDtypeRangeError: If a label value does not fit ``dtype``.
             RasterShapeUndefinedError: If neither ``shape`` nor ``image`` is given and ``gdf``
                 holds no geometry to infer a shape from.
-            SidusValueError: If both ``shape`` and ``image`` are given.
+            SidusValueError: If both ``shape`` and ``image`` are given, or if ``image`` carries
+                no Identity transformation to ``coordinate_system``.
         """
         if shape is not None and image is not None:
             raise SidusValueError(self.SHAPE_AND_IMAGE)
@@ -672,17 +686,18 @@ def label_matrix_from_geometries(
         shape: The size of the output label matrix as (height, width). If None,
             the size will be inferred from the bounds of the geometries.
         dtype: The data type of the output label matrix.
-        image: An image whose pixel grid the labels take. Its pixel-center ``y`` and ``x``
-            coordinates lie in ``coordinate_system`` when one is given, as an image queried in
-            that coordinate system carries them, and otherwise in the geometries' own
-            coordinates. A pixel takes a geometry's label when the image pixel of the same
-            index has its center inside the geometry.
+        image: An image whose pixel grid the labels take. With ``coordinate_system``, it is an
+            image queried in that coordinate system: its pixel-center ``y`` and ``x``
+            coordinates lie there, and it carries an Identity transformation to it. Without
+            one, its coordinates lie in the geometries' own frame. A pixel takes a geometry's
+            label when the image pixel of the same index has its center inside the geometry.
 
     Raises:
         LabelDtypeRangeError: If a label value does not fit ``dtype``.
         RasterShapeUndefinedError: If neither ``shape`` nor ``image`` is given and ``gdf``
             holds no geometry to infer a shape from.
-        SidusValueError: If both ``shape`` and ``image`` are given.
+        SidusValueError: If both ``shape`` and ``image`` are given, or if ``image`` carries no
+            Identity transformation to ``coordinate_system``.
 
     Returns:
         A dask-backed labels spatial image with dimensions ``(y, x)``. Given ``image``, it has

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import shapely
 from spatialdata.models import Image2DModel, Labels2DModel, ShapesModel
-from spatialdata.transformations import Identity, Scale, get_transformation
+from spatialdata.transformations import Identity, Scale, Translation, get_transformation
 
 from sidus.logging.exceptions import (
     LabelDtypeRangeError,
@@ -388,6 +388,15 @@ class TestLabelMatrixFromGeometries:
 
         with pytest.raises(SidusValueError, match="not both"):
             label_matrix_from_geometries(gdf, shape=(2, 2), image=image)
+
+    def test_raises_when_image_is_placed_by_its_transformation(self):
+        """A stored image placed by a translation, not by its coordinates, is refused."""
+        translation = {"global": Translation([3, 2], axes=("x", "y"))}
+        image = Image2DModel.parse(np.zeros((1, 2, 2)), transformations=translation)
+        shapes = ShapesModel.parse(gpd.GeoDataFrame(geometry=[shapely.box(3, 2, 4, 3)]))
+
+        with pytest.raises(SidusValueError, match="must carry an Identity"):
+            label_matrix_from_geometries(shapes, coordinate_system="global", image=image)
 
     def test_source_raster_returns_when_round_tripped_through_mask_to_geom(self, labels):
         """Vectorizing a labels element and rasterizing it at its shape gives it back."""
