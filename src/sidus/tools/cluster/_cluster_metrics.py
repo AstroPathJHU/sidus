@@ -15,6 +15,7 @@ from sklearn.metrics import calinski_harabasz_score
 from sidus.externals.cluster_expression import apply_leiden
 from sidus.logging import sidus_logger
 from sidus.logging.exceptions import ClusterEvalInputError
+from sidus.shared._constants import ClusterEvalCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.handlers._tables import TablesAnalyzer
 
@@ -77,10 +78,6 @@ class ClusterEval(TablesAnalyzer):
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
-    MIN_CLUSTERS = 2
-    METHODS = ("leiden", "kmeans")
-    OWNED_LEIDEN_KWARGS = frozenset({"key_added", "resolution", "neighbors_key"})
-
     def __init__(
         self,
         *args,
@@ -93,11 +90,11 @@ class ClusterEval(TablesAnalyzer):
         **kwargs,
     ) -> None:
         self._method = method.lower()
-        if self._method not in self.METHODS:
+        if self._method not in ClusterEvalCONST.METHODS:
             raise ClusterEvalInputError(
-                ClusterEvalInputError.UNKNOWN_METHOD, method, list(self.METHODS)
+                ClusterEvalInputError.UNKNOWN_METHOD, method, list(ClusterEvalCONST.METHODS)
             )
-        if owned := sorted(self.OWNED_LEIDEN_KWARGS.intersection(leiden_kwargs)):
+        if owned := sorted(ClusterEvalCONST.OWNED_LEIDEN_KWARGS.intersection(leiden_kwargs)):
             raise ClusterEvalInputError(ClusterEvalInputError.OWNED_LEIDEN_KWARGS, owned)
         #
         super().__init__(*args, **kwargs)
@@ -152,7 +149,7 @@ class ClusterEval(TablesAnalyzer):
         clusters, membership = np.unique(labels, return_inverse=True)
         n_clusters = len(clusters)
         sidus_logger.debug("Number of clusters: %d", n_clusters)
-        if n_clusters < self.MIN_CLUSTERS:
+        if n_clusters < ClusterEvalCONST.MIN_CLUSTERS:
             return None
         ch_index = calinski_harabasz_score(
             self.tables.query(c_table_name, layer_name=self._use_rep), labels
@@ -238,10 +235,6 @@ def evaluate_clustering(
     Returns:
         One row per table and parameter giving two or more clusters, with the number of
         clusters, the modularity (NaN for KMeans), and the Calinski-Harabasz index.
-
-    Raises:
-        ClusterEvalInputError: If ``method`` is neither 'leiden' nor 'kmeans', or if
-            ``leiden_kwargs`` sets ``key_added``, ``resolution``, or ``neighbors_key``.
     """
     return ClusterEval(
         *args,

@@ -321,6 +321,17 @@ class RNADCONST:
 
 
 @dataclass(frozen=True)
+class ClusterEvalCONST:
+    """Constants for evaluating clustering results."""
+
+    METHODS: ClassVar[tuple[str, ...]] = ("leiden", "kmeans")
+    OWNED_LEIDEN_KWARGS: ClassVar[frozenset[str]] = frozenset(
+        {"key_added", "resolution", "neighbors_key"}
+    )
+    MIN_CLUSTERS: ClassVar[int] = 2
+
+
+@dataclass(frozen=True)
 class SpaGCNCONST:
     """Constants for SpaGCN spatial clustering."""
 

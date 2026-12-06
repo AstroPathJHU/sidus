@@ -109,7 +109,7 @@ class TestKMeans:
     """k-means evaluation over a sweep of k."""
 
     def test_row_per_k_when_k_gives_two_or_more_clusters(self, adata):
-        """Each k writes ``<prefix>_k<k>`` to ``obs``; only k giving two clusters adds a row."""
+        """Each k writes ``<prefix>_k<k>`` to ``obs``; a k with one cluster adds no row."""
         adata.obsm["X_pca"] = np.array([[0.0, 0.0], [0.1, 0.0], [5.0, 5.0], [5.1, 5.0]])
 
         out = evaluate_clustering(
@@ -123,19 +123,6 @@ class TestKMeans:
         assert rows.loc["grp_k2", "calinski_harabasz"] == pytest.approx(10000)
         assert rows["modularity"].isna().all()
 
-    def test_kmeans_clusters_use_rep_when_tables_name_a_layer(self, sdata):
-        """k-means reads ``use_rep``, whatever layer the tables were selected with."""
-        table = sdata["test_rna"]
-        table.obsm["X_pca"] = np.array([[0.0, 0.0], [0.1, 0.0], [5.0, 5.0], [5.1, 5.0]])
-
-        out = evaluate_clustering(
-            sdata, tables="test_rna", layer_name="normalized", method="kmeans", param_list=[2]
-        )
-
-        labels = table.obs["cluster_k2"].tolist()
-        assert out["n_clusters"].tolist() == [2]
-        assert labels[0] == labels[1] != labels[2] == labels[3]
-
     def test_k_sweeps_5_to_19_when_no_params_given(self):
         """Without ``param_list``, k-means sweeps k from 5 to 19."""
         adata = create_anndata(AnnDataConfig(count=20))
@@ -147,7 +134,7 @@ class TestKMeans:
 
 
 class TestTableSelection:
-    """Evaluation runs on each selected table."""
+    """Evaluation runs on each selected table, reading ``use_rep`` whatever its layer."""
 
     @pytest.mark.parametrize(
         ("tables", "expected"),
@@ -155,11 +142,16 @@ class TestTableSelection:
         ids=["every-table", "one-name"],
     )
     def test_rows_per_table_when_tables_selected(self, sdata, tables, expected):
-        """``tables`` narrows the evaluation, and each table it keeps gets its own rows."""
-        pairs = np.array([[0.0, 0.0], [0.1, 0.0], [5.0, 5.0], [5.1, 5.0]])
+        """``tables`` narrows the evaluation; each kept table is clustered on ``use_rep``."""
+        pairs = np.array([[0.0, 0.0], [5.0, 5.0], [0.1, 0.0], [5.1, 5.0]])
         for name in ("dummy", "test_rna"):
             sdata[name].obsm["X_pca"] = pairs.copy()
 
-        out = evaluate_clustering(sdata, tables=tables, method="kmeans", param_list=[2])
+        out = evaluate_clustering(
+            sdata, tables=tables, layer_name="normalized", method="kmeans", param_list=[2]
+        )
 
         assert sorted(out["table_name"]) == expected
+        for name in expected:
+            labels = sdata[name].obs["cluster_k2"].tolist()
+            assert labels[0] == labels[2] != labels[1] == labels[3]
