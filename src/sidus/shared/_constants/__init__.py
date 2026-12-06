@@ -11,6 +11,7 @@ from sidus.shared._constants.dataconst import (
     ColorCONST,
     ColorShapes,
     QueryCONST,
+    SpaGCNCONST,
     SpatialCONST,
     TransformCONST,
 )
@@ -47,6 +48,7 @@ __all__ = (
     "ImageIOCONST",
     "PathCONST",
     "QueryCONST",
+    "SpaGCNCONST",
     "SpatialCONST",
     "SpatialDataCONST",
     "SpatialImageCONST",

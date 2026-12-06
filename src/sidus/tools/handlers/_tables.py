@@ -176,6 +176,24 @@ class TablesHandler(DataHandlerBase):
             return attr
         return super().get_attr(attr_name, attr, element_id, scope)
 
+    def refuse_query_clauses(self, element_id: str) -> None:
+        """Refuse a table selected with a query clause, for a caller that reads it whole.
+
+        The handler itself serves a queried table; an analysis that runs on the whole table
+        calls this before reading it.
+
+        Args:
+            element_id: The table to check, by name.
+
+        Raises:
+            TableAnalysisSelectionError: If the table is selected with a ``column``,
+                ``where``, or ``groupby`` clause.
+        """
+        if Query(self.get_attr("query", element_id=element_id)):
+            raise TableAnalysisSelectionError(
+                TableAnalysisSelectionError.QUERY_CLAUSES, element_id
+            )
+
     def search_tables(
         self, table_name: str | None = None, sampleid: str | int | None = None
     ) -> list[str]:
@@ -637,10 +655,7 @@ class TablesAnalyzer:
         """Refuse a table selected with a query clause or lacking its layer."""
         for table_name in self.tables.element_ids():
             #
-            if Query(self.tables.get_attr("query", element_id=table_name)):
-                raise TableAnalysisSelectionError(
-                    TableAnalysisSelectionError.QUERY_CLAUSES, table_name
-                )
+            self.tables.refuse_query_clauses(table_name)
             #
             layer_name = self.tables.get_attr("layer_name", element_id=table_name)
             if (

@@ -321,6 +321,19 @@ class RNADCONST:
 
 
 @dataclass(frozen=True)
+class SpaGCNCONST:
+    """Constants for SpaGCN spatial clustering."""
+
+    MATRIX_NDIM: ClassVar[int] = 2
+    N_CHANNELS: ClassVar[int] = 3
+    CONTRAST_RTOL: ClassVar[float] = 1e-6
+    """The spread of the combined channel over the spots, relative to its largest magnitude,
+    at or below which an image has no contrast."""
+    N_REFINE_NEIGHBORS: ClassVar[int] = 6
+    MAX_IDS_SHOWN: ClassVar[int] = 10
+
+
+@dataclass(frozen=True)
 class GENESETCONST:
     """Gene sets to use.
 
