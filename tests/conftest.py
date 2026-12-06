@@ -307,6 +307,29 @@ def sdata_image(image: DataArray, request: pytest.FixtureRequest) -> SpatialData
 
 
 @pytest.fixture
+def two_sample_sdata() -> SpatialData:
+    """Samples `pt01` and `pt02`, each with one image, 30 spots, their table and points.
+
+    Each sample holds a 64 by 64 three-channel image `{sampleid}_image` and spots
+    `{sampleid}_shapes` of radius 0.5, spot `i` near column `i % 5` and row `i // 5`, each
+    covering at least one pixel. Table `{sampleid}_rna` annotates them row for row by
+    `cell_id`.
+    """
+    first, second = (
+        SpatialDataConfig(
+            sampleid=sampleid,
+            count=30,
+            image=create_image(ImageConfig(shape=(64, 64))),
+            use_high_low_res=False,
+            polygon_config=SpotPolygonConfig(poly_id="cell", label="cell_id", radius=0.5),
+        )
+        for sampleid in ("pt01", "pt02")
+    )
+    first.other_samples = second
+    return create_sdata(first)
+
+
+@pytest.fixture
 def sdata_multiscale() -> SpatialData:
     """A SpatialData instance with a multiscale image, table, shapes, and points.
 
