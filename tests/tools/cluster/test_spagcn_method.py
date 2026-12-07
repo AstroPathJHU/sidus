@@ -127,6 +127,17 @@ class TestSpotAlignment:
         obs = domain_sdata["pt01_rna"].obs
         assert adjusted_rand_score(obs["domain"], obs["pred"]) == 1
 
+    def test_domains_recovered_when_image_has_two_channels(self, domain_sdata):
+        """An image with fewer than three channels gives the histology of the ones it has."""
+        pixels = domain_sdata["pt01_image"].to_numpy()[:2]
+        config = ImageConfig(shape=(64, 64), n_channels=2, image_data=pixels)
+        domain_sdata.images["pt01_image"] = create_image(config)
+
+        tl.spagcn(domain_sdata, sampleid="pt01", n_clusters=2)
+
+        obs = domain_sdata["pt01_rna"].obs
+        assert adjusted_rand_score(obs["domain"], obs["pred"]) == 1
+
     @pytest.mark.parametrize("spot_pixels", [0.5], indirect=True, ids=["constant-spots"])
     def test_histology_read_under_spots_when_spots_constant(self, domain_sdata, spot_pixels):
         """An image constant under every spot has no contrast, however it varies elsewhere."""
@@ -157,7 +168,7 @@ class TestRefusals:
         config = ImageConfig(shape=(64, 64), image_data=pixels)
         domain_sdata.images[f"{broken}_image"] = create_image(config)
 
-        with pytest.raises(SpaGCNInputError, match="cover non-finite pixels"):
+        with pytest.raises(SpaGCNInputError, match="cover no pixel"):
             tl.spagcn(domain_sdata, n_clusters=2)
         assert not any("pred" in table.obs for table in domain_sdata.tables.values())
 
@@ -166,7 +177,7 @@ class TestRefusals:
         """A NaN in a spot's ``use_rep`` row is refused before any table is written."""
         domain_sdata[f"{broken}_rna"].obsm["X_pca"][0, 0] = np.nan
 
-        with pytest.raises(SpaGCNInputError, match="is non-finite in"):
+        with pytest.raises(SpaGCNInputError, match="2-D matrix of finite values"):
             tl.spagcn(domain_sdata, n_clusters=2)
         assert not any("pred" in table.obs for table in domain_sdata.tables.values())
 
@@ -174,7 +185,7 @@ class TestRefusals:
         """A sample without exactly one table, image, and shapes element is refused."""
         del domain_sdata["pt01_image"]
 
-        with pytest.raises(SpaGCNInputError, match="needs exactly one table"):
+        with pytest.raises(ValueError, match="No elements found"):
             tl.spagcn(domain_sdata, sampleid="pt01")
 
     def test_raises_when_table_selected_with_query(self, domain_sdata):
@@ -186,14 +197,14 @@ class TestRefusals:
 
     def test_raises_when_use_rep_is_not_a_matrix(self, domain_sdata):
         """A ``use_rep`` naming a one-dimensional column is refused."""
-        with pytest.raises(SpaGCNInputError, match="needs a 2-D matrix"):
+        with pytest.raises(SpaGCNInputError, match="2-D matrix of finite values"):
             tl.spagcn(domain_sdata, sampleid="pt01", use_rep="total_counts")
 
     def test_raises_when_table_instance_missing_from_shapes(self, domain_sdata):
         """A table row whose instance the shapes do not hold is refused."""
         domain_sdata.shapes["pt01_shapes"] = domain_sdata["pt01_shapes"].drop("pt01_cell_4")
 
-        with pytest.raises(SpaGCNInputError, match="does not hold"):
+        with pytest.raises(SpaGCNInputError, match="exactly once"):
             tl.spagcn(domain_sdata, sampleid="pt01")
 
     def test_raises_when_shapes_repeat_an_instance(self, domain_sdata):
@@ -201,25 +212,20 @@ class TestRefusals:
         shapes = domain_sdata["pt01_shapes"]
         domain_sdata.shapes["pt01_shapes"] = pd.concat([shapes, shapes.iloc[3:4]])
 
-        with pytest.raises(SpaGCNInputError, match="more than once"):
+        with pytest.raises(SpaGCNInputError, match="exactly once"):
             tl.spagcn(domain_sdata, sampleid="pt01")
 
     @pytest.mark.parametrize(
-        ("amplitudes", "match"),
-        [
-            ((1.0, 1.0), "SpaGCN reads three"),
-            ((0.0, 0.0, 0.0), "no contrast"),
-            ((1e-9, 1e-9, 1e-9), "no contrast"),
-            ((0.0, 0.0, 0.0, 1.0), "no contrast"),
-        ],
-        ids=["two-channels", "constant", "rounding-level", "fourth-channel-only"],
+        "amplitudes",
+        [(0.0, 0.0, 0.0), (1e-9, 1e-9, 1e-9), (0.0, 0.0, 0.0, 1.0)],
+        ids=["constant", "rounding-level", "fourth-channel-only"],
     )
-    def test_raises_when_image_unreadable(self, domain_sdata, amplitudes, match):
-        """An image with under three channels or no contrast in its first three is refused."""
+    def test_raises_when_image_has_no_contrast(self, domain_sdata, amplitudes):
+        """An image with no contrast in its first three channels is refused."""
         noise = np.random.default_rng(1).random((len(amplitudes), 64, 64))
         pixels = 0.5 + np.array(amplitudes)[:, None, None] * noise
         config = ImageConfig(shape=(64, 64), n_channels=len(amplitudes), image_data=pixels)
         domain_sdata.images["pt01_image"] = create_image(config)
 
-        with pytest.raises(SpaGCNInputError, match=match):
+        with pytest.raises(SpaGCNInputError, match="no contrast"):
             tl.spagcn(domain_sdata, sampleid="pt01")

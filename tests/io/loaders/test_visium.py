@@ -1,4 +1,4 @@
-"""tests for loading visium methods."""
+"""Tests for loading Visium samples."""
 
 import pytest
 from xarray import DataTree
@@ -10,46 +10,33 @@ from sidus.testing.test_io import make_visium_sample, write_annotations_csv
 
 
 class TestLoadVisium:
-    """Tests for `io.load_visium` and `io.load_project` (visium modality)."""
+    """`io.load_visium` on a Space Ranger output."""
 
-    @pytest.fixture(autouse=True)
-    def _setup(self, tmp_path):
-        """Setup for visium tests."""
+    def test_holds_annotated_table_image_and_spots_when_loaded(self, tmp_path):
+        """A load holds the annotated rna table, the two-scale image, and the spots."""
         make_visium_sample(tmp_path, sampleid=Data.SAMPLEID)
+        sample = tmp_path / Data.SAMPLEID
+        annotations = sample / "spatial_rna" / "PathAnns.csv"
+        write_annotations_csv(annotations, VisiumData.OBS_NAMES)
+        sdata = io.load_visium(Data.SAMPLEID, sample, cell_annotations=annotations)
+        table = sdata[f"{Data.SAMPLEID}_rna"]
+        image = sdata[f"{Data.SAMPLEID}_image"]
+        spots = sdata[f"{Data.SAMPLEID}_spots"]
 
-    def test_load_visium_sample(self, tmp_path):
-        """Load a Visium sample and validate basic elements."""
-        sample_path = tmp_path / Data.SAMPLEID
-        sdata = io.load_visium(Data.SAMPLEID, sample_path)
+        assert list(sdata.tables) == [f"{Data.SAMPLEID}_rna"]
+        assert list(table.obs_names) == ["AAAC-1", "GGGT-1", "TTTA-1"]
+        assert list(table.var_names) == ["GeneA", "GeneB"]
+        assert table.obs["spot_id"].dtype == int
+        assert list(table.obs["pathology_annotations"]) == ["healthy", "diseased", "healthy"]
+        assert isinstance(image, DataTree)
+        assert list(image) == ["scale0", "scale1"]
+        assert list(spots.index) == [0, 1, 2]
+        assert list(spots.columns) == ["geometry", "radius"]
 
-        assert f"{Data.SAMPLEID}_rna" in sdata.tables
-        assert sdata[f"{Data.SAMPLEID}_rna"].obs["spot_id"].dtype == int
-        assert sdata[f"{Data.SAMPLEID}_rna"].shape == (3, 2)
-
-        # check images
-        assert f"{Data.SAMPLEID}_image" in sdata.images
-        assert isinstance(sdata[f"{Data.SAMPLEID}_image"], DataTree)
-        assert len(sdata[f"{Data.SAMPLEID}_image"].keys()) == 2
-
-        # check shapes
-        assert f"{Data.SAMPLEID}_spots" in sdata.shapes
-        assert sdata[f"{Data.SAMPLEID}_spots"].shape == (3, 2)
-
-    def test_load_visium_annotations(self, tmp_path):
-        """Optional cell annotations are propagated into the RNA table obs."""
-        sample_path = tmp_path / Data.SAMPLEID
-        cell_annotations_path = tmp_path / Data.SAMPLEID / "spatial_rna" / "PathAnns.csv"
-        write_annotations_csv(cell_annotations_path, VisiumData.OBS_NAMES)
-        spatialobj = io.load_visium(
-            Data.SAMPLEID, sample_path, cell_annotations=cell_annotations_path
-        )
-
-        assert "pathology_annotations" in spatialobj[f"{Data.SAMPLEID}_rna"].obs.columns
-
-    def test_load_visium_raises_when_spatial_rna_is_disabled(self, tmp_path):
-        """Reject a Visium load without an available spatial RNA directory."""
-        sample_path = tmp_path / Data.SAMPLEID
-        sample = VisiumSample(Data.SAMPLEID, sample_path, spatial_rna=False)
+    def test_raises_when_spatial_rna_disabled(self, tmp_path):
+        """A load without the spatial RNA directory is refused."""
+        make_visium_sample(tmp_path, sampleid=Data.SAMPLEID)
+        sample = VisiumSample(Data.SAMPLEID, tmp_path / Data.SAMPLEID, spatial_rna=False)
 
         with pytest.raises(ValueError, match="'spatial_rna' path is required"):
             sample.load_visium()

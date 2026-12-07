@@ -6,38 +6,36 @@ from sidus.io._utils import PathUtils
 
 
 class TestPathUtils:
-    """Tests for native path resolution helpers."""
+    """Native path resolution and default path search."""
 
-    @pytest.mark.parametrize("input_path", ["https://example.com/data", "s3://bucket/data"])
-    def test_resolve_relative_path_rejects_uri_input(self, input_path):
-        """Reject URIs that cannot be resolved by native filesystem access."""
+    @pytest.mark.parametrize(
+        "input_path", ["https://example.com/data", "s3://bucket/data"], ids=["https", "s3"]
+    )
+    def test_raises_when_path_is_url(self, input_path):
+        """A URL is refused rather than resolved as a native filesystem path."""
         with pytest.raises(NotImplementedError, match="URL paths are not implemented"):
             PathUtils()._resolve_relative_path(input_path)  # pylint: disable=protected-access
 
-    def test_search_default_paths_returns_preferred_match_before_fallback(self, tmp_path):
-        """Return a preferred candidate without considering an available fallback."""
-        preferred_path = tmp_path / "preferred" / "cells.parquet"
-        fallback_path = tmp_path / "fallback" / "cells.parquet"
-        preferred_path.parent.mkdir()
-        fallback_path.parent.mkdir()
-        preferred_path.touch()
-        fallback_path.touch()
+    def test_returns_default_when_default_and_searched_fallback_exist(self, tmp_path):
+        """A present default is returned ahead of a present fallback that is searched."""
+        default = tmp_path / "default" / "cells.parquet"
+        fallback = tmp_path / "fallback" / "cells.parquet"
+        for path in (default, fallback):
+            path.parent.mkdir()
+            path.touch()
 
-        result = PathUtils()._search_default_paths(  # pylint: disable=protected-access
-            defaults=(preferred_path,), fallbacks=(fallback_path,)
-        )
+        # pylint: disable-next=protected-access
+        result = PathUtils()._search_default_paths((default,), (fallback,), input_path=True)
 
-        assert result == preferred_path
+        assert result == default
 
-    def test_search_default_paths_deduplicates_parent_directories(self, tmp_path):
-        """Treat several matching files in one directory as one directory result."""
-        reference_path = tmp_path / "spatial_rna"
-        reference_path.mkdir()
-        (reference_path / "first.parquet").touch()
-        (reference_path / "second.parquet").touch()
+    def test_returns_match_directory_when_use_dirname(self, tmp_path):
+        """With ``use_dirname``, a single-glob default returns the directory of its match."""
+        folder = tmp_path / "spatial_rna"
+        folder.mkdir()
+        (folder / "first.parquet").touch()
 
-        result = PathUtils()._search_default_paths(  # pylint: disable=protected-access
-            defaults=(reference_path / "*.parquet",), fallbacks=(), use_dirname=True
-        )
+        # pylint: disable-next=protected-access
+        result = PathUtils()._search_default_paths((folder / "*.parquet",), use_dirname=True)
 
-        assert result == reference_path
+        assert result == folder

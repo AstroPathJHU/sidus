@@ -1,6 +1,4 @@
-"""test for project level loading functions."""
-
-import csv
+"""Tests for project-level loading."""
 
 import pandas as pd
 import pytest
@@ -12,82 +10,53 @@ from sidus.testing.test_io import create_xenium_sample, make_visium_project
 
 
 class TestLoadVisiumProject:
-    """Tests for `io.load_visium` and `io.load_project` (visium modality)."""
+    """`io.load_project` on a project of visium samples, given as objects or a samples.csv."""
 
     @pytest.fixture(autouse=True)
     def _setup(self, tmp_path):
-        """Setup for visium tests."""
+        """Two visium samples under ``tmp_path`` with a sampleid-only samples.csv."""
         make_visium_project(tmp_path, sampleids=(Data.SAMPLEID, Data.SAMPLEID_2))
 
-    def test_load_visium_samples_arg(self, tmp_path):
-        """`load_project` accepts single or list of samples."""
-        sample_path = tmp_path / Data.SAMPLEID
-        spatialobj = io.load_visium(Data.SAMPLEID, sample_path)
+    def test_concatenates_samples_when_given_one_or_a_list(self, tmp_path):
+        """``samples`` takes one SpatialData or a list of them and concatenates the list."""
+        first = io.load_visium(Data.SAMPLEID, tmp_path / Data.SAMPLEID)
+        second = io.load_visium(Data.SAMPLEID_2, tmp_path / Data.SAMPLEID_2)
+        tables = ["test_sample_rna", "second_sample_rna"]
 
-        sample_path2 = tmp_path / Data.SAMPLEID_2
-        spatialobj2 = io.load_visium(Data.SAMPLEID_2, sample_path2, datatype="rna")
-
-        spatialproject = io.load_project(samples=spatialobj)
-        assert len(spatialproject.tables) == 1
-
-        spatialproject = io.load_project(samples=[spatialobj, spatialobj2])
-        assert len(spatialproject.tables) == 2
+        assert list(io.load_project(samples=first).tables) == ["test_sample_rna"]
+        assert list(io.load_project(samples=[first, second]).tables) == tables
 
     @pytest.mark.parametrize(
-        ("project_path", "samples_csv_path", "sampleids", "merge_tables", "expected_n_tables"),
+        ("csv", "sampleids", "samples"),
         [
-            pytest.param(True, None, None, False, 2, id="project_path"),
-            pytest.param(
-                True, None, Data.SAMPLEID, False, 1, id="project_path_with_sampleids"
-            ),
-            pytest.param(
-                True, "", Data.SAMPLEID, False, 1, id="project_path_sampleids_csv_empty_string"
-            ),
-            pytest.param(None, "samples.csv", None, False, 2, id="samples_csv_path"),
-            pytest.param(  # ensures that samples.csv arguments are passed
-                None, "subdir/samples.csv", None, False, 2, id="samples_csv_path_in_subdir"
-            ),
-            pytest.param(True, None, None, True, 3, id="merge_tables"),
+            (None, None, ["test_sample", "second_sample"]),
+            (None, Data.SAMPLEID, ["test_sample"]),
+            ("", Data.SAMPLEID, ["test_sample"]),
         ],
+        ids=["every-csv-row", "csv-rows-filtered", "sampleids-without-csv"],
     )
-    def test_load_visium_init_project_path(
-        self,
-        tmp_path,
-        project_path,
-        samples_csv_path,
-        sampleids,
-        merge_tables,
-        expected_n_tables,
-    ):
-        """`load_project` initializes correctly for common visium workflows."""
-        if project_path:
-            project_path = tmp_path
-        if samples_csv_path:
-            samples_csv_path = tmp_path / samples_csv_path
-        #
-        if samples_csv_path and not samples_csv_path.exists():
-            samples_csv_path.parent.mkdir(parents=True, exist_ok=True)
-            data = [
-                ["sampleid", "sample_path"],
-                [Data.SAMPLEID, str(tmp_path / Data.SAMPLEID)],
-                [Data.SAMPLEID_2, str(tmp_path / Data.SAMPLEID_2)],
-            ]
-            with samples_csv_path.open(mode="w", encoding="utf-8", newline="") as file:
-                writer = csv.writer(file)
-                writer.writerows(data)
-        #
-        spatialproject = io.load_project(
-            project_path=project_path,
-            samples_csv_path=samples_csv_path,
-            sampleids=sampleids,
-            merge_tables=merge_tables,
-            modality="visium",
+    def test_loads_chosen_samples_when_given_project(self, tmp_path, csv, sampleids, samples):
+        """samples.csv rows load, filtered by ``sampleids``; without a csv the list loads."""
+        sdata = io.load_project(
+            tmp_path, samples_csv_path=csv, sampleids=sampleids, modality="visium"
         )
-        #
-        assert len(spatialproject.tables) == expected_n_tables
-        n = expected_n_tables if not merge_tables else expected_n_tables - 1
-        assert len(spatialproject.images) == n
-        assert len(spatialproject.shapes) == n
+
+        assert list(sdata.tables) == [f"{sample}_rna" for sample in samples]
+        assert list(sdata.images) == [f"{sample}_image" for sample in samples]
+        assert list(sdata.shapes) == [f"{sample}_spots" for sample in samples]
+
+    def test_sample_path_cell_replaces_default_when_csv_in_subfolder(self, tmp_path):
+        """A ``sample_path`` cell overrides the default sample folder beside the csv."""
+        samples_csv = tmp_path / "subdir" / "samples.csv"
+        samples_csv.parent.mkdir()
+        sample_paths = [str(tmp_path / Data.SAMPLEID), str(tmp_path / Data.SAMPLEID_2)]
+        columns = {"sampleid": [Data.SAMPLEID, Data.SAMPLEID_2], "sample_path": sample_paths}
+        pd.DataFrame(columns).to_csv(samples_csv, index=False)
+        sdata = io.load_project(samples_csv_path=samples_csv, modality="visium")
+
+        assert list(sdata.tables) == ["test_sample_rna", "second_sample_rna"]
+        assert list(sdata.images) == ["test_sample_image", "second_sample_image"]
+        assert list(sdata.shapes) == ["test_sample_spots", "second_sample_spots"]
 
 
 class TestLoadXeniumProject:

@@ -20,18 +20,14 @@ from sidus.testing import Data, refuse_compute
 from sidus.testing.test_io import create_xenium_sample
 from sidus.utils.sdata_utils import lookup_element
 
-ELEMENTS_OFF = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
-UNSTORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True, "raster_store": False}
-STORED_FOCUS = {**ELEMENTS_OFF, "morphology_focus": True}
-TABLE_ONLY = {"cells_boundaries": False, "morphology_focus": False}
-
 
 class TestLoadXenium:
     """`io.load_xenium` on an XOA output."""
 
     def test_returns_empty_sdata_when_every_element_is_off(self, xenium_sample):
         """With every element flag off the load returns an empty SpatialData."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF)
+        flags = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
 
         assert isinstance(sdata, SpatialData)
         assert not list(sdata.gen_elements())
@@ -41,39 +37,19 @@ class TestRasters:
     """The rasters `io.load_xenium` returns from an XOA output."""
 
     @pytest.mark.parametrize(
-        "xenium_sample",
-        [{}, {"analysis_sw_version": "xenium-4.0.0.1"}],
-        indirect=True,
-        ids=["xoa3", "xoa4"],
-    )
-    def test_focus_image_holds_stored_levels_when_flag_on(self, xenium_sample):
-        """The focus image holds the file's stored levels as the image model shapes them."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
-        image = sdata.images["sampleid_test_sample_image"]
-        scale1, scale2 = image["scale1"]["image"], image["scale2"]["image"]
-
-        assert list(image.children) == ["scale0", "scale1", "scale2"]
-        assert [list(level.data_vars) for level in image.children.values()] == [["image"]] * 3
-        assert scale1.dims == ("c", "y", "x")
-        assert scale1.coords["c"].values.tolist() == ["DAPI"]
-        np.testing.assert_array_equal(scale1.coords["y"].values[:2], [1.0, 3.0])
-        np.testing.assert_array_equal(scale1.coords["x"].values[:2], [1.0, 3.0])
-        np.testing.assert_array_equal(scale1[0, 40:42, 40:42].values, [[13000, 13000]] * 2)
-        np.testing.assert_array_equal(scale2[0, :2, :2].values, [[20100, 20100]] * 2)
-        assert get_transformation(image, get_all=True) == {"sampleid_test_sample": Identity()}
-
-    @pytest.mark.parametrize(
-        "xenium_sample",
+        ("xenium_sample", "count"),
         [
-            {"focus_channels": 4},
-            {"analysis_sw_version": "xenium-4.0.0.1", "focus_channels": 4},
+            ({}, 1),
+            ({"focus_channels": 4}, 4),
+            ({"analysis_sw_version": "xenium-4.0.0.1", "focus_channels": 4}, 4),
         ],
-        indirect=True,
-        ids=["xoa3", "xoa4"],
+        indirect=["xenium_sample"],
+        ids=["one-file", "four-linked", "four-linked-xoa4"],
     )
-    def test_focus_image_holds_one_channel_per_file_when_four_linked(self, xenium_sample):
-        """Four linked focus files load as one image of their named, stamped channels."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS)
+    def test_focus_image_holds_stored_levels_per_file_when_flag_on(self, xenium_sample, count):
+        """The focus image holds the stored levels of each file's named, stamped channel."""
+        flags = {"cells_table": False, "cells_boundaries": False, "raster_store": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
         image = sdata.images["sampleid_test_sample_image"]
         scale1, scale2 = image["scale1"]["image"], image["scale2"]["image"]
         channels = ["DAPI", "ATP1A1/CD45/E-Cadherin", "18S", "AlphaSMA/Vimentin"]
@@ -81,28 +57,82 @@ class TestRasters:
         assert list(image.children) == ["scale0", "scale1", "scale2"]
         assert [list(level.data_vars) for level in image.children.values()] == [["image"]] * 3
         assert scale1.dims == ("c", "y", "x")
-        assert scale1.coords["c"].values.tolist() == channels
+        assert scale1.coords["c"].values.tolist() == channels[:count]
         np.testing.assert_array_equal(scale1.coords["y"].values[:2], [1.0, 3.0])
         np.testing.assert_array_equal(scale1.coords["x"].values[:2], [1.0, 3.0])
-        np.testing.assert_array_equal(scale1[:, 40, 40].values, [13000, 13001, 13002, 13003])
-        np.testing.assert_array_equal(scale2[:, 0, 0].values, [20100, 20101, 20102, 20103])
+        np.testing.assert_array_equal(scale1[:, 40, 40], [13000, 13001, 13002, 13003][:count])
+        np.testing.assert_array_equal(scale2[:, 0, 0], [20100, 20101, 20102, 20103][:count])
         assert get_transformation(image, get_all=True) == {"sampleid_test_sample": Identity()}
 
     @pytest.mark.parametrize(
-        ("flags", "expected"),
-        [
-            ({"cells_labels": True}, ["sampleid_test_sample_cells_labels"]),
-            ({"nucleus_labels": True}, ["sampleid_test_sample_nucleus_labels"]),
-        ],
-        ids=["cells", "nucleus"],
+        "xenium_sample", [{"aligned_images": ("he",)}], indirect=True, ids=["he"]
     )
-    def test_holds_label_image_alone_when_flag_on(self, xenium_sample, flags, expected):
-        """A label image is loaded under its element label only when its flag is on."""
-        sdata = io.load_xenium(
-            Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, raster_store=False, **flags
-        )
+    def test_aligned_image_maps_into_sample_and_own_when_registered(self, xenium_sample):
+        """A registered image maps into the sample by its alignment and into its own."""
+        flags = {"cells_table": False, "cells_boundaries": False, "raster_store": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, aligned_images=True, **flags)
+        image = sdata["sampleid_test_sample_image_he"]
+        affine = Affine([[0, 2, -8], [2, 0, -16], [0, 0, 1]], ("y", "x"), ("y", "x"))
+        expected = {"sampleid_test_sample": affine, "sampleid_test_sample_he": Identity()}
 
-        assert list(sdata.labels) == expected
+        assert lookup_element(sdata.images, label="image") == ["sampleid_test_sample_image"]
+        assert get_transformation(image, get_all=True) == expected
+        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
+
+    @pytest.mark.parametrize(
+        ("xenium_sample", "channels", "scale1", "scale2"),
+        [
+            ({"aligned_images": ("he",)}, ["r", "g", "b"], [80, 81, 82], [110, 111, 112]),
+            ({"aligned_images": ("if",)}, ["DAPI", "CD20"], [80, 81], [110, 111]),
+        ],
+        indirect=["xenium_sample"],
+        ids=["rgb", "channel-first"],
+    )
+    def test_aligned_image_holds_stored_levels_when_flag_on(
+        self, xenium_sample, channels, scale1, scale2
+    ):
+        """An aligned image holds its stored levels; RGB channels are r, g, b, others named."""
+        flags = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+        aligned = {"aligned_images": True, "raster_store": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, **aligned)
+        (image,) = sdata.images.values()
+
+        assert list(image.children) == ["scale0", "scale1", "scale2"]
+        assert image["scale1"]["image"].dims == ("c", "y", "x")
+        assert image["scale1"]["image"].coords["c"].values.tolist() == channels
+        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, scale1)
+        np.testing.assert_array_equal(image["scale2"]["image"][:, 0, 0].values, scale2)
+
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [pytest.param({"aligned_images": ("he",), "alignment_files": False}, id="he")],
+        indirect=True,
+    )
+    def test_aligned_image_maps_into_own_system_alone_when_unregistered(self, xenium_sample):
+        """An image without an alignment file maps by identity into its own system alone."""
+        flags = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+        aligned = {"aligned_images": True, "raster_store": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, **aligned)
+        image = sdata["sampleid_test_sample_image_he"]
+        expected = {"sampleid_test_sample_he": Identity()}
+
+        assert get_transformation(image, get_all=True) == expected
+        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
+
+    @pytest.mark.parametrize(
+        "xenium_sample",
+        [pytest.param({"aligned_images": ("ihc",), "aligned_levels": 1}, id="ihc")],
+        indirect=True,
+    )
+    def test_aligned_image_holds_one_level_when_file_stores_one(self, xenium_sample):
+        """A single-level aligned image loads with that level alone, no pyramid computed."""
+        flags = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+        aligned = {"aligned_images": True, "raster_store": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, **aligned)
+        image = sdata["sampleid_test_sample_image_ihc"]
+
+        assert list(image.children) == ["scale0"]
+        np.testing.assert_array_equal(image["scale0"]["image"][:, 56, 80].values, [30, 31, 32])
 
     @pytest.mark.parametrize(
         ("flag", "row"),
@@ -112,14 +142,16 @@ class TestRasters:
         ],
         ids=["cells", "nucleus"],
     )
-    def test_label_image_is_multiscale_of_its_mask_when_loaded(self, xenium_sample, flag, row):
-        """A label image is a five-level integer multiscale of its mask, in its chunks."""
+    def test_label_image_alone_is_multiscale_of_mask_when_on(self, xenium_sample, flag, row):
+        """A label flag loads its image alone, a five-level integer multiscale of its mask."""
+        flags = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
         sdata = io.load_xenium(
-            Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, raster_store=False, **{flag: True}
+            Data.SAMPLEID, xenium_sample, **flags, raster_store=False, **{flag: True}
         )
-        (labels,) = sdata.labels.values()
+        labels = sdata.labels[f"sampleid_test_sample_{flag}"]
         scale0 = labels["scale0"]["image"]
 
+        assert list(sdata.labels) == [f"sampleid_test_sample_{flag}"]
         assert list(labels) == ["scale0", "scale1", "scale2", "scale3", "scale4"]
         assert scale0.dims == ("y", "x")
         assert np.issubdtype(scale0.dtype, np.integer)
@@ -129,9 +161,10 @@ class TestRasters:
 
     def test_load_computes_and_writes_nothing_when_raster_store_off(self, xenium_sample):
         """With the store, table, and boundaries off, a load computes and writes nothing."""
-        flags = {"cells_labels": True, "nucleus_labels": True, "transcripts": True}
+        flags = {"cells_table": False, "cells_boundaries": False, "raster_store": False}
+        elements = {"cells_labels": True, "nucleus_labels": True, "transcripts": True}
         with dask.config.set(scheduler=refuse_compute):
-            io.load_xenium(Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, **flags)
+            io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, **elements)
 
         assert not (xenium_sample / "spatial_rna" / "spatial_data.zarr").exists()
 
@@ -156,12 +189,14 @@ class TestRasters:
         assert list(labels) == ["scale0", "scale1"]
         assert labels["scale0"]["image"].data.chunks == ((256, 256), (256, 256, 256))
 
-    def test_later_load_returns_requested_rasters_when_store_exists(self, xenium_sample):
-        """A later load returns only its rasters from the store, adding one the store lacks."""
-        io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, cells_labels=True)
-        sdata = io.load_xenium(
-            Data.SAMPLEID, xenium_sample, **STORED_FOCUS, nucleus_labels=True
-        )
+    def test_later_load_takes_requested_rasters_from_store_when_it_exists(self, xenium_sample):
+        """A later load returns only its rasters from the store, computing those it lacks."""
+        flags = {"cells_table": False, "cells_boundaries": False}
+        both = {"cells_labels": True, "nucleus_labels": True}
+        io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, cells_labels=True)
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, nucleus_labels=True)
+        with dask.config.set(scheduler=refuse_compute):
+            io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, **both)
         store = xenium_sample / "spatial_rna" / "spatial_data.zarr"
         image = sdata["sampleid_test_sample_image"]
         labels = sdata["sampleid_test_sample_nucleus_labels"]
@@ -178,83 +213,16 @@ class TestRasters:
         assert get_dask_backing_files(labels) == [str(store / written[2])]
         np.testing.assert_array_equal(labels["scale0"]["image"][100, 96:192:48], [1, 0])
 
-    def test_load_computes_nothing_when_store_holds_its_rasters(self, xenium_sample):
-        """A load whose rasters the store already holds computes nothing."""
-        flags = {"cells_labels": True, "nucleus_labels": True}
-        io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
-        with dask.config.set(scheduler=refuse_compute):
-            io.load_xenium(Data.SAMPLEID, xenium_sample, **STORED_FOCUS, **flags)
-
-    @pytest.mark.parametrize("xenium_sample", [{"aligned_images": ("he",)}], indirect=True)
-    def test_aligned_image_maps_into_sample_and_own_when_registered(self, xenium_sample):
-        """A registered image maps into the sample by its alignment and into its own."""
-        sdata = io.load_xenium(
-            Data.SAMPLEID, xenium_sample, **UNSTORED_FOCUS, aligned_images=True
-        )
-        image = sdata["sampleid_test_sample_image_he"]
-        affine = Affine([[0, 2, -8], [2, 0, -16], [0, 0, 1]], ("y", "x"), ("y", "x"))
-        expected = {"sampleid_test_sample": affine, "sampleid_test_sample_he": Identity()}
-
-        assert lookup_element(sdata.images, label="image") == ["sampleid_test_sample_image"]
-        assert get_transformation(image, get_all=True) == expected
-        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
-
     @pytest.mark.parametrize(
-        ("xenium_sample", "channels", "scale1", "scale2"),
-        [
-            ({"aligned_images": ("he",)}, ["r", "g", "b"], [80, 81, 82], [110, 111, 112]),
-            ({"aligned_images": ("if",)}, ["DAPI", "CD20"], [80, 81], [110, 111]),
-        ],
-        indirect=["xenium_sample"],
-        ids=["rgb", "channel-first"],
+        "xenium_sample", [{"aligned_images": ("he",)}], indirect=True, ids=["he"]
     )
-    def test_aligned_image_holds_stored_levels_when_flag_on(
-        self, xenium_sample, channels, scale1, scale2
-    ):
-        """An aligned image holds its stored levels; RGB channels are r, g, b, others named."""
-        flags = {"aligned_images": True, "raster_store": False}
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, **flags)
-        (image,) = sdata.images.values()
-
-        assert list(image.children) == ["scale0", "scale1", "scale2"]
-        assert image["scale1"]["image"].dims == ("c", "y", "x")
-        assert image["scale1"]["image"].coords["c"].values.tolist() == channels
-        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, scale1)
-        np.testing.assert_array_equal(image["scale2"]["image"][:, 0, 0].values, scale2)
-
-    @pytest.mark.parametrize(
-        "xenium_sample", [{"aligned_images": ("he",), "alignment_files": False}], indirect=True
-    )
-    def test_aligned_image_maps_into_own_system_alone_when_unregistered(self, xenium_sample):
-        """An image without an alignment file maps by identity into its own system alone."""
-        flags = {"aligned_images": True, "raster_store": False}
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, **flags)
-        image = sdata["sampleid_test_sample_image_he"]
-        expected = {"sampleid_test_sample_he": Identity()}
-
-        assert get_transformation(image, get_all=True) == expected
-        np.testing.assert_array_equal(image["scale1"]["image"][:, 28, 40].values, [80, 81, 82])
-
-    @pytest.mark.parametrize(
-        "xenium_sample", [{"aligned_images": ("ihc",), "aligned_levels": 1}], indirect=True
-    )
-    def test_aligned_image_holds_one_level_when_file_stores_one(self, xenium_sample):
-        """A single-level aligned image loads with that level alone, no pyramid computed."""
-        flags = {"aligned_images": True, "raster_store": False}
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, **flags)
-        image = sdata["sampleid_test_sample_image_ihc"]
-
-        assert list(image.children) == ["scale0"]
-        np.testing.assert_array_equal(image["scale0"]["image"][:, 56, 80].values, [30, 31, 32])
-
-    @pytest.mark.parametrize("xenium_sample", [{"aligned_images": ("he",)}], indirect=True)
     def test_stored_aligned_image_takes_alignment_when_file_changes(self, xenium_sample):
         """A stored image keeps its pixels and takes a changed alignment, as the store does."""
-        flags = {**ELEMENTS_OFF, "aligned_images": True}
-        io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
+        flags = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+        io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, aligned_images=True)
         spatial_rna = xenium_sample / "spatial_rna"
         (spatial_rna / "dataset_he_imagealignment.csv").write_text("1,0,5\n0,1,7\n0,0,1\n")
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, aligned_images=True)
         image = sdata["sampleid_test_sample_image_he"]
         store = spatial_rna / "spatial_data.zarr"
         written = store / "images" / "sampleid_test_sample_image_he"
@@ -317,7 +285,8 @@ class TestShapes:
     )
     def test_boundary_loads_alone_in_pixels_when_flag_on(self, xenium_sample, element, bounds):
         """One boundary flag loads only its element, scaled from microns into sample pixels."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **{**ELEMENTS_OFF, element: True})
+        flags = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **{**flags, element: True})
         shapes = sdata[f"sampleid_test_sample_{element}"]
         pixels = transform(shapes, to_coordinate_system="sampleid_test_sample")
 
@@ -331,7 +300,8 @@ class TestTranscripts:
 
     def test_hold_file_rows_and_columns_in_sample_when_loaded(self, xenium_sample):
         """The transcripts hold the file's rows and columns, keyed, 3D, in sample pixels."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **ELEMENTS_OFF, transcripts=True)
+        flags = {"cells_table": False, "cells_boundaries": False, "morphology_focus": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, transcripts=True)
         points = sdata.points["sampleid_test_sample_transcripts"]
         computed = points.compute()
         scale = Scale([1 / 0.2125, 1 / 0.2125], axes=("x", "y"))
@@ -373,24 +343,13 @@ class TestTable:
             "instance_key": "cell_id",
         }
         counts = [[0, 2, 4, 1, 3, 0], [1, 3, 0, 2, 4, 1]]
-        dtypes = {
-            "cell_id": "str",
-            "transcript_counts": "int64",
-            "control_probe_counts": "int64",
-            "genomic_control_counts": "int64",
-            "control_codeword_counts": "int64",
-            "unassigned_codeword_counts": "int64",
-            "deprecated_codeword_counts": "int64",
-            "total_counts": "int64",
-            "cell_area": "float64",
-            "nucleus_area": "float64",
-            "nucleus_count": "int64",
-            "segmentation_method": "category",
-            "z_level": "float64",
-            "cells_labels": "int64",
-            "region": "category",
-            "sampleid": "category",
-        }
+        columns = ["cell_id", "transcript_counts", "control_probe_counts"]
+        columns += ["genomic_control_counts", "control_codeword_counts"]
+        columns += ["unassigned_codeword_counts", "deprecated_codeword_counts", "total_counts"]
+        columns += ["cell_area", "nucleus_area", "nucleus_count", "segmentation_method"]
+        columns += ["z_level", "cells_labels", "region", "sampleid"]
+        dtypes = ["str", *["int64"] * 7, "float64", "float64", "int64", "category", "float64"]
+        dtypes += ["int64", "category", "category"]
         cell_ids = ["aaaaaaab-1", "aaaaaaac-1", "aaaaaaad-1", "aaaaaaae-1"]
         cell_ids += ["aaaaaaaf-1", "aaaaaaag-1", "aaaaaaah-1", "aaaaaaai-1"]
         x = [20.4, 61.2, 102.0, 142.8, 20.4, 61.2, 102.0, 142.8]
@@ -404,47 +363,57 @@ class TestTable:
         assert list(table.var_names) == ["Vim", "Epcam", "Actb", "Ptprc", "Cd3e", "Krt20"]
         assert list(table.var.columns) == ["gene_ids", "feature_types", "genome"]
         np.testing.assert_array_equal(table.X[:2].toarray(), counts)
-        assert list(table.obs.dtypes.astype(str).items()) == list(dtypes.items())
+        assert list(table.obs.columns) == columns
+        assert list(table.obs.dtypes.astype(str)) == dtypes
         assert list(table.obs_names) == list(table.obs["cell_id"]) == cell_ids
         assert list(table.obs["z_level"]) == [4.0] * 8
         assert list(table.obs["cells_labels"]) == [1, 2, 3, 4, 5, 6, 7, 8]
         np.testing.assert_allclose(table.obsm["spatial"].T, [x, y])
 
     @pytest.mark.parametrize(
-        ("xenium_sample", "zarr_columns"),
+        ("xenium_sample", "zarr", "n_vars"),
         [
-            ({"cells_table": False}, ["z_level", "cells_labels"]),
-            ({"cells_segmentation": False}, []),
-            ({"cells_table": False, "cells_segmentation": False}, []),
+            ({"cells_table": False}, ["z_level", "cells_labels"], 0),
+            ({"cells_segmentation": False}, [], 6),
+            ({"cells_table": False, "cells_segmentation": False}, [], 0),
         ],
         indirect=["xenium_sample"],
         ids=["summary-and-zarr", "matrix-and-summary", "summary"],
     )
-    def test_holds_summary_and_zarr_columns_when_written(self, xenium_sample, zarr_columns):
-        """Obs holds the cell summary's columns, then the zarr's when the zarr is written."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
+    def test_joins_files_written_beside_summary_when_loaded(self, xenium_sample, zarr, n_vars):
+        """Obs joins the summary's columns then the zarr's by cell id; ``X`` is the matrix."""
+        flags = {"cells_boundaries": False, "morphology_focus": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
         table = sdata.tables["sampleid_test_sample_rna"]
         summary = ["cell_id", "transcript_counts", "control_probe_counts"]
         summary += ["genomic_control_counts", "control_codeword_counts"]
         summary += ["unassigned_codeword_counts", "deprecated_codeword_counts", "total_counts"]
         summary += ["cell_area", "nucleus_area", "nucleus_count", "segmentation_method"]
+        cell_ids = ["aaaaaaab-1", "aaaaaaac-1", "aaaaaaad-1", "aaaaaaae-1"]
+        cell_ids += ["aaaaaaaf-1", "aaaaaaag-1", "aaaaaaah-1", "aaaaaaai-1"]
 
-        assert list(table.obs.columns) == [*summary, *zarr_columns, "sampleid"]
+        assert list(table.obs.columns) == [*summary, *zarr, "sampleid"]
         assert list(table.obsm) == ["spatial"]
+        assert table.shape == (8, n_vars)
+        assert (table.X is None) is (n_vars == 0)
+        assert list(table.obs_names) == list(table.obs["cell_id"]) == cell_ids
 
     @pytest.mark.parametrize(
-        "xenium_sample",
-        [{"cells_summary": False}, {"cells_table": False, "cells_summary": False}],
-        indirect=True,
+        ("xenium_sample", "n_vars"),
+        [({"cells_summary": False}, 6), ({"cells_table": False, "cells_summary": False}, 0)],
+        indirect=["xenium_sample"],
         ids=["with-matrix", "obs-only"],
     )
-    def test_takes_sizes_from_zarr_when_summary_omitted(self, xenium_sample):
-        """Without the cell summary, the zarr gives the areas, nucleus count, and centroids."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
+    def test_takes_sizes_from_zarr_when_summary_omitted(self, xenium_sample, n_vars):
+        """Without the cell summary, the zarr names the cells and gives sizes and centroids."""
+        flags = {"cells_boundaries": False, "morphology_focus": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
         table = sdata.tables["sampleid_test_sample_rna"]
         columns = ["cell_id", "cell_area", "nucleus_area", "nucleus_count", "z_level"]
         columns += ["cells_labels", "sampleid"]
         dtypes = {"cell_area": "float64", "nucleus_area": "float64", "nucleus_count": "int64"}
+        cell_ids = ["aaaaaaab-1", "aaaaaaac-1", "aaaaaaad-1", "aaaaaaae-1"]
+        cell_ids += ["aaaaaaaf-1", "aaaaaaag-1", "aaaaaaah-1", "aaaaaaai-1"]
         x = [20.4, 61.2, 102.0, 142.8, 20.4, 61.2, 102.0, 142.8]
         y = [27.2, 27.2, 27.2, 27.2, 81.6, 81.6, 81.6, 81.6]
 
@@ -454,45 +423,33 @@ class TestTable:
         np.testing.assert_allclose(table.obs["nucleus_area"], [138.72] * 8)
         assert list(table.obs["nucleus_count"]) == [1] * 8
         np.testing.assert_allclose(table.obsm["spatial"].T, [x, y])
+        assert table.shape == (8, n_vars)
+        assert (table.X is None) is (n_vars == 0)
+        assert list(table.obs_names) == list(table.obs["cell_id"]) == cell_ids
 
     @pytest.mark.parametrize(
-        "xenium_sample", [{"cells_summary": False, "cells_segmentation": False}], indirect=True
+        "xenium_sample",
+        [pytest.param({"cells_summary": False, "cells_segmentation": False}, id="matrix")],
+        indirect=True,
     )
     def test_holds_cell_ids_alone_when_feature_matrix_alone_written(self, xenium_sample):
         """From the feature matrix alone, obs holds the cell ids and obsm holds nothing."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
-
+        flags = {"cells_boundaries": False, "morphology_focus": False}
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
         table = sdata.tables["sampleid_test_sample_rna"]
+
         assert list(table.obs.columns) == ["cell_id", "sampleid"]
         assert not table.obsm
         assert table.shape == (8, 6)
 
     @pytest.mark.parametrize(
-        "xenium_sample",
-        [
-            {"cells_table": False},
-            {"cells_table": False, "cells_segmentation": False},
-            {"cells_table": False, "cells_summary": False},
-        ],
-        indirect=True,
-        ids=["summary-and-zarr", "summary", "zarr"],
+        "xenium_sample", [{"protein": True}], indirect=True, ids=["protein"]
     )
-    def test_is_obs_only_when_feature_matrix_absent(self, xenium_sample):
-        """Without the feature matrix, ``X`` is None and another file names the cells."""
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY)
-        table = sdata.tables["sampleid_test_sample_rna"]
-        cell_ids = ["aaaaaaab-1", "aaaaaaac-1", "aaaaaaad-1", "aaaaaaae-1"]
-        cell_ids += ["aaaaaaaf-1", "aaaaaaag-1", "aaaaaaah-1", "aaaaaaai-1"]
-
-        assert table.X is None
-        assert table.shape == (8, 0)
-        assert list(table.obs_names) == list(table.obs["cell_id"]) == cell_ids
-
-    @pytest.mark.parametrize("xenium_sample", [{"protein": True}], indirect=True)
     def test_keeps_genes_alone_when_gex_only_and_every_feature_otherwise(self, xenium_sample):
         """``gex_only`` keeps the genes alone, else every feature loads, proteins unscaled."""
-        gex = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY, gex_only=True)
-        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **TABLE_ONLY, gex_only=False)
+        flags = {"cells_boundaries": False, "morphology_focus": False}
+        gex = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, gex_only=True)
+        sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags, gex_only=False)
         table = sdata.tables["sampleid_test_sample_rna"]
         genes = ["Vim", "Epcam", "Actb", "Ptprc", "Cd3e", "Krt20"]
         features = [*genes, "UnassignedCodeword_0007", "NegControlProbe_00042"]
@@ -521,9 +478,9 @@ class TestTable:
         """The table annotates the cell boundaries, else the cells label image, by its key."""
         flags = {"cells_boundaries": boundaries, "cells_labels": True, "raster_store": store}
         sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, **flags)
-
         table = sdata.tables["sampleid_test_sample_rna"]
         attrs = {"region": region, "region_key": "region", "instance_key": key}
+
         assert table.uns["spatialdata_attrs"] == attrs
         assert list(table.obs["region"].cat.categories) == [region]
         assert str(table.obs[key].dtype) == dtype
@@ -532,21 +489,23 @@ class TestTable:
     def test_is_unannotated_when_no_cell_element_loaded(self, xenium_sample):
         """Without a loaded cell element the table annotates nothing and keeps both keys."""
         sdata = io.load_xenium(Data.SAMPLEID, xenium_sample, cells_boundaries=False)
-
         table = sdata.tables["sampleid_test_sample_rna"]
+
         assert "spatialdata_attrs" not in table.uns
         assert "region" not in table.obs
         assert {"cell_id", "cells_labels"} <= set(table.obs.columns)
 
-    @pytest.mark.parametrize("xenium_sample", [{"cells_segmentation": False}], indirect=True)
+    @pytest.mark.parametrize(
+        "xenium_sample", [{"cells_segmentation": False}], indirect=True, ids=["zarr-less"]
+    )
     def test_is_unannotated_when_table_lacks_cells_labels(self, xenium_sample, tmp_path):
         """A loaded cells label image is no target for a table built without the zarr."""
         sample = create_xenium_sample(tmp_path, "labelled")
-        flags = {**TABLE_ONLY, "cells_labels": True, "raster_store": False}
-        cells_table = xenium_sample / "spatial_rna"
-        sdata = io.load_xenium(Data.SAMPLEID, sample, cells_table=cells_table, **flags)
-
+        flags = {"cells_boundaries": False, "morphology_focus": False, "raster_store": False}
+        sources = {"cells_table": xenium_sample / "spatial_rna", "cells_labels": True}
+        sdata = io.load_xenium(Data.SAMPLEID, sample, **flags, **sources)
         table = sdata.tables["sampleid_test_sample_rna"]
+
         assert list(sdata.labels) == ["sampleid_test_sample_cells_labels"]
         assert "spatialdata_attrs" not in table.uns
         assert "region" not in table.obs

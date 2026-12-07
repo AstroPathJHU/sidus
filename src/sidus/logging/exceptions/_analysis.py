@@ -41,23 +41,18 @@ class ClusterEvalInputError(SidusValueError):
 class SpaGCNInputError(SidusValueError):
     """Raised when a sample's elements cannot be clustered with SpaGCN.
 
-    Raised for a sample without exactly one table, image, and shapes element, for an
-    embedding that is not a matrix of finite values, for table instances the shapes do not
-    hold exactly once, for spots covering no image pixel or reading a non-finite one, and for
-    an image with fewer than three channels or no contrast across its spots.
+    Raised for an embedding that is not a matrix of finite values, for table instances the
+    shapes do not hold exactly once, for spots covering no image pixel or a non-finite one,
+    and for an image with no contrast across its spots.
     """
 
-    ELEMENT_COUNTS = (
-        "Sample '%s' needs exactly one table, one image, and one shapes element for SpaGCN; "
-        "got %d tables, %d images, and %d shapes in %s."
+    NOT_A_FINITE_MATRIX = "'use_rep' '%s' of table '%s' is not a 2-D matrix of finite values."
+    UNMATCHED_INSTANCES = (
+        "Shapes '%s' must hold each instance of table '%s' exactly once; %d do not: %s."
     )
-    NOT_A_MATRIX = "'use_rep' '%s' of table '%s' has shape %s; SpaGCN needs a 2-D matrix."
-    NON_FINITE_FEATURES = "'use_rep' '%s' of table '%s' is non-finite in %d rows: %s."
-    MISSING_INSTANCES = "Table '%s' annotates %d instances shapes '%s' does not hold: %s."
-    DUPLICATE_INSTANCES = "Shapes '%s' holds %d of the table's instances more than once: %s."
-    SPOTS_WITHOUT_PIXELS = "%d spots of shapes '%s' cover no pixel of image '%s': %s."
-    NON_FINITE_SPOTS = "%d spots of shapes '%s' cover non-finite pixels of image '%s': %s."
-    FEW_CHANNELS = "Image '%s' has %d channels; SpaGCN reads three."
+    UNREAD_SPOTS = (
+        "%d spots of shapes '%s' cover no pixel of image '%s', or a non-finite one: %s."
+    )
     NO_CONTRAST = "Image '%s' has no contrast across the spots of shapes '%s'."
 
 

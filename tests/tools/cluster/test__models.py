@@ -5,7 +5,8 @@ import pytest
 import torch
 from sklearn.metrics import adjusted_rand_score
 
-from sidus.tools.cluster._models import GCDEC1L, DECTrainer, TrainConfig
+from sidus.tools.cluster._models import GCDEC1L
+from sidus.tools.cluster._train import DECTrainer, TrainConfig
 
 
 class TestDECTrainer:
@@ -25,16 +26,13 @@ class TestDECTrainer:
     def test_target_distribution_sharpens_q_when_cluster_frequencies_differ(self):
         """Squared assignments over cluster frequency, row-normalized, give the DEC target."""
         q = torch.tensor([[0.5, 0.5], [0.8, 0.2]], dtype=torch.float64)
-
         p = DECTrainer.target_distribution(q)
-
         np.testing.assert_allclose(p, [[0.35, 0.65], [0.896, 0.104]], rtol=1e-9)
 
     def test_kld_averages_row_divergences_when_q_is_uniform(self):
         """A one-hot row against a uniform one diverges by ln 2; matching rows by zero."""
         p = torch.tensor([[1.0, 0.0], [0.5, 0.5]], dtype=torch.float64)
         q = torch.full((2, 2), 0.5, dtype=torch.float64)
-
         assert DECTrainer.kld(p, q).item() == pytest.approx(np.log(2) / 2, rel=1e-9)
 
     def test_init_centers_lie_in_assignment_space_when_row_l2_varies(self):
@@ -114,8 +112,6 @@ class TestDECTrainer:
         x, a_hat, labels = blobs
         trainer = DECTrainer(GCDEC1L(4, 4), TrainConfig(init_mode="kmeans", n_clusters=2))
         trainer.fit(x, a_hat)
-
         _, q, y = trainer.fit_predict(x[10:30], a_hat[10:30, 10:30])
-
         assert q.shape == (20, 2)
         assert adjusted_rand_score(labels[10:30], y) == 1.0

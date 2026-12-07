@@ -5,7 +5,12 @@ from orjson import dumps
 from packaging.version import Version
 
 from sidus.io.paths.xenium import XeniumSpatialPaths
-from sidus.logging.exceptions import AlignedImageError, InvalidInputPathError, XOAOutputError
+from sidus.logging.exceptions import (
+    AlignedImageError,
+    ElementPathNotFoundError,
+    InvalidInputPathError,
+    XOAOutputError,
+)
 from sidus.shared._constants import XeniumCONST
 from sidus.testing import Data
 from sidus.testing.test_io import create_xenium_tree
@@ -14,7 +19,7 @@ from sidus.testing.test_io import create_xenium_tree
 class TestXeniumSpatialPaths:
     """Every keyword resolves to a path or ``None`` at construction."""
 
-    def test_defaults_resolve_table_boundaries_focus_and_store(self, tmp_path):
+    def test_defaults_resolve_when_no_keywords_given(self, tmp_path):
         """With no keywords only the table, cell boundaries, focus image, and store resolve."""
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
         spatial_rna = sample_path / "spatial_rna"
@@ -36,6 +41,14 @@ class TestXeniumSpatialPaths:
         assert s.cells_labels is None
         assert s.nucleus_labels is None
         assert not s.aligned_images
+
+    def test_raises_when_manifest_missing(self, tmp_path):
+        """A sample tree without the manifest is not an XOA output."""
+        omit = {XeniumCONST.XENIUM_SPECS}
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID, omit=omit)
+
+        with pytest.raises(ElementPathNotFoundError, match="could not be found"):
+            XeniumSpatialPaths(Data.SAMPLEID, sample_path)
 
     @pytest.mark.parametrize(
         "flag",
@@ -73,139 +86,85 @@ class TestXeniumSpatialPaths:
 
     @pytest.mark.parametrize(
         "flag",
-        ["cells_boundaries", "nucleus_boundaries", "transcripts"],
-        ids=["cells-boundaries", "nucleus-boundaries", "transcripts"],
+        [
+            pytest.param("cells_boundaries", id="cells-boundaries"),
+            pytest.param("nucleus_boundaries", id="nucleus-boundaries"),
+            pytest.param("transcripts", id="transcripts"),
+            pytest.param("cells_labels", id="cells-labels"),
+            pytest.param("nucleus_labels", id="nucleus-labels"),
+        ],
     )
-    def test_parquet_flag_raises_when_true_and_file_missing(self, tmp_path, flag):
-        """A parquet flag that is on refuses a tree without its file."""
-        omit = {
-            XeniumCONST.CELLS_BOUNDARIES_SPEC,
-            XeniumCONST.NUCLEUS_BOUNDARIES_SPEC,
-            XeniumCONST.TRANSCRIPTS_SPEC,
-        }
-        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID, omit=omit)
+    def test_flag_raises_when_true_and_entry_missing(self, tmp_path, flag):
+        """A flag that is on refuses a tree without its parquet or segmentation entry."""
+        omit = {"cell_boundaries.parquet", "nucleus_boundaries.parquet", "transcripts.parquet"}
+        sample_path = create_xenium_tree(
+            tmp_path, Data.SAMPLEID, omit=omit | {"cells.zarr.zip"}
+        )
         flags = {"cells_boundaries": False, flag: True}
 
-        with pytest.raises(FileNotFoundError, match="could not be found"):
+        with pytest.raises(ElementPathNotFoundError, match="could not be found"):
             XeniumSpatialPaths(Data.SAMPLEID, sample_path, **flags)
 
-    def test_label_and_focus_flags_resolve_to_segmentation_and_focus_file(self, tmp_path):
-        """Both label flags resolve to the cells zarr and the focus flag to its first file."""
+    def test_labels_resolve_when_on_and_focus_is_none_when_off(self, tmp_path):
+        """Both label flags resolve to the cells zarr, and the focus flag off is ``None``."""
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
         spatial_rna = sample_path / "spatial_rna"
-        focus = spatial_rna / "morphology_focus"
 
-        s = XeniumSpatialPaths(
-            Data.SAMPLEID, sample_path, cells_labels=True, nucleus_labels=True
-        )
+        labels = {"cells_labels": True, "nucleus_labels": True}
+        s = XeniumSpatialPaths(Data.SAMPLEID, sample_path, **labels)
         off = XeniumSpatialPaths(Data.SAMPLEID, sample_path, morphology_focus=False)
 
         assert s.cells_labels == spatial_rna / "cells.zarr.zip"
         assert s.nucleus_labels == spatial_rna / "cells.zarr.zip"
-        assert s.morphology_focus == focus / "morphology_focus_0000.ome.tif"
         assert off.morphology_focus is None
 
     @pytest.mark.parametrize(
-        ("flag", "omit"),
+        ("version", "name", "stray"),
         [
-            ("cells_labels", XeniumCONST.CELLS_SEGMENTATION_SPEC),
-            ("nucleus_labels", XeniumCONST.CELLS_SEGMENTATION_SPEC),
-            ("morphology_focus", XeniumCONST.MORPHOLOGY_FOCUS_SPEC),
-        ],
-        ids=["cells-labels", "nucleus-labels", "focus"],
-    )
-    def test_raster_flag_raises_when_its_entry_missing(self, tmp_path, flag, omit):
-        """A label or focus flag that is on refuses a tree without its entry."""
-        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID, omit={omit})
-        flags = {"cells_table": False, "morphology_focus": False, flag: True}
-
-        with pytest.raises(FileNotFoundError, match="could not be found"):
-            XeniumSpatialPaths(Data.SAMPLEID, sample_path, **flags)
-
-    @pytest.mark.parametrize(
-        ("version", "name"),
-        [
-            ("xenium-3.0.0.15", "morphology_focus_0000.ome.tif"),
-            ("xenium-4.0.0.1", "ch0000_dapi.ome.tif"),
+            ("xenium-3.0.0.15", "morphology_focus_0000.ome.tif", "ch0000_dapi.ome.tif"),
+            ("xenium-4.0.0.1", "ch0000_dapi.ome.tif", "morphology_focus_0000.ome.tif"),
         ],
         ids=["xoa3", "xoa4"],
     )
-    def test_focus_resolves_first_file_named_for_version(self, tmp_path, version, name):
-        """The focus flag resolves the first channel's file under its XOA version's name."""
-        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID, version=version)
-
-        s = XeniumSpatialPaths(Data.SAMPLEID, sample_path)
-
-        assert s.morphology_focus == sample_path / "spatial_rna" / "morphology_focus" / name
-
-    @pytest.mark.parametrize(
-        ("version", "stray"),
-        [
-            ("xenium-3.0.0.15", "ch0000_dapi.ome.tif"),
-            ("xenium-4.0.0.1", "morphology_focus_0000.ome.tif"),
-        ],
-        ids=["xoa3", "xoa4"],
-    )
-    def test_focus_raises_when_file_named_for_other_version(self, tmp_path, version, stray):
-        """A focus directory holding only the other XOA version's first file is refused."""
+    def test_focus_resolves_when_named_for_version(self, tmp_path, version, name, stray):
+        """The first focus file resolves under its XOA version's name, never the other's."""
         omit = {XeniumCONST.MORPHOLOGY_FOCUS_SPEC}
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID, omit=omit, version=version)
         focus = sample_path / "spatial_rna" / "morphology_focus"
         focus.mkdir()
         (focus / stray).touch()
 
-        with pytest.raises(FileNotFoundError, match="could not be found"):
+        with pytest.raises(ElementPathNotFoundError, match="could not be found"):
             XeniumSpatialPaths(Data.SAMPLEID, sample_path)
+        (focus / name).touch()
+
+        assert XeniumSpatialPaths(Data.SAMPLEID, sample_path).morphology_focus == focus / name
 
     @pytest.mark.parametrize(
-        ("cells_table", "expected"),
+        ("table", "omit", "expected"),
         [
-            (
-                True,
-                (
-                    "spatial_rna/cell_feature_matrix.h5",
-                    "spatial_rna/cells.parquet",
-                    "spatial_rna/cells.zarr.zip",
-                ),
-            ),
-            ("custom", ("custom/cell_feature_matrix.h5", "custom/cells.parquet", None)),
-            (
-                "custom/m.h5",
-                ("custom/m.h5", "custom/cells.parquet", "spatial_rna/cells.zarr.zip"),
-            ),
-            (False, (None, None, None)),
+            (True, (), ("cell_feature_matrix.h5", "cells.parquet", "cells.zarr.zip")),
+            ("spatial_rna/c", (), ("c/cell_feature_matrix.h5", "c/cells.parquet", None)),
+            ("spatial_rna/c/m.h5", (), ("c/m.h5", "c/cells.parquet", "cells.zarr.zip")),
+            (False, (), (None, None, None)),
+            (True, ("cells.zarr.zip",), ("cell_feature_matrix.h5", "cells.parquet", None)),
         ],
-        ids=["true", "directory", "matrix-file", "false"],
+        ids=["true", "directory", "matrix-file", "false", "partial-search"],
     )
-    def test_cells_table_files_resolve_when_given_each_form(
-        self, tmp_path, cells_table, expected
-    ):
-        """A directory is searched alone, a matrix file's directory before ``spatial_rna``."""
-        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
-        custom = sample_path / "custom"
-        custom.mkdir()
+    def test_table_files_resolve_when_given_each_form(self, tmp_path, table, omit, expected):
+        """A folder is searched alone, a matrix file's folder first; a missed file is None."""
+        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID, omit=omit)
+        spatial_rna = sample_path / "spatial_rna"
+        (spatial_rna / "c").mkdir()
         for name in ("cell_feature_matrix.h5", "m.h5", "cells.parquet"):
-            (custom / name).touch()
+            (spatial_rna / "c" / name).touch()
 
-        s = XeniumSpatialPaths(Data.SAMPLEID, sample_path, cells_table=cells_table)
+        s = XeniumSpatialPaths(Data.SAMPLEID, sample_path, cells_table=table)
 
         resolved = (s.cells_table, s.cells_summary, s.cells_segmentation)
-        assert resolved == tuple(sample_path / p if p else None for p in expected)
+        assert resolved == tuple(spatial_rna / p if p else None for p in expected)
 
-    def test_cells_table_file_is_none_when_absent_from_default_search(self, tmp_path):
-        """A cells table file the default search does not find resolves to ``None``."""
-        omit = {XeniumCONST.CELLS_TABLE_SPEC, XeniumCONST.CELLS_SEGMENTATION_SPEC}
-        sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID, omit=omit)
-
-        s = XeniumSpatialPaths(Data.SAMPLEID, sample_path)
-
-        assert s.cells_table is None
-        assert s.cells_summary == sample_path / "spatial_rna" / "cells.parquet"
-        assert s.cells_segmentation is None
-
-    def test_cells_table_kwargs_io_pins_file_when_flag_on_and_is_ignored_otherwise(
-        self, tmp_path
-    ):
+    def test_table_pin_replaces_search_when_flag_on_and_ignored_otherwise(self, tmp_path):
         """A relative pin resolves against the sample path and replaces the search for it."""
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
         (sample_path / "pinned.parquet").touch()
@@ -223,23 +182,13 @@ class TestXeniumSpatialPaths:
     @pytest.mark.parametrize(
         ("flags", "omit", "match"),
         [
-            ({"cells_table": "missing.h5"}, (), "Could not find path"),
-            (
-                {"cells_table_kwargs_io": {"cells_summary": "missing.parquet"}},
-                (),
-                "Could not find path",
-            ),
-            (
-                {},
-                ("cell_feature_matrix.h5", "cells.parquet", "cells.zarr.zip"),
-                "could not be found",
-            ),
+            ({"cells_table": "missing.h5"}, (), "Could not find"),
+            ({"cells_table_kwargs_io": {"cells_summary": "x.parquet"}}, (), "Could not find"),
+            ({}, ("cell_feature_matrix.h5", "cells.parquet", "cells.zarr.zip"), "be found"),
         ],
         ids=["explicit-path", "pinned-path", "empty-search"],
     )
-    def test_cells_table_raises_when_path_missing_or_search_empty(
-        self, tmp_path, flags, omit, match
-    ):
+    def test_table_raises_when_path_missing_or_none_found(self, tmp_path, flags, omit, match):
         """An explicit missing path and a search that finds no cells table file each refuse."""
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID, omit=omit)
 
@@ -258,15 +207,6 @@ class TestXeniumSpatialPaths:
         assert relative.raster_store == sample_path / "spatial_rna" / "store.zarr"
         assert pinned.raster_store == absolute
         assert off.raster_store is None
-
-    def test_raises_when_manifest_missing(self, tmp_path):
-        """A sample tree without the manifest is not an XOA output."""
-        sample_path = create_xenium_tree(
-            tmp_path, Data.SAMPLEID, omit={XeniumCONST.XENIUM_SPECS}
-        )
-
-        with pytest.raises(FileNotFoundError, match=r"experiment\.xenium"):
-            XeniumSpatialPaths(Data.SAMPLEID, sample_path)
 
 
 class TestXeniumXOAVersion:
@@ -391,7 +331,7 @@ class TestXeniumAlignedImages:
         """A flag that is on refuses a search that finds no image when nothing is pinned."""
         sample_path = create_xenium_tree(tmp_path, Data.SAMPLEID)
 
-        with pytest.raises(FileNotFoundError, match="could not be found"):
+        with pytest.raises(ElementPathNotFoundError, match="could not be found"):
             XeniumSpatialPaths(Data.SAMPLEID, sample_path, aligned_images=True)
 
     def test_raises_when_kind_found_twice_and_resolves_pin_otherwise(self, tmp_path):
