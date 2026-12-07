@@ -16,19 +16,49 @@ class RNAAnalysisInputError(SidusValueError):
 
 
 class TableAnalysisSelectionError(SidusValueError):
-    """Raised when a table cannot be analyzed as it was selected.
-
-    Raised for a table selected with a query clause, and for a table lacking the layer it
-    was selected with.
-    """
+    """Raised when a table is selected with a query for an analysis that reads it whole."""
 
     QUERY_CLAUSES = (
         "Table '%s' is selected with a query, and an analysis runs on the whole table; "
-        "select it without 'column', 'where', or 'groupby'."
+        "select it without 'column', 'where', 'groupby', or 'layer_name'."
     )
-    MISSING_LAYER = (
-        "Table '%s' has no layer '%s'; name one of its layers or omit 'layer_name'."
+
+
+class ClusterEvalInputError(SidusValueError):
+    """Raised when a clustering evaluation cannot run as configured.
+
+    Raised for a clustering method it does not run, and for Leiden keyword arguments that
+    set what the evaluation sets on each run.
+    """
+
+    UNKNOWN_METHOD = "'%s' is not a clustering method; expected one of %s."
+    OWNED_LEIDEN_KWARGS = (
+        "'leiden_kwargs' cannot set %s; the evaluation sets 'key_added' from "
+        "'cluster_prefix', 'resolution' from 'param_list', and 'neighbors_key' itself."
     )
+
+
+class SpaGCNInputError(SidusValueError):
+    """Raised when a sample's elements cannot be clustered with SpaGCN.
+
+    Raised for a sample without exactly one table, image, and shapes element, for an
+    embedding that is not a matrix of finite values, for table instances the shapes do not
+    hold exactly once, for spots covering no image pixel or reading a non-finite one, and for
+    an image with fewer than three channels or no contrast across its spots.
+    """
+
+    ELEMENT_COUNTS = (
+        "Sample '%s' needs exactly one table, one image, and one shapes element for SpaGCN; "
+        "got %d tables, %d images, and %d shapes in %s."
+    )
+    NOT_A_MATRIX = "'use_rep' '%s' of table '%s' has shape %s; SpaGCN needs a 2-D matrix."
+    NON_FINITE_FEATURES = "'use_rep' '%s' of table '%s' is non-finite in %d rows: %s."
+    MISSING_INSTANCES = "Table '%s' annotates %d instances shapes '%s' does not hold: %s."
+    DUPLICATE_INSTANCES = "Shapes '%s' holds %d of the table's instances more than once: %s."
+    SPOTS_WITHOUT_PIXELS = "%d spots of shapes '%s' cover no pixel of image '%s': %s."
+    NON_FINITE_SPOTS = "%d spots of shapes '%s' cover non-finite pixels of image '%s': %s."
+    FEW_CHANNELS = "Image '%s' has %d channels; SpaGCN reads three."
+    NO_CONTRAST = "Image '%s' has no contrast across the spots of shapes '%s'."
 
 
 class HVGWorkingLayerError(SidusValueError):

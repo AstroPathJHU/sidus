@@ -8,28 +8,32 @@ import numpy as np
 from anndata import AnnData
 from igraph import Graph
 from pandas import DataFrame
-from scipy.sparse import csr_matrix
+from scipy.sparse import find, sparray, spmatrix
 from sklearn.cluster import KMeans
 from sklearn.metrics import calinski_harabasz_score
 
 from sidus.externals.cluster_expression import apply_leiden
 from sidus.logging import sidus_logger
+from sidus.logging.exceptions import ClusterEvalInputError
+from sidus.shared._constants.dataconst import ClusterCONST
 from sidus.shared._docs import _docstring
+from sidus.tools._query._dsl import col
 from sidus.tools.handlers._tables import TablesAnalyzer
 
 
 def compute_igraph_modularity(
-    adata: AnnData, labels: np.ndarray, graph: csr_matrix | None = None
-) -> Any:
+    adata: AnnData, labels: list[int], graph: spmatrix | sparray | str | None = None
+) -> float:
     """Compute the modularity of a graph using igraph.
 
     If graph is None, it will use the connectivities from the AnnData object.
 
     Args:
         adata: AnnData object containing the graph data.
-        labels: Array-like of labels for the nodes in the graph.
-        graph: Optional; a sparse matrix representing the graph. If None,
-            uses adata.obsp['connectivities'].
+        labels: The integer community index of each node in the graph.
+        graph: A sparse matrix or array representing the graph, or the
+            :attr:`~anndata.AnnData.obsp` key of one. If None, uses
+            ``adata.obsp['connectivities']``.
 
     Returns:
         The modularity score of the graph.
@@ -59,8 +63,7 @@ def compute_igraph_modularity(
         raise ValueError(msg)
 
     # Create the igraph Graph object
-    sources, targets = graph.nonzero()
-    weights = graph[sources, targets].A1
+    sources, targets, weights = find(graph)
     edges = list(zip(sources.tolist(), targets.tolist(), strict=False))
 
     g = Graph(n=graph.shape[0], edges=edges, edge_attrs={"weight": weights})
@@ -76,8 +79,6 @@ class ClusterEval(TablesAnalyzer):
         **kwargs: Keyword arguments for :class:`.TablesAnalyzer`.
     """
 
-    MIN_CLUSTERS = 2
-
     def __init__(
         self,
         *args,
@@ -89,29 +90,26 @@ class ClusterEval(TablesAnalyzer):
         leiden_kwargs: Mapping[str, Any] = MappingProxyType({}),
         **kwargs,
     ) -> None:
-        super().__init__(*args, **kwargs)
         self._method = method.lower()
+        if self._method not in ClusterCONST.METHODS:
+            raise ClusterEvalInputError(
+                ClusterEvalInputError.UNKNOWN_METHOD, method, list(ClusterCONST.METHODS)
+            )
+        #
+        super().__init__(*args, **kwargs)
         self._param_list = param_list
         self._use_rep = use_rep
         self._cluster_prefix = cluster_prefix
         self._leiden_kwargs = leiden_kwargs
         self._neighbors_key = neighbors_key
-        self._metrics = []
 
     @property
-    def param_list(self) -> list:
+    def param_list(self) -> list | np.ndarray:
         """Get the parameter list for the clustering method."""
         if self._param_list is not None:
             return self._param_list
-        if self._method == "leiden":
-            return np.arange(0.1, 1, 0.05)
-        if self._method == "kmeans":
-            return np.arange(5, 20, 1)
-        msg = (
-            f"Unknown clustering method: {self._method}. "
-            "Supported methods are 'leiden' and 'kmeans'."
-        )
-        raise ValueError(msg)
+
+        return np.arange(0.1, 1, 0.05) if self._method == "leiden" else np.arange(5, 20, 1)
 
     def cluster_key(self, param: float) -> str:
         """Generate the cluster key based on the method and parameter."""
@@ -134,44 +132,45 @@ class ClusterEval(TablesAnalyzer):
         return adata.obs[self.cluster_key(param)].astype(str).to_numpy()
 
     def _kmeans_clustering(self, c_table_name: str, param: int) -> np.ndarray:
-        adata = self.tables.table(table_name=c_table_name)
         kmeans = KMeans(n_clusters=param, n_init="auto", random_state=0)
-        data = self.tables.query(c_table_name, layer_name=self._use_rep)
+        data = self.tables.query(c_table_name, column=col(layer_name=self._use_rep))
         labels = kmeans.fit_predict(data).astype(str)
+        adata = self.tables.table(table_name=c_table_name)
         adata.obs[self.cluster_key(param)] = labels
         return labels
 
-    def _get_metrics(self, c_table_name: str, param: float, labels: np.ndarray) -> None:
-        """Calculate clustering metrics for the given labels."""
-        adata = self.tables.table(table_name=c_table_name)
-        n_clusters = len(np.unique(labels))
+    def _get_metrics(
+        self, c_table_name: str, param: float, labels: np.ndarray
+    ) -> dict[str, Any] | None:
+        """Return the metrics row for the given labels, or None below two clusters."""
+        clusters, membership = np.unique(labels, return_inverse=True)
+        n_clusters = len(clusters)
         sidus_logger.debug("Number of clusters: %d", n_clusters)
-        if n_clusters < self.MIN_CLUSTERS:
-            return
+        if n_clusters < ClusterCONST.MIN_CLUSTERS:
+            return None
         ch_index = calinski_harabasz_score(
-            self.tables.query(c_table_name, layer_name=self._use_rep), labels
+            self.tables.query(c_table_name, column=col(layer_name=self._use_rep)), labels
         )
         sidus_logger.debug("Calinski-Harabasz Index: %.2f", ch_index)
+        #
+        adata = self.tables.table(table_name=c_table_name)
         if self._method == "leiden":
-            labels_int = [int(lbl) for lbl in labels]
             connectivities_key = adata.uns[self._neighbors_key]["connectivities_key"]
             graph = adata.obsp.get(connectivities_key)
-            mod = compute_igraph_modularity(adata, labels_int, graph=graph)
+            mod = compute_igraph_modularity(adata, membership.tolist(), graph=graph)
         else:
             mod = np.nan
         sidus_logger.debug("Modularity: %.4f", mod)
-
-        self._metrics.append(
-            {
-                "table_name": c_table_name,
-                "method": self._method,
-                "param": param,
-                "cluster_key": self.cluster_key(param),
-                "n_clusters": n_clusters,
-                "modularity": mod,
-                "calinski_harabasz": ch_index,
-            }
-        )
+        #
+        return {
+            "table_name": c_table_name,
+            "method": self._method,
+            "param": param,
+            "cluster_key": self.cluster_key(param),
+            "n_clusters": n_clusters,
+            "modularity": mod,
+            "calinski_harabasz": ch_index,
+        }
 
     @_docstring.interpd
     def evaluate_clustering(
@@ -186,7 +185,7 @@ class ClusterEval(TablesAnalyzer):
         table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
-        #
+        rows = []
         for c_table_name in table_names:
             sidus_logger.debug("Evaluating clustering for table: %s", c_table_name)
             for param in self.param_list:
@@ -194,13 +193,13 @@ class ClusterEval(TablesAnalyzer):
                 #
                 if self._method == "leiden":
                     labels = self._leiden_clustering(c_table_name, param)
-
                 else:
                     labels = self._kmeans_clustering(c_table_name, param)
                 #
-                self._get_metrics(c_table_name, param, labels)
+                if (row := self._get_metrics(c_table_name, param, labels)) is not None:
+                    rows.append(row)
         #
-        return DataFrame(self._metrics)
+        return DataFrame(rows)
 
 
 @_docstring.interpd
@@ -223,9 +222,17 @@ def evaluate_clustering(
         %{on_project}s
         %{on_samples}s
         method: 'leiden' or 'kmeans'.
-        param_list:  Resolutions (Leiden) or n_clusters (KMeans).
+        param_list: Resolutions (Leiden) or n_clusters (KMeans).
         use_rep: Key from .obsm to use for distance-based metrics.
         cluster_prefix: Prefix for storing cluster labels in obs.
+        neighbors_key: The ``uns`` key of the existing neighbors graph that Leiden clusters
+            and that modularity is measured on.
+        leiden_kwargs: Further keyword arguments for :func:`~scanpy.tl.leiden`, other than
+            ``key_added``, ``resolution``, and ``neighbors_key``, which the evaluation sets.
+
+    Returns:
+        One row per table and parameter giving two or more clusters, with the number of
+        clusters, the modularity (NaN for KMeans), and the Calinski-Harabasz index.
     """
     return ClusterEval(
         *args,

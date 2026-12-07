@@ -10,6 +10,7 @@ import matplotlib as mpl
 mpl.use("Agg")
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import awkward as ak
@@ -304,6 +305,33 @@ def sdata_image(image: DataArray, request: pytest.FixtureRequest) -> SpatialData
         for i in range(1, n_images):
             sdata.images[f"test_{i}_image"] = image.copy()
     return sdata
+
+
+@pytest.fixture
+def two_sample_sdata(request: pytest.FixtureRequest) -> SpatialData:
+    """Samples `pt01` and `pt02`, each with one image, 30 spots, their table and points.
+
+    Each sample holds a 64 by 64 three-channel image `{sampleid}_image` and spots
+    `{sampleid}_shapes` of radius 0.5, spot `i` near column `i % 5` and row `i // 5`, each
+    covering at least one pixel. Table `{sampleid}_rna` annotates them row for row by
+    `cell_id`. Accepts `param` from `request` as the `merged_samples` of a `merged_rna`
+    project table, whose rows all annotate `pt01_shapes`; no project table by default.
+    """
+    second = SpatialDataConfig(
+        sampleid="pt02",
+        count=30,
+        image=create_image(ImageConfig(shape=(64, 64))),
+        use_high_low_res=False,
+        polygon_config=SpotPolygonConfig(poly_id="cell", label="cell_id", radius=0.5),
+    )
+    first = replace(
+        second,
+        sampleid="pt01",
+        image=create_image(ImageConfig(shape=(64, 64))),
+        merged_samples=getattr(request, "param", ()),
+        additional_samples=second,
+    )
+    return create_sdata(first)
 
 
 @pytest.fixture

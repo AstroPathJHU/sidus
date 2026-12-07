@@ -331,9 +331,7 @@ class TestLabelMatrixFromGeometries:
     def test_source_raster_returns_when_round_tripped_through_mask_to_geom(self, labels):
         """Vectorizing a labels element and rasterizing it at its shape gives it back."""
         gdf = mask_to_geom(labels)
-
         out = label_matrix_from_geometries(gdf, label_col="label", shape=labels.shape)
-
         np.testing.assert_array_equal(out.values, labels.values)
 
     def test_later_row_wins_lazily_when_rows_span_tile_edges(self, mocker):

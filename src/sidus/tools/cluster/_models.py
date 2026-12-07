@@ -2,6 +2,7 @@
 
 import math
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import anndata
@@ -21,7 +22,6 @@ def _set_rand_seeds(seed: int = 100) -> None:
     r_seed = t_seed = seed
     random.seed(r_seed)
     torch_manual_seed(t_seed)
-    _ = np.random.default_rng(seed)
 
 
 class GraphConvolution1L(nn.Module):
@@ -68,19 +68,17 @@ def _row_l2(x: torch.Tensor, eps: float = 1e-12) -> torch.Tensor:
 
 
 class GCDEC1L(nn.Module):
-    """1-layer GCN encoder + DEC.
+    """1-layer GCN encoder with Student-t soft assignment to cluster centers ``mu``.
 
-    This class wraps a GraphConvolution layer and provides methods for
-    DEC-style clustering including target distribution computation and
-    training utilities. It is modeled after SpaGCN's architecture.
+    Modeled after SpaGCN's architecture; :class:`~.DECTrainer` sets ``mu`` when it fits.
 
     Args:
         n_features: Number of input features.
-        hidden_dim: Number of hidden units.
-        n_clusters: Number of clusters.
-        alpha: Parameter for the Student's t-distribution.
-        use_residual: Whether to use a residual connection.
-        row_l2: Whether to apply row-wise L2 normalization.
+        n_hidden: Number of hidden units.
+        alpha: Degrees of freedom of the Student's t-distribution.
+        use_residual: Whether to add a linear skip connection to the encoding.
+        row_l2: Whether embeddings and centers are compared after row-wise L2 normalization.
+        update_mu: Whether the cluster centers are trained along with the encoder.
     """
 
     def __init__(
@@ -104,13 +102,7 @@ class GCDEC1L(nn.Module):
         self.reset_parameters()
 
     def reset_parameters(self) -> None:
-        """Reset the parameters of the model.
-
-        Initializes the weights of the graph convolution layer and the
-        cluster centers.
-
-        maybe need self.gc.reset_parameters()
-        """
+        """Reset the cluster centers to a Xavier-uniform draw."""
         nn.init.xavier_uniform_(self.mu)
 
     def encode(self, x: torch.Tensor, a_hat: torch.Tensor) -> torch.Tensor:
@@ -151,30 +143,28 @@ class TrainConfig:
     """Configuration for training DECTrainer."""
 
     optimizer_name: str = "adam"  # "sgd" or "adam"
-    row_l2: bool = True
     lr: float = 1e-3
     weight_decay: float = 1e-4
     max_epochs: int = 2000
     update_interval: int = 10
     tol: float = 1e-3
     init_mode: str = "leiden"  # "kmeans", "leiden", "predefined"
-    init_labels = None  # used if init_mode == "predefined"
+    init_labels: Sequence[int] | np.ndarray | None = None  # used if init_mode == "predefined"
     n_clusters: int = 7
     n_neighbors: int = 15  # for leiden init
     resolution: float = 1.0  # for leiden init
-    update_mu: bool = False
     ema_mu: float = 0.95  # EMA centers
     ema_p: float = 0.9  # EMA targets
     grad_clip: float = 5.0
-    verbose: bool = True
 
 
 class DECTrainer:
     """Trainer for Deep Embedded Clustering (DEC) using GCN encoder.
 
-    Modeled after SpaGCN's architecture and training procedure with
-    bug fixes and improvements. See SpaGCN class for default parameters
-    and architecture from that implementation.
+    Modeled after SpaGCN's training procedure. Every ``update_interval`` epochs the DEC target
+    is refreshed, and the fit stops once fewer than ``tol`` of the hard assignments changed
+    since the previous check. :class:`~.SpaGCNModel` holds the defaults used for spatial
+    domains.
 
     Args:
         model: GCDEC1L model to be trained.
@@ -185,7 +175,6 @@ class DECTrainer:
         self.model = model
         self.cfg = cfg
         self.mu_ema = None
-        self.p_ema = None
         self._y_prev = None
         self._p = None
 
@@ -211,9 +200,9 @@ class DECTrainer:
 
     @no_grad()
     def init_centers(self, x: torch.Tensor, a_hat: torch.Tensor) -> None:
-        """Initialize cluster centers using KMeans on the encoded features."""
+        """Initialize the centers as the means of an initial clustering of the embeddings."""
         z = self.model.encode(x, a_hat)
-        if self.cfg.row_l2:
+        if self.model.row_l2:
             z = _row_l2(z)
         z_np = z.cpu().numpy()
         #
@@ -242,11 +231,11 @@ class DECTrainer:
             )
             raise ValueError(msg)
 
-        cluster_centers = cluster_means(z_np, y_pred)
-        self.model.mu.resize_(len(cluster_centers), self.model.mu.size(1))
-        self.model.mu.data.copy_(torch.tensor(cluster_centers))
-        self.mu_ema = torch.tensor(cluster_centers).clone()
-        self.p_ema = None
+        centers = torch.as_tensor(cluster_means(z_np, y_pred), dtype=z.dtype)
+        self.model.mu = nn.Parameter(centers, requires_grad=self.model.mu.requires_grad)
+        self.mu_ema = centers.clone()
+        self._p = None
+        self._y_prev = None
 
     def _select_optimizer(self) -> optim.Optimizer:
         """Select optimizer based on configuration."""
@@ -274,13 +263,7 @@ class DECTrainer:
             return False
         delta = (y != self._y_prev).float().mean().item()
         self._y_prev = y.detach().clone()
-        if self.cfg.verbose:
-            pass
-        if delta < self.cfg.tol:
-            if self.cfg.verbose:
-                pass
-            return True
-        return False
+        return delta < self.cfg.tol
 
     def fit(self, x: torch.Tensor, a_hat: torch.Tensor) -> None:
         """Train the model using DEC.
@@ -297,8 +280,6 @@ class DECTrainer:
         #
         for epoch in range(1, self.cfg.max_epochs + 1):
             #
-            if self.cfg.verbose:
-                pass
             self.model.train()
             _, q = self.model(x, a_hat)
             # compute loss and update
@@ -322,7 +303,7 @@ class DECTrainer:
 
     def predict(
         self, x: torch.Tensor, a_hat: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Make predictions with the trained model.
 
         Args:
@@ -330,8 +311,8 @@ class DECTrainer:
             a_hat: Adjacency matrix.
 
         Returns:
-            tuple of Latent representations, Soft assignments,
-            and Hard cluster assignments.
+            The embeddings, the soft assignments with rows summing to 1, and the hard
+            assignments, each the index of a row of ``mu``.
         """
         with no_grad():
             z, q = self.model(x, a_hat)
@@ -340,7 +321,7 @@ class DECTrainer:
 
     def fit_predict(
         self, x: torch.Tensor, a_hat: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Fit the model and make predictions.
 
         Args:
@@ -348,8 +329,8 @@ class DECTrainer:
             a_hat: Adjacency matrix.
 
         Returns:
-            tuple of Latent representations, Soft assignments,
-            and Hard cluster assignments.
+            The embeddings, the soft assignments with rows summing to 1, and the hard
+            assignments, each the index of a row of ``mu``.
         """
         self.fit(x, a_hat)
         return self.predict(x, a_hat)

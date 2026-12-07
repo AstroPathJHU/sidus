@@ -3,9 +3,7 @@
 import numpy as np
 import pytest
 import scanpy as sc
-from pydantic import ValidationError
 
-from sidus.logging.exceptions import TableAnalysisSelectionError
 from sidus.tools import agg, col, groupby
 from sidus.tools.handlers._tables import TablesAnalyzer, TablesHandler
 
@@ -121,7 +119,7 @@ class TestTablesHandler:
         assert handler.element_ids() == ["test_rna", "dummy"]
         assert handler.search_tables("merged_rna") == ["merged_rna"]
         assert handler.table("merged_rna") is sdata_merged["merged_rna"]
-        assert handler.get_attr("layer_name", element_id="merged_rna") is None
+        assert handler.layer_name("merged_rna") is None
         np.testing.assert_array_equal(handler.query("merged_rna"), np.arange(24).reshape(8, 3))
 
     @pytest.mark.parametrize(
@@ -133,9 +131,10 @@ class TestTablesHandler:
                 [0, 1, 2],
                 [4.615121, 4.624973, 4.634729],
             ),
+            ({"layer_name": "X"}, [0.0, 0.693147, 1.098612], [100, 101, 102]),
             ({}, [0.0, 0.693147, 1.098612], [100, 101, 102]),
         ],
-        ids=["named-layer", "table-mapping", "x"],
+        ids=["named-layer", "table-mapping", "x-named", "x"],
     )
     def test_layer_placeholder_reads_table_layer_when_named_and_x_otherwise(
         self, sdata, kwargs, x_row, layer_row
@@ -174,7 +173,7 @@ class TestTablesHandlerQuery:
         assert absent_sample == {}
 
     def test_query_mask_returns_the_filter_mask(self, sdata):
-        """The attached filter's mask, joined with an added predicate, or keyed by table."""
+        """The attached filter's mask, a passed filter's in its place, or keyed by table."""
         handler = TablesHandler.from_inputs(
             sdata, sampleid="test", tables="rna", where={"total_counts": [10, 15]}
         )
@@ -183,11 +182,11 @@ class TestTablesHandlerQuery:
         )
 
         attached = handler.query_mask("test_rna")
-        added = handler.query_mask("test_rna", where="cell_id", value="test_cell_2")
+        replaced = handler.query_mask("test_rna", where={"total_counts": [5, 10]})
         by_sample = unsampled.query_mask()
 
         np.testing.assert_array_equal(attached, [False, True, True, False])
-        np.testing.assert_array_equal(added, [False, True, False, False])
+        np.testing.assert_array_equal(replaced, [True, True, False, False])
         np.testing.assert_array_equal(
             unsampled.query_mask("test_rna"), [False, True, True, False]
         )
@@ -205,66 +204,47 @@ class TestTablesHandlerQuery:
         np.testing.assert_array_equal(out, [[3, 4, 5], [6, 7, 8]])
 
     @pytest.mark.parametrize(
-        ("attached", "added", "expected"),
+        ("column", "expected"),
         [
-            ({}, {}, np.arange(12).reshape(4, 3) + 100),
-            ({"column": "var2"}, {}, [101, 104, 107, 110]),
-            ({}, {"column": "var2"}, [101, 104, 107, 110]),
-            ({}, {"column": "total_counts"}, [5, 10, 15, 20]),
-            ({}, {"column": col("var2", layer_name="X")}, [1, 4, 7, 10]),
-            ({"column": "var2"}, {"layer_name": "X"}, [1, 4, 7, 10]),
+            (None, np.arange(12).reshape(4, 3) + 100),
+            ("var2", [1, 4, 7, 10]),
+            (col(layer_name="X"), np.arange(12).reshape(4, 3)),
         ],
-        ids=[
-            "nothing-projected",
-            "attached-feature",
-            "added-feature",
-            "obs-column",
-            "column-layer-wins",
-            "call-layer-wins",
-        ],
+        ids=["selected-layer", "feature", "primary-matrix"],
     )
-    def test_query_reads_the_tables_layer_unless_a_column_or_the_call_names_one(
-        self, sdata, attached, added, expected
+    def test_query_reads_the_selected_layer_when_no_column_replaces_it(
+        self, sdata, column, expected
     ):
-        """A read defaults to the table's layer; a column's or the call's own layer wins."""
-        handler = TablesHandler.from_inputs(
-            sdata, sampleid="test", tables="rna", layer_name="normalized", **attached
-        )
-
-        out = handler.query("test_rna", **added)
-
-        np.testing.assert_array_equal(out, expected)
-
-    def test_query_mask_and_table_follow_the_tables_layer(self, sdata):
-        """A feature filter reads the table's layer; ``as_table`` copies the whole table."""
+        """With no ``column`` the selected layer is read; a ``column`` is read in its place."""
         handler = TablesHandler.from_inputs(
             sdata, sampleid="test", tables="rna", layer_name="normalized"
         )
 
-        mask = handler.query_mask("test_rna", where="var2", operator="gt", value=105)
-        table = handler.query("test_rna", as_table=True)
+        out = handler.query("test_rna", column=column)
 
-        np.testing.assert_array_equal(mask, [False, False, True, True])
-        np.testing.assert_array_equal(table.X, np.arange(12).reshape(4, 3))
-        np.testing.assert_array_equal(
-            table.layers["normalized"], np.arange(12).reshape(4, 3) + 100
-        )
+        np.testing.assert_array_equal(out, expected)
 
     def test_query_raises_for_an_unresolved_table(self, handler):
         """A table name outside the handler's tables is refused."""
         with pytest.raises(ValueError, match="Could not find any matching"):
             handler.query("absent_table")
 
-    def test_query_as_table_folds_an_added_projection_into_the_attached_one(self, sdata):
-        """An added field narrows the copy alongside the attached projection."""
+    def test_query_reads_every_row_when_a_column_replaces_the_attached_query(self, sdata):
+        """A ``column`` is read over every row in both forms, whatever the table's query."""
         handler = TablesHandler.from_inputs(
-            sdata, sampleid="test", tables="rna", column="total_counts"
+            sdata,
+            sampleid="test",
+            tables="rna",
+            column="var1",
+            where={"total_counts": [10, 15]},
         )
 
-        out = handler.query("test_rna", column="var2", as_table=True)
+        values = handler.query("test_rna", column="var2")
+        table = handler.query("test_rna", column="var2", as_table=True)
 
-        assert list(out.var_names) == ["var2"]
-        assert list(out.obs.columns) == ["total_counts", "cell_id", "regions", "sampleid"]
+        np.testing.assert_array_equal(values, [1, 4, 7, 10])
+        assert list(table.var_names) == ["var2"]
+        assert table.n_obs == 4
 
 
 class TestTablesHandlerSampleRestriction:
@@ -360,20 +340,18 @@ class TestTablesHandlerGroupedRelation:
             row[1:] for row in rows if row[0] == "merged_rna"
         ]
 
-    def test_a_call_time_column_merges_into_the_grouped_plan_or_is_refused(self, sdata):
-        """A reduction joins the attached plan's reductions; a bare non-key column refuses."""
+    def test_query_column_reads_ungrouped_values_when_the_attached_plan_groups(self, sdata):
+        """A ``column`` replaces a grouped plan, so each table returns its plain values."""
         handler = TablesHandler.from_inputs(
-            sdata, tables="test_rna", groupby="sampleid", column=agg("var1", "sum")
+            sdata, tables=["test_rna", "dummy"], groupby="sampleid", column=agg("var1", "sum")
         )
-        #
-        out = handler.query("test_rna", column=agg("var2", "sum"))
-        #
-        assert list(out.itertuples(index=False, name=None)) == [("test", 22, 18)]
-        assert list(out.columns) == ["sampleid", "var2", "var1"]
-        with pytest.raises(
-            ValidationError, match="a grouping key or an aggregation over a non-key column"
-        ):
-            handler.query("test_rna", column="var2")
+
+        one = handler.query("test_rna", column="var2")
+        every = handler.query(column="var2")
+
+        np.testing.assert_array_equal(one, [1, 4, 7, 10])
+        assert list(every) == ["test_rna", "dummy"]
+        np.testing.assert_array_equal(every["test_rna"], [1, 4, 7, 10])
 
 
 class TestTablesAnalyzer:
@@ -393,10 +371,7 @@ class TestTablesAnalyzer:
 
         names = analyzer.tables.element_ids()
         assert names == ["test_rna", "dummy"]
-        assert [analyzer.tables.get_attr("layer_name", element_id=name) for name in names] == [
-            "normalized",
-            None,
-        ]
+        assert [analyzer.tables.layer_name(name) for name in names] == ["normalized", None]
 
     def test_dtype_keeps_only_its_tables_when_samples_hold_another_datatype(self, sdata):
         """``dtype`` leaves out a selected sample's tables of another datatype."""
@@ -410,19 +385,12 @@ class TestTablesAnalyzer:
         assert sorted(analyzer.tables.element_ids()) == ["dummy_rna", "test_rna"]
         assert sorted(analyzer.tables.get_tables_to_iter()) == ["dummy_rna", "test_rna"]
 
-    @pytest.mark.parametrize(
-        ("kwargs", "match"),
-        [
-            (
-                {"tables": {"rna": {"where": {"total_counts": [10, 15]}}}},
-                "selected with a query",
-            ),
-            ({"tables": {"rna": {"column": "var1"}}}, "selected with a query"),
-            ({"tables": "rna", "layer_name": "absent"}, "has no layer"),
-        ],
-        ids=["where", "column", "missing-layer"],
-    )
-    def test_raises_when_a_table_cannot_be_analyzed_as_selected(self, sdata, kwargs, match):
-        """A table selected with a query clause, or lacking its layer, is refused."""
-        with pytest.raises(TableAnalysisSelectionError, match=match):
-            TablesAnalyzer(sdata, **kwargs)
+    def test_extra_keywords_are_carried_onto_the_tables_when_allowed(self, sdata):
+        """A keyword named by ``allow_extras`` is carried onto the selected tables."""
+        analyzer = TablesAnalyzer(
+            sdata, tables="test_rna", allow_extras=["resolution"], resolution=0.5
+        )
+
+        assert [element.kwargs for element in analyzer.tables.elements] == [
+            {"resolution": 0.5}
+        ]

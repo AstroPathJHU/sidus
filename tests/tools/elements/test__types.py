@@ -158,7 +158,6 @@ class TestElementPropertyRegistry:
             "channels": "element",
             "use_autofluorescence": "element",
             "dtype": "element",
-            "layer_name": "element",
         }
 
         scopes = {k: f"{p.update_scope}" for k, p in ELEMENT_PROPERTY_REGISTRY.items()}

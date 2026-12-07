@@ -8,6 +8,7 @@ from sidus.logging.exceptions import (
     DirectTableDtypeMismatchError,
     InvalidTableNameConsistencyError,
     JoinResolutionError,
+    TableAnalysisSelectionError,
 )
 from sidus.shared._constants import SIDUSCONST
 from sidus.testing import (
@@ -206,11 +207,11 @@ class TestElementParser:
 
     @staticmethod
     def _parse_element_candidate(
-        sdata: SpatialData, element_id: str, candidate: ElementCandidate
+        sdata: SpatialData, element_id: str, candidate: ElementCandidate, **kwargs
     ):
         """Parse a table candidate into a resolved element or None."""
         element = sdata[element_id]
-        return _ElementParser(sdata).parse_resolved_requests(
+        return _ElementParser(sdata, **kwargs).parse_resolved_requests(
             element_id, candidate, DataElementType.from_data(element), element
         )
 
@@ -227,6 +228,11 @@ class TestElementParser:
                 False,
                 {"element_id": "test_rna", "query": Query(where="total_counts")},
             ),
+            (
+                {"column": "total_counts", "how": "left"},
+                False,
+                {"element_id": "test_rna", "query": Query(column="total_counts")},
+            ),
             ({"column": ["total_counts", "missing"]}, False, {"element_id": "test_rna"}),
             ({"dtype": "rna"}, False, {"element_id": "test_rna", "dtype": "rna"}),
             ({"dtype": "protein"}, False, None),
@@ -240,6 +246,7 @@ class TestElementParser:
         ids=[
             "column present in table -> table element with query",
             "groups present in table -> table element with query",
+            "join policy beside a column -> table element with query, join dropped",
             "one column missing -> whole query does not attach",
             "dtype present in table -> table element with dtype",
             "dtype is not of table type -> None",
@@ -292,6 +299,38 @@ class TestElementParser:
             base_config={"column": "missing"},
         )
         out = self._parse_element_candidate(sdata, "test_rna", candidate)
+        assert out == TablesElement(element_id="test_rna")
+
+    @pytest.mark.parametrize(
+        "base_config",
+        [
+            {"column": "total_counts"},
+            {"where": {"total_counts": [10, 15]}},
+            {"groupby": "regions"},
+            {"layer_name": "normalized"},
+        ],
+        ids=["column", "where", "groupby", "layer-name"],
+    )
+    def test_table_query_raises_when_table_queries_are_off(self, sdata, base_config):
+        """With ``allow_table_queries`` off, a table its query applies to is refused."""
+        candidate = self._element_candidate(
+            sample={"element_id": "test_rna", "element_type": "tables"},
+            base_config=base_config,
+        )
+        with pytest.raises(TableAnalysisSelectionError, match="selected with a query"):
+            self._parse_element_candidate(
+                sdata, "test_rna", candidate, allow_table_queries=False
+            )
+
+    def test_join_policy_alone_keeps_the_table_when_table_queries_are_off(self, sdata):
+        """A join policy alone is no table query, so the table resolves whole."""
+        candidate = self._element_candidate(
+            sample={"element_id": "test_rna", "element_type": "tables"},
+            base_config={"how": "left"},
+        )
+        out = self._parse_element_candidate(
+            sdata, "test_rna", candidate, allow_table_queries=False
+        )
         assert out == TablesElement(element_id="test_rna")
 
     def test_parse_resolved_element_requests_builds_spatial_element(self, sdata_image):
@@ -488,6 +527,7 @@ class TestAnnotatedParserMisaligned:
             (["total_counts"], "dummy", "test", ["dummy"], ["total_counts"]),
             (["total_counts"], "test_2_rna", "dummy", [None], []),
             (["total_counts"], None, "test_2", [None], []),
+            (["sampleid"], "test_2_rna", None, [None], []),
             (["another_column"], None, "test", [None], []),
             ([None], None, None, [], []),
         ],
@@ -499,6 +539,7 @@ class TestAnnotatedParserMisaligned:
             "column in table and only instance key matches -> match by instance key (3)",
             "different sampleid, table_name is region key match only -> no column key",
             "sampleid from table with region key match only -> no column",
+            "column in shapes, pinned to a table that cannot bind them -> no column",
             "column not in table with sampleid -> no column",
             "no column or table_name -> no column",
         ],
@@ -656,6 +697,21 @@ class TestAnnotatedParserJoin:
         )
         assert out.query.map.column[0].table_name == table
 
+    def test_join_is_bound_when_a_pinned_column_is_one_the_element_holds(self, resolve):
+        """A column pinned to a table is read from it, though the element holds its field."""
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"sampleid": {"table_name": "test_rna"}},
+        )
+        out = resolve(self.sdata, request)
+        assert out.query.join == Join(
+            left=Column(field="cell_id"),
+            left_on="cell_id",
+            right=Column(field="cell_id", table_name="test_rna"),
+            right_on="cell_id",
+        )
+
     def test_join_is_compound_when_the_shared_names_are_the_two_index_levels(self, resolve):
         """Shared names equal to the frame's two index levels bind as the pair."""
         self.add_multi_index_shapes(("cell_id", "sampleid"))
@@ -688,26 +744,64 @@ class TestAnnotatedParserJoin:
             resolve(self.sdata, request)
 
     @pytest.mark.parametrize(
-        ("column", "join", "expected_message"),
+        ("column", "where", "join", "expected_message"),
         [
-            ({}, {"left_on": "nope"}, "`left_on` key 'nope' is not an index level or column"),
             (
                 {},
+                None,
+                {"left_on": "nope"},
+                "`left_on` key 'nope' is not an index level or column",
+            ),
+            (
+                {},
+                None,
                 {"right_on": "nope"},
                 "`right_on` key 'nope' is not an index level or column",
             ),
-            ({"instance_key": "sampleid"}, None, "asserts the instance key 'sampleid'"),
+            (
+                {},
+                None,
+                {"left": {"field": "cell_id", "table_name": "test_rna"}},
+                "`left` is pinned to the table",
+            ),
+            ({"instance_key": "sampleid"}, None, None, "asserts the instance key 'sampleid'"),
+            (
+                {},
+                {
+                    "regions": {
+                        "table_name": "test_rna",
+                        "instance_key": "sampleid",
+                        "value": "a",
+                    }
+                },
+                None,
+                "asserts the instance key 'sampleid'",
+            ),
+            (
+                {},
+                None,
+                {"right": {"field": "cell_id", "instance_key": "sampleid"}},
+                "asserts the instance key 'sampleid'",
+            ),
         ],
-        ids=["left-key-missing", "right-key-missing", "instance-key-mismatch"],
+        ids=[
+            "left-key-missing",
+            "right-key-missing",
+            "left-on-table",
+            "instance-key-mismatch",
+            "instance-key-mismatch-in-filter",
+            "instance-key-mismatch-in-join-right",
+        ],
     )
     def test_join_raises_when_a_key_or_grain_assertion_contradicts_the_data(
-        self, resolve, column, join, expected_message
+        self, resolve, column, where, join, expected_message
     ):
-        """A missing key or a contradicted grain assertion raises with the join-grammar remedy."""
+        """A bad key, a ``left`` on a table, or a contradicted grain assertion raises."""
         request = ElementRequest(
             element_type="shapes",
             element_id="test_shapes",
             column={"total_counts": {"table_name": "test_rna", **column}},
+            where=where,
             join=join,
         )
         with pytest.raises(JoinResolutionError, match=expected_message):

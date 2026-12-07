@@ -87,9 +87,7 @@ class FindHVGScanpy(TablesAnalyzer):
         table_names = self.tables.get_tables_to_iter(
             on_project=on_project, on_samples=on_samples
         )
-        layer_names = {
-            name: self.tables.get_attr("layer_name", element_id=name) for name in table_names
-        }
+        layer_names = {name: self.tables.layer_name(name) for name in table_names}
         if "counts" in layer_names.values():
             raise HVGWorkingLayerError(HVGWorkingLayerError.COUNTS_LAYER)
         #

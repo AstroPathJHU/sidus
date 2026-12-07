@@ -28,7 +28,7 @@ class PreProcessScanpy(TablesAnalyzer):
         kwargs.setdefault("inplace", True)
         kwargs.setdefault("log1p", True)
         kwargs.setdefault("percent_top", None)
-        kwargs.setdefault("layer", self.tables.get_attr("layer_name", element_id=table_name))
+        kwargs.setdefault("layer", self.tables.layer_name(table_name))
         #
         sc.pp.calculate_qc_metrics(self.tables.table(table_name), **kwargs)
 

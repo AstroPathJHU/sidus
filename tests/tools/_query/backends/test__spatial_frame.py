@@ -58,12 +58,11 @@ class TestColumnSelection:
             pytest.param("score", {"layer_name": "raw"}, "layer_name='raw'", id="layer-name"),
             pytest.param("score", {"id_column": "gene"}, "id_column='gene'", id="id-column"),
             pytest.param("score", {"table_key": "obsm"}, "table_key='obsm'", id="table-key"),
-            pytest.param("score", {"table_name": "t"}, "at the table 't'", id="table"),
             pytest.param("missing", {}, "could not be found", id="unknown-field"),
         ],
     )
     def test_column_is_refused_when_frame_cannot_resolve_it(self, gdf, field, facet, match):
-        """A table-addressed column, an AnnData-only facet, or an unknown field raises."""
+        """An AnnData-only facet or an unknown field raises."""
         with pytest.raises(CompileError, match=match):
             SpatialFrameEngine(gdf).compile(col(field, **facet))
 

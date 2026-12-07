@@ -63,7 +63,7 @@ class GetMetrics(TablesAnalyzer):
         **kwargs,
     ) -> None:
         """Score each var set on `table_name` with :func:`~scanpy.tl.score_genes`."""
-        kwargs.setdefault("layer", self.tables.get_attr("layer_name", element_id=table_name))
+        kwargs.setdefault("layer", self.tables.layer_name(table_name))
         #
         for var_set_id, var_ids in var_sets.items():
             kwargs["score_name"] = _get_std_label(var_set_id, DCONST.SCORE_EXTEN)

@@ -87,9 +87,9 @@ class TestQuery:
         assert list(out) == [5, 10, 15]
 
     def test_a_table_query_reads_the_layer_named_beside_its_clauses(self, sdata_image):
-        """A top-level ``layer_name`` is the layer a projected feature or the matrix reads."""
+        """A top-level ``layer_name`` is the layer a ``field`` beside it or the matrix reads."""
         feature = query(
-            sdata_image, "test", tables="rna", column="var2", layer_name="normalized"
+            sdata_image, "test", tables="rna", field="var2", layer_name="normalized"
         )
         matrix = query(sdata_image, "test", tables="rna", layer_name="normalized")
         #

@@ -61,8 +61,7 @@ def query_mask(
 
     A table holding several samples, such as a merged project table, masks only the rows
     of the requested sample when it carries that sample and the filter does not already
-    constrain its sample column. A sample the table does not carry restricts nothing and logs
-    a warning.
+    constrain its sample column. A sample the table does not carry restricts nothing.
 
     Args:
         %{data}s
@@ -74,8 +73,7 @@ def query_mask(
             after it.
         axis: The table axis the mask aligns to, ``"obs"`` for observations or ``"var"``
             for features.
-        **kwargs: Further element properties applied to the selected table, such as ``dtype``
-            or the ``layer_name`` a filter on a feature reads.
+        **kwargs: Further element properties applied to the selected table, such as ``dtype``.
 
     Returns:
         The mask aligned to ``axis``: a plain boolean NumPy array with no missing entry,
@@ -152,8 +150,7 @@ def query(  # noqa: PLR0913
 
     A table holding several samples, such as a merged project table, returns only the rows
     of the requested sample when it carries that sample and the query does not already
-    filter its sample column. A sample the table does not carry restricts nothing and logs a
-    warning.
+    filter its sample column. A sample the table does not carry restricts nothing.
 
     Args:
         %{data}s
@@ -178,7 +175,7 @@ def query(  # noqa: PLR0913
         as_sdata: Whether to return a :class:`~spatialdata.SpatialData` even when one
             element is selected.
         **kwargs: Further element properties applied to the selected elements, such as
-            ``channels``, or the ``layer_name`` a table read defaults to.
+            ``channels``.
 
     Returns:
         The selected element's result when one element is selected; a dict of results

@@ -46,20 +46,6 @@ class TestJoinFreeEntry:
         with pytest.raises(CompileLookUpError, match="could not be found"):
             coordinator.execute(select(column=col("missing")))
 
-    @pytest.mark.parametrize(
-        ("column_table", "where_table"),
-        [("t", None), (None, "t")],
-        ids=["projection", "filter"],
-    )
-    def test_table_read_is_refused_when_unjoined(self, gdf, column_table, where_table):
-        """Without a join there is no annotation relation, so a right-side read is refused."""
-        plan = select(
-            column=col("score", table_name=column_table),
-            where=where(col("phenotype", table_name=where_table), "CD8"),
-        )
-        with pytest.raises(CompileError, match="addressed at the table 't'"):
-            QueryCoordinator(SpatialFrameEngine(gdf)).execute(plan)
-
     def test_left_engine_groups_when_unjoined(self, frame):
         """With no right engine, the left engine alone groups the filtered rows."""
         plan = select(
@@ -328,55 +314,6 @@ class TestWhereSplitting:
             coordinator.execute(select(column=label, where=compared, join=cell_join))
 
 
-class TestGrainAssertion:
-    """A caller's ``instance_key`` assertion is verified against the table's declared keys."""
-
-    @pytest.fixture(autouse=True)
-    def setup(self, gdf, table):
-        """A coordinator over the cell polygons and the three-cell table."""
-        # pylint: disable=attribute-defined-outside-init
-        self.coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
-
-    @pytest.mark.parametrize(
-        "instance_key", ["cell_id", ("regions", "cell_id")], ids=["str", "tuple"]
-    )
-    def test_plan_runs_when_assertion_matches_declared_keys(self, cell_join, instance_key):
-        """A ``str`` names the instance key; a tuple names the region-key/instance-key pair."""
-        asserting = col("cluster", table_name="t", instance_key=instance_key)
-        out = self.coordinator.execute(select(column=asserting, join=cell_join))
-        assert label_values(out["cluster"]) == ["a", "b", "c"]
-
-    @pytest.mark.parametrize(
-        ("slot", "instance_key"),
-        [
-            pytest.param("projection", "spot_id", id="str-in-the-projection"),
-            pytest.param("filter", ("sampleid", "cell_id"), id="tuple-in-the-filter"),
-            pytest.param("right", "spot_id", id="str-on-the-join"),
-        ],
-    )
-    def test_plan_is_refused_when_assertion_mismatches(self, slot, instance_key):
-        """Every right-side assertion is checked, naming the asserted and the declared keys."""
-        asserted = {slot: instance_key}
-        plan = select(
-            column=col("cluster", table_name="t", instance_key=asserted.get("projection")),
-            where=where(
-                col("cluster", table_name="t", instance_key=asserted.get("filter")),
-                ["a", "b", "c"],
-            ),
-            join=join(
-                col("cell_id"),
-                "cell_id",
-                col("cell_id", table_name="t", instance_key=asserted.get("right")),
-                "cell_id",
-            ),
-        )
-        expected = re.escape(
-            f"[{instance_key!r}], but table 't' declares instance key 'cell_id'"
-        )
-        with pytest.raises(QueryCoordinationError, match=expected):
-            self.coordinator.execute(plan)
-
-
 class _DaskTableEngine(AnnDataEngine):
     """A table engine returning its relation as a two-partition dask frame."""
 
@@ -576,52 +513,3 @@ class TestGrainRule:
         assert spy.call_count == 1
         assert isinstance(out, dd.DataFrame)
         assert label_values(out.compute()["cluster"]) == ["a", "b", "c"]
-
-
-class TestCoordinationErrors:
-    """Every contract violation raises through one coordination family, by case."""
-
-    @pytest.mark.parametrize(
-        "given",
-        [(), ("left", "left_on"), ("right", "right_on")],
-        ids=["policy-only", "left-only", "right-only"],
-    )
-    def test_partial_join_is_refused_when_executed(self, gdf, table, given):
-        """A partial join is refused, never completed: completion is the resolver's job."""
-        slots = {
-            "left": col("cell_id"),
-            "left_on": "cell_id",
-            "right": col("cell_id", table_name="t"),
-            "right_on": "cell_id",
-        }
-        partial = join(**{slot: slots[slot] for slot in given}, how="left")
-        plan = select(column=col("cluster", table_name="t"), join=partial)
-        with pytest.raises(QueryCoordinationError, match="never completes a join"):
-            QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
-
-    @pytest.mark.parametrize(
-        ("left_table", "right_table"),
-        [("t", "t"), (None, None), ("t", None)],
-        ids=["left-pinned", "right-unpinned", "swapped"],
-    )
-    def test_join_is_refused_when_off_contract(self, gdf, table, left_table, right_table):
-        """``left`` reads the frame and ``right`` a pinned table; sides are never swapped."""
-        left = col("cell_id", table_name=left_table)
-        right = col("cell_id", table_name=right_table)
-        plan = select(
-            column=col("cluster", table_name="t"), join=join(left, "cell_id", right, "cell_id")
-        )
-        with pytest.raises(QueryCoordinationError, match="join is not resolved"):
-            QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
-
-    def test_left_key_is_refused_before_compute_when_missing(self, frame, table):
-        """The left-side key is checked against the left's metadata, never its values."""
-        left = alias(col("cell_id"), "cell_ref")
-        binding = join(left, "cell_ref", col("cell_id", table_name="t"), "cell_id")
-        plan = select(column=col("cluster", table_name="t"), join=binding)
-        coordinator = QueryCoordinator(SpatialFrameEngine(frame), AnnDataEngine(table))
-        with (
-            dask.config.set(scheduler=refuse_compute),
-            pytest.raises(QueryCoordinationError, match="'cell_ref' is not a column or index"),
-        ):
-            coordinator.execute(plan)

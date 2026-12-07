@@ -1,8 +1,10 @@
 """Package exceptions for sidus."""
 
 from sidus.logging.exceptions._analysis import (
+    ClusterEvalInputError,
     HVGWorkingLayerError,
     RNAAnalysisInputError,
+    SpaGCNInputError,
     TableAnalysisSelectionError,
 )
 from sidus.logging.exceptions._base_exceptions import (
@@ -28,6 +30,7 @@ from sidus.logging.exceptions._misc import (
     ImageDimensionalityError,
     LabelDtypeRangeError,
     MalformedDocstringSubstitutionError,
+    RasterGridInputError,
     RasterShapeUndefinedError,
 )
 from sidus.logging.exceptions._paths import (
@@ -73,6 +76,7 @@ __all__ = [
     "AnnotationTableLookupError",
     "AxesInputError",
     "ChunkBatchSizeError",
+    "ClusterEvalInputError",
     "ColumnInputError",
     "CompileError",
     "CompileIncompatibleComparisonError",
@@ -110,11 +114,13 @@ __all__ = [
     "QueryPlanShapeError",
     "QueryPlanTypeError",
     "RNAAnalysisInputError",
+    "RasterGridInputError",
     "RasterShapeUndefinedError",
     "SamplesCsvError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",
+    "SpaGCNInputError",
     "TIFFReadError",
     "TableAnalysisSelectionError",
     "XOAOutputError",

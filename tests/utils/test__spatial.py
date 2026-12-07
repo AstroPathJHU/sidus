@@ -201,7 +201,7 @@ class TestValidateTransforms:
     def test_should_raise_value_error_when_no_coordinate_system_or_transforms(self):
         """No coordinate system and no transforms raises ValueError, no `global` fallback."""
         gdf = _shapes({"global": Identity()})
-        with pytest.raises(ValueError, match="Could not find transformation"):
+        with pytest.raises(ValueError, match="transform or coordinate system"):
             _validate_transforms(gdf, coordinate_system=None, transforms=None)
 
 

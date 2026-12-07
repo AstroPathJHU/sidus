@@ -288,9 +288,9 @@ class TestDataFromQuery:
     def test_the_plan_reaches_the_engine_when_data_or_the_whole_query_is_requested(
         self, adata: AnnData
     ):
-        """An added column is filtered by the query's where; ``execute`` runs the whole plan."""
-        added = Query(where={"group": "A"}).data_from_query(adata, column="score")
-        assert np.asarray(added).tolist() == [1, 3]
+        """The data form and ``execute`` each run the query's projection under its filter."""
+        values = Query(column="score", where={"group": "A"}).data_from_query(adata)
+        assert np.asarray(values).tolist() == [1, 3]
         whole = Query(column="score", where={"group": "A"}).execute(adata)
         assert np.asarray(whole).tolist() == [1, 3]
 
@@ -324,7 +324,7 @@ class TestSampleForwarding:
     ):
         """A carried sample keeps its rows in both forms; an unknown one restricts nothing."""
         adata.obs["sampleid"] = pd.Categorical(["test", "test", "other", "other"])
-        values = Query().data_from_query(adata, sampleid=sampleid, column="score")
+        values = Query(column="score").data_from_query(adata, sampleid=sampleid)
         table = Query().table_from_query(adata, sampleid=sampleid)
         assert np.asarray(values).tolist() == scores
         assert list(table.obs_names) == rows
@@ -346,18 +346,6 @@ class TestMasksFromQuery:
         """A mask has one entry per entity on the join axis, labeled by it."""
         mask = Query(where=where).masks_from_query(adata, axis=axis)
         np.testing.assert_array_equal(mask, expected)
-
-    def test_the_added_predicate_is_and_joined_when_where_and_value_kwargs_are_given(
-        self, adata: AnnData
-    ):
-        """``where=``/``value=`` build one added predicate AND-joined onto the query's own."""
-        from_kwargs = Query(where={"group": "A"}).masks_from_query(
-            adata, where="score", value=3, operator="ge"
-        )
-        joined = {"and": [{"group": "A"}, {"score": {"value": 3, "operator": "ge"}}]}
-        from_mapping = Query(where=joined).masks_from_query(adata)
-        np.testing.assert_array_equal(from_kwargs, from_mapping)
-        np.testing.assert_array_equal(from_kwargs, [False, False, True, False])
 
     def test_the_sample_is_forwarded_to_the_engine_when_given(self, adata: AnnData):
         """A carried sample is the whole filter of an empty query; an unknown one adds nothing."""

@@ -98,8 +98,7 @@ SUB_QUERY_ELEMENT_KINDS = """
   ``where``, see :meth:`~.ShapesHandler.query`.
 - Points: the lazy frame annotated the same way, see :meth:`~.PointsHandler.query`.
 - Tables: the projected values aligned to ``axis``; with nothing projected, the table's
-  ``X`` matrix, or its ``layer_name`` layer, restricted to the rows ``where`` keeps. See
-  :meth:`~.TablesHandler.query`.
+  ``X`` matrix restricted to the rows ``where`` keeps. See :meth:`~.TablesHandler.query`.
 - Shapes, points, and tables whose query groups: the computed grouped relation, one row
   per group, see the Grouped plans section of :mod:`~.sidus.tools.query_api`.
 """
@@ -239,6 +238,11 @@ PARAM_SUBSTITUTIONS = {
         "the check entirely, and a collection of names allows those keys in addition "
         "to the supported set. Allowed extras are stored on the built requests and "
         "surface in the resolved element ``kwargs``."
+    ),
+    "allow_table_queries": (
+        "allow_table_queries: Whether a table may be selected with a query. ``False`` "
+        "raises for a table that a ``column``, ``where``, ``groupby``, or ``layer_name`` "
+        "selection applies to, for a caller that reads every table whole."
     ),
     "set_table_annotation_target": (
         "set_table_annotation_target: If ``True``, update table annotation metadata using "

@@ -10,10 +10,10 @@ import numpy as np
 from anndata import AnnData
 from spatialdata import SpatialData
 
-from sidus.logging.exceptions import TableAnalysisSelectionError
 from sidus.shared._constants.pkgconst import SIDUSCONST, AnnDataCONST
 from sidus.shared._docs import _docstring
 from sidus.shared._types import QueryResultType
+from sidus.tools._query._expr import Predicate, Projection
 from sidus.tools._query._query import Query
 from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._handler_base import DataHandlerBase, concat_grouped
@@ -175,6 +175,21 @@ class TablesHandler(DataHandlerBase):
         if self._is_unresolved_project_table(element_id):
             return attr
         return super().get_attr(attr_name, attr, element_id, scope)
+
+    def layer_name(self, table_name: str) -> str | None:
+        """Return the layer a table was selected with.
+
+        Args:
+            table_name: The table to read the selection of, by name.
+
+        Returns:
+            The layer the table's query projects, such as ``"normalized"`` for a table
+            selected with ``layer_name="normalized"``. ``None`` when the table was selected
+            with no layer or with ``"X"``, so it reads :attr:`~anndata.AnnData.X`.
+        """
+        columns = self._plan(table_name).root.column
+        layer = columns[0].base_column.layer_name if columns else None
+        return None if layer == AnnDataCONST.X else layer
 
     def search_tables(
         self, table_name: str | None = None, sampleid: str | int | None = None
@@ -381,10 +396,10 @@ class TablesHandler(DataHandlerBase):
             raise ValueError(msg)
         #
         combined_kwargs = {**method_kwargs, **input_kwargs}
-        # values with "<>" are references to settings of the table
+        # values with "<>" name a handler accessor of the table, such as "<layer_name>"
         for key, value in combined_kwargs.items():
             if isinstance(value, str) and value.startswith("<") and value.endswith(">"):
-                combined_kwargs[key] = self.get_attr(value[1:-1], element_id=table_name)
+                combined_kwargs[key] = getattr(self, value[1:-1])(table_name)
         #
         method(self.table(table_name), **combined_kwargs)
 
@@ -406,7 +421,6 @@ class TablesHandler(DataHandlerBase):
             **kwargs: Keyword arguments to pass to the method.
         """
         method_func = getattr(self, method)
-        #
         element_ids = self.element_ids(element_id=element_id, sampleid=sampleid)
         if len(element_ids) == 1:
             return method_func(element_ids[0], sampleid, *args, **kwargs)
@@ -415,20 +429,33 @@ class TablesHandler(DataHandlerBase):
             for table_name in element_ids
         }
 
+    def _plan(
+        self,
+        table_name: str,
+        column: str | Projection | None = None,
+        where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
+    ) -> Query:
+        """Return the query a read of ``table_name`` runs.
+
+        A ``column`` or ``where`` given by the call is the whole query; otherwise the
+        query attached to the table is, empty for a table the resolver attached none to.
+        """
+        if column is not None or where is not None:
+            return Query(column=column, where=where)
+        return Query(self.get_attr("query", element_id=table_name))
+
     def query_mask(
         self,
         element_id: str | list[str] | None = None,
         sampleid: str | None = None,
-        where: str | None = None,
+        where: str | Predicate | Mapping[str, Any] | list | tuple | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
-        *,
-        layer_name: str | None = None,
-        **kwargs: Any,
     ) -> np.ndarray | ak.Array | dict[str, np.ndarray | ak.Array | None] | None:
         """Return the boolean mask of the rows the tables' query filters keep.
 
-        The filter is the query attached to the table on construction of the
-        :class:`~.TablesHandler`, with one optional predicate added by this method.
+        This method serves a handler built from resolved elements. The filter is the one
+        the resolver attached to each table. A ``where`` passed here replaces the table's
+        whole attached query for this call.
 
         Args:
             element_id: The table to mask, by name. The name is used with ``sampleid`` to
@@ -438,13 +465,11 @@ class TablesHandler(DataHandlerBase):
                 the table along with the name. Without a table named, only this sample's
                 tables are masked. The mask keeps only this sample's rows when the table
                 carries the sample and the query does not already constrain it; a sample
-                the table does not carry restricts nothing and logs a warning.
-            where: The field of an added predicate, AND-joined onto the attached filter.
+                the table does not carry restricts nothing.
+            where: A filter to mask in place of the attached query, as raw grammar or a
+                built predicate. A bare string names a field with no condition and keeps
+                every row.
             axis: The axis the mask aligns to (obs or var).
-            layer_name: The layer a filter on a feature reads when it names none. Defaults
-                to the table's own layer, and to ``X`` when the table names none.
-            **kwargs: Further fields for the added predicate: ``value``, ``operator``,
-                an ``agg`` reduction, or column field inputs such as ``table_key``.
 
         Returns:
             The mask for ``element_id``, or a dict of masks keyed by table name when no
@@ -463,48 +488,30 @@ class TablesHandler(DataHandlerBase):
                 handler's tables.
         """
         if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
-            return self._apply_query_to_tables(
-                "query_mask",
-                element_id,
-                sampleid,
-                where,
-                axis,
-                layer_name=layer_name,
-                **kwargs,
-            )
+            return self._apply_query_to_tables("query_mask", element_id, sampleid, where, axis)
         #
         table_name = self._resolve_table_name(element_id, sampleid)
-        query = Query(self.get_attr("query", element_id=table_name))
-        #
-        return query.masks_from_query(
-            table=self.table(table_name),
-            sampleid=sampleid,
-            where=where,
-            axis=axis,
-            layer_name=self.get_attr("layer_name", layer_name, element_id=table_name),
-            **kwargs,
+        return self._plan(table_name, where=where).masks_from_query(
+            table=self.table(table_name), sampleid=sampleid, axis=axis
         )
 
     def query(
         self,
         element_id: str | list[str] | None = None,
         sampleid: str | None = None,
-        column: str | None = None,
+        column: str | Projection | None = None,
         axis: Literal["obs", "var"] = AnnDataCONST.OBS,
         *,
         as_table: bool = False,
-        layer_name: str | None = None,
-        **kwargs: Any,
     ) -> QueryResultType | dict[str, QueryResultType]:
         """Select data from the handler's tables by their queries.
 
-        A query can be passed in two ways. First, it can be passed on construction
-        of the :class:`~.TablesHandler`. In that case, the query will be attached
-        to the table or tables that it applies to, according to the resolver workflow.
-
-        A query can also be passed directly to this method. Fields passed to the method
-        are added to the query already attached to the table as a projection. For the
-        boolean mask of the rows the query's filter keeps, see
+        This method serves a handler built from resolved elements. Each table is read by
+        the query the resolver attached to it, so a table selected with
+        ``layer_name="normalized"`` returns that layer. A ``column`` passed here replaces
+        the table's whole attached query for this call, filter and grouping included, such
+        as ``col(layer_name="X")`` to read the primary matrix of a table selected with a
+        layer. For the boolean mask of the rows the query's filter keeps, see
         :meth:`~.TablesHandler.query_mask`.
 
         Args:
@@ -515,14 +522,11 @@ class TablesHandler(DataHandlerBase):
                 the table along with the name. Without a table named, only this sample's
                 tables are queried. Every result form is restricted to this sample's rows
                 when the table carries the sample and the query does not already
-                constrain it; a sample the table does not carry restricts nothing and logs
-                a warning.
-            column: The field to project into the values.
+                constrain it; a sample the table does not carry restricts nothing.
+            column: A projection to read in place of the attached query, as a field name
+                or a built projection.
             axis: The axis the result aligns to (obs or var).
             as_table: Whether to return a copy of the table subset by the query.
-            layer_name: The layer a feature reads when its column names none. Defaults to
-                the table's own layer, and to ``X`` when the table names none.
-            **kwargs: Further column fields for the added projection.
 
         Returns:
             The result for ``element_id``, or a dict of results keyed by table name when
@@ -531,7 +535,7 @@ class TablesHandler(DataHandlerBase):
 
             - With a projection, the projected values aligned to ``axis``, restricted
               by the filter.
-            - With nothing projected, the matrix of the layer read, cut to the rows the
+            - With nothing projected, the primary matrix, cut to the rows the
               filter keeps on ``obs`` or the columns it keeps on ``var``; a filter
               spanning both axes returns the whole matrix as a masked array with the
               failing entries masked.
@@ -561,39 +565,21 @@ class TablesHandler(DataHandlerBase):
         """
         if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
             table_names = self.element_ids(element_id=element_id, sampleid=sampleid)
-            groupbys = [
-                Query(self.get_attr("query", element_id=name)).root.groupby
-                for name in table_names
-            ]
+            groupbys = [self._plan(name, column).root.groupby for name in table_names]
             groupby = next((groupby for groupby in groupbys if groupby is not None), None)
             if groupby is None or as_table:
                 return self._apply_query_to_tables(
-                    "query",
-                    element_id,
-                    sampleid,
-                    column,
-                    axis,
-                    as_table=as_table,
-                    layer_name=layer_name,
-                    **kwargs,
+                    "query", element_id, sampleid, column, axis, as_table=as_table
                 )
             relations = {
-                name: self.query(name, sampleid, column, axis, layer_name=layer_name, **kwargs)
-                for name in table_names
+                name: self.query(name, sampleid, column, axis) for name in table_names
             }
             return concat_grouped(relations, groupby.order)
         #
         table_name = self._resolve_table_name(element_id, sampleid)
-        query = Query(self.get_attr("query", element_id=table_name))
+        query = self._plan(table_name, column)
         form = query.table_from_query if as_table else query.data_from_query
-        return form(
-            table=self.table(table_name),
-            sampleid=sampleid,
-            column=column,
-            axis=axis,
-            layer_name=self.get_attr("layer_name", layer_name, element_id=table_name),
-            **kwargs,
-        )
+        return form(table=self.table(table_name), sampleid=sampleid, axis=axis)
 
 
 @_docstring.interpd
@@ -610,12 +596,10 @@ class TablesAnalyzer:
             any other datatype. Applies to every table unless a mapping gives a table its
             own.
         layer_name: The table layer the analysis reads, :attr:`~anndata.AnnData.X` when
-            omitted. Applies to every table unless a mapping gives a table its own.
-
-    Raises:
-        TableAnalysisSelectionError: If a table is selected with a ``column``, ``where``, or
-            ``groupby`` clause, since an analysis runs on the whole table, or if a table
-            lacks the layer it is to be read from.
+            omitted. Applies to every table holding the layer unless a mapping gives a
+            table its own.
+        **kwargs: Further selection keywords for :func:`~.resolve_elements`, such as
+            ``allow_extras`` and the configuration keys it permits.
     """
 
     def __init__(
@@ -625,31 +609,13 @@ class TablesAnalyzer:
         *,
         tables: str | list | Mapping[str, Any] | AnnData | None = None,
         dtype: str | None = None,
-        layer_name: str | None = None,
+        **kwargs,
     ) -> None:
         #
+        kwargs.setdefault("strict", False)
         self.tables = TablesHandler.from_inputs(
-            data, sampleid, tables=tables, dtype=dtype, layer_name=layer_name, strict=False
+            data, sampleid, tables=tables, dtype=dtype, **kwargs
         )
-        self._validate_selection()
-
-    def _validate_selection(self) -> None:
-        """Refuse a table selected with a query clause or lacking its layer."""
-        for table_name in self.tables.element_ids():
-            #
-            if Query(self.tables.get_attr("query", element_id=table_name)):
-                raise TableAnalysisSelectionError(
-                    TableAnalysisSelectionError.QUERY_CLAUSES, table_name
-                )
-            #
-            layer_name = self.tables.get_attr("layer_name", element_id=table_name)
-            if (
-                layer_name is not None
-                and layer_name not in self.tables.sdata[table_name].layers
-            ):
-                raise TableAnalysisSelectionError(
-                    TableAnalysisSelectionError.MISSING_LAYER, table_name, layer_name
-                )
 
 
 def _unique_adata_obs_var(adata: AnnData, element: str) -> dict:

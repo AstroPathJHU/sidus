@@ -5,6 +5,7 @@ import pytest
 from spatialdata.transformations import Identity, set_transformation
 from xarray import DataArray
 
+from sidus.logging.exceptions import TableAnalysisSelectionError
 from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import (
     BaseElement,
@@ -59,16 +60,16 @@ class TestElementResolver:
     @pytest.mark.parametrize(
         ("kwargs", "expected"),
         [
-            ({"layer_name": "normalized"}, ["normalized", "normalized"]),
+            ({"layer_name": "normalized"}, [Query(layer_name="normalized")] * 2),
             (
                 {"tables": {"test_rna": {"layer_name": "normalized"}, "dummy": {}}},
-                ["normalized", None],
+                [Query(layer_name="normalized"), Query()],
             ),
         ],
         ids=["global", "table-mapping"],
     )
-    def test_tables_carry_layer_name_when_global_or_mapped(self, sdata, kwargs, expected):
-        """A global ``layer_name`` lands on every table and a mapped one on its table alone."""
+    def test_layer_name_is_a_table_query_when_global_or_mapped(self, sdata, kwargs, expected):
+        """A global ``layer_name`` is the query of every table and a mapped one of its table."""
         resolver = ElementResolver.from_inputs(
             data=sdata, element_type="tables", strict=False, **kwargs
         )
@@ -76,8 +77,7 @@ class TestElementResolver:
         elements, _ = resolver.resolve()
 
         assert [element.element_id for element in elements] == ["test_rna", "dummy"]
-        assert [element.layer_name for element in elements] == expected
-        assert not any(element.query for element in elements)
+        assert [element.query for element in elements] == expected
 
     @pytest.mark.parametrize(
         ("element_type", "key", "column"),
@@ -404,6 +404,26 @@ class TestResolverRequestWorkflow:
         )
 
         assert elements[0].kwargs == {"foo": 1}
+
+    def test_resolve_elements_refuses_a_table_query_when_table_queries_are_off(self, sdata):
+        """``allow_table_queries`` off refuses a table query; shapes still read their table."""
+        shapes = {"test_shapes": {"column": "total_counts"}}
+
+        _, elements, _ = resolve_elements(
+            sdata, "test", shapes=shapes, tables="test_rna", allow_table_queries=False
+        )
+
+        queries = {element.element_id: element.query for element in elements}
+        assert queries["test_shapes"].join.table_name == "test_rna"
+        assert not queries["test_rna"]
+        with pytest.raises(TableAnalysisSelectionError, match="selected with a query"):
+            resolve_elements(
+                sdata,
+                "test",
+                tables="test_rna",
+                column="total_counts",
+                allow_table_queries=False,
+            )
 
     def test_resolve_elements_should_return_resolved_tuple(self, sdata_image):
         """Public wrapper should return sdata, elements, and context."""

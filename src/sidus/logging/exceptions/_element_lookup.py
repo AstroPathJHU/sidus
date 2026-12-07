@@ -171,6 +171,12 @@ class JoinResolutionError(SidusValueError):
     )
     """Message raised when several names are shared and they are not the frame's index levels."""
 
+    LEFT_ON_TABLE: ClassVar[str] = (
+        CONTEXT + "The join's `left` is pinned to the table %r, but `left` is read from "
+        "the element. Drop its `table_name`, or leave `left` out and bind with "
+        "`join={'left_on': ..., 'right_on': ...}`."
+    )
+
     LEFT_KEY_MISSING: ClassVar[str] = (
         CONTEXT
         + "The `left_on` key %r is not an index level or column of the element. "

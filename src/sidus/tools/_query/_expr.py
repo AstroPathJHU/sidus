@@ -675,15 +675,18 @@ class Join(Expr):
         return out
 
     @property
+    def table_name(self) -> str | None:
+        """The table the right expression is pinned to, ``None`` without one."""
+        return None if self.right is None else self.right.base_column.table_name
+
+    @property
     def is_resolved(self) -> bool:
         """Whether every slot is present and the right expression reads a table-pinned column."""
-        right = None if self.right is None else self.right.base_column
         return (
             self.left is not None
             and self.left_on is not None
             and self.right_on is not None
-            and right is not None
-            and right.table_name is not None
+            and self.table_name is not None
         )
 
     @model_validator(mode="after")

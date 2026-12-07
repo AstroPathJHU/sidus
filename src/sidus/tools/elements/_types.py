@@ -197,5 +197,4 @@ ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
         name="use_autofluorescence", update_scope=UpdateScope.ELEMENT
     ),
     "dtype": ElementProperty(name="dtype", update_scope=UpdateScope.ELEMENT),
-    "layer_name": ElementProperty(name="layer_name", update_scope=UpdateScope.ELEMENT),
 }

@@ -185,7 +185,6 @@ class DCONST:
     }
     DTYPE: ClassVar[str] = "dtype"
     """Used to identify the datatype of a sample."""
-    LAYER_NAME: ClassVar[str] = "layer_name"
 
 
 @dataclass(frozen=True)
@@ -318,6 +317,29 @@ class RNADCONST:
     """constants used throughout the package for rna data methods."""
 
     GENE_SET_COUNTS: ClassVar[str] = "gene_set_counts"
+
+
+@dataclass(frozen=True)
+class ClusterCONST:
+    """Constants for evaluating clustering results."""
+
+    METHODS: ClassVar[tuple[str, ...]] = ("leiden", "kmeans")
+    OWNED_LEIDEN_KWARGS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "key_added",
+            "resolution",
+            "neighbors_key",
+        }
+    )
+    MIN_CLUSTERS: ClassVar[int] = 2
+
+    MATRIX_NDIM: ClassVar[int] = 2
+    N_CHANNELS: ClassVar[int] = 3
+    CONTRAST_RTOL: ClassVar[float] = 1e-6
+    """The spread of the combined channel over the spots, relative to its largest magnitude,
+    at or below which an image has no contrast."""
+    N_REFINE_NEIGHBORS: ClassVar[int] = 6
+    MAX_IDS_SHOWN: ClassVar[int] = 10
 
 
 @dataclass(frozen=True)
