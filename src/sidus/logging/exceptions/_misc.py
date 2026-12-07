@@ -107,18 +107,3 @@ class RasterShapeUndefinedError(SidusValueError):
 
     def __init__(self) -> None:
         super().__init__(self.NO_EXTENT)
-
-
-class RasterGridInputError(SidusValueError):
-    """Raised when an image cannot set the pixel grid geometries are rasterized onto.
-
-    Raised for an image given beside a raster shape, an image given without the coordinate
-    system its coordinates lie in, and an image that is not an Identity in that system.
-    """
-
-    SHAPE_AND_IMAGE = "Give `shape` or `image`, not both; `image` sets the raster shape."
-    NO_COORDINATE_SYSTEM = "`image` needs the `coordinate_system` its coordinates lie in."
-    NOT_IN_SYSTEM = (
-        "`image` must carry an Identity transformation to %r, as an image queried in that "
-        "coordinate system does; it carries %r."
-    )

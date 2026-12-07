@@ -30,7 +30,6 @@ from sidus.logging.exceptions._misc import (
     ImageDimensionalityError,
     LabelDtypeRangeError,
     MalformedDocstringSubstitutionError,
-    RasterGridInputError,
     RasterShapeUndefinedError,
 )
 from sidus.logging.exceptions._paths import (
@@ -114,7 +113,6 @@ __all__ = [
     "QueryPlanShapeError",
     "QueryPlanTypeError",
     "RNAAnalysisInputError",
-    "RasterGridInputError",
     "RasterShapeUndefinedError",
     "SamplesCsvError",
     "SchemeNonNumericColumnError",

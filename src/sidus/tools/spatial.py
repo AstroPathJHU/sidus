@@ -15,10 +15,7 @@ from spatialdata.transformations import Identity
 from spatialdata.transformations._utils import _get_transformations
 from xarray import DataArray
 
-from sidus.logging.exceptions import (
-    LabelDtypeRangeError,
-    RasterShapeUndefinedError,
-)
+from sidus.logging.exceptions import LabelDtypeRangeError, RasterShapeUndefinedError
 from sidus.shared._constants import GeoPandasCONST, SpatialCONST
 from sidus.shared._docs import _docstring
 from sidus.tools.apply_transforms import apply_transforms_to_geodataframe
@@ -417,9 +414,9 @@ class RasterizeGeometries:
     index plus one half on each axis, lies inside the geometry; a center exactly on the
     boundary is outside. Holes stay background, and where geometries overlap the later row
     wins. Only polygon parts fill, so multipart geometries and collections fill through their
-    polygons, and lines and unbuffered points fill nothing. The grid starts at the origin, or
-    is the pixel grid and geometry outside the grid is clipped. The output carries the
-    transformations of ``gdf``, so it sits beside the shapes it came from in a
+    polygons, and lines and unbuffered points fill nothing. The grid starts at the origin, and
+    geometry outside the output shape is clipped. The output carries the transformations of
+    ``gdf``, so it sits beside the shapes it came from in a
     :class:`~spatialdata.SpatialData` object.
 
     The image is computed lazily in fixed-size square tiles, one dask chunk per tile, with
@@ -432,12 +429,17 @@ class RasterizeGeometries:
             "radius" column in the GeoDataFrame to use as the buffer size. If
             the geometries are not points, this parameter is ignored.
         coordinate_system: The coordinate system to rasterize in. The geometries are
-            transformed into it, and the output carries a transformation to it.
+            transformed into it, and the output carries an identity transformation to it.
         inverse: Whether to apply the inverse of the transformation to
             ``coordinate_system``. Used only when ``coordinate_system`` is given.
         label_col: The name of the column to use for label values. If None,
             labels will be generated as a sequence starting from 1.
         copy: Whether to copy the input GeoDataFrame or modify in place.
+
+    Raises:
+        LabelDtypeRangeError: If a label value does not fit ``dtype``.
+        RasterShapeUndefinedError: If ``shape`` is not given and ``gdf`` holds
+            no geometry to infer it from.
 
     Example:
         >>> import geopandas as gpd
@@ -579,6 +581,11 @@ class RasterizeGeometries:
 
         Returns:
             A dask-backed labels spatial image with dimensions ``(y, x)``.
+
+        Raises:
+            LabelDtypeRangeError: If a label value does not fit ``dtype``.
+            RasterShapeUndefinedError: If ``shape`` is not given and ``gdf`` holds
+                no geometry to infer it from.
         """
         shape = shape or self._infer_shape()
         raster = self._fill_tiles(
@@ -617,6 +624,11 @@ def label_matrix_from_geometries(
 
     Returns:
         A dask-backed labels spatial image with dimensions ``(y, x)``.
+
+    .. seealso::
+
+        :class:`~.RasterizeGeometries`:
+            The pixel rule, overlap order, and tiling of the raster.
     """
     return RasterizeGeometries(
         gdf,

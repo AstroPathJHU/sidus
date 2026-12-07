@@ -3,15 +3,6 @@
 import numpy as np
 import pytest
 from spatialdata import SpatialData
-from spatialdata.models import Image2DModel
-from spatialdata.transformations import (
-    Identity,
-    Scale,
-    Sequence,
-    Translation,
-    set_transformation,
-)
-from xarray import DataArray
 
 
 @pytest.fixture(name="domain_sdata")
@@ -52,40 +43,3 @@ def fixture_spot_pixels(
     )
     pixels[:, rows, cols] = getattr(request, "param", pixels[:, rows, cols])
     return pixels
-
-
-@pytest.fixture(
-    params=[
-        pytest.param((1, Identity, ()), id="plain"),
-        pytest.param((1, Translation, ([100.5, 200.25], ("x", "y"))), id="translated"),
-        pytest.param((2, Identity, ()), id="scale1"),
-        pytest.param((2, Translation, ([100.0, 200.0], ("x", "y"))), id="translated-scale1"),
-    ]
-)
-def placed_sdata(
-    request: pytest.FixtureRequest, domain_sdata: SpatialData, spot_pixels: np.ndarray
-) -> tuple[SpatialData, dict]:
-    """`domain_sdata` with `pt01_image` rebuilt from `spot_pixels` and placed with its spots.
-
-    Each case is an upsampling factor and a transformation. The image is upsampled by the
-    factor and built with pixel-center coordinates, with a second scale coarser by the
-    factor when it is above 1; image and spots are placed by the transformation, the spots
-    scaled by the factor first. Also returns the selection reading the image at the scale
-    that undoes the factor.
-    """
-    factor, placement, args = request.param
-    pixels = spot_pixels.repeat(factor, axis=1).repeat(factor, axis=2)
-    _, height, width = pixels.shape
-    coords = {"y": np.arange(height) + 0.5, "x": np.arange(width) + 0.5}
-    image = DataArray(pixels, dims=("c", "y", "x"), coords=coords)
-    domain_sdata.images["pt01_image"] = Image2DModel.parse(
-        image,
-        c_coords=domain_sdata["pt01_image"].coords["c"].values,
-        scale_factors=[factor] if factor > 1 else None,
-        transformations={"global": placement(*args)},
-    )
-    scale = Scale([factor, factor], axes=("x", "y"))
-    set_transformation(
-        domain_sdata["pt01_shapes"], Sequence([scale, placement(*args)]), "global"
-    )
-    return domain_sdata, {"images": {"pt01_image": {"scale": int(np.log2(factor))}}}

@@ -95,6 +95,8 @@ class ClusterEval(TablesAnalyzer):
             raise ClusterEvalInputError(
                 ClusterEvalInputError.UNKNOWN_METHOD, method, list(ClusterCONST.METHODS)
             )
+        if owned := sorted(ClusterCONST.OWNED_LEIDEN_KWARGS.intersection(leiden_kwargs)):
+            raise ClusterEvalInputError(ClusterEvalInputError.OWNED_LEIDEN_KWARGS, owned)
         #
         super().__init__(*args, **kwargs)
         self._param_list = param_list

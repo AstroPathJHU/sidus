@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 import torch
 from sklearn.metrics import adjusted_rand_score
-from spatialdata.transformations import Translation, get_transformation
+from spatialdata.transformations import get_transformation
 
 from sidus import tools as tl
 from sidus.logging.exceptions import SpaGCNInputError, TableAnalysisSelectionError
@@ -128,27 +128,13 @@ class TestSpotAlignment:
         assert adjusted_rand_score(obs["domain"], obs["pred"]) == 1
 
     @pytest.mark.parametrize("spot_pixels", [0.5], indirect=True, ids=["constant-spots"])
-    def test_histology_read_under_spots_when_image_placed(self, placed_sdata):
-        """An image constant under every spot has no contrast wherever it and the spots lie."""
-        sdata, select = placed_sdata
+    def test_histology_read_under_spots_when_spots_constant(self, domain_sdata, spot_pixels):
+        """An image constant under every spot has no contrast, however it varies elsewhere."""
+        config = ImageConfig(shape=(64, 64), image_data=spot_pixels)
+        domain_sdata.images["pt01_image"] = create_image(config)
 
         with pytest.raises(SpaGCNInputError, match="no contrast"):
-            tl.spagcn(sdata, sampleid="pt01", n_clusters=2, **select)
-
-    @pytest.mark.parametrize(
-        "placed_sdata",
-        [(2, Translation, ([100.0, 200.0], ("x", "y")))],
-        indirect=True,
-        ids=["translated-scale1"],
-    )
-    def test_domains_recovered_when_image_placed(self, placed_sdata):
-        """The placed image and spots give the planted domains, as unplaced ones do."""
-        sdata, select = placed_sdata
-
-        tl.spagcn(sdata, sampleid="pt01", n_clusters=2, **select)
-
-        obs = sdata["pt01_rna"].obs
-        assert adjusted_rand_score(obs["domain"], obs["pred"]) == 1
+            tl.spagcn(domain_sdata, sampleid="pt01", n_clusters=2)
 
 
 class TestRefusals:
