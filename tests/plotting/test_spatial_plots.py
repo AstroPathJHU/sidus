@@ -536,7 +536,8 @@ class TestSpatialPlotShowWithPointsShapes:
         """A joined frame keeps the transform the renderer needs, so a table label colors."""
         viz = SpatialPlot(data=sdata, shapes="test_shapes", column="total_counts")
         _, ax = viz.show()
-        assert len(ax.collections[0].get_paths()) == 4
+        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+        assert sum(len(c.get_paths()) for c in fills) == 4
 
     @pytest.mark.parametrize(
         "plot_kwargs",
@@ -620,18 +621,22 @@ class TestSpatialPlotShowWithPointsShapes:
             for collection in ax.collections:
                 collection.update_scalarmappable()
             fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
-            return fills[0].get_facecolors()
+            return {
+                path.vertices.tobytes(): tuple(c.get_facecolors()[i % len(c.get_facecolors())])
+                for c in fills
+                for i, path in enumerate(c.get_paths())
+            }
 
         #
         _, ax = viz.show()
-        first = _fill_colors(ax).copy()
+        first = _fill_colors(ax)
         _, ax = viz.show()
         second = _fill_colors(ax)
         #
-        assert np.allclose(first, second)
+        assert first == second
         # a merely continuous re-render would also draw identical colours twice;
         # pin the class count so this cannot pass on an unclassified column.
-        assert len({tuple(c) for c in first}) == 2
+        assert len(set(first.values())) == 2
         assert len(viz._shapes.renderers["test_shapes"].style.bin_edges) == 2
 
     def test_reshow_draws_the_same_classification_for_a_scheme_on_points(self, sdata):

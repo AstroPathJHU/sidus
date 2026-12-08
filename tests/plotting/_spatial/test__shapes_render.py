@@ -209,9 +209,9 @@ class TestGeometryRenderer:
         assert [t.get_text() for t in plot_context.ax.get_legend().get_texts()] == (
             expected_labels
         )
-        fills = [c for c in plot_context.ax.collections if not isinstance(c, LineCollection)]
+        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
         np.testing.assert_allclose(
-            fills[0].get_facecolors(),
+            outlines[0].get_edgecolors(),
             [CLASS_COLORS[i] for i in (0, 0, 1, 1, 2, 2)],
             atol=1e-4,
         )
