@@ -1,3 +1,5 @@
+"""Training utilities for deep embedded clustering models."""
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 
