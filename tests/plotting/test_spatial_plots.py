@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from IPython.lib.pretty import pretty
+from matplotlib.collections import LineCollection
 from matplotlib.legend import Legend
 
 from sidus.logging.exceptions import AxesInputError
@@ -302,7 +303,8 @@ class TestSpatialPlotShowWithPointsShapes:
         """A joined frame keeps the transform the renderer needs, so a table label colors."""
         viz = SpatialPlot(data=sdata, shapes="test_shapes", column="total_counts")
         _, ax = viz.show()
-        assert len(ax.collections[0].get_paths()) == 4
+        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+        assert sum(len(c.get_paths()) for c in fills) == 4
 
     def test_show_kwargs_merge_over_style_when_column_set_earlier(self, sdata):
         """``show`` shapes kwargs merge over a column set through ``update_shapes_style``."""

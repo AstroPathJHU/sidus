@@ -148,10 +148,10 @@ class TestGeometryRenderer:
         tab10 = [(0.1216, 0.4667, 0.7059), (1.0, 0.498, 0.0549), (0.1725, 0.6275, 0.1725)]
         expected = [(*tab10[i], 0.6) for i in (0, 0, 1, 1, 2, 2)]
         labels = [t.get_text() for t in plot_context.ax.get_legend().get_texts()]
-        fills = [c for c in plot_context.ax.collections if not isinstance(c, LineCollection)]
+        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
         assert_fills_match_outlines(plot_context.ax, n_outlines=6)
         assert labels == ["1.00, 2.67", "2.67, 4.33", "4.33, 6.00"]
-        np.testing.assert_allclose(fills[0].get_facecolors(), expected, atol=1e-4)
+        np.testing.assert_allclose(outlines[0].get_edgecolors(), expected, atol=1e-4)
 
 
 class TestDatashaderRendererShapes:
