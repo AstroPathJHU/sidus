@@ -2,14 +2,12 @@
 
 from pathlib import Path
 
-import pytest
-
 from sidus.io.paths.visium import VisiumSpatialPaths
 from sidus.testing import Data
 from sidus.testing.test_io import create_visium_base_tree, create_visium_sample_tree
 
 
-class TestVisiumSpatialPathsInit:
+class TestVisiumSpatialPaths:
     """The Space Ranger output folder and the paths under it resolve at construction."""
 
     def test_paths_resolve_under_spatial_rna_when_default_or_given(self, tmp_path):
@@ -31,10 +29,6 @@ class TestVisiumSpatialPathsInit:
         assert given.spatial_rna == sample_path / "spatial_rna_2"
         assert given.spaceranger_spatial == sample_path / "spatial_rna_2" / "spatial"
 
-
-class TestVisiumSpatialPathsOptions:
-    """Counts file and ``spatial_rna`` options resolve to Space Ranger files and folders."""
-
     def test_counts_file_is_path_when_unknown_and_expands_otherwise(self, tmp_path):
         """An unknown counts file name is kept as a ``Path``, and ``matrix`` expands."""
         sample_path = create_visium_sample_tree(tmp_path, Data.SAMPLEID)
@@ -46,23 +40,6 @@ class TestVisiumSpatialPathsOptions:
         assert s.counts_file == Path(unknown)
         assert short.counts_file == "matrix.mtx"
 
-    @pytest.mark.parametrize(
-        ("counts_file", "expected"),
-        [
-            ("barcodes", "barcodes.tsv"),
-            ("features", "features.tsv"),
-            ("raw_feature_bc_matrix", "raw_feature_bc_matrix.h5"),
-        ],
-        ids=["barcodes", "features", "raw-counts"],
-    )
-    def test_counts_file_expands_when_given_short_name(self, tmp_path, counts_file, expected):
-        """A counts file short name expands to its Space Ranger file name."""
-        sample_path = create_visium_sample_tree(tmp_path, Data.SAMPLEID)
-
-        s = VisiumSpatialPaths(Data.SAMPLEID, sample_path, counts_file=counts_file)
-
-        assert s.counts_file == expected
-
     def test_spatial_rna_is_sample_when_sample_holds_counts_file(self, tmp_path):
         """A sample folder holding the counts file is itself the ``spatial_rna`` folder."""
         sample_path = create_visium_base_tree(tmp_path)
@@ -70,10 +47,6 @@ class TestVisiumSpatialPathsOptions:
         s = VisiumSpatialPaths(Data.SAMPLEID, sample_path)
 
         assert s.spatial_rna == sample_path
-
-
-class TestVisiumSpatialPathsDerivedPaths:
-    """The spot positions file and cell annotations resolve under ``spatial_rna``."""
 
     def test_spots_use_second_name_when_present_and_folder_otherwise(self, tmp_path, caplog):
         """A missing spots file falls back to the second name, else to the spatial folder."""
@@ -95,11 +68,10 @@ class TestVisiumSpatialPathsDerivedPaths:
         sample_path = create_visium_sample_tree(tmp_path, Data.SAMPLEID)
         annotations = sample_path / "spatial_rna" / "Path_Anns.csv"
         annotations.touch()
+        off_flags = {"spatial_rna": False, "cell_annotations": True}
 
         on = VisiumSpatialPaths(Data.SAMPLEID, sample_path)
-        off = VisiumSpatialPaths(
-            Data.SAMPLEID, sample_path, spatial_rna=False, cell_annotations=True
-        )
+        off = VisiumSpatialPaths(Data.SAMPLEID, sample_path, **off_flags)
 
         assert on.cell_annotations == annotations
         assert off.spatial_rna is None

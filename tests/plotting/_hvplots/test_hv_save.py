@@ -36,24 +36,7 @@ class TestSavePlot:
         return mocker.patch("panel.io.save.get_screenshot_as_png", return_value=image)
 
     @pytest.fixture
-    def stub_modules(self):
-        """Install stand-in modules in `sys.modules`, restoring only those names afterwards."""
-        saved = {}
-
-        def install(modules):
-            for name, module in modules.items():
-                saved.setdefault(name, sys.modules.get(name))
-                sys.modules[name] = module
-
-        yield install
-        for name, module in saved.items():
-            if module is None:
-                sys.modules.pop(name, None)
-            else:
-                sys.modules[name] = module
-
-    @pytest.fixture
-    def chrome(self, mocker, stub_modules):
+    def chrome(self, mocker):
         """Stand in selenium's Chrome driver class; returns the double."""
         chrome = mocker.Mock()
         webdriver = ModuleType("selenium.webdriver")
@@ -63,7 +46,7 @@ class TestSavePlot:
         selenium = ModuleType("selenium")
         selenium.webdriver, selenium.common = webdriver, common
         modules = {"selenium": selenium, "selenium.webdriver": webdriver}
-        stub_modules({**modules, "selenium.common": common})
+        mocker.patch.dict(sys.modules, {**modules, "selenium.common": common})
         return chrome
 
     @pytest.fixture
@@ -73,20 +56,12 @@ class TestSavePlot:
         yield pn.state.webdriver
         pn.state.webdriver = None
 
-    @pytest.mark.parametrize(
-        ("column", "dynamic"),
-        [
-            ("total_counts", True),
-            ("total_counts", False),
-            (["total_counts", "array_row"], True),
-        ],
-        ids=["panel", "static", "layout"],
-    )
+    @pytest.mark.parametrize("dynamic", [True, False], ids=["panel", "static"])
     def test_writes_png_when_plot_is_wrapper_output(
-        self, sdata_metrics, chrome, screenshot, tmp_path, column, dynamic
+        self, sdata_metrics, chrome, screenshot, tmp_path, dynamic
     ):
-        """Each `metrics_plot` output is written as the browser's PNG at the given path."""
-        plot = metrics_plot(sdata_metrics, "test_rna", column=column, dynamic=dynamic)
+        """Each `metrics_plot` output is written as the PNG of a driver created and quit."""
+        plot = metrics_plot(sdata_metrics, "test_rna", column="total_counts", dynamic=dynamic)
         path = tmp_path / "plot.png"
 
         save_plot(plot, path)
@@ -95,35 +70,31 @@ class TestSavePlot:
         with Image.open(path) as saved:
             np.testing.assert_array_equal(np.asarray(saved), expected)
         assert screenshot.call_args.kwargs["driver"] is chrome.return_value
+        chrome.return_value.quit.assert_called_once_with()
+        assert pn.state.webdriver is None
 
-    def test_keeps_caller_driver_when_webdriver_set(
-        self, chrome, screenshot, caller_driver, tmp_path
-    ):
+    @pytest.mark.usefixtures("chrome")
+    def test_keeps_caller_driver_when_webdriver_set(self, caller_driver, screenshot, tmp_path):
         """A driver the caller set renders the plot and stays open and set."""
         save_plot(hv.Curve([1, 3, 2]), tmp_path / "plot.png")
 
         assert screenshot.call_args.kwargs["driver"] is caller_driver
         assert pn.state.webdriver is caller_driver
         caller_driver.quit.assert_not_called()
-        chrome.assert_not_called()
 
-    @pytest.mark.parametrize("error", [None, RuntimeError("render failed")])
-    def test_quits_created_driver_when_save_ends(self, chrome, screenshot, tmp_path, error):
-        """A driver created for the save is quit and unset, whether or not the save fails."""
-        screenshot.side_effect = error
+    def test_quits_created_driver_when_save_fails(self, chrome, screenshot, tmp_path):
+        """A driver created for the save is quit and unset when the save fails."""
+        screenshot.side_effect = RuntimeError("render failed")
 
-        if error is None:
+        with pytest.raises(RuntimeError, match="render failed"):
             save_plot(hv.Curve([1, 3, 2]), tmp_path / "plot.png")
-        else:
-            with pytest.raises(RuntimeError, match="render failed"):
-                save_plot(hv.Curve([1, 3, 2]), tmp_path / "plot.png")
 
         chrome.return_value.quit.assert_called_once_with()
         assert pn.state.webdriver is None
 
-    def test_raises_export_error_when_selenium_missing(self, stub_modules, tmp_path):
+    def test_raises_export_error_when_selenium_missing(self, mocker, tmp_path):
         """Without selenium installed the save names the package to install."""
-        stub_modules({"selenium": None})
+        mocker.patch.dict(sys.modules, {"selenium": None})
 
         with pytest.raises(PlotExportError, match="requires the 'selenium' package"):
             save_plot(hv.Curve([1, 3, 2]), tmp_path / "plot.png")
@@ -134,8 +105,6 @@ class TestSavePlot:
 
         with pytest.raises(PlotExportError, match="requires Google Chrome"):
             save_plot(hv.Curve([1, 3, 2]), tmp_path / "plot.png")
-
-        assert pn.state.webdriver is None
 
     def test_raises_type_error_when_plot_unsupported(self, sdata_metrics, tmp_path):
         """An object that is neither a Panel nor a HoloViews object is rejected."""

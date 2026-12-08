@@ -10,7 +10,7 @@ from sidus.testing.test_io import make_visium_sample, write_annotations_csv
 
 
 class TestLoadVisium:
-    """`io.load_visium` on a Space Ranger output."""
+    """`io.load_visium` and `VisiumSample.load_visium` on a Space Ranger output."""
 
     def test_holds_annotated_table_image_and_spots_when_loaded(self, tmp_path):
         """A load holds the annotated rna table, the two-scale image, and the spots."""
@@ -19,11 +19,11 @@ class TestLoadVisium:
         annotations = sample / "spatial_rna" / "PathAnns.csv"
         write_annotations_csv(annotations, VisiumData.OBS_NAMES)
         sdata = io.load_visium(Data.SAMPLEID, sample, cell_annotations=annotations)
-        table = sdata[f"{Data.SAMPLEID}_rna"]
-        image = sdata[f"{Data.SAMPLEID}_image"]
-        spots = sdata[f"{Data.SAMPLEID}_spots"]
+        table = sdata["test_sample_rna"]
+        image = sdata["test_sample_image"]
+        spots = sdata["test_sample_spots"]
 
-        assert list(sdata.tables) == [f"{Data.SAMPLEID}_rna"]
+        assert list(sdata.tables) == ["test_sample_rna"]
         assert list(table.obs_names) == ["AAAC-1", "GGGT-1", "TTTA-1"]
         assert list(table.var_names) == ["GeneA", "GeneB"]
         assert table.obs["spot_id"].dtype == int

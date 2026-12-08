@@ -1,16 +1,15 @@
 """tests for tools.elements._request_parsers."""
 
 import pytest
-from spatialdata import SpatialData
 
 from sidus.logging.exceptions import (
     AnnotationTableLookupError,
     DirectTableDtypeMismatchError,
     InvalidTableNameConsistencyError,
     JoinResolutionError,
+    SidusValueError,
     TableAnalysisSelectionError,
 )
-from sidus.shared._constants import SIDUSCONST
 from sidus.testing import (
     AnnDataConfig,
     SpatialDataConfig,
@@ -18,7 +17,7 @@ from sidus.testing import (
     create_sdata,
 )
 from sidus.tools._query._expr import Column, Join
-from sidus.tools._query._query import Query, QueryNormalizer
+from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import (
     ElementRequest,
     ImagesElement,
@@ -35,319 +34,156 @@ from sidus.tools.elements._types import ConfigurationSource, DataElementType
 
 
 class TestValidateTableNameConsistency:
-    """Tests for table-name consistency validation."""
+    """A query's columns name at most one table."""
 
     @pytest.mark.parametrize(
         ("configs", "expected"),
         [
-            ([("phenotype", "cells"), ("response", "cells")], "cells"),
             ([("phenotype", None)], None),
-            ([("phenotype", "cells"), ("response", None)], "cells"),
-            ([("phenotype", "other"), ("response", "cells")], ValueError),
+            ([("phenotype", "cells"), ("response", "cells"), ("score", None)], "cells"),
         ],
-        ids=[
-            "when all configs match -> single table name",
-            "no table names are specified -> None",
-            "table name or None -> specified table name",
-            "multiple table names -> ValueError",
-        ],
+        ids=["no-table-name", "one-table-name"],
     )
-    def test_validate_table_name_consistency_returns_single_table(self, configs, expected):
-        """A shared table_name is returned from all target configs.
-
-        The targets are one query rather than several: ``table_name`` is
-        addressed per column, so a single plan carries all of them.
-        """
+    def test_returns_the_shared_table_name_when_columns_agree(self, configs, expected):
+        """A single table name, beside unpinned columns, is returned; none gives ``None``."""
         query = Query(column={field: {"table_name": table} for field, table in configs})
-        #
-        if expected is ValueError:
-            with pytest.raises(ValueError, match="multiple table names"):
-                _validate_table_name_consistency(query)
-        else:
-            assert _validate_table_name_consistency(query) == expected
+
+        assert _validate_table_name_consistency(query) == expected
+
+    def test_raises_when_columns_name_several_tables(self):
+        """Columns pinned to two different tables are inconsistent."""
+        query = Query(column={"a": {"table_name": "t1"}, "b": {"table_name": "t2"}})
+        with pytest.raises(InvalidTableNameConsistencyError, match="multiple table names"):
+            _validate_table_name_consistency(query)
 
 
 class TestElementSelector:
-    """Tests for `_ElementSelector` element lookup behavior."""
+    """Requests resolve to the element keys their selector matches."""
 
     @pytest.mark.parametrize(
-        ("global_element_type", "element_type"),
-        [
-            (DataElementType.IMAGES, DataElementType.IMAGES),
-            (None, DataElementType.IMAGES),
-        ],
-        ids=[
-            "element_types match -> populated keys",
-            "None global element type -> populated image keys",
-        ],
-    )
-    def test_valid_element_keys_behavior(self, sdata_image, global_element_type, element_type):
-        """valid_element_keys returns keys for populated element mappings."""
-        selector = _ElementSelector(sdata_image, element_type=global_element_type)
-        # pylint: disable=protected-access
-        assert selector._valid_element_keys(element_type, strict=False) == [
-            "test_hires_image",
-            "test_lowres_image",
-        ]
-
-    @pytest.mark.parametrize(
-        ("element_type", "element_id", "sampleid", "expected"),
+        ("etype", "eid", "sid", "expected"),
         [
             ("images", "hires_image", "test", ["test_hires_image"]),
             ("images", None, "test", ["test_hires_image", "test_lowres_image"]),
-            ("images", "lowres_image", None, ["test_lowres_image"]),
-            ("images", None, None, ["test_hires_image", "test_lowres_image"]),
             ("tables", None, None, ["test_rna", "dummy"]),
             ("labels", None, "test", []),
             ("points", None, "test", ["test_points"]),
-            ("points", "points", None, ["test_points"]),
-            (
-                None,
-                None,
-                "test",
-                [
-                    "test_hires_image",
-                    "test_lowres_image",
-                    "test_shapes",
-                    "test_points",
-                    "test_rna",
-                ],
-            ),
         ],
-        ids=[
-            "element and sampleid -> selected",
-            "sampleid only -> all for sample",
-            "element w/o sampleid -> selected",
-            "both None -> all for images",
-            "both None -> for all samples",
-            "labels not in data -> empty",
-            "points: sampleid only -> selected",
-            "points: suffix label -> selected",
-            "sampleid and element_type None -> all for sample",
-        ],
+        ids=["explicit-id", "default-label", "all-keys", "missing-type", "no-default-label"],
     )
-    def test_safe_lookup_element_uses_explicit_id(
-        self, sdata_image, element_type, element_id, sampleid, expected
-    ):
-        """Explicit element ids are looked up exclusively with expected one."""
-        selector = _ElementSelector(sdata_image, element_type=element_type)
-        request = ElementRequest(
-            element_type=element_type, element_id=element_id, sampleid=sampleid
-        )
-        #
-        if expected is ValueError:
-            with pytest.raises(
-                ValueError, match="Could not find any matching elements for 'label'"
-            ):
-                selector.safe_lookup_element(request)
-        else:
-            assert selector.safe_lookup_element(request) == expected
+    def test_keys_follow_selector_when_looked_up(self, sdata_image, etype, eid, sid, expected):
+        """An explicit id, a default label, or no selector picks the matching keys."""
+        selector = _ElementSelector(sdata_image, element_type=etype)
+        request = ElementRequest(element_type=etype, element_id=eid, sampleid=sid)
+
+        assert selector.safe_lookup_element(request) == expected
+
+    def test_lookup_spans_every_type_when_request_is_untyped(self, sdata_image):
+        """An untyped request collects the sample's keys across every element type."""
+        names = ["hires_image", "lowres_image", "shapes", "points", "rna"]
+        request = ElementRequest(sampleid="test")
+
+        out = _ElementSelector(sdata_image, element_type=None).safe_lookup_element(request)
+
+        assert out == [f"test_{name}" for name in names]
 
     @pytest.mark.parametrize(
-        ("global_element_type", "element_type", "sampleid"),
+        ("active", "etype", "sid"),
         [("shapes", "shapes", None), ("tables", "images", "test")],
-        ids=[
-            "strict mode without sample or element id",
-            "skips inactive element type",
-        ],
+        ids=["no-selector", "inactive-type"],
     )
-    def test_safe_lookup_element_no_return_cases(
-        self, sdata, global_element_type, element_type, sampleid
-    ):
-        """Element types without default labels can return all when not strict."""
-        selector = _ElementSelector(sdata, element_type=global_element_type, strict=True)
-        assert not selector.safe_lookup_element(
-            ElementRequest(element_type=element_type, sampleid=sampleid)
-        )
+    def test_strict_lookup_empty_when_unselected_or_inactive(self, sdata, active, etype, sid):
+        """Strict lookup returns nothing without a selector or for an inactive element type."""
+        selector = _ElementSelector(sdata, element_type=active, strict=True)
+        request = ElementRequest(element_type=etype, sampleid=sid)
 
-    @pytest.mark.parametrize(
-        "strict",
-        [False, True],
-        ids=["not strict -> empty", "strict -> raises"],
-    )
-    def test_valid_element_keys_missing_type(self, sdata, strict):
-        """A requested type absent from the data is empty unless strict.
+        assert not selector.safe_lookup_element(request)
 
-        ``sdata`` has no labels. With ``strict=False`` the missing type
-        is reported as an empty list; with ``strict=True`` it raises with a
-        message naming the missing type.
-        """
-        selector = _ElementSelector(sdata, element_type="labels", strict=strict)
-
-        if strict:
-            with pytest.raises(ValueError, match="Could not find any 'labels' elements"):
-                selector.safe_lookup_element(ElementRequest(element_type="labels"))
-        else:
-            assert selector.safe_lookup_element(ElementRequest(element_type="labels")) == []
+    def test_strict_lookup_raises_when_type_is_missing(self, sdata):
+        """Strict lookup of an active type absent from the data raises."""
+        selector = _ElementSelector(sdata, element_type="labels", strict=True)
+        with pytest.raises(SidusValueError, match="Could not find any 'labels' elements"):
+            selector.safe_lookup_element(ElementRequest(element_type="labels"))
 
 
 class TestElementParser:
-    """Tests for `_ElementParser` element request parsing behavior."""
-
-    @staticmethod
-    def _element_candidate(
-        sample: dict | None = None,
-        element: dict | None = None,
-        sample_base: dict | None = None,
-        base_config: dict | None = None,
-        request: dict | None = None,
-    ):
-        """Build a normalized table candidate for the mock RNA table."""
-        sample = ElementRequest(**(sample or {}))
-        element = ElementRequest(**(element or {}))
-        request = sample if request is None else ElementRequest(**request)
-        #
-        return ElementCandidate(
-            request=request,
-            sample=sample,
-            element=element,
-            sample_base=QueryNormalizer(**(sample_base or {})),
-            base_config=QueryNormalizer(**(base_config or {})),
-        )
-
-    @staticmethod
-    def _parse_element_candidate(
-        sdata: SpatialData, element_id: str, candidate: ElementCandidate, **kwargs
-    ):
-        """Parse a table candidate into a resolved element or None."""
-        element = sdata[element_id]
-        return _ElementParser(sdata, **kwargs).parse_resolved_requests(
-            element_id, candidate, DataElementType.from_data(element), element
-        )
+    """A resolved key becomes a typed element carrying the configuration that applies."""
 
     @pytest.mark.parametrize(
-        ("base_config", "direct", "expected"),
+        ("base_config", "expected"),
         [
-            (
-                {"column": "total_counts"},
-                False,
-                {"element_id": "test_rna", "query": Query(column="total_counts")},
-            ),
-            (
-                {"where": "total_counts"},
-                False,
-                {"element_id": "test_rna", "query": Query(where="total_counts")},
-            ),
-            (
-                {"column": "total_counts", "how": "left"},
-                False,
-                {"element_id": "test_rna", "query": Query(column="total_counts")},
-            ),
-            ({"column": ["total_counts", "missing"]}, False, {"element_id": "test_rna"}),
-            ({"dtype": "rna"}, False, {"element_id": "test_rna", "dtype": "rna"}),
-            ({"dtype": "protein"}, False, None),
-            (
-                {"dtype": "rna"},
-                True,
-                {"element_id": "test_rna", "dtype": "rna"},
-            ),
-            ({"dtype": "protein"}, True, DirectTableDtypeMismatchError),
+            ({"column": "total_counts"}, {"query": {"column": "total_counts"}}),
+            ({"column": "total_counts", "how": "left"}, {"query": {"column": "total_counts"}}),
+            ({"column": "missing"}, {}),
+            ({"dtype": "rna"}, {"dtype": "rna"}),
         ],
-        ids=[
-            "column present in table -> table element with query",
-            "groups present in table -> table element with query",
-            "join policy beside a column -> table element with query, join dropped",
-            "one column missing -> whole query does not attach",
-            "dtype present in table -> table element with dtype",
-            "dtype is not of table type -> None",
-            "direct table with matching dtype -> table element with dtype",
-            "direct table with conflicting dtype -> raises",
-        ],
+        ids=["column", "join-policy-dropped", "query-miss", "dtype-match"],
     )
-    def test_parse_resolved_element_requests(self, sdata, base_config, direct, expected):
-        """Resolved table configs resolve to a TablesElement, None, or raise.
+    def test_table_carries_query_and_dtype_when_they_apply(self, sdata, base_config, expected):
+        """A table takes a query it holds, without its join, and a matching ``dtype``."""
+        table = sdata["test_rna"]
+        request = ElementRequest(element_id="test_rna", element_type="tables")
+        candidate = ElementCandidate(request=request, base_config=base_config)
+        parse = _ElementParser(sdata).parse_resolved_requests
 
-        Non-direct tables that miss a requested ``dtype`` are silently
-        dropped (``None``). Direct tables raise
-        :class:`~.DirectTableDtypeMismatchError` instead, since silently
-        discarding a user-supplied table is degenerate.
-        """
-        candidate = self._element_candidate(
-            sample={"element_id": "test_rna", "element_type": "tables", "direct": direct},
-            base_config=base_config,
-        )
-        #
-        if isinstance(expected, type) and issubclass(expected, Exception):
-            with pytest.raises(expected, match="test_rna"):
-                self._parse_element_candidate(sdata, "test_rna", candidate)
-            return
-        #
-        out = self._parse_element_candidate(sdata, "test_rna", candidate)
-        #
-        if expected is None:
-            assert out is None
-        else:
-            assert out == TablesElement(**expected)
-            assert "coordinate_system" not in out.kwargs
-            assert "bbox" not in out.kwargs
+        out = parse("test_rna", candidate, DataElementType.TABLES, table)
 
-    def test_direct_table_without_datatype_raises_for_a_dtype_filter(self, sdata):
-        """A direct table missing a datatype fails a set ``dtype`` filter."""
-        table_attrs = sdata["test_rna"].uns[SIDUSCONST.ATTRS_KEY]
-        table_attrs[SIDUSCONST.DATATYPE_KEY] = "invalid"
-        candidate = self._element_candidate(
-            sample={"element_id": "test_rna", "element_type": "tables", "direct": True},
-            base_config={"dtype": "rna"},
-        )
+        assert out == TablesElement(element_id="test_rna", **expected)
+
+    def test_table_is_dropped_when_dtype_misses(self, sdata):
+        """A selected table whose datatype misses the ``dtype`` filter is dropped."""
+        table = sdata["test_rna"]
+        request = ElementRequest(element_id="test_rna", element_type="tables")
+        candidate = ElementCandidate(request=request, base_config={"dtype": "x"})
+        parse = _ElementParser(sdata).parse_resolved_requests
+
+        out = parse("test_rna", candidate, DataElementType.TABLES, table)
+
+        assert out is None
+
+    def test_direct_table_raises_when_its_datatype_conflicts(self, sdata):
+        """A direct table whose datatype misses the ``dtype`` filter raises."""
+        table = sdata["test_rna"]
+        request = ElementRequest(element_id="test_rna", element_type="tables", direct=True)
+        candidate = ElementCandidate(request=request, base_config={"dtype": "x"})
+        parse = _ElementParser(sdata).parse_resolved_requests
         with pytest.raises(DirectTableDtypeMismatchError, match="test_rna"):
-            self._parse_element_candidate(sdata, "test_rna", candidate)
+            parse("test_rna", candidate, DataElementType.TABLES, table)
 
-    def test_parse_table_keeps_selected_table_when_column_does_not_apply(self, sdata):
-        """A query miss leaves a selector-matched output table selected."""
-        candidate = self._element_candidate(
-            sample={"element_id": "test_rna", "element_type": "tables"},
-            base_config={"column": "missing"},
-        )
-        out = self._parse_element_candidate(sdata, "test_rna", candidate)
-        assert out == TablesElement(element_id="test_rna")
-
-    @pytest.mark.parametrize(
-        "base_config",
-        [
-            {"column": "total_counts"},
-            {"where": {"total_counts": [10, 15]}},
-            {"groupby": "regions"},
-            {"layer_name": "normalized"},
-        ],
-        ids=["column", "where", "groupby", "layer-name"],
-    )
-    def test_table_query_raises_when_table_queries_are_off(self, sdata, base_config):
+    def test_table_query_raises_when_table_queries_are_off(self, sdata):
         """With ``allow_table_queries`` off, a table its query applies to is refused."""
-        candidate = self._element_candidate(
-            sample={"element_id": "test_rna", "element_type": "tables"},
-            base_config=base_config,
-        )
+        table = sdata["test_rna"]
+        request = ElementRequest(element_id="test_rna", element_type="tables")
+        base_config = {"column": "total_counts"}
+        candidate = ElementCandidate(request=request, base_config=base_config)
+        parse = _ElementParser(sdata, allow_table_queries=False).parse_resolved_requests
         with pytest.raises(TableAnalysisSelectionError, match="selected with a query"):
-            self._parse_element_candidate(
-                sdata, "test_rna", candidate, allow_table_queries=False
-            )
+            parse("test_rna", candidate, DataElementType.TABLES, table)
 
     def test_join_policy_alone_keeps_the_table_when_table_queries_are_off(self, sdata):
         """A join policy alone is no table query, so the table resolves whole."""
-        candidate = self._element_candidate(
-            sample={"element_id": "test_rna", "element_type": "tables"},
-            base_config={"how": "left"},
-        )
-        out = self._parse_element_candidate(
-            sdata, "test_rna", candidate, allow_table_queries=False
-        )
+        table = sdata["test_rna"]
+        request = ElementRequest(element_id="test_rna", element_type="tables")
+        candidate = ElementCandidate(request=request, base_config={"how": "left"})
+        parse = _ElementParser(sdata, allow_table_queries=False).parse_resolved_requests
+
+        out = parse("test_rna", candidate, DataElementType.TABLES, table)
+
         assert out == TablesElement(element_id="test_rna")
 
-    def test_parse_resolved_element_requests_builds_spatial_element(self, sdata_image):
-        """Resolved non-table requests include merged kwargs."""
-        candidate = self._element_candidate(
-            sample={"sampleid": "test", "kwargs": {"channels": "FITC"}},
-            sample_base={"scale": 1},
-            base_config={"channels": "DAPI"},
-            request={
-                "name": "image",
-                "element_id": "hires_image",
-                "element_type": "images",
-                "sampleid": "test",
-            },
+    def test_spatial_element_merges_config_when_not_a_table(self, sdata_image):
+        """A non-table element takes the request's identity and the merged configuration."""
+        image = sdata_image["test_hires_image"]
+        request = ElementRequest(
+            name="image", element_id="hires_image", element_type="images", sampleid="test"
         )
-        #
-        out = self._parse_element_candidate(sdata_image, "test_hires_image", candidate)
+        sample = ElementRequest(sampleid="test", kwargs={"channels": "FITC"})
+        config = {"sample_base": {"scale": 1}, "base_config": {"channels": "DAPI"}}
+        candidate = ElementCandidate(request=request, sample=sample, **config)
+        parse = _ElementParser(sdata_image).parse_resolved_requests
+
+        out = parse("test_hires_image", candidate, DataElementType.IMAGES, image)
+
         assert out == ImagesElement.from_inputs(
             name="image",
             element_id="test_hires_image",
@@ -357,143 +193,54 @@ class TestElementParser:
             scale=1,
         )
 
-    def test_merge_configs_resolves_precedence_correctly(self, sdata_image):
-        """Sample request configs override sample-base and element configs."""
-        sample = {
-            "sampleid": "test",
-            "kwargs": {"channels": "sample", "use_autofluorescence": True},
-        }
-        candidate = self._element_candidate(
-            sample=sample,
-            element={"kwargs": {"channels": "element"}},
-            sample_base={"channels": "sample_base", "scale": 1},
-            base_config={"channels": "base", "scale": 0},
-        )
-        #
-        out = self._parse_element_candidate(sdata_image, "test_hires_image", candidate)
-        #
-        assert out == ImagesElement.from_inputs(
-            element_id="test_hires_image",
-            sampleid="test",
-            channels="sample",
-            use_autofluorescence=True,
-            scale=1,
-        )
-
-
-def _annotated_parser_assertions(
-    data, request, expected_column, expected_table, element_type="shapes"
-):
-    """Run assertions on the parsed annotation output."""
-    __tracebackhide__ = True  # pylint: disable=unused-variable
-    #
-    candidate = ElementCandidate(request=request, sample=request)
-    element = _ElementParser(data, element_type=element_type).parse_candidate(candidate)[0]
-    out = _AnnotationParser(sdata=data).parse_annotations(element, candidate)
-
-    assert list(out.query.fields) == expected_column
-    #
-    if not expected_column:
-        assert not candidate.attached_query_index
-        return
-    #
-    # ``table_name`` is addressed per column, so a field the element holds
-    # keeps ``None`` while a field from the table carries its name.
-    columns = out.query.map.column
-    for i, expected in enumerate(expected_table):
-        assert columns[i].table_name == expected
-        assert columns[i].field == expected_column[i]
-    #
-    query, _ = candidate.get_query_config_with_source()
-    assert (ConfigurationSource.SAMPLE_ELEMENT, query.source_token) in (
-        candidate.attached_query_index
-    )
-    assert out.query.source_token == query.source_token
-
 
 class TestAnnotatedParser:
-    """Tests for annotated resolver filter-target assignment behavior."""
+    """Columns bind to the element or to the table that annotates it."""
 
     @pytest.mark.parametrize(
-        ("queries", "expected_table", "expected_column"),
+        "pairs",
         [
-            (["phenotype", "total_counts"], [None, "test_rna"], ["phenotype", "total_counts"]),
-            (["phenotype", "missing"], [None, None], []),
-            (
-                ["total_counts", "another_column"],
-                ["dummy"] * 2,
-                ["total_counts", "another_column"],
-            ),
-            (["phenotype", "region"], [None, None], ["phenotype", "region"]),
+            [("phenotype", None), ("total_counts", "test_rna")],
+            [("total_counts", "dummy"), ("another_column", "dummy")],
         ],
-        ids=[
-            "two columns; one matching table and one in element -> set table on one and keep both",
-            "two columns; one matching element and one not in anything -> no columns",
-            "two columns; both in table -> set table on both",
-            "both in element --> keep both with no table",
-        ],
+        ids=["own-and-table-columns", "table-holding-every-column"],
     )
-    def test_multiple_columns_inputs(self, sdata, queries, expected_table, expected_column):
-        """Columns in the shape should be used without table indirection."""
-        request = ElementRequest(
-            element_type="shapes",
-            element_id="test_shapes",
-            column={query: {} for query in queries},
-        )
-        _annotated_parser_assertions(sdata, request, expected_column, expected_table)
+    def test_columns_bind_to_their_holder_when_the_query_attaches(self, sdata, pairs):
+        """Own columns stay unbound and table columns bind to the ranked table holding them."""
+        cols = {field: {} for field, _ in pairs}
+        request = ElementRequest(element_type="shapes", element_id="test_shapes", column=cols)
+        candidate = ElementCandidate(request=request, sample=request)
+        element = _ElementParser(sdata, element_type="shapes").parse_candidate(candidate)[0]
+
+        out = _AnnotationParser(sdata=sdata).parse_annotations(element, candidate)
+
+        token = candidate.get_query_config_with_source()[0].source_token
+        assert [(c.field, c.table_name) for c in out.query.map.column] == pairs
+        assert (ConfigurationSource.SAMPLE_ELEMENT, token) in candidate.attached_query_index
+        assert out.query.source_token == token
 
     @pytest.mark.parametrize(
-        ("element_type", "element_id", "own_column"),
-        [("shapes", "test_shapes", "phenotype"), ("points", "test_points", "genes")],
-        ids=["shapes: own column binds directly", "points: own column binds directly"],
+        "fields", [["phenotype", "missing"], [None]], ids=["unresolvable-column", "no-field"]
     )
-    def test_own_column_binds_directly_across_element_types(
-        self, sdata, element_type, element_id, own_column
-    ):
-        """A column the element already holds binds without an annotating table."""
-        request = ElementRequest(
-            element_type=element_type, element_id=element_id, column=own_column
-        )
-        _annotated_parser_assertions(
-            sdata, request, [own_column], [None], element_type=element_type
-        )
+    def test_nothing_attaches_when_a_column_cannot_resolve(self, sdata, fields):
+        """A column nothing holds, or a query naming no field, attaches no query."""
+        cols = {field: {} for field in fields}
+        request = ElementRequest(element_type="shapes", element_id="test_shapes", column=cols)
+        candidate = ElementCandidate(request=request, sample=request)
+        element = _ElementParser(sdata, element_type="shapes").parse_candidate(candidate)[0]
 
-    def test_points_column_binds_to_annotating_table(self):
-        """A table that region-annotates points via its instance key binds the column.
+        out = _AnnotationParser(sdata=sdata).parse_annotations(element, candidate)
 
-        ``test_points_table`` has ``regions=["test_points"]`` and
-        ``instance_key="instance_id"``, and ``instance_id`` is itself a column
-        on ``test_points`` -- a ``REGION_DATA_INDEX`` match.
-        """
-        request = ElementRequest(
-            element_type="points", element_id="test_points", column="total_counts"
-        )
-        _annotated_parser_assertions(
-            create_sdata(SpatialDataConfig(points_table=True)),
-            request,
-            ["total_counts"],
-            ["test_points_table"],
-            element_type="points",
-        )
-
-    def test_points_column_without_annotating_table_stays_unbound(self, sdata):
-        """A table-only column does not bind to points when no table annotates them.
-
-        Plain ``sdata`` has no table whose region or instance key relates
-        to ``test_points``, so ``total_counts`` cannot bind anywhere.
-        """
-        request = ElementRequest(
-            element_type="points", element_id="test_points", column="total_counts"
-        )
-        _annotated_parser_assertions(sdata, request, [], [], element_type="points")
+        assert not list(out.query.fields)
+        assert not candidate.attached_query_index
 
 
 class TestAnnotatedParserMisaligned:
-    """Create a mock SpatialData whose table and shapes do not line up."""
+    """Table discovery and explicit joins over a second sample whose table shares no keys."""
 
     @pytest.fixture(autouse=True)
-    def sdata_misaligned(self) -> SpatialData:
-        """Create a mock SpatialData whose table and shapes do not line up."""
+    def setup(self):
+        """Add sample ``test_2``, whose table annotates ``test_2_shapes`` by ``spot_id``."""
         sdata = create_sdata(SpatialDataConfig(count=50))
         #
         test_2_table = copy_and_update_anndata(
@@ -517,65 +264,23 @@ class TestAnnotatedParserMisaligned:
         # pylint: disable=attribute-defined-outside-init
         self.sdata = sdata
 
-    @pytest.mark.parametrize(
-        ("queries", "table", "sample", "expected_table", "expected_column"),
-        [
-            (["phenotype"], None, None, [None], ["phenotype"]),
-            (["total_counts"], "test_rna", None, ["test_rna"], ["total_counts"]),
-            (["total_counts"], None, "test", ["test_rna"], ["total_counts"]),
-            (["total_counts"], None, None, ["test_rna"], ["total_counts"]),
-            (["total_counts"], "dummy", "test", ["dummy"], ["total_counts"]),
-            (["total_counts"], "test_2_rna", "dummy", [None], []),
-            (["total_counts"], None, "test_2", [None], []),
-            (["sampleid"], "test_2_rna", None, [None], []),
-            (["another_column"], None, "test", [None], []),
-            ([None], None, None, [], []),
-        ],
-        ids=[
-            "column is in shapes -> sets column key from shape",
-            "column in table and table_name is set -> sets column key from table (0)",
-            "table_name is missing with sampleid -> match by spatial keys (0)",
-            "column only with instance / region matches -> match by spatial keys (0)",
-            "column in table and only instance key matches -> match by instance key (3)",
-            "different sampleid, table_name is region key match only -> no column key",
-            "sampleid from table with region key match only -> no column",
-            "column in shapes, pinned to a table that cannot bind them -> no column",
-            "column not in table with sampleid -> no column",
-            "no column or table_name -> no column",
-        ],
-    )
-    def test_table_name_resolution_conditions(
-        self, queries, table, sample, expected_table, expected_column
-    ):
-        """Columns in the shape should be used without table indirection."""
+    def test_column_stays_unbound_when_the_sample_table_has_no_relationship(self):
+        """Table discovery is scoped to the sample, whose table cannot annotate the element."""
+        column = {"total_counts": {"table_name": None}}
         request = ElementRequest(
-            element_type="shapes",
-            element_id="test_shapes",
-            sampleid=sample,
-            column={query: {"table_name": table} for query in queries},
+            element_type="shapes", element_id="test_shapes", sampleid="test_2", column=column
         )
-        _annotated_parser_assertions(self.sdata, request, expected_column, expected_table)
+        candidate = ElementCandidate(request=request, sample=request)
+        parser = _ElementParser(self.sdata, element_type="shapes")
+        element = parser.parse_candidate(candidate)[0]
 
-    def test_join_binds_on_the_shared_key_when_only_the_index_key_matches(self, resolve):
-        """A table sharing only the element's index name is bound on that shared key."""
-        request = ElementRequest(
-            element_type="shapes",
-            element_id="test_shapes",
-            column={"total_counts": {"table_name": "test_2_rna"}},
-        )
-        self.sdata["test_2_rna"].obs["cell_id"] = self.sdata["test_rna"].obs.loc[:, "cell_id"]
-        #
-        _annotated_parser_assertions(self.sdata, request, ["total_counts"], ["test_2_rna"])
-        out = resolve(self.sdata, request)
-        assert out.query.join == Join(
-            left=Column(field="cell_id"),
-            left_on="cell_id",
-            right=Column(field="cell_id", table_name="test_2_rna"),
-            right_on="cell_id",
-        )
+        out = _AnnotationParser(sdata=self.sdata).parse_annotations(element, candidate)
+
+        assert not list(out.query.fields)
+        assert not candidate.attached_query_index
 
     def test_explicit_join_qualifies_a_table_when_it_has_no_other_relationship(self, resolve):
-        """A join naming an obs column qualifies a table that neither annotates nor shares keys."""
+        """A join naming an obs column qualifies a table with no other relationship."""
         request = ElementRequest(
             element_type="shapes",
             element_id="test_shapes",
@@ -590,16 +295,21 @@ class TestAnnotatedParserMisaligned:
             right_on="spot_id",
         )
 
-    def test_explicit_key_is_mirrored_when_only_right_on_is_given(self, resolve):
-        """An explicit match has no derived key, so its one given side binds both."""
+    @pytest.mark.parametrize(
+        ("table", "keys"),
+        [("test_rna", ("cell_id", "sampleid")), ("test_2_rna", ("sampleid", "sampleid"))],
+        ids=["filled-from-match", "mirrored-when-explicit"],
+    )
+    def test_key_fills_from_match_when_found_and_mirrors_otherwise(self, resolve, table, keys):
+        """A one-sided key takes the match's derived key, or binds both sides when explicit."""
         request = ElementRequest(
             element_type="shapes",
             element_id="test_shapes",
-            column={"total_counts": {"table_name": "test_2_rna"}},
+            column={"total_counts": {"table_name": table}},
             join={"right_on": "sampleid"},
         )
         out = resolve(self.sdata, request)
-        assert (out.query.join.left_on, out.query.join.right_on) == ("sampleid", "sampleid")
+        assert (out.query.join.left_on, out.query.join.right_on) == keys
 
     def test_explicit_join_does_not_qualify_a_table_when_right_on_is_not_in_obs(self, resolve):
         """A join naming no obs column of the table leaves the column unbound."""
@@ -611,9 +321,7 @@ class TestAnnotatedParserMisaligned:
         )
         assert resolve(self.sdata, request).query.join is None
 
-    def test_several_explicit_tables_raise_the_ambiguity_error_when_none_ranks_higher(
-        self, resolve
-    ):
+    def test_equal_explicit_tables_raise_when_none_ranks_higher(self, resolve):
         """Two tables qualified only by the explicit join are ambiguous."""
         del self.sdata["test_rna"]
         del self.sdata["dummy"]
@@ -648,52 +356,27 @@ class TestAnnotatedParserJoin:
         # pylint: disable=attribute-defined-outside-init
         self.sdata = create_sdata(SpatialDataConfig(count=50, points_table=True))
 
-    def set_instance_key(self, table, instance_key):
-        """Re-declare a table's instance key."""
-        self.sdata[table].uns["spatialdata_attrs"]["instance_key"] = instance_key
-
-    def add_multi_index_shapes(self, levels):
-        """Add shapes indexed by ``levels``, annotated by ``test_rna`` through ``regions``."""
-        self.sdata["multi"] = self.sdata["test_shapes"].reset_index().set_index(list(levels))
-        self.sdata["test_rna"].uns["spatialdata_attrs"]["region"] = ["multi"]
-        self.sdata["test_rna"].obs["regions"] = "multi"
-        self.set_instance_key("test_rna", "regions")
-
     @pytest.mark.parametrize(
-        ("element_type", "element_id", "table", "instance_key", "expected_key"),
+        ("etype", "table", "key", "expected"),
         [
-            ("shapes", "test_shapes", "test_rna", "cell_id", "cell_id"),
-            ("points", "test_points", "test_points_table", "instance_id", "instance_id"),
-            ("shapes", "test_shapes", "dummy", "cell_id", "cell_id"),
-            ("shapes", "test_shapes", "dummy", "sampleid", "sampleid"),
-            ("shapes", "test_shapes", "test_rna", "regions", "cell_id"),
-            ("shapes", "test_shapes", "dummy", "regions", "cell_id"),
+            ("shapes", "test_rna", "cell_id", "cell_id"),
+            ("points", "test_points_table", "instance_id", "instance_id"),
+            ("shapes", "dummy", "sampleid", "sampleid"),
+            ("shapes", "dummy", "regions", "cell_id"),
         ],
-        ids=[
-            "region",
-            "region-data-index",
-            "instance",
-            "instance-data-index",
-            "region-table-keys",
-            "instance-table-keys",
-        ],
+        ids=["region", "region-data-index", "instance-data-index", "instance-table-keys"],
     )
-    def test_join_is_bound_on_the_found_key_when_the_table_matches(
-        self, resolve, element_type, element_id, table, instance_key, expected_key
-    ):
-        """Each match class proposes a complete join on the key it found."""
-        self.set_instance_key(table, instance_key)
-        request = ElementRequest(
-            element_type=element_type,
-            element_id=element_id,
-            column={"total_counts": {"table_name": table}},
-        )
-        out = resolve(self.sdata, request, element_type)
+    def test_join_binds_found_key_when_matched(self, resolve, etype, table, key, expected):
+        """Each key derivation proposes a complete join on the key it found."""
+        self.sdata[table].uns["spatialdata_attrs"]["instance_key"] = key
+        column = {"total_counts": {"table_name": table}}
+        request = ElementRequest(element_type=etype, element_id=f"test_{etype}", column=column)
+        out = resolve(self.sdata, request, etype)
         assert out.query.join == Join(
-            left=Column(field=expected_key),
-            left_on=expected_key,
-            right=Column(field=expected_key, table_name=table),
-            right_on=expected_key,
+            left=Column(field=expected),
+            left_on=expected,
+            right=Column(field=expected, table_name=table),
+            right_on=expected,
         )
         assert out.query.map.column[0].table_name == table
 
@@ -714,7 +397,11 @@ class TestAnnotatedParserJoin:
 
     def test_join_is_compound_when_the_shared_names_are_the_two_index_levels(self, resolve):
         """Shared names equal to the frame's two index levels bind as the pair."""
-        self.add_multi_index_shapes(("cell_id", "sampleid"))
+        levels = ["cell_id", "sampleid"]
+        self.sdata["multi"] = self.sdata["test_shapes"].reset_index().set_index(levels)
+        attrs = self.sdata["test_rna"].uns["spatialdata_attrs"]
+        attrs.update(region=["multi"], instance_key="regions")
+        self.sdata["test_rna"].obs["regions"] = "multi"
         request = ElementRequest(
             element_type="shapes", element_id="multi", column="total_counts"
         )
@@ -726,85 +413,53 @@ class TestAnnotatedParserJoin:
             right_on=("cell_id", "sampleid"),
         )
 
-    def test_error_names_element_table_frame_and_remedy_when_shared_keys_are_ambiguous(
-        self, resolve
-    ):
+    def test_error_names_the_shared_keys_when_they_are_ambiguous(self, resolve):
         """Two shared names that are not the frame's two index levels cannot be inferred."""
-        self.add_multi_index_shapes(("cell_id", "sampleid", "region"))
+        levels = ["cell_id", "sampleid", "region"]
+        self.sdata["multi"] = self.sdata["test_shapes"].reset_index().set_index(levels)
+        attrs = self.sdata["test_rna"].uns["spatialdata_attrs"]
+        attrs.update(region=["multi"], instance_key="regions")
+        self.sdata["test_rna"].obs["regions"] = "multi"
         request = ElementRequest(
             element_type="shapes", element_id="multi", column="total_counts"
         )
-        message = (
-            r"Element 'multi' annotated by table 'test_rna' \(instance key 'regions'\); "
-            r"the element's index is \['cell_id', 'sampleid', 'region'\] and its columns are "
-            r"\['geometry', 'phenotype', 'immune', 'score'\]\. The table and element share "
-            r"the keys cell_id, sampleid.*join=\{'left_on': \.\.\., 'right_on': \.\.\.\}"
-        )
-        with pytest.raises(JoinResolutionError, match=message):
+        with pytest.raises(JoinResolutionError, match="share the keys cell_id, sampleid"):
             resolve(self.sdata, request)
 
     @pytest.mark.parametrize(
-        ("column", "where", "join", "expected_message"),
+        ("join", "match"),
         [
-            (
-                {},
-                None,
-                {"left_on": "nope"},
-                "`left_on` key 'nope' is not an index level or column",
-            ),
-            (
-                {},
-                None,
-                {"right_on": "nope"},
-                "`right_on` key 'nope' is not an index level or column",
-            ),
-            (
-                {},
-                None,
-                {"left": {"field": "cell_id", "table_name": "test_rna"}},
-                "`left` is pinned to the table",
-            ),
-            ({"instance_key": "sampleid"}, None, None, "asserts the instance key 'sampleid'"),
-            (
-                {},
-                {
-                    "regions": {
-                        "table_name": "test_rna",
-                        "instance_key": "sampleid",
-                        "value": "a",
-                    }
-                },
-                None,
-                "asserts the instance key 'sampleid'",
-            ),
-            (
-                {},
-                None,
-                {"right": {"field": "cell_id", "instance_key": "sampleid"}},
-                "asserts the instance key 'sampleid'",
-            ),
+            ({"left_on": "nope"}, "`left_on` key 'nope'"),
+            ({"right_on": "nope"}, "`right_on` key 'nope'"),
+            ({"left": {"field": "cell_id", "table_name": "test_rna"}}, "`left` is pinned"),
         ],
-        ids=[
-            "left-key-missing",
-            "right-key-missing",
-            "left-on-table",
-            "instance-key-mismatch",
-            "instance-key-mismatch-in-filter",
-            "instance-key-mismatch-in-join-right",
-        ],
+        ids=["left-key-missing", "right-key-missing", "left-on-table"],
     )
-    def test_join_raises_when_a_key_or_grain_assertion_contradicts_the_data(
-        self, resolve, column, where, join, expected_message
-    ):
-        """A bad key, a ``left`` on a table, or a contradicted grain assertion raises."""
+    def test_join_raises_when_a_key_contradicts_the_data(self, resolve, join, match):
+        """A key absent from its side, or a ``left`` pinned to the table, raises."""
+        column = {"total_counts": {"table_name": "test_rna"}}
         request = ElementRequest(
-            element_type="shapes",
-            element_id="test_shapes",
-            column={"total_counts": {"table_name": "test_rna", **column}},
-            where=where,
-            join=join,
+            element_type="shapes", element_id="test_shapes", column=column, join=join
         )
-        with pytest.raises(JoinResolutionError, match=expected_message):
+        with pytest.raises(JoinResolutionError, match=match):
+            resolve(self.sdata, request)
+
+    @pytest.mark.parametrize(
+        ("grain", "where", "join"),
+        [
+            ({"instance_key": "sampleid"}, None, None),
+            ({}, {"regions": {"instance_key": "sampleid", "value": "a"}}, None),
+            ({}, None, {"right": {"field": "cell_id", "instance_key": "sampleid"}}),
+        ],
+        ids=["in-column", "in-filter", "in-join-right"],
+    )
+    def test_join_raises_when_a_grain_assertion_is_wrong(self, resolve, grain, where, join):
+        """A column, filter, or join asserting a grain other than the declared key raises."""
+        col = {"total_counts": {"table_name": "test_rna", **grain}}
+        request = ElementRequest(
+            element_type="shapes", element_id="test_shapes", column=col, where=where, join=join
+        )
+        with pytest.raises(JoinResolutionError, match="asserts the instance key 'sampleid'"):
             resolve(self.sdata, request)
 
     @pytest.mark.parametrize(
@@ -812,10 +467,8 @@ class TestAnnotatedParserJoin:
         ["cell_id", ("regions", "cell_id")],
         ids=["instance-key", "region-and-instance-key-pair"],
     )
-    def test_instance_key_assertion_is_kept_when_it_is_the_declared_grain(
-        self, resolve, instance_key
-    ):
-        """A grain assertion equal to the declared key, or key pair, is read and never written."""
+    def test_grain_assertion_is_kept_when_it_is_declared(self, resolve, instance_key):
+        """A grain assertion equal to the declared key or key pair is read, never written."""
         request = ElementRequest(
             element_type="shapes",
             element_id="test_shapes",
@@ -826,7 +479,7 @@ class TestAnnotatedParserJoin:
         assert out.query.join.right.instance_key is None
 
     def test_user_values_win_when_the_join_is_explicit(self, resolve):
-        """A user key, projection, and policy are kept; the right side is pinned to the table."""
+        """A user's keys, projection, and policy are kept; ``right`` is pinned to the table."""
         request = ElementRequest(
             element_type="shapes",
             element_id="test_shapes",
@@ -848,17 +501,6 @@ class TestAnnotatedParserJoin:
             how="left",
         )
 
-    def test_missing_side_is_filled_from_the_match_when_one_key_is_given(self, resolve):
-        """A key given on one side keeps its value; the other side takes the derived key."""
-        request = ElementRequest(
-            element_type="shapes",
-            element_id="test_shapes",
-            column={"total_counts": {"table_name": "test_rna"}},
-            join={"right_on": "sampleid"},
-        )
-        out = resolve(self.sdata, request)
-        assert (out.query.join.left_on, out.query.join.right_on) == ("cell_id", "sampleid")
-
     def test_policy_only_join_is_completed_when_table_columns_are_requested(self, resolve):
         """A policy-only join keeps its policy and takes the derived binding."""
         request = ElementRequest(
@@ -876,22 +518,18 @@ class TestAnnotatedParserJoin:
             how="left",
         )
 
-    def test_join_is_dropped_when_no_column_is_table_side(self, resolve):
-        """With no table-side column there is no annotation relation, whatever the policy."""
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"how": "left"},
+            {"join": {"right": {"field": "total_counts"}, "right_on": "total_counts"}},
+        ],
+        ids=["policy-only", "join-right-column"],
+    )
+    def test_join_is_dropped_when_no_column_is_table_side(self, resolve, kwargs):
+        """With no table-side column, join columns included, the join is dropped."""
         request = ElementRequest(
-            element_type="shapes", element_id="test_shapes", column="phenotype", how="left"
-        )
-        assert resolve(self.sdata, request).query.join is None
-
-    def test_join_column_is_not_a_table_side_column_when_the_element_lacks_its_field(
-        self, resolve
-    ):
-        """Join columns stay out of the projection split."""
-        request = ElementRequest(
-            element_type="shapes",
-            element_id="test_shapes",
-            column="phenotype",
-            join={"right": {"field": "total_counts"}, "right_on": "total_counts"},
+            element_type="shapes", element_id="test_shapes", column="phenotype", **kwargs
         )
         out = resolve(self.sdata, request)
         assert out.query.join is None

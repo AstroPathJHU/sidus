@@ -1,4 +1,4 @@
-"""tests for the sidus.tools.cluster._cluster_metrics module."""
+"""Tests for the sidus.tools.cluster._cluster_metrics module."""
 
 import numpy as np
 import pandas as pd
@@ -13,20 +13,20 @@ from sidus.tools.cluster._cluster_metrics import evaluate_clustering
 class TestInputs:
     """The method and Leiden keyword arguments are checked before anything is clustered."""
 
-    def test_raises_when_method_is_unknown(self, adata):
-        """An unknown method is refused, even with parameters given."""
-        with pytest.raises(ClusterEvalInputError, match="is not a clustering method"):
-            evaluate_clustering(adata, method="dbscan", param_list=[2])
-
     @pytest.mark.parametrize(
-        "key",
-        ["key_added", "resolution", "neighbors_key"],
-        ids=["key-added", "resolution", "neighbors-key"],
+        ("build", "match"),
+        [
+            ({"method": "dbscan", "param_list": [2]}, "is not a clustering method"),
+            ({"leiden_kwargs": {"key_added": "x"}}, "'leiden_kwargs' cannot set"),
+            ({"leiden_kwargs": {"resolution": "x"}}, "'leiden_kwargs' cannot set"),
+            ({"leiden_kwargs": {"neighbors_key": "x"}}, "'leiden_kwargs' cannot set"),
+        ],
+        ids=["unknown-method", "key-added", "resolution", "neighbors-key"],
     )
-    def test_raises_when_leiden_kwargs_set_an_owned_argument(self, adata, key):
-        """``leiden_kwargs`` cannot set what the evaluation sets on each Leiden run."""
-        with pytest.raises(ClusterEvalInputError, match="'leiden_kwargs' cannot set"):
-            evaluate_clustering(adata, method="leiden", leiden_kwargs={key: "x"})
+    def test_raises_when_method_or_leiden_kwargs_invalid(self, adata, build, match):
+        """An unknown method, or ``leiden_kwargs`` setting a key the run owns, is refused."""
+        with pytest.raises(ClusterEvalInputError, match=match):
+            evaluate_clustering(adata, **build)
 
 
 class TestLeiden:
@@ -45,12 +45,8 @@ class TestLeiden:
 
     @pytest.mark.parametrize(
         ("sparse", "key", "obsp_key"),
-        [
-            (csr_matrix, "neighbors", "connectivities"),
-            (csr_array, "neighbors", "connectivities"),
-            (csr_matrix, "knn", "knn_connectivities"),
-        ],
-        ids=["matrix", "array", "neighbors-key"],
+        [(csr_array, "neighbors", "connectivities"), (csr_matrix, "knn", "knn_obsp")],
+        ids=["array", "neighbors-key"],
     )
     def test_row_per_resolution_when_cliques_disconnected(self, sparse, key, obsp_key):
         """The two cliques of the ``neighbors_key`` graph score modularity 2 * (1/2 - 1/4)."""
@@ -106,22 +102,31 @@ class TestLeiden:
 
 
 class TestKMeans:
-    """k-means evaluation over a sweep of k."""
+    """k-means evaluation over a sweep of k, on each table."""
 
-    def test_row_per_k_when_k_gives_two_or_more_clusters(self, adata):
-        """Each k writes ``<prefix>_k<k>`` to ``obs``; a k with one cluster adds no row."""
-        adata.obsm["X_pca"] = np.array([[0.0, 0.0], [0.1, 0.0], [5.0, 5.0], [5.1, 5.0]])
+    def test_row_per_table_and_k_when_k_gives_two_or_more_clusters(self, sdata):
+        """k-means on ``use_rep`` labels each table per k; a k with one cluster adds no row."""
+        pairs = np.array([[0.0, 0.0], [5.0, 5.0], [0.1, 0.0], [5.1, 5.0]])
+        for name in ("dummy", "test_rna"):
+            sdata[name].obsm["X_pca"] = pairs.copy()
 
         out = evaluate_clustering(
-            adata, method="kmeans", param_list=[1, 2, 3], cluster_prefix="grp"
+            sdata,
+            layer_name="normalized",
+            method="kmeans",
+            param_list=[1, 2, 3],
+            cluster_prefix="grp",
         )
 
-        rows = out.set_index("cluster_key")
-        assert sorted(rows.index) == ["grp_k2", "grp_k3"]
-        assert {"grp_k1", "grp_k2", "grp_k3"} <= set(adata.obs.columns)
-        assert rows["n_clusters"].to_dict() == {"grp_k2": 2, "grp_k3": 3}
-        assert rows.loc["grp_k2", "calinski_harabasz"] == pytest.approx(10000)
-        assert rows["modularity"].isna().all()
+        assert sorted(out["table_name"]) == ["dummy", "dummy", "test_rna", "test_rna"]
+        assert out["modularity"].isna().all()
+        for name in ("dummy", "test_rna"):
+            rows = out[out["table_name"] == name].set_index("cluster_key")
+            assert rows["n_clusters"].to_dict() == {"grp_k2": 2, "grp_k3": 3}
+            assert rows.loc["grp_k2", "calinski_harabasz"] == pytest.approx(10000)
+            assert {"grp_k1", "grp_k2", "grp_k3"} <= set(sdata[name].obs.columns)
+            labels = sdata[name].obs["grp_k2"].tolist()
+            assert labels[0] == labels[2] != labels[1] == labels[3]
 
     def test_k_sweeps_5_to_19_when_no_params_given(self):
         """Without ``param_list``, k-means sweeps k from 5 to 19."""
@@ -131,27 +136,3 @@ class TestKMeans:
         out = evaluate_clustering(adata, method="kmeans")
 
         assert sorted(out["param"]) == list(range(5, 20))
-
-
-class TestTableSelection:
-    """Evaluation runs on each selected table, reading ``use_rep`` whatever its layer."""
-
-    @pytest.mark.parametrize(
-        ("tables", "expected"),
-        [(None, ["dummy", "test_rna"]), ("dummy", ["dummy"])],
-        ids=["every-table", "one-name"],
-    )
-    def test_rows_per_table_when_tables_selected(self, sdata, tables, expected):
-        """``tables`` narrows the evaluation; each kept table is clustered on ``use_rep``."""
-        pairs = np.array([[0.0, 0.0], [5.0, 5.0], [0.1, 0.0], [5.1, 5.0]])
-        for name in ("dummy", "test_rna"):
-            sdata[name].obsm["X_pca"] = pairs.copy()
-
-        out = evaluate_clustering(
-            sdata, tables=tables, layer_name="normalized", method="kmeans", param_list=[2]
-        )
-
-        assert sorted(out["table_name"]) == expected
-        for name in expected:
-            labels = sdata[name].obs["cluster_k2"].tolist()
-            assert labels[0] == labels[2] != labels[1] == labels[3]

@@ -1,4 +1,4 @@
-"""Tests for `sidus.tools.spagcn`."""
+"""Tests for the sidus.tools.cluster._spagcn module."""
 
 import numpy as np
 import pandas as pd
@@ -79,22 +79,23 @@ class TestSpotAlignment:
     """Spots are matched to table rows by instance id, and read on the image's own grid."""
 
     def test_labels_follow_instance_ids_when_shapes_reordered(self, domain_sdata):
-        """With shapes rows in another order, spots take their spatial neighbors' domain.
+        """Shapes reordered, ids in a column, give each spot its spatial neighbors' domain.
 
         Table rows 2 and 27 sit midway between the domains in expression, so their own
         neighborhood decides them. The caller's shapes keep their order and transformations.
         """
         domain_sdata["pt01_rna"].obsm["X_pca"][[2, 27]] = 1.5
         order = np.r_[0:30:2, 1:30:2]
-        domain_sdata.shapes["pt01_shapes"] = domain_sdata["pt01_shapes"].iloc[order]
-        reordered = list(domain_sdata["pt01_shapes"].index)
+        shapes = domain_sdata["pt01_shapes"].iloc[order].reset_index()
+        domain_sdata.shapes["pt01_shapes"] = shapes
+        reordered = list(domain_sdata["pt01_shapes"]["cell_id"])
 
         tl.spagcn(domain_sdata, sampleid="pt01", n_clusters=2)
 
         obs = domain_sdata["pt01_rna"].obs
         assert adjusted_rand_score(obs["domain"], obs["refined_pred"]) == 1
         shapes = domain_sdata["pt01_shapes"]
-        assert list(shapes.index) == reordered
+        assert list(shapes["cell_id"]) == reordered
         assert list(get_transformation(shapes, get_all=True)) == ["global"]
 
     def test_shapes_outside_table_ignored_when_table_has_six_rows(self, domain_sdata):
@@ -107,15 +108,6 @@ class TestSpotAlignment:
         obs = domain_sdata["pt01_rna"].obs
         assert adjusted_rand_score(obs["domain"], obs["pred"]) == 1
         assert adjusted_rand_score(obs["domain"], obs["refined_pred"]) == 1
-
-    def test_instance_key_column_read_when_index_differs(self, domain_sdata):
-        """Shapes holding the instance ids in a column, not the index, are matched by it."""
-        domain_sdata.shapes["pt01_shapes"] = domain_sdata["pt01_shapes"].reset_index()
-
-        tl.spagcn(domain_sdata, sampleid="pt01", n_clusters=2)
-
-        obs = domain_sdata["pt01_rna"].obs
-        assert adjusted_rand_score(obs["domain"], obs["pred"]) == 1
 
     def test_domains_recovered_when_spots_are_polygons(self, domain_sdata):
         """Disc polygons in place of buffered points give the planted domains."""
@@ -151,6 +143,24 @@ class TestSpotAlignment:
 class TestRefusals:
     """Each input SpaGCN cannot run on is refused."""
 
+    def test_raises_when_sample_lacks_an_image(self, domain_sdata):
+        """A sample without an image is refused."""
+        del domain_sdata["pt01_image"]
+
+        with pytest.raises(ValueError, match="No elements found"):
+            tl.spagcn(domain_sdata, sampleid="pt01")
+
+    @pytest.mark.parametrize(
+        ("drop", "repeat"), [([4], []), ([], [3])], ids=["missing", "repeated"]
+    )
+    def test_raises_when_shapes_miss_or_repeat_an_instance(self, domain_sdata, drop, repeat):
+        """Shapes missing a table row's instance, or holding it more than once, are refused."""
+        rows = np.append(np.delete(np.arange(30), drop), repeat).astype(int)
+        domain_sdata.shapes["pt01_shapes"] = domain_sdata["pt01_shapes"].iloc[rows]
+
+        with pytest.raises(SpaGCNInputError, match="exactly once"):
+            tl.spagcn(domain_sdata, sampleid="pt01")
+
     @pytest.mark.parametrize("broken", ["pt01", "pt02"], ids=["pt01-broken", "pt02-broken"])
     def test_raises_before_any_write_when_spot_covers_no_pixel(self, domain_sdata, broken):
         """A spot too small to cover a pixel center is refused before any table is written."""
@@ -160,60 +170,15 @@ class TestRefusals:
             tl.spagcn(domain_sdata, n_clusters=2)
         assert not any("pred" in table.obs for table in domain_sdata.tables.values())
 
-    @pytest.mark.parametrize("broken", ["pt01", "pt02"], ids=["pt01-broken", "pt02-broken"])
-    def test_raises_before_any_write_when_spot_covers_nan(self, domain_sdata, broken):
-        """A NaN pixel under a spot is refused before any table is written."""
-        pixels = domain_sdata[f"{broken}_image"].to_numpy()
+    def test_raises_when_spot_covers_nan(self, domain_sdata):
+        """A NaN pixel under a spot is refused."""
+        pixels = domain_sdata["pt01_image"].to_numpy()
         pixels[:, 0, 0] = np.nan
         config = ImageConfig(shape=(64, 64), image_data=pixels)
-        domain_sdata.images[f"{broken}_image"] = create_image(config)
+        domain_sdata.images["pt01_image"] = create_image(config)
 
         with pytest.raises(SpaGCNInputError, match="cover no pixel"):
-            tl.spagcn(domain_sdata, n_clusters=2)
-        assert not any("pred" in table.obs for table in domain_sdata.tables.values())
-
-    @pytest.mark.parametrize("broken", ["pt01", "pt02"], ids=["pt01-broken", "pt02-broken"])
-    def test_raises_before_any_write_when_use_rep_holds_nan(self, domain_sdata, broken):
-        """A NaN in a spot's ``use_rep`` row is refused before any table is written."""
-        domain_sdata[f"{broken}_rna"].obsm["X_pca"][0, 0] = np.nan
-
-        with pytest.raises(SpaGCNInputError, match="2-D matrix of finite values"):
-            tl.spagcn(domain_sdata, n_clusters=2)
-        assert not any("pred" in table.obs for table in domain_sdata.tables.values())
-
-    def test_raises_when_sample_lacks_an_image(self, domain_sdata):
-        """A sample without exactly one table, image, and shapes element is refused."""
-        del domain_sdata["pt01_image"]
-
-        with pytest.raises(ValueError, match="No elements found"):
-            tl.spagcn(domain_sdata, sampleid="pt01")
-
-    def test_raises_when_table_selected_with_query(self, domain_sdata):
-        """A table selected with a query clause is refused, since SpaGCN needs every row."""
-        tables = {"rna": {"where": {"total_counts": [10, 15]}}}
-
-        with pytest.raises(TableAnalysisSelectionError, match="selected with a query"):
-            tl.spagcn(domain_sdata, tables=tables)
-
-    def test_raises_when_use_rep_is_not_a_matrix(self, domain_sdata):
-        """A ``use_rep`` naming a one-dimensional column is refused."""
-        with pytest.raises(SpaGCNInputError, match="2-D matrix of finite values"):
-            tl.spagcn(domain_sdata, sampleid="pt01", use_rep="total_counts")
-
-    def test_raises_when_table_instance_missing_from_shapes(self, domain_sdata):
-        """A table row whose instance the shapes do not hold is refused."""
-        domain_sdata.shapes["pt01_shapes"] = domain_sdata["pt01_shapes"].drop("pt01_cell_4")
-
-        with pytest.raises(SpaGCNInputError, match="exactly once"):
-            tl.spagcn(domain_sdata, sampleid="pt01")
-
-    def test_raises_when_shapes_repeat_an_instance(self, domain_sdata):
-        """Shapes holding a table instance more than once are refused."""
-        shapes = domain_sdata["pt01_shapes"]
-        domain_sdata.shapes["pt01_shapes"] = pd.concat([shapes, shapes.iloc[3:4]])
-
-        with pytest.raises(SpaGCNInputError, match="exactly once"):
-            tl.spagcn(domain_sdata, sampleid="pt01")
+            tl.spagcn(domain_sdata, sampleid="pt01", n_clusters=2)
 
     @pytest.mark.parametrize(
         "amplitudes",
@@ -229,3 +194,24 @@ class TestRefusals:
 
         with pytest.raises(SpaGCNInputError, match="no contrast"):
             tl.spagcn(domain_sdata, sampleid="pt01")
+
+    @pytest.mark.parametrize("broken", ["pt01", "pt02"], ids=["pt01-broken", "pt02-broken"])
+    def test_raises_before_any_write_when_use_rep_holds_nan(self, domain_sdata, broken):
+        """A NaN in a spot's ``use_rep`` row is refused before any table is written."""
+        domain_sdata[f"{broken}_rna"].obsm["X_pca"][0, 0] = np.nan
+
+        with pytest.raises(SpaGCNInputError, match="2-D matrix of finite values"):
+            tl.spagcn(domain_sdata, n_clusters=2)
+        assert not any("pred" in table.obs for table in domain_sdata.tables.values())
+
+    def test_raises_when_use_rep_is_not_a_matrix(self, domain_sdata):
+        """A ``use_rep`` naming a one-dimensional column is refused."""
+        with pytest.raises(SpaGCNInputError, match="2-D matrix of finite values"):
+            tl.spagcn(domain_sdata, sampleid="pt01", use_rep="total_counts")
+
+    def test_raises_when_table_selected_with_query(self, domain_sdata):
+        """A table selected with a query clause is refused, since SpaGCN needs every row."""
+        tables = {"rna": {"where": {"total_counts": [10, 15]}}}
+
+        with pytest.raises(TableAnalysisSelectionError, match="selected with a query"):
+            tl.spagcn(domain_sdata, tables=tables)

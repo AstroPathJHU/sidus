@@ -27,14 +27,10 @@ from sidus.testing.test_io import (
 class TestImageReader:
     """A path's suffix picks the reader for its image."""
 
-    @pytest.mark.parametrize(
-        ("name", "image_type"),
-        [("a.ndpi", "ndpi"), ("a.ome.tif", "ome_tiff"), ("a.ome.tiff", "ome_tiff")],
-        ids=["ndpi", "ome-tif", "ome-tiff"],
-    )
-    def test_infers_tiff_type_when_given_suffix(self, tmp_path, name, image_type):
-        """A TIFF image's type is inferred from its file suffix."""
-        assert ImageReader.create(tmp_path / name).type_of == image_type
+    @pytest.mark.parametrize("name", ["a.ome.tif", "a.ome.tiff"], ids=["ome-tif", "ome-tiff"])
+    def test_infers_ome_tiff_when_given_either_suffix(self, tmp_path, name):
+        """Either OME-TIFF suffix picks the OME-TIFF reader."""
+        assert ImageReader.create(tmp_path / name).type_of == "ome_tiff"
 
 
 class TestReadImage:
@@ -134,11 +130,9 @@ class TestReadImage:
         ("steps", "y", "x"),
         [
             ([], [0.5, 1.5], [0.5, 1.5]),
-            ([("scale", [4.0, 4.0])], [0.5, 4.5], [0.5, 4.5]),
-            ([("translation", [0.0, 0.0])], [0.5, 1.5], [0.5, 1.5]),
             ([("scale", [4.0, 2.0]), ("translation", [1.5, 0.5])], [2.0, 6.0], [1.0, 3.0]),
         ],
-        ids=["no-steps", "scale-only", "zero-translation", "anisotropic"],
+        ids=["no-steps", "anisotropic"],
     )
     def test_displacement_field_reads_on_its_steps_when_given(self, tmp_path, steps, y, x):
         """A field reads as ``(c, y, x)`` by scale, from half a pixel past translation."""

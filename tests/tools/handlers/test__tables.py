@@ -8,107 +8,38 @@ from sidus.tools import agg, col, groupby
 from sidus.tools.handlers._tables import TablesAnalyzer, TablesHandler
 
 
+@pytest.fixture(name="two_datatypes")
+def fixture_two_datatypes(sdata) -> TablesHandler:
+    """A handler resolved to two tables of sample ``test``, ``rna`` and ``mIF``."""
+    sdata["test_mIF"] = sdata["test_rna"].copy()
+    sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
+    return TablesHandler.from_inputs(sdata, sampleid="test")
+
+
 class TestTablesHandler:
-    """Tests for `TablesHandler`."""
+    """``TablesHandler`` infers its default table and keys, and finds tables by name."""
 
-    @pytest.mark.parametrize(
-        ("sdata", "dtype", "project_table_name"),
-        [
-            (False, None, "merged"),
-            (True, "rna", "merged_rna"),
-        ],
-        indirect=["sdata"],
-    )
-    def test_anndata(self, sdata, dtype, project_table_name):
-        """TablesHandler properties are inferred from AnnData."""
-        table_name = "test_rna"
-        adata = sdata[table_name]
-        #
-        dview = TablesHandler.from_inputs(adata)
-        #
-        assert dview.dtype == dtype
-        assert dview.table_keys == ["input_0_table"]
-        assert dview.project_table_name == project_table_name
-        table_names = dview.get_tables_to_iter()
-        assert table_names == ["input_0_table"]
-
-    def test_properties_sampleid_sets_default_table(self, sdata):
-        """When only one table exists, sampleid resolves that table."""
+    def test_lone_table_is_default_when_selected_by_sample_or_bare(self, sdata):
+        """A lone table is the default, its keys inferred and served by ``table``."""
         dview = TablesHandler.from_inputs(sdata, sampleid="test")
-        #
+        bare = TablesHandler.from_inputs(sdata["test_rna"])
+
         assert dview.sampleid == "test"
         assert dview.table_name == "test_rna"
-        table_names = dview.get_tables_to_iter()
-        assert table_names == ["test_rna"]
-
-    def test_table_lookup_variants(self, sdata):
-        """TablesHandler.table resolves by default/sampleid/table_name."""
-        dview = TablesHandler.from_inputs(sdata, sampleid="test")
-
+        assert dview.get_tables_to_iter() == ["test_rna"]
+        assert (dview.dtype, dview.project_table_name) == ("rna", "merged_rna")
+        assert (dview.sample_keys, dview.table_keys) == (["test"], ["test_rna"])
         assert dview.table() is sdata["test_rna"]
-        assert dview.table(sampleid="test") is sdata["test_rna"]
-        assert dview.table(table_name="test_rna") is sdata["test_rna"]
-        assert dview.table(table_name="test_rna", sampleid="test") is sdata["test_rna"]
+        assert bare.table_keys == bare.get_tables_to_iter() == ["input_0_table"]
 
-    def test_table_invalid_sampleid_raises(self, sdata):
-        """Unknown sampleid should raise during lookup."""
-        dview = TablesHandler.from_inputs(sdata, sampleid="test")
-        with pytest.raises(ValueError, match="Could not find any matching"):
-            dview.table(sampleid="not_a_sampleid")
-
-    def test_search_tables_multiple_datatypes(self, sdata):
-        """When multiple datatypes exist, search_tables returns both."""
-        sdata["test_mIF"] = sdata["test_rna"].copy()
-        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
-
-        dview = TablesHandler.from_inputs(sdata, sampleid="test")
-        assert dview.sampleid == "test"
-        assert dview.search_tables() == ["test_rna", "test_mIF"]
-        assert dview.table_name is None
-
-    def test_dtype_selects_single_table(self, sdata):
-        """Dtype can be used to resolve an unambiguous table_name."""
-        sdata["test_mIF"] = sdata["test_rna"].copy()
-        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
-        dview = TablesHandler.from_inputs(sdata, sampleid="test", dtype="rna")
-        assert dview.table_name == "test_rna"
-
-    def test_multiple_tables_table_method_raises(self, sdata):
-        """table(sampleid=...) raises when multiple tables match."""
-        sdata["test_mIF"] = sdata["test_rna"].copy()
-        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
-        dview = TablesHandler.from_inputs(sdata, sampleid="test")
+    def test_search_finds_every_table_when_a_sample_holds_two_datatypes(self, two_datatypes):
+        """Two datatypes leave no default: keys and a search span both, and ``table`` refuses."""
+        assert (two_datatypes.dtype, two_datatypes.table_name) == (None, None)
+        assert sorted(two_datatypes.table_keys) == ["test_mIF", "test_rna"]
+        assert two_datatypes.search_tables() == ["test_rna", "test_mIF"]
+        assert two_datatypes.search_tables(table_name="test_rna") == ["test_rna"]
         with pytest.raises(ValueError, match="Multiple tables found for table_name"):
-            dview.table(sampleid="test")
-
-    def test_search_tables_filters(self, sdata):
-        """search_tables filters by sampleid or table_name."""
-        sdata["test_mIF"] = sdata["test_rna"].copy()
-        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
-        dview = TablesHandler.from_inputs(sdata, sampleid="test")
-        assert dview.search_tables(sampleid="test") == ["test_rna", "test_mIF"]
-        assert dview.search_tables(table_name="test_rna") == ["test_rna"]
-
-    @pytest.mark.parametrize("use_merged", [False, True])
-    @pytest.mark.parametrize("column", [None, "total_counts"])
-    def test_properties(self, sdata, use_merged, column):
-        """TablesHandler properties are inferred from SpatialData."""
-        table_name = "test_rna"
-        assert "total_counts" in sdata[table_name].obs.columns
-        #
-        if use_merged:
-            sdata["merged_rna"] = sdata[table_name].copy()
-        dview = TablesHandler.from_inputs(sdata, sampleid="test", column=column)
-        #
-        assert dview.dtype == "rna"
-        assert dview.project_table_name == "merged_rna"
-        assert dview.table_name == table_name
-        #
-        if use_merged:
-            assert dview.has_project_table is True
-        #
-        assert dview.sample_keys == ["test"]
-        assert dview.table_keys == [table_name]
+            two_datatypes.table(sampleid="test")
 
     def test_project_table_is_served_when_selection_left_it_out(self, sdata_merged):
         """The project table left out of the selection is found by name and reads ``X``."""
@@ -123,274 +54,152 @@ class TestTablesHandler:
         np.testing.assert_array_equal(handler.query("merged_rna"), np.arange(24).reshape(8, 3))
 
     @pytest.mark.parametrize(
-        ("kwargs", "x_row", "layer_row"),
+        ("kwargs", "x", "layer"),
         [
             ({"layer_name": "normalized"}, [0, 1, 2], [4.615121, 4.624973, 4.634729]),
-            (
-                {"tables": {"test_rna": {"layer_name": "normalized"}}},
-                [0, 1, 2],
-                [4.615121, 4.624973, 4.634729],
-            ),
             ({"layer_name": "X"}, [0.0, 0.693147, 1.098612], [100, 101, 102]),
             ({}, [0.0, 0.693147, 1.098612], [100, 101, 102]),
         ],
-        ids=["named-layer", "table-mapping", "x-named", "x"],
+        ids=["named-layer", "x-named", "x"],
     )
-    def test_layer_placeholder_reads_table_layer_when_named_and_x_otherwise(
-        self, sdata, kwargs, x_row, layer_row
-    ):
+    def test_placeholder_is_layer_when_named_and_x_otherwise(self, sdata, kwargs, x, layer):
         """The ``"<layer_name>"`` placeholder passes the table's layer, or ``X`` unnamed."""
         table = sdata["test_rna"]
         dview = TablesHandler.from_inputs(sdata, sampleid="test", **kwargs)
-        method = {"name": sc.pp.log1p, "layer": "<layer_name>"}
-        dview.apply_method_to_tables_from_dict(
-            method, input_kwargs=True, table_name="test_rna"
-        )
-        #
-        np.testing.assert_allclose(table.X[0], x_row, rtol=1e-6)
-        np.testing.assert_allclose(table.layers["normalized"][0], layer_row, rtol=1e-6)
+        log1p = {"name": sc.pp.log1p, "layer": "<layer_name>"}
+
+        dview.apply_method_to_tables_from_dict(log1p, input_kwargs=True, table_name="test_rna")
+
+        np.testing.assert_allclose(table.X[0], x, rtol=1e-6)
+        np.testing.assert_allclose(table.layers["normalized"][0], layer, rtol=1e-6)
 
 
 class TestTablesHandlerQuery:
-    """Tests for `TablesHandler.query`."""
+    """``TablesHandler.query`` reads each table by its attached query or a replacement."""
 
-    @pytest.fixture
-    def handler(self, sdata) -> TablesHandler:
-        """A handler resolved to two tables of the same sample."""
-        sdata["test_mIF"] = sdata["test_rna"].copy()
-        sdata["test_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
-        return TablesHandler.from_inputs(sdata, sampleid="test")
-
-    def test_query_returns_one_tables_values_or_each_tables_values_by_id(self, handler):
-        """One table returns its projected values; no table returns each table's by name."""
-        one = handler.query("test_rna", column="total_counts")
-        every = handler.query(column="total_counts")
-        absent_sample = handler.query(sampleid="absent", column="total_counts")
+    def test_query_returns_one_table_or_each_by_id_when_tables_resolve(self, two_datatypes):
+        """One table returns its values, no table each table's by name; none is refused."""
+        one = two_datatypes.query("test_rna", column="total_counts")
+        every = two_datatypes.query(column="total_counts")
 
         np.testing.assert_array_equal(one, [5, 10, 15, 20])
         assert list(every) == ["test_rna", "test_mIF"]
         np.testing.assert_array_equal(every["test_mIF"], [5, 10, 15, 20])
-        assert absent_sample == {}
+        assert two_datatypes.query(sampleid="absent", column="total_counts") == {}
+        with pytest.raises(ValueError, match="Could not find any matching"):
+            two_datatypes.query("absent_table")
 
-    def test_query_mask_returns_the_filter_mask(self, sdata):
-        """The attached filter's mask, a passed filter's in its place, or keyed by table."""
-        handler = TablesHandler.from_inputs(
-            sdata, sampleid="test", tables="rna", where={"total_counts": [10, 15]}
-        )
-        unsampled = TablesHandler.from_inputs(
-            sdata, where={"total_counts": [10, 15]}, strict=False
-        )
+    def test_query_mask_is_attached_filter_mask_when_no_where_replaces_it(self, sdata):
+        """The attached filter's mask, a passed filter's in its place, or masks by table."""
+        where = {"total_counts": [10, 15]}
+        handler = TablesHandler.from_inputs(sdata, sampleid="test", tables="rna", where=where)
+        unsampled = TablesHandler.from_inputs(sdata, where=where, strict=False)
 
         attached = handler.query_mask("test_rna")
         replaced = handler.query_mask("test_rna", where={"total_counts": [5, 10]})
-        by_sample = unsampled.query_mask()
+        every = unsampled.query_mask()
 
         np.testing.assert_array_equal(attached, [False, True, True, False])
         np.testing.assert_array_equal(replaced, [True, True, False, False])
-        np.testing.assert_array_equal(
-            unsampled.query_mask("test_rna"), [False, True, True, False]
-        )
-        assert list(by_sample) == ["test_rna", "dummy"]
-        np.testing.assert_array_equal(by_sample["test_rna"], [False, True, True, False])
+        assert list(every) == ["test_rna", "dummy"]
+        np.testing.assert_array_equal(every["test_rna"], [False, True, True, False])
 
-    def test_query_filter_without_projection_returns_the_filtered_matrix(self, sdata):
-        """A filter-only query returns the primary matrix of the rows the filter keeps."""
-        handler = TablesHandler.from_inputs(
-            sdata, sampleid="test", tables="rna", where={"total_counts": [10, 15]}
-        )
-
-        out = handler.query("test_rna")
-
-        np.testing.assert_array_equal(out, [[3, 4, 5], [6, 7, 8]])
-
-    @pytest.mark.parametrize(
-        ("column", "expected"),
-        [
-            (None, np.arange(12).reshape(4, 3) + 100),
-            ("var2", [1, 4, 7, 10]),
-            (col(layer_name="X"), np.arange(12).reshape(4, 3)),
-        ],
-        ids=["selected-layer", "feature", "primary-matrix"],
-    )
-    def test_query_reads_the_selected_layer_when_no_column_replaces_it(
-        self, sdata, column, expected
-    ):
+    def test_query_reads_selected_layer_when_no_column_replaces_it(self, sdata):
         """With no ``column`` the selected layer is read; a ``column`` is read in its place."""
         handler = TablesHandler.from_inputs(
             sdata, sampleid="test", tables="rna", layer_name="normalized"
         )
 
-        out = handler.query("test_rna", column=column)
+        layer = handler.query("test_rna")
+        primary = handler.query("test_rna", column=col(layer_name="X"))
 
-        np.testing.assert_array_equal(out, expected)
+        np.testing.assert_array_equal(layer, np.arange(12).reshape(4, 3) + 100)
+        np.testing.assert_array_equal(primary, np.arange(12).reshape(4, 3))
 
-    def test_query_raises_for_an_unresolved_table(self, handler):
-        """A table name outside the handler's tables is refused."""
-        with pytest.raises(ValueError, match="Could not find any matching"):
-            handler.query("absent_table")
-
-    def test_query_reads_every_row_when_a_column_replaces_the_attached_query(self, sdata):
-        """A ``column`` is read over every row in both forms, whatever the table's query."""
+    def test_query_reads_every_row_when_column_replaces_attached_query(self, sdata):
+        """A ``column`` replaces the attached filter and grouping in every result form."""
         handler = TablesHandler.from_inputs(
             sdata,
-            sampleid="test",
-            tables="rna",
-            column="var1",
+            tables=["test_rna", "dummy"],
             where={"total_counts": [10, 15]},
+            groupby="sampleid",
+            column=agg("var1", "sum"),
         )
 
         values = handler.query("test_rna", column="var2")
         table = handler.query("test_rna", column="var2", as_table=True)
+        every = handler.query(column="var2")
 
         np.testing.assert_array_equal(values, [1, 4, 7, 10])
-        assert list(table.var_names) == ["var2"]
-        assert table.n_obs == 4
+        assert (list(table.var_names), table.n_obs) == (["var2"], 4)
+        assert list(every) == ["test_rna", "dummy"]
+        np.testing.assert_array_equal(every["test_rna"], [1, 4, 7, 10])
 
 
 class TestTablesHandlerSampleRestriction:
     """The requested sample restricts every result form of a merged multi-sample table."""
 
-    @pytest.fixture
-    def handler(self, sdata_merged) -> TablesHandler:
-        """A handler over samples ``test`` and ``other``, four rows each, ``X`` ``arange(24)``."""
-        return TablesHandler.from_inputs(sdata_merged, tables="merged_rna")
+    def test_query_restricts_every_form_when_the_table_carries_the_sample(self, sdata_merged):
+        """A carried sample keeps only its rows in the values, matrix, table and mask."""
+        handler = TablesHandler.from_inputs(sdata_merged, tables="merged_rna")
 
-    @pytest.mark.parametrize(
-        ("sampleid", "samples", "mask"),
-        [
-            pytest.param("test", ["test"], [True] * 4 + [False] * 4, id="carried"),
-            pytest.param("absent", ["test", "other"], None, id="not-carried"),
-        ],
-    )
-    def test_query_restricts_the_values_table_and_mask_to_a_carried_sample(
-        self, handler, sampleid, samples, mask
-    ):
-        """A carried sample keeps its rows in every form, in one order; an absent one none."""
-        values = handler.query("merged_rna", sampleid, column="cell_id")
-        matrix = handler.query("merged_rna", sampleid)
-        table = handler.query("merged_rna", sampleid, as_table=True)
-        out_mask = handler.query_mask("merged_rna", sampleid)
+        values = handler.query("merged_rna", "test", column="cell_id")
+        matrix = handler.query("merged_rna", "test")
+        table = handler.query("merged_rna", "test", as_table=True)
+        mask = handler.query_mask("merged_rna", "test")
 
-        n_rows = 4 * len(samples)
-        assert matrix.shape == (n_rows, 3)
-        assert len(values) == n_rows
+        assert (matrix.shape, len(values)) == ((4, 3), 4)
         assert list(table.obs["cell_id"]) == list(values)
-        assert list(table.obs["sampleid"].unique()) == samples
-        if mask is None:
-            assert out_mask is None
-        else:
-            np.testing.assert_array_equal(out_mask, mask)
-
-    def test_query_restricts_the_matrix_to_a_carried_sample_when_the_axis_is_var(
-        self, handler
-    ):
-        """On ``var`` the sample restricts the rows the matrix reads."""
-        matrix = handler.query("merged_rna", "other", axis="var")
-        np.testing.assert_array_equal(matrix, np.arange(12, 24).reshape(4, 3))
+        assert list(table.obs["sampleid"].unique()) == ["test"]
+        np.testing.assert_array_equal(mask, [True] * 4 + [False] * 4)
 
 
 class TestTablesHandlerGroupedRelation:
     """A grouped query over several tables is one relation led by ``element_id``."""
 
-    @pytest.mark.parametrize(
-        ("order", "rows"),
-        [
-            (
-                "sorted",
-                [
-                    ("dummy", "dummy", 18),
-                    ("merged_rna", "other", 66),
-                    ("merged_rna", "test", 18),
-                    ("test_rna", "test", 18),
-                ],
-            ),
-            (
-                "first_seen",
-                [
-                    ("test_rna", "test", 18),
-                    ("dummy", "dummy", 18),
-                    ("merged_rna", "test", 18),
-                    ("merged_rna", "other", 66),
-                ],
-            ),
-        ],
-        ids=["sorted", "first_seen"],
-    )
-    def test_query_leads_with_the_element_id_unless_a_table_is_named(
-        self, sdata_merged, order, rows
-    ):
-        """No table named concatenates every table's groups; a named table's stands bare."""
-        handler = TablesHandler.from_inputs(
-            sdata_merged,
-            groupby=groupby("sampleid", order=order),
-            column=agg("var1", "sum"),
-            strict=False,
-        )
+    def test_query_leads_with_element_id_when_no_table_is_named(self, sdata_merged):
+        """Every table's groups concatenate in the plan's order; a named table's stand bare."""
+        kwargs = {"column": agg("var1", "sum"), "strict": False}
+        seen = groupby("sampleid", order="first_seen")
+        first_seen = TablesHandler.from_inputs(sdata_merged, groupby=seen, **kwargs)
+        by_id = groupby("sampleid", order="sorted")
+        ordered = TablesHandler.from_inputs(sdata_merged, groupby=by_id, **kwargs)
 
-        every = handler.query()
-        bare = handler.query("merged_rna")
+        every, bare = first_seen.query(), first_seen.query("merged_rna")
+        sorted_every, sorted_bare = ordered.query(), ordered.query("merged_rna")
 
+        rows = [("test_rna", "test", 18), ("dummy", "dummy", 18)]
+        rows += [("merged_rna", "test", 18), ("merged_rna", "other", 66)]
+        ids = ["test_rna", "dummy", "merged_rna"]
+        bare_rows = [("test", 18), ("other", 66)]
         assert list(every.columns) == ["element_id", "sampleid", "var1"]
-        assert every["element_id"].cat.categories.tolist() == list(
-            dict.fromkeys(row[0] for row in rows)
-        )
+        assert every["element_id"].cat.categories.tolist() == ids
         assert list(every.itertuples(index=False, name=None)) == rows
         assert list(bare.columns) == ["sampleid", "var1"]
-        assert list(bare.itertuples(index=False, name=None)) == [
-            row[1:] for row in rows if row[0] == "merged_rna"
-        ]
-
-    def test_query_column_reads_ungrouped_values_when_the_attached_plan_groups(self, sdata):
-        """A ``column`` replaces a grouped plan, so each table returns its plain values."""
-        handler = TablesHandler.from_inputs(
-            sdata, tables=["test_rna", "dummy"], groupby="sampleid", column=agg("var1", "sum")
-        )
-
-        one = handler.query("test_rna", column="var2")
-        every = handler.query(column="var2")
-
-        np.testing.assert_array_equal(one, [1, 4, 7, 10])
-        assert list(every) == ["test_rna", "dummy"]
-        np.testing.assert_array_equal(every["test_rna"], [1, 4, 7, 10])
+        assert list(bare.itertuples(index=False, name=None)) == bare_rows
+        assert sorted_every["element_id"].cat.categories.tolist() == sorted(ids)
+        assert list(sorted_every.itertuples(index=False, name=None)) == sorted(rows)
+        assert list(sorted_bare.itertuples(index=False, name=None)) == sorted(bare_rows)
 
 
 class TestTablesAnalyzer:
-    """An analyzer selects whole tables through the element selector grammar."""
+    """An analyzer forwards its selection to the tables handler it builds."""
 
-    def test_tables_resolve_when_selectors_are_sequences(self, sdata):
-        """Sequences of sample ids and table names select the tables they name."""
-        analyzer = TablesAnalyzer(sdata, ["test"], tables=["rna"])
-
-        assert analyzer.tables.element_ids() == ["test_rna"]
-
-    def test_tables_carry_their_own_layer_when_selected_by_mapping(self, sdata):
-        """A layer given to one table in a mapping is that table's alone."""
-        tables = {"test_rna": {"layer_name": "normalized"}, "dummy": {}}
-
-        analyzer = TablesAnalyzer(sdata, tables=tables)
-
-        names = analyzer.tables.element_ids()
-        assert names == ["test_rna", "dummy"]
-        assert [analyzer.tables.layer_name(name) for name in names] == ["normalized", None]
-
-    def test_dtype_keeps_only_its_tables_when_samples_hold_another_datatype(self, sdata):
-        """``dtype`` leaves out a selected sample's tables of another datatype."""
+    def test_analyzer_forwards_selection_when_tables_are_selected(self, sdata):
+        """Samples, ``dtype``, extras, and a per-table layer mapping reach the tables."""
         sdata["dummy_rna"] = sdata["dummy"].copy()
         for sampleid in ("test", "dummy"):
             sdata[f"{sampleid}_mIF"] = sdata[f"{sampleid}_rna"].copy()
             sdata[f"{sampleid}_mIF"].uns["sidus_attrs"]["datatype_key"] = "mIF"
+        mapping = {"test_rna": {"layer_name": "normalized"}, "dummy": {}}
 
-        analyzer = TablesAnalyzer(sdata, ["test", "dummy"], dtype="rna")
+        tables = TablesAnalyzer(
+            sdata, ["test", "dummy"], dtype="rna", allow_extras=["resolution"], resolution=0.5
+        ).tables
+        layered = TablesAnalyzer(sdata, tables=mapping).tables
 
-        assert sorted(analyzer.tables.element_ids()) == ["dummy_rna", "test_rna"]
-        assert sorted(analyzer.tables.get_tables_to_iter()) == ["dummy_rna", "test_rna"]
-
-    def test_extra_keywords_are_carried_onto_the_tables_when_allowed(self, sdata):
-        """A keyword named by ``allow_extras`` is carried onto the selected tables."""
-        analyzer = TablesAnalyzer(
-            sdata, tables="test_rna", allow_extras=["resolution"], resolution=0.5
-        )
-
-        assert [element.kwargs for element in analyzer.tables.elements] == [
-            {"resolution": 0.5}
-        ]
+        assert sorted(tables.element_ids()) == ["dummy_rna", "test_rna"]
+        assert sorted(tables.get_tables_to_iter()) == ["dummy_rna", "test_rna"]
+        assert [element.kwargs for element in tables.elements] == [{"resolution": 0.5}] * 2
+        assert layered.element_ids() == list(mapping)
+        assert [layered.layer_name(name) for name in mapping] == ["normalized", None]

@@ -8,12 +8,6 @@ from sidus.io.paths.project import ProjectSpatialPaths
 class TestProjectSpatialPaths:
     """The project folder and its samples file resolve from either input."""
 
-    @pytest.fixture(autouse=True)
-    def setup(self, tmp_path):
-        """A project folder holding ``samples.csv`` and a ``subdir`` folder."""
-        (tmp_path / "samples.csv").touch()
-        (tmp_path / "subdir").mkdir()
-
     @pytest.mark.parametrize(
         ("given", "project"),
         [
@@ -25,6 +19,9 @@ class TestProjectSpatialPaths:
     )
     def test_paths_resolve_when_given_either_or_both(self, tmp_path, given, project):
         """Each path resolves as given, or defaults from the other input when absent."""
+        (tmp_path / "samples.csv").touch()
+        (tmp_path / "subdir").mkdir()
+
         s = ProjectSpatialPaths(**{key: tmp_path / value for key, value in given.items()})
 
         assert s.project == tmp_path / project

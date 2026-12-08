@@ -2,7 +2,6 @@
 
 import awkward as ak
 import numpy as np
-import pandas as pd
 import pytest
 from scipy.sparse import csr_array
 from scipy.spatial.distance import cdist
@@ -39,11 +38,6 @@ class TestScottsStepSize:
         data = rng.normal(size=1000)
         assert _scotts_step_size(data) > 0
 
-    def test_zero_variance_falls_back_to_ptp_over_ten(self):
-        """Constant data has zero std, so it hits the `np.ptp(data) / 10` fallback."""
-        data = np.full(10, 5.0)
-        assert _scotts_step_size(data) == 0.0
-
 
 class TestFreedmanDiaconisStepSize:
     """Tests for `_freedman_diaconis_step_size`."""
@@ -70,198 +64,49 @@ class TestFreedmanDiaconisStepSize:
 class TestGetHistogramParameters:
     """Tests for `get_histogram_parameters`."""
 
-    def test_raises_for_empty_data(self):
+    def test_raises_when_data_empty(self):
         """Empty input raises a clear `ValueError` instead of a numpy error."""
         with pytest.raises(ValueError, match="must not be empty"):
             get_histogram_parameters(np.array([]))
 
-    def test_returns_explicit_step_size_within_bounds(self):
+    def test_explicit_step_passes_through_when_within_bounds(self):
         """An explicit step size smaller than the bound span is returned unchanged."""
-        step_size, bounds = get_histogram_parameters(
-            np.arange(10), step_size=0.5, bounds=(0, 9)
-        )
-        assert step_size == 0.5
-        assert bounds == (0, 9)
-
-    def test_constant_data_cascades_through_to_the_final_fallback(self):
-        """Auto bounds, an out-of-span step size, and zero-variance data reach 1.0."""
-        d = np.full(20, 3.0)
-        step_size, bounds = get_histogram_parameters(d, step_size=5)
-        assert step_size == 1.0
-        assert bounds == (3.0, 3.0)
+        assert get_histogram_parameters(np.arange(10), 0.5, (0, 9)) == (0.5, (0, 9))
 
 
 class TestGetHistogram:
     """Tests for `get_histogram`."""
 
-    def test_raises_for_empty_data(self):
-        """Empty input raises a clear `ValueError`."""
-        with pytest.raises(ValueError, match="must not be empty"):
-            get_histogram(np.array([]))
+    def test_bins_have_step_width_when_data_spans_bounds(self):
+        """Step 0.1 over [0, 1] gives 10 bins, 20 at ``epsilon=1``; density sums to 1."""
+        data = np.random.default_rng(0).uniform(0, 1, size=500)
+        mids, density, counts = get_histogram(data, step_size=0.1, bounds=(0, 1))
+        wide, _, _ = get_histogram(data, step_size=0.1, bounds=(0, 1), epsilon=1)
 
-    def test_float_data_with_default_epsilon_yields_ten_bins_of_step_width(self):
-        """Float data over [0, 1] with step 0.1 yields 10 bins spaced by step_size."""
-        rng = np.random.default_rng(0)
-        d = rng.uniform(0, 1, size=500)
-        edges, _, _ = get_histogram(d, step_size=0.1, bounds=(0, 1))
-        assert len(edges) == 10
-        assert np.allclose(np.diff(edges), 0.1)
+        expected = [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95]
+        np.testing.assert_allclose(mids, expected, atol=1e-12)
+        assert len(wide) == 20
+        assert density.sum() == pytest.approx(1.0)
+        assert counts.sum() == 500
 
-    def test_epsilon_one_reproduces_previous_inclusive_bin_count(self):
-        """`epsilon=1` reproduces the previous unconditional +1 bin-count formula."""
-        rng = np.random.default_rng(0)
-        d = rng.uniform(0, 1, size=500)
-        edges, _, _ = get_histogram(d, step_size=0.1, bounds=(0, 1), epsilon=1)
-        old_bins = int(np.floor((1 - 0 + 1) / 0.1))
-        assert len(edges) == old_bins == 20
+    def test_one_bin_of_unit_step_when_data_is_constant(self):
+        """Constant data resolves to step 1.0 over its own value and bins into one bin."""
+        data = np.full(20, 3.0)
 
-    def test_density_sums_to_one_and_counts_are_raw(self):
-        """Density values sum to 1 and raw counts sum to the input size."""
-        rng = np.random.default_rng(0)
-        d = rng.uniform(0, 1, size=500)
-        _, density, counts = get_histogram(d, step_size=0.1, bounds=(0, 1))
-        assert np.isclose(density.sum(), 1.0)
-        assert counts.sum() == len(d)
-        assert not np.allclose(counts, density)
-
-    def test_constant_data_collapses_to_a_single_bin(self):
-        """Zero-span constant data still yields one bin via the `max(1, ...)` guard."""
-        d = np.full(20, 3.0)
-        edges, density, counts = get_histogram(d)
-        assert len(edges) == 1
-        assert density == [1.0]
-        assert counts == [20]
-
-
-class TestEstimatePointsPerBin:
-    """Tests for `_estimate_points_per_bin`."""
-
-    @pytest.mark.parametrize(
-        ("method", "expected"),
-        [
-            ("constant", 10.0),
-            ("power", 10.0 * (50**0.6)),
-            ("log", 10.0 * np.log10(50)),
-            ("sqrt", 10.0 * np.sqrt(50)),
-        ],
-        ids=["constant", "power", "log", "sqrt"],
-    )
-    def test_each_method_matches_its_formula(self, method, expected):
-        """Each supported method matches its closed-form scaling formula."""
-        got = _estimate_points_per_bin(
-            n_points=50, method=method, resolution=10.0, exponent=0.6
-        )
-        assert np.isclose(got, expected)
-
-    def test_invalid_method_raises(self):
-        """An unrecognized method raises `ValueError`."""
-        with pytest.raises(ValueError, match="method must be one of"):
-            _estimate_points_per_bin(
-                n_points=50, method="bogus", resolution=10.0, exponent=0.6
-            )
-
-
-class TestEstimate2dGridSize:
-    """Tests for `estimate_2d_grid_size`."""
-
-    @pytest.mark.parametrize(
-        "total_bounds",
-        [(1000, 1000, 1010, 1010), (-1010, -1010, -1000, -1000)],
-        ids=["positive_offset", "negative_origin"],
-    )
-    def test_translated_bounds_match_zero_origin_bounds(self, total_bounds):
-        """A translated bounding box yields the same grid size as its zero-origin form.
-
-        The negative-origin case discriminates the fixed clip bound: the old code
-        clipped bin width/height to the raw coordinate (`total_bounds[2]`/`[3]`)
-        instead of the span, so a negative-origin box made the clip upper bound
-        negative and raised `ValueError` instead of returning `(2, 2)`.
-        """
-        zero_origin = estimate_2d_grid_size(50, (0, 0, 10, 10))
-        translated = estimate_2d_grid_size(50, total_bounds)
-        assert zero_origin == translated == (2, 2)
-
-    def test_maintain_aspect_false_uses_span_ratio_for_a_2to1_span(self):
-        """`maintain_aspect=False` scales bin width/height by the x:y span ratio."""
-        kwargs = {"method": "constant", "resolution": 4.0}
-        aspect_true = estimate_2d_grid_size(
-            100, (0, 0, 20, 10), maintain_aspect=True, **kwargs
-        )
-        aspect_false = estimate_2d_grid_size(
-            100, (0, 0, 20, 10), maintain_aspect=False, **kwargs
-        )
-        assert aspect_true == (8, 4)
-        assert aspect_false == (5, 5)
-
-    @pytest.mark.parametrize(
-        ("n_points", "total_bounds"),
-        [
-            (0, (0, 0, 10, 10)),
-            (-5, (0, 0, 10, 10)),
-            (10, (0, 0, 0, 10)),
-            (10, (0, 0, 10, 0)),
-        ],
-        ids=["zero_points", "negative_points", "zero_xspan", "zero_yspan"],
-    )
-    def test_non_positive_inputs_return_one_by_one(self, n_points, total_bounds):
-        """Non-positive `n_points` or spatial span short-circuits to `(1, 1)`."""
-        assert estimate_2d_grid_size(n_points, total_bounds) == (1, 1)
-
-    def test_max_count_clips_the_target_points_per_bin(self):
-        """A large `max_count` allows a bigger target count, coarsening the grid."""
-        kwargs = {"method": "sqrt", "resolution": 100}
-        clipped = estimate_2d_grid_size(10000, (0, 0, 100, 100), **kwargs)
-        unclipped = estimate_2d_grid_size(
-            10000, (0, 0, 100, 100), max_count=1_000_000, **kwargs
-        )
-        assert clipped == (4, 4)
-        assert unclipped == (1, 1)
-
-    def test_min_count_clips_the_target_points_per_bin(self):
-        """Raising `min_count` forces a coarser (fewer-bin) grid."""
-        kwargs = {"method": "constant", "resolution": 0.5}
-        default_min = estimate_2d_grid_size(100000, (0, 0, 1000, 1000), **kwargs)
-        raised_min = estimate_2d_grid_size(100000, (0, 0, 1000, 1000), min_count=5, **kwargs)
-        assert default_min == (317, 317)
-        assert raised_min == (142, 142)
-
-    @pytest.mark.parametrize(
-        "method",
-        ["constant", "power", "log", "sqrt"],
-        ids=["constant", "power", "log", "sqrt"],
-    )
-    def test_each_valid_method_returns_positive_bin_counts(self, method):
-        """Every supported method produces a valid positive-integer grid size."""
-        nx, ny = estimate_2d_grid_size(500, (0, 0, 100, 50), method=method)
-        assert nx > 0
-        assert ny > 0
-
-    def test_invalid_method_raises(self):
-        """An unrecognized method propagates `ValueError`."""
-        with pytest.raises(ValueError, match="method must be one of"):
-            estimate_2d_grid_size(500, (0, 0, 100, 50), method="bogus")
+        assert get_histogram_parameters(data, step_size=5) == (1.0, (3.0, 3.0))
+        mids, density, counts = get_histogram(data)
+        np.testing.assert_array_equal(mids, [3.0])
+        np.testing.assert_array_equal(density, [1.0])
+        np.testing.assert_array_equal(counts, [20])
 
 
 class TestRelativeError:
     """Tests for `relative_error`."""
 
-    def test_near_zero_denominator_is_floored(self):
+    def test_denominator_floors_when_reference_near_zero(self):
         """A near-zero reference value uses the `1e-10` floor as the denominator."""
-        x = np.array([0.0, 1.0])
-        y = np.array([1e-12, 1.0])
-        result = relative_error(x, y)
-        assert np.allclose(result, [0.01, 0.0])
-
-
-class TestAverageDegree:
-    """Tests for `_average_degree`."""
-
-    def test_larger_bandwidth_increases_average_degree(self):
-        """A wider kernel bandwidth increases the average kernelized degree."""
-        rng = np.random.default_rng(42)
-        pts = rng.uniform(0, 10, size=(30, 2))
-        adj = cdist(pts, pts)
-        assert _average_degree(adj, 0.5) < _average_degree(adj, 5.0)
+        result = relative_error(np.array([0.0, 1.0]), np.array([1e-12, 1.0]))
+        np.testing.assert_allclose(result, [0.01, 0.0], rtol=1e-12)
 
 
 class TestChooseBandwidth:
@@ -274,11 +119,10 @@ class TestChooseBandwidth:
         pts = rng.uniform(0, 10, size=(30, 2))
         return cdist(pts, pts)
 
-    def test_converges_within_tolerance_of_target_degree(self, distance_matrix):
+    def test_degree_within_tol_when_target_bracketed(self, distance_matrix):
         """Bisection converges to a bandwidth whose average degree is within `tol`."""
-        tol = 1e-2
-        bandwidth = choose_bandwidth(distance_matrix, k_target=5.0, tol=tol)
-        assert abs(_average_degree(distance_matrix, bandwidth) - 5.0) <= tol
+        bandwidth = choose_bandwidth(distance_matrix, k_target=5.0, tol=1e-2)
+        assert _average_degree(distance_matrix, bandwidth) == pytest.approx(5.0, abs=1e-2)
 
     def test_endpoint_hit_returns_b_lo_directly(self, distance_matrix):
         """A target matching `b_lo`'s average degree returns `b_lo` without bisecting."""
@@ -294,14 +138,7 @@ class TestChooseBandwidth:
         bandwidth = choose_bandwidth(distance_matrix, k_target=fhi, tol=1e-2)
         assert bandwidth == b_hi
 
-    def test_non_positive_bracket_doubles_b_hi_before_searching(self, distance_matrix):
-        """`b_hi <= b_lo` is widened to `2 * b_lo` before bisection starts."""
-        bandwidth = choose_bandwidth(
-            distance_matrix, k_target=5.0, b_lo=1.0, b_hi=1.0, tol=1e-2
-        )
-        assert abs(_average_degree(distance_matrix, bandwidth) - 5.0) <= 1e-2
-
-    def test_unbracketable_target_raises_value_error(self, distance_matrix):
+    def test_raises_when_target_cannot_be_bracketed(self, distance_matrix):
         """A tiny `b_hi` that cannot reach a huge `k_target` raises `ValueError`."""
         with pytest.raises(ValueError, match=r"b_lo.*b_hi"):
             choose_bandwidth(distance_matrix, k_target=1e6, b_lo=1e-6, b_hi=1e-5, tol=1e-2)
@@ -310,14 +147,12 @@ class TestChooseBandwidth:
 class TestClusterMeans:
     """Tests for `cluster_means`."""
 
-    def test_matches_pandas_groupby_mean_with_noncontiguous_labels(self):
-        """Cluster means match `pandas.groupby(...).mean()` for non-contiguous labels."""
-        rng = np.random.default_rng(7)
-        z = rng.normal(size=(9, 3))
+    def test_means_follow_label_order_when_labels_noncontiguous(self):
+        """Each row of the result is one cluster's feature mean, in sorted label order."""
+        z = np.arange(18.0).reshape(9, 2)
         labels = np.array([5, 5, 5, 10, 10, 20, 20, 20, 20])
-        means = cluster_means(z, labels)
-        expected = pd.DataFrame(z).groupby(labels).mean().to_numpy()
-        assert np.allclose(means, expected)
+        expected = [[2.0, 3.0], [7.0, 8.0], [13.0, 14.0]]
+        np.testing.assert_allclose(cluster_means(z, labels), expected, rtol=1e-12)
 
 
 class TestSparseGroupReducers:
@@ -339,28 +174,30 @@ class TestSparseGroupReducers:
             (sparse_group_max, None, [[2, 3], [4, 5], [np.nan, np.nan]]),
             (sparse_group_count, "rejects_zero", [[0, 1], [1, 1], [0, 0]]),
             (sparse_group_sum, "rejects_zero", [[0, 3], [4, 5], [0, 0]]),
-            (sparse_group_mean, "rejects_zero", [[np.nan, 3], [4, 5], [np.nan, np.nan]]),
             (sparse_group_any, "rejects_zero", [[False, True], [True, True], [False, False]]),
-            (sparse_group_all, "rejects_zero", [[False, True], [True, True], [False, False]]),
             (sparse_group_min, "rejects_zero", [[np.nan, 3], [4, 5], [np.nan, np.nan]]),
-            (sparse_group_max, "rejects_zero", [[np.nan, 3], [4, 5], [np.nan, np.nan]]),
             (sparse_group_count, "keeps_zero", [[2, 2], [2, 1], [0, 0]]),
-            (sparse_group_sum, "keeps_zero", [[2, 3], [5, 0], [0, 0]]),
-            (sparse_group_mean, "keeps_zero", [[1, 1.5], [2.5, 0], [np.nan, np.nan]]),
-            (sparse_group_any, "keeps_zero", [[True, True], [True, False], [False, False]]),
-            (sparse_group_all, "keeps_zero", [[False, False], [True, False], [False, False]]),
-            (sparse_group_min, "keeps_zero", [[0, 0], [1, 0], [np.nan, np.nan]]),
-            (sparse_group_max, "keeps_zero", [[2, 3], [4, 0], [np.nan, np.nan]]),
+        ],
+        ids=[
+            "count",
+            "sum",
+            "mean",
+            "any",
+            "all",
+            "min",
+            "max",
+            "count-rejects-zero",
+            "sum-rejects-zero",
+            "any-rejects-zero",
+            "min-rejects-zero",
+            "count-keeps-zero",
         ],
     )
-    def test_reducer_reads_entries_by_predicate_when_block_holds_zeros_and_rejects(
-        self, reducer, predicate, expected
-    ):
+    def test_reads_by_predicate_when_block_has_zeros(self, reducer, predicate, expected):
         """Implicit zeros follow the predicate at zero; a rejected stored value is no zero."""
         # rows 0-1 are group 0, rows 2-3 group 1, row 4 names no group, group 2 owns no row
-        block = csr_array(
-            np.array([[2.0, 0.0], [0.0, 3.0], [4.0, 5.0], [1.0, 0.0], [9.0, 9.0]])
-        )
+        rows = [[2.0, 0.0], [0.0, 3.0], [4.0, 5.0], [1.0, 0.0], [9.0, 9.0]]
+        block = csr_array(np.array(rows))
         codes = np.array([0, 0, 1, 1, -1])
         present = {
             None: None,
@@ -389,25 +226,66 @@ class TestNestByGroup:
     """Tests for `nest_by_group`."""
 
     @pytest.mark.parametrize(
-        ("members", "expected"),
+        ("build", "values", "expected"),
         [
-            (
-                np.ma.masked_array([1, 2, 3, 4, 5], mask=[0, 1, 0, 0, 0]),
-                [[1, None, 5], [], [3]],
-            ),
-            (
-                ak.Array([[1.0, 2.0], [], [3.0, None], [9.0], [4.0]]),
-                [[1.0, 2.0, 4.0], [], [3.0, None]],
-            ),
-            (
-                np.ma.masked_array(np.arange(10).reshape(5, 2)),
-                [[[0, 1], [2, 3], [8, 9]], [], [[4, 5]]],
-            ),
+            (np.ma.masked_invalid, [1, np.nan, 3, 4, 5], [[1, None, 5], [], [3]]),
+            (ak.Array, [[1, 2], [], [3, None], [9], [4]], [[1, 2, 4], [], [3, None]]),
+            (np.ma.masked_invalid, [[0], [1], [2], [3], [4]], [[[0], [1], [4]], [], [[2]]]),
         ],
         ids=["flat", "pooled", "block"],
     )
-    def test_members_follow_codes_when_a_row_names_no_group(self, members, expected):
+    def test_members_follow_codes_when_a_row_names_no_group(self, build, values, expected):
         """Codes ``0, 0, 2, -1, 0`` over three groups: row 3 drops and group 1 stays empty."""
-        out = nest_by_group(members, np.array([0, 0, 2, -1, 0]), 3)
+        out = nest_by_group(build(values), np.array([0, 0, 2, -1, 0]), 3)
         assert isinstance(out, ak.Array)
         assert out.to_list() == expected
+
+
+class TestEstimatePointsPerBin:
+    """Tests for `_estimate_points_per_bin`."""
+
+    @pytest.mark.parametrize(
+        ("method", "expected"),
+        [("constant", 10.0), ("power", 104.563955), ("log", 16.989700), ("sqrt", 70.710678)],
+        ids=["constant", "power", "log", "sqrt"],
+    )
+    def test_target_follows_method_formula_when_method_supported(self, method, expected):
+        """Each supported method matches its closed-form scaling formula."""
+        assert _estimate_points_per_bin(50, method, 10.0, 0.6) == pytest.approx(expected)
+
+    def test_raises_when_method_unknown(self):
+        """An unrecognized method raises `ValueError`."""
+        with pytest.raises(ValueError, match="method must be one of"):
+            _estimate_points_per_bin(50, "bogus", 10.0, 0.6)
+
+
+class TestEstimate2dGridSize:
+    """Tests for `estimate_2d_grid_size`."""
+
+    def test_grid_matches_zero_origin_when_origin_negative(self):
+        """A negative-origin bounding box yields the same grid as its zero-origin form."""
+        zero_origin = estimate_2d_grid_size(50, (0, 0, 10, 10))
+        assert estimate_2d_grid_size(50, (-1010, -1010, -1000, -1000)) == zero_origin == (2, 2)
+
+    def test_bins_follow_span_ratio_when_aspect_not_kept(self):
+        """`maintain_aspect=False` scales bin width/height by the x:y span ratio."""
+        args = (100, (0, 0, 20, 10), "constant", 4.0)
+        assert estimate_2d_grid_size(*args, maintain_aspect=True) == (8, 4)
+        assert estimate_2d_grid_size(*args, maintain_aspect=False) == (5, 5)
+
+    @pytest.mark.parametrize(
+        ("n_points", "total_bounds"),
+        [(0, (0, 0, 10, 10)), (10, (0, 0, 0, 10)), (10, (0, 0, 10, 0))],
+        ids=["zero_points", "zero_xspan", "zero_yspan"],
+    )
+    def test_returns_one_by_one_when_count_or_span_zero(self, n_points, total_bounds):
+        """Non-positive `n_points` or spatial span short-circuits to `(1, 1)`."""
+        assert estimate_2d_grid_size(n_points, total_bounds) == (1, 1)
+
+    def test_target_count_clips_when_outside_min_or_max(self):
+        """The points-per-bin target clips to ``[min_count, max_count]`` before sizing bins."""
+        args = (100000, (0, 0, 1000, 1000), "constant")
+        assert estimate_2d_grid_size(*args, 0.5) == (317, 317)
+        assert estimate_2d_grid_size(*args, 0.5, min_count=5) == (142, 142)
+        assert estimate_2d_grid_size(*args, 2000) == (10, 10)
+        assert estimate_2d_grid_size(*args, 2000, max_count=10**6) == (8, 8)

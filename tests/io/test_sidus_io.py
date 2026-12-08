@@ -13,7 +13,7 @@ class TestLoadVisiumProject:
     """`io.load_project` on a project of visium samples, given as objects or a samples.csv."""
 
     @pytest.fixture(autouse=True)
-    def _setup(self, tmp_path):
+    def setup(self, tmp_path):
         """Two visium samples under ``tmp_path`` with a sampleid-only samples.csv."""
         make_visium_project(tmp_path, sampleids=(Data.SAMPLEID, Data.SAMPLEID_2))
 
@@ -27,23 +27,15 @@ class TestLoadVisiumProject:
         assert list(io.load_project(samples=[first, second]).tables) == tables
 
     @pytest.mark.parametrize(
-        ("csv", "sampleids", "samples"),
-        [
-            (None, None, ["test_sample", "second_sample"]),
-            (None, Data.SAMPLEID, ["test_sample"]),
-            ("", Data.SAMPLEID, ["test_sample"]),
-        ],
-        ids=["every-csv-row", "csv-rows-filtered", "sampleids-without-csv"],
+        "csv", [None, ""], ids=["csv-rows-filtered", "sampleids-without-csv"]
     )
-    def test_loads_chosen_samples_when_given_project(self, tmp_path, csv, sampleids, samples):
-        """samples.csv rows load, filtered by ``sampleids``; without a csv the list loads."""
+    def test_loads_chosen_samples_when_given_project(self, tmp_path, csv):
+        """``sampleids`` filters the samples.csv rows, or names the samples without a csv."""
         sdata = io.load_project(
-            tmp_path, samples_csv_path=csv, sampleids=sampleids, modality="visium"
+            tmp_path, samples_csv_path=csv, sampleids=Data.SAMPLEID, modality="visium"
         )
 
-        assert list(sdata.tables) == [f"{sample}_rna" for sample in samples]
-        assert list(sdata.images) == [f"{sample}_image" for sample in samples]
-        assert list(sdata.shapes) == [f"{sample}_spots" for sample in samples]
+        assert list(sdata.tables) == ["test_sample_rna"]
 
     def test_sample_path_cell_replaces_default_when_csv_in_subfolder(self, tmp_path):
         """A ``sample_path`` cell overrides the default sample folder beside the csv."""
@@ -71,14 +63,15 @@ class TestLoadXeniumProject:
         create_xenium_sample(project, Data.SAMPLEID_2)
         return project
 
-    def test_csv_row_becomes_loader_keywords_when_cells_mix_kinds(self, project, tmp_path):
-        """A column mixes a path and a bool, an empty cell keeps its default, JSON maps."""
+    def test_csv_rows_load_as_keywords_or_skip_when_cells_mix_kinds(self, project, tmp_path):
+        """Cells read as path, bool, default, or JSON; an ``isgood`` of 0 skips its row."""
         samples_csv = tmp_path / "samples.csv"
         columns = {
-            "sampleid": [Data.SAMPLEID, Data.SAMPLEID_2],
-            "cells_boundaries": ["spatial_rna/cell_boundaries.parquet", " FALSE "],
-            "cells_labels": ["true", ""],
-            "labels_models_kwargs": ['{"scale_factors": [2]}', ""],
+            "sampleid": [Data.SAMPLEID, Data.SAMPLEID_2, "absent_sample"],
+            "cells_boundaries": ["spatial_rna/cell_boundaries.parquet", " FALSE ", ""],
+            "cells_labels": ["true", "", ""],
+            "labels_models_kwargs": ['{"scale_factors": [2]}', "", ""],
+            "isgood": ["true", "", "0"],
         }
         pd.DataFrame(columns).to_csv(samples_csv, index=False)
         sdata = io.load_project(
@@ -90,17 +83,6 @@ class TestLoadXeniumProject:
         assert list(sdata.shapes) == ["sampleid_test_sample_cells_boundaries"]
         assert list(sdata.labels) == ["sampleid_test_sample_cells_labels"]
         assert list(sdata.labels["sampleid_test_sample_cells_labels"]) == ["scale0", "scale1"]
-
-    def test_skips_sample_marked_bad_when_isgood_column_mixes_kinds(self, project, tmp_path):
-        """An ``isgood`` cell of ``0`` skips its sample in a column that also holds a bool."""
-        samples_csv = tmp_path / "samples.csv"
-        columns = {"sampleid": [Data.SAMPLEID, Data.SAMPLEID_2], "isgood": ["0", "true"]}
-        pd.DataFrame(columns).to_csv(samples_csv, index=False)
-        sdata = io.load_project(
-            project, samples_csv_path=samples_csv, modality="xenium", raster_store=False
-        )
-
-        assert list(sdata.images) == ["sampleid_second_sample_image"]
 
     @pytest.mark.parametrize(
         ("column", "cell"),

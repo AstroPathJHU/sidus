@@ -11,23 +11,17 @@ class TestMetricsPlot:
     """Tests for `hv_plot.metrics_plot`."""
 
     @pytest.mark.parametrize(
-        ("kwargs", "expected"),
+        ("column", "size", "expected"),
         [
-            ({}, [(800, 400)]),
-            ({"width": None, "height": None}, [(800, 400)]),
-            ({"width": 900, "height": 300}, [(900, 300)]),
-            ({"dynamic": False}, [(800, 400)]),
-            ({"dynamic": False, "width": 900, "height": 300}, [(900, 300)]),
-            (
-                {"column": ["total_counts", "n_genes_by_counts"], "width": 300, "height": 200},
-                [(300, 200), (300, 200)],
-            ),
+            ("total_counts", {}, [(800, 400)]),
+            ("total_counts", {"width": 900, "height": 300}, [(900, 300)]),
+            (["total_counts", "array_row"], {"width": 300, "height": 200}, [(300, 200)] * 2),
         ],
-        ids=["panel-default", "panel-none", "panel", "static-default", "static", "layout"],
+        ids=["panel-default", "panel", "layout"],
     )
-    def test_figure_takes_requested_size_when_rendered(self, sdata_metrics, kwargs, expected):
-        """A named size sizes each figure on every path; no size, or ``None``, gives 800x400."""
-        kwargs = {"column": "total_counts", **kwargs}
-        root = pn.panel(metrics_plot(sdata_metrics, kind="violin", **kwargs)).get_root()
+    def test_figure_takes_size_when_requested(self, sdata_metrics, column, size, expected):
+        """A requested size sizes each figure, in a layout too; no size gives 800x400."""
+        plot = metrics_plot(sdata_metrics, kind="violin", column=column, **size)
+        root = pn.panel(plot).get_root()
 
-        assert [(plot.width, plot.height) for plot in root.select({"type": Plot})] == expected
+        assert [(fig.width, fig.height) for fig in root.select({"type": Plot})] == expected

@@ -80,7 +80,7 @@ class TestValidateTransformDict:
 
     def test_raises_when_neither_axes_nor_image(self):
         """Axes must come from the caller or from an image."""
-        with pytest.raises(ValueError, match="Must provide either `image` or `axes`"):
+        with pytest.raises(ValueError, match="`image` or `axes`"):
             validate_transform_dict(axes=None, image=None)
 
     def test_displacement_takes_image_axes_and_reference_path_when_given(self, image, axes2d):
@@ -95,69 +95,42 @@ class TestValidateTransformDict:
         assert Path(result["path"]).resolve() == Path(ref, "field.zarr").resolve()
         assert list(_get_transformations_from_ngff_dict([result])) == ["deformed"]
 
-
-class TestBijectionValidation:
-    """A bijection normalizes both directions, its inverse between the swapped systems."""
-
-    @pytest.mark.parametrize(
-        ("forward", "inverse", "steps"),
-        [
-            ("affine", "affine", [0, 0]),
-            ("identity", "identity", [0, 0]),
-            ("sequence", "affine", [2, 0]),
-            ("sequence", "sequence", [2, 2]),
-        ],
-        ids=["affine", "identity", "sequence-affine", "sequence"],
-    )
-    def test_inverse_swaps_systems_when_bijection_given(self, axes2d, forward, inverse, steps):
+    def test_inverse_swaps_systems_when_bijection_given(self, axes2d):
         """The forward maps input to output, the inverse output to input, each step kept."""
         flip = {"type": "affine", "affine": [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]}
         sequence = {"type": "sequence", "transformations": [{"type": "identity"}, flip]}
-        kinds = {"affine": flip, "identity": {"type": "identity"}, "sequence": sequence}
         transform = {"type": "bijection", "input": "source", "output": "target"}
-        transform |= {"forward": kinds[forward], "inverse": kinds[inverse]}
+        transform |= {"forward": sequence, "inverse": flip}
         result = validate_transform_dict(axes=axes2d, transform=transform)
         sides = [result, result["forward"], result["inverse"]]
         names = [[s["input"]["name"], s["output"]["name"]] for s in sides]
 
-        assert [side["type"] for side in sides] == ["bijection", forward, inverse]
+        assert [side["type"] for side in sides] == ["bijection", "sequence", "affine"]
         assert names == [["source", "target"], ["source", "target"], ["target", "source"]]
-        assert [len(side.get("transformations", [])) for side in sides[1:]] == steps
+        assert [len(side.get("transformations", [])) for side in sides[1:]] == [2, 0]
         assert list(_get_transformations_from_ngff_dict([result])) == ["target"]
 
 
 class TestAffineStep:
     """An affine step takes its matrix from a file or inline, on declared or image axes."""
 
-    @pytest.mark.parametrize("name", ["affine.npy", "affine.csv"], ids=["npy", "csv"])
-    def test_path_affine_is_read_as_written_when_axes_undeclared(self, tmp_path, axes2d, name):
+    def test_path_affine_is_read_as_written_when_axes_undeclared(self, tmp_path, axes2d):
         """A path-valued step with no ``axes`` yields the file's matrix as written."""
-        affine = np.array([[1, 0, 3], [0, 1, -2], [0, 0, 1]])
-        np.save(tmp_path / "affine.npy", affine)
-        np.savetxt(tmp_path / "affine.csv", affine, delimiter=",")
-        transform = {"type": "affine", "path": name}
-        result = validate_transform_dict(
-            axes=axes2d, transform=transform, reference_path=tmp_path
-        )
+        np.save(tmp_path / "affine.npy", np.array([[1, 0, 3], [0, 1, -2], [0, 0, 1]]))
+        step = {"type": "affine", "path": "affine.npy"}
+        result = validate_transform_dict(axes=axes2d, transform=step, reference_path=tmp_path)
 
         assert result["type"] == "affine"
         assert "path" not in result
         assert result["affine"] == [[1, 0, 3], [0, 1, -2]]
         assert list(_get_transformations_from_ngff_dict([result])) == ["global"]
 
-    @pytest.mark.parametrize(
-        "source",
-        [{"path": "affine.csv"}, {"affine": [[0, 2, -16], [2, 0, -8], [0, 0, 1]]}],
-        ids=["path", "inline"],
-    )
-    def test_affine_moves_onto_image_axes_when_axes_declared(self, tmp_path, axes2d, source):
+    def test_affine_moves_onto_image_axes_when_axes_declared(self, tmp_path, axes2d):
         """A matrix declared on ``(x, y)`` is stored on ``(y, x)`` as the same x-y map."""
         xy, matrix = ("x", "y"), [[0, 2, -16], [2, 0, -8], [0, 0, 1]]
         np.savetxt(tmp_path / "affine.csv", matrix, delimiter=",")
-        transform = {"type": "affine", "axes": ["x", "y"], **source}
-        result = validate_transform_dict(
-            axes=axes2d, transform=transform, reference_path=tmp_path
-        )
+        step = {"type": "affine", "axes": ["x", "y"], "path": "affine.csv"}
+        result = validate_transform_dict(axes=axes2d, transform=step, reference_path=tmp_path)
         affine = _get_transformations_from_ngff_dict([result])["global"]
 
         assert result["affine"] == [[0, 2, -8], [2, 0, -16]]

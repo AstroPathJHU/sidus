@@ -7,44 +7,23 @@ from sidus.tools._query._utils import conjuncts, walk, walk_filtered
 class TestExprTraversal:
     """Any node can be walked, and every column in it reached."""
 
-    def test_walk_yields_depth_first_when_a_node_is_nested_or_a_leaf(self):
-        """A node is yielded before its children, and tuple fields in order."""
-        left = Where(column=Column(field="a"), value=1)
-        right = Where(column=Column(field="b"), value=2)
-        plan = Select(
-            column=(Column(field="g"),),
-            where=Logical(operator="and", operands=(left, right)),
-            groupby=GroupBy(keys=(Column(field="g"),)),
-        )
-        walked = [
-            "Select",
-            "Column",
-            "Logical",
-            "Where",
-            "Column",
-            "Where",
-            "Column",
-            "GroupBy",
-            "Column",
-        ]
-        assert [type(node).__name__ for node in walk(plan)] == walked
-        leaf = Column(field="a", table_key="obs")
-        assert list(walk(leaf)) == [leaf]
-
-    def test_walk_filtered_yields_every_reference_when_a_column_repeats(self):
-        """Every reference to a column is yielded, repeats included."""
-        column = Column(field="dup")
-        found = walk_filtered(Select(column=(column, column.alias("again"))), Column)
-        assert [item.field for item in found] == ["dup", "dup"]
+    def test_walk_yields_every_node_depth_first_when_a_plan_is_nested(self):
+        """A node precedes its children and tuple fields keep order; a filter keeps repeats."""
+        key = Column(field="g")
+        left, right = Where(field="a", value=1), Where(field="b", value=2)
+        both = Logical(operator="and", operands=(left, right))
+        plan = Select(column=(key,), where=both, groupby=GroupBy(keys=(key,)))
+        walked = ["Select", "Column", "Logical", "Where", "Column", "Where", "Column"]
+        assert [type(node).__name__ for node in walk(plan)] == [*walked, "GroupBy", "Column"]
+        assert [c.field for c in walk_filtered(plan, Column)] == ["g", "a", "b", "g"]
 
     def test_conjuncts_flattens_nested_and_when_or_and_not_stay_whole(self):
         """Nested ``and`` operands are flattened; an ``or`` or ``not`` is one conjunct."""
         a, b, c, d = (Where(column=Column(field=name), value=1) for name in "abcd")
         either = Logical(operator="or", operands=(c, d))
         negated = Logical(operator="not", operands=(d,))
-        nested = Logical(
-            operator="and", operands=(Logical(operator="and", operands=(a, b)), either)
-        )
+        inner = Logical(operator="and", operands=(a, b))
+        nested = Logical(operator="and", operands=(inner, either))
         predicate = Logical(operator="and", operands=(nested, negated))
         assert conjuncts(predicate) == (a, b, either, negated)
         assert not conjuncts(None)

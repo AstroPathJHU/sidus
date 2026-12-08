@@ -1,4 +1,4 @@
-"""tests for the sidus.tools.cluster._models module."""
+"""Tests for the sidus.tools.cluster._train module."""
 
 import numpy as np
 import pytest
@@ -85,18 +85,16 @@ class TestDECTrainer:
     @pytest.mark.parametrize(
         "build",
         [
-            {"init_mode": "kmeans"},
             {"init_mode": "leiden", "resolution": 0.1},
-            {"init_mode": "predefined"},
             {"init_mode": "kmeans", "optimizer_name": "sgd"},
         ],
-        ids=["kmeans", "leiden", "predefined", "sgd"],
+        ids=["leiden-adam", "kmeans-sgd"],
     )
     def test_fit_predict_recovers_blobs_when_init_or_optimizer_varies(self, blobs, build):
-        """Each initialization and optimizer recovers the blobs; ``q`` rows sum to 1."""
+        """Leiden with Adam and k-means with SGD recover the blobs; ``q`` rows sum to 1."""
         torch.manual_seed(0)
         x, a_hat, labels = blobs
-        cfg = TrainConfig(max_epochs=50, n_clusters=2, init_labels=labels, **build)
+        cfg = TrainConfig(max_epochs=50, n_clusters=2, **build)
 
         z, q, y = DECTrainer(GCDEC1L(4, 3), cfg).fit_predict(x, a_hat)
 

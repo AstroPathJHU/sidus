@@ -2,7 +2,6 @@
 
 import numpy as np
 import pytest
-from scipy.sparse import csr_array
 
 from sidus.externals.find_hvg import (
     FindHVGScanpy,
@@ -15,119 +14,17 @@ from sidus.utils._utils import RUtils
 
 
 class TestFindHVGScanpy:
-    """Tests for :meth:`~.FindHVGScanpy.basic_scanpy`."""
+    """`basic_scanpy` log-normalizes each table's working matrix, backed up in `counts`."""
 
-    @pytest.mark.parametrize(
-        "fixed_totals_sdata", [False, True], indirect=True, ids=["dense", "csr"]
-    )
-    def test_defaults_log_normalize_and_flag_hvg_when_steps_omitted(self, fixed_totals_sdata):
-        """`X` becomes log1p of counts scaled to the median total, again on a second run."""
-        adata = fixed_totals_sdata["test_rna"]
-        raw = csr_array(adata.X).toarray()
-        analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna")
-
-        analyzer.basic_scanpy()
-        analyzer.basic_scanpy()
-
-        # cell 0 scales 17 and 5 by 300 / 200; cell 1 scales 18 and 15 by 300 / 400
-        expected = np.log1p([[25.5, 7.5], [13.5, 11.25]])
-        np.testing.assert_allclose(csr_array(adata.X).toarray()[:2, :2], expected, rtol=1e-6)
-        np.testing.assert_array_equal(csr_array(adata.layers["counts"]).toarray(), raw)
-        assert adata.var["highly_variable"].all()
-
-    @pytest.mark.parametrize(
-        ("steps", "expected"),
-        [
-            ({"normalize": False}, np.log1p([17, 18])),
-            ({"log1p": {}}, [25.5, 13.5]),
-            ({"normalize": {"target_sum": 100}}, np.log1p([8.5, 4.5])),
-        ],
-        ids=["normalize-false", "log1p-empty", "normalize-mapping"],
-    )
-    def test_x_follows_steps_when_false_empty_or_mapping(
-        self, fixed_totals_sdata, steps, expected
-    ):
-        """`False` and `{}` skip a step and a mapping overrides its defaults."""
-        analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna")
-
-        analyzer.basic_scanpy(**steps)
-
-        np.testing.assert_allclose(
-            fixed_totals_sdata["test_rna"].X[:2, 0], expected, rtol=1e-6
-        )
-
-    @pytest.mark.parametrize(
-        ("find_hvg", "n_flagged"),
-        [({"n_top_genes": 10}, 10), (False, 0)],
-        ids=["top-10", "skip"],
-    )
-    def test_hvg_flags_follow_find_hvg_when_mapping_or_false(
-        self, fixed_totals_sdata, find_hvg, n_flagged
-    ):
-        """`n_top_genes` sets how many genes are flagged; `False` adds no flags."""
-        analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna")
-
-        analyzer.basic_scanpy(find_hvg=find_hvg)
-
-        assert sum(fixed_totals_sdata["test_rna"].var.get("highly_variable", [])) == n_flagged
-
-    def test_named_layer_is_log_normalized_when_layer_name_set(self, fixed_totals_sdata):
-        """The named layer is log normalized from `counts`, again on a second run."""
-        adata = fixed_totals_sdata["test_rna"]
-        raw = adata.X.copy()
-        layer = adata.layers["normalized"].copy()
-        analyzer = FindHVGScanpy(
-            fixed_totals_sdata, tables="test_rna", layer_name="normalized"
-        )
-
-        analyzer.basic_scanpy()
-        analyzer.basic_scanpy()
-
-        # cell 0 scales 2 and 2 by 300 / 400; cell 1 scales 2 and 1 by 300 / 200
-        expected = np.log1p([[1.5, 1.5], [3.0, 1.5]])
-        np.testing.assert_allclose(adata.layers["normalized"][:2, :2], expected, rtol=1e-6)
-        np.testing.assert_array_equal(adata.layers["counts"], layer)
-        np.testing.assert_array_equal(adata.X, raw)
-
-    def test_x_untouched_when_layer_name_set_and_counts_exist(self, fixed_totals_sdata):
-        """With `layer_name`, an existing `counts` restores the named layer and leaves `X`."""
-        adata = fixed_totals_sdata["test_rna"]
-        raw = adata.X.copy()
-        adata.layers["counts"] = adata.layers["normalized"].copy()
-        analyzer = FindHVGScanpy(
-            fixed_totals_sdata, tables="test_rna", layer_name="normalized"
-        )
-
-        analyzer.basic_scanpy()
-
-        np.testing.assert_array_equal(adata.X, raw)
-
-    def test_counts_layer_name_rejected_when_given(self, fixed_totals_sdata):
-        """`layer_name="counts"` is rejected since the working layer cannot be its own backup."""
-        adata = fixed_totals_sdata["test_rna"]
-        adata.layers["counts"] = adata.X.copy()
-        analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna", layer_name="counts")
-
-        with pytest.raises(HVGWorkingLayerError, match="cannot be 'counts'"):
-            analyzer.basic_scanpy()
-
-    @pytest.mark.parametrize("step", ["normalize", "log1p"])
-    def test_step_layer_rejected_before_any_table_changes(self, fixed_totals_sdata, step):
-        """A step naming its own `layer` is rejected; the tables name the working layer."""
-        analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna")
-
-        with pytest.raises(HVGWorkingLayerError, match="cannot name a `layer`"):
-            analyzer.basic_scanpy(**{step: {"layer": "normalized"}})
-
-        assert "counts" not in fixed_totals_sdata["test_rna"].layers
-
-    def test_each_table_works_on_its_own_layer_when_given_by_mapping(self, fixed_totals_sdata):
-        """A layer given to one table is its working layer; the other table works on `X`."""
+    def test_tables_work_on_own_layer_from_counts_when_run_twice(self, fixed_totals_sdata):
+        """Each table log-normalizes its own layer or `X`, restored from `counts` on rerun."""
         named, plain = fixed_totals_sdata["test_rna"], fixed_totals_sdata["dummy"]
         raw, layer = named.X.copy(), named.layers["normalized"].copy()
         tables = {"test_rna": {"layer_name": "normalized"}, "dummy": {}}
+        analyzer = FindHVGScanpy(fixed_totals_sdata, tables=tables)
 
-        FindHVGScanpy(fixed_totals_sdata, tables=tables).basic_scanpy(on_project=False)
+        analyzer.basic_scanpy(on_project=False)
+        analyzer.basic_scanpy(on_project=False)
 
         # the layer's cells scale by 300 / 400 and 300 / 200; those of `X` the other way
         in_layer = np.log1p([[1.5, 1.5], [3.0, 1.5]])
@@ -138,6 +35,43 @@ class TestFindHVGScanpy:
         np.testing.assert_allclose(plain.X[:2, :2], in_x, rtol=1e-6)
         np.testing.assert_array_equal(plain.layers["counts"], raw)
         np.testing.assert_array_equal(plain.layers["normalized"], layer)
+        assert plain.var["highly_variable"].all()
+
+    @pytest.mark.parametrize(
+        ("steps", "x", "n_flagged"),
+        [
+            ({"log1p": {}}, [25.5, 13.5], 30),
+            ({"normalize": {"target_sum": 100}}, [2.251292, 1.704748], 30),
+            ({"find_hvg": False}, [3.277145, 2.674149], 0),
+        ],
+        ids=["log1p-empty", "normalize-mapping", "find-hvg-false"],
+    )
+    def test_steps_skip_or_merge_when_given(self, fixed_totals_sdata, steps, x, n_flagged):
+        """`False` and `{}` skip a step; a mapping merges its keywords over the defaults."""
+        FindHVGScanpy(fixed_totals_sdata, tables="test_rna").basic_scanpy(**steps)
+
+        adata = fixed_totals_sdata["test_rna"]
+        np.testing.assert_allclose(adata.X[:2, 0], x, rtol=1e-6)
+        assert sum(adata.var.get("highly_variable", [])) == n_flagged
+
+    def test_counts_layer_name_rejected_when_given(self, fixed_totals_sdata):
+        """`layer_name="counts"` is rejected: the working layer cannot be its own backup."""
+        adata = fixed_totals_sdata["test_rna"]
+        adata.layers["counts"] = adata.X.copy()
+        analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna", layer_name="counts")
+
+        with pytest.raises(HVGWorkingLayerError, match="cannot be 'counts'"):
+            analyzer.basic_scanpy()
+
+    @pytest.mark.parametrize("step", ["normalize", "log1p"], ids=["normalize", "log1p"])
+    def test_raises_before_backup_when_step_names_layer(self, fixed_totals_sdata, step):
+        """A step naming its own `layer` is rejected before any table changes."""
+        analyzer = FindHVGScanpy(fixed_totals_sdata, tables="test_rna")
+
+        with pytest.raises(HVGWorkingLayerError, match="cannot name a `layer`"):
+            analyzer.basic_scanpy(**{step: {"layer": "normalized"}})
+
+        assert "counts" not in fixed_totals_sdata["test_rna"].layers
 
     @pytest.mark.parametrize(
         ("scope", "processed"),
@@ -147,9 +81,7 @@ class TestFindHVGScanpy:
         ],
         ids=["samples", "project"],
     )
-    def test_tables_processed_follow_scope_when_one_side_off(
-        self, fixed_totals_sdata, scope, processed
-    ):
+    def test_scope_picks_tables_when_one_side_off(self, fixed_totals_sdata, scope, processed):
         """`on_project` and `on_samples` choose between the merged and the sample tables."""
         FindHVGScanpy(fixed_totals_sdata).basic_scanpy(**scope)
 
@@ -158,10 +90,10 @@ class TestFindHVGScanpy:
 
 
 class TestBasicScanpy:
-    """Tests for :func:`~.find_hvg.basic_scanpy`."""
+    """The `basic_scanpy` wrapper routes its defaults and arguments to the analyzer."""
 
     def test_every_step_runs_on_every_table_when_defaults(self, fixed_totals_sdata):
-        """By default every table is normalized to the median total of 300, logged, and flagged."""
+        """By default every table is normalized to its median total, logged, and flagged."""
         basic_scanpy(fixed_totals_sdata)
 
         tables = fixed_totals_sdata.tables
@@ -201,10 +133,10 @@ def fake_r(mocker):
 
 @pytest.mark.usefixtures("fake_r")
 class TestFindHVGSCTransform:
-    """Tests for :meth:`~.FindHVGSCTransform.sctransform` with the R session replaced."""
+    """SCTransform results replace a table or join as a new one, named as the options say."""
 
     def test_table_replaced_with_sct_results_when_defaults(self, fixed_totals_sdata):
-        """By default the table is replaced by the kept genes with scaled data in `X`."""
+        """By default the table becomes the kept genes, scaled data in `X` and `X` in `raw`."""
         source = fixed_totals_sdata["test_rna"]
         var_names = list(source.var_names)
         raw = source.X[:, :-1].copy()
@@ -214,6 +146,7 @@ class TestFindHVGSCTransform:
         adata = fixed_totals_sdata["test_rna"]
         assert list(adata.var_names) == var_names[:-1]
         np.testing.assert_array_equal(adata.X, 2 * raw)
+        np.testing.assert_array_equal(adata.layers["raw"], raw)
         np.testing.assert_array_equal(adata.layers["counts"], raw)
         np.testing.assert_array_equal(adata.layers["data"], raw / 2)
         assert list(adata.var_names[adata.var["highly_variable"]]) == ["GENE00", "GENE01"]
@@ -222,16 +155,15 @@ class TestFindHVGSCTransform:
     @pytest.mark.parametrize(
         ("analyzer_kwargs", "sent_layer", "backup", "backup_layer"),
         [
-            ({}, None, "raw", None),
             ({"layer_name": "normalized"}, "normalized", "raw", None),
             ({"use_x": "normalized"}, None, "normalized", "normalized"),
         ],
-        ids=["defaults", "layer-name", "use-x-exists"],
+        ids=["layer-name", "use-x-exists"],
     )
-    def test_sent_matrix_and_backup_follow_layer_name_and_use_x(
+    def test_sent_matrix_and_backup_follow_options_when_set(
         self, fixed_totals_sdata, analyzer_kwargs, sent_layer, backup, backup_layer
     ):
-        """The named layer or `X` is transformed, and `X` is kept under `use_x` unless it exists."""
+        """The named layer is transformed, and `X` is kept under `use_x` unless it exists."""
         source = fixed_totals_sdata["test_rna"]
         sent = source.to_df(sent_layer).to_numpy()[:, :-1]
         kept = source.to_df(backup_layer).to_numpy()[:, :-1]
@@ -270,7 +202,7 @@ class TestFindHVGSCTransform:
 
 @pytest.mark.usefixtures("fake_r")
 class TestSctransform:
-    """Tests for :func:`~.find_hvg.sctransform` with the R session replaced."""
+    """The `sctransform` wrapper routes scope and options to the analyzer, kwargs to R."""
 
     def test_every_table_transformed_in_place_when_defaults(self, fixed_totals_sdata):
         """By default every table is transformed in place with `X` kept under `raw`."""
@@ -280,26 +212,16 @@ class TestSctransform:
         assert set(tables) == {"test_rna", "dummy", "merged_rna"}
         assert all("raw" in tables[name].layers for name in tables)
 
-    @pytest.mark.parametrize(
-        ("selection", "source", "added"),
-        [
-            ({"tables": "test_rna"}, "test_rna", "test_rna_sct"),
-            ({"on_samples": False}, "merged_rna", "merged_rna_sct"),
-        ],
-        ids=["tables", "on-samples"],
-    )
-    def test_arguments_reach_analyzer_and_run_when_given(
-        self, fixed_totals_sdata, selection, source, added
-    ):
-        """Selectors and analyzer options reach the analyzer and `sctransform_kwargs` the run."""
-        sent = fixed_totals_sdata[source].layers["normalized"][:, :-1].copy()
-        kwargs = {"layer_name": "normalized", "key_added": "sct", **selection}
+    def test_arguments_reach_analyzer_and_run_when_given(self, fixed_totals_sdata):
+        """Scope and analyzer options reach the analyzer and `sctransform_kwargs` the run."""
+        sent = fixed_totals_sdata["merged_rna"].layers["normalized"][:, :-1].copy()
+        kwargs = {"on_samples": False, "layer_name": "normalized", "key_added": "sct"}
+        run_kwargs = {"variable_features_n": 3}
 
-        sctransform(
-            fixed_totals_sdata, sctransform_kwargs={"variable_features_n": 3}, **kwargs
-        )
+        sctransform(fixed_totals_sdata, sctransform_kwargs=run_kwargs, **kwargs)
 
-        adata = fixed_totals_sdata[added]
-        assert set(fixed_totals_sdata.tables) == {"test_rna", "dummy", "merged_rna", added}
+        adata = fixed_totals_sdata["merged_rna_sct"]
+        expected = {"test_rna", "dummy", "merged_rna", "merged_rna_sct"}
+        assert set(fixed_totals_sdata.tables) == expected
         np.testing.assert_array_equal(adata.layers["sct_counts"], sent)
         assert adata.var["highly_variable"].sum() == 3

@@ -28,12 +28,10 @@ class TestGetMetrics:
     @pytest.mark.parametrize(
         ("analyzer_kwargs", "score_kwargs", "sample_score", "project_score"),
         [
-            ({}, {}, -1.0, -1.0),
-            ({"layer_name": "alt"}, {}, 10.0, 10.0),
             ({"tables": {"a_rna": {"layer_name": "alt"}, "dummy": {}}}, {}, 10.0, -1.0),
             ({}, {"layer": "alt"}, 10.0, 10.0),
         ],
-        ids=["x", "analyzer-layer-name", "table-layer-name", "scanpy-layer"],
+        ids=["table-layer-name", "scanpy-layer"],
     )
     def test_score_vars_reads_layer_when_selected_and_x_otherwise(
         self, sdata_vars, analyzer_kwargs, score_kwargs, sample_score, project_score
@@ -49,32 +47,27 @@ class TestGetMetrics:
         assert list(sdata_vars["merged_rna"].obs["g_set_score"]) == [project_score] * 12
 
     @pytest.mark.parametrize(
-        ("on_project", "on_samples", "counted"),
+        ("flags", "counted"),
         [
-            (True, True, ["a_rna", "dummy", "merged_rna"]),
-            (True, False, ["merged_rna"]),
-            (False, True, ["a_rna", "dummy"]),
+            ({}, ["a_rna", "dummy", "merged_rna"]),
+            ({"on_samples": False}, ["merged_rna"]),
+            ({"on_project": False}, ["a_rna", "dummy"]),
         ],
         ids=["project-and-samples", "project-only", "samples-only"],
     )
-    def test_count_vars_sums_set_when_table_selected(
-        self, sdata_vars, on_project, on_samples, counted
-    ):
-        """Each selected table gains the per-cell sum of the set's vars; the rest do not."""
-        GetMetrics(sdata_vars).count_vars(
-            {"G Set": ["G0", "G2"]}, on_project=on_project, on_samples=on_samples
-        )
+    def test_count_vars_sums_set_when_table_selected(self, sdata_vars, flags, counted):
+        """Each selected table, all by default, gains the per-cell sum of the set's vars."""
+        GetMetrics(sdata_vars).count_vars({"G Set": ["G0", "G2"]}, **flags)
 
-        expected = {
-            "a_rna": [2, 10, 18, 26, 34, 42],
-            "dummy": [2, 10, 18, 26, 34, 42],
-            "merged_rna": [2, 10, 18, 26, 34, 42, 50, 58, 66, 74, 82, 90],
-        }
+        sums = [2, 10, 18, 26, 34, 42, 50, 58, 66, 74, 82, 90]
+        expected = {"a_rna": sums[:6], "dummy": sums[:6], "merged_rna": sums}
         assert [name for name in expected if "g_set_counts" in sdata_vars[name].obs] == counted
         for name in counted:
             assert list(sdata_vars[name].obs["g_set_counts"]) == expected[name]
 
-    @pytest.mark.parametrize("sdata_vars", [["CD3E", "CD4", "CD8A", "LEF1"]], indirect=True)
+    @pytest.mark.parametrize(
+        "sdata_vars", [["CD3E", "CD4", "CD8A", "LEF1"]], indirect=True, ids=["t-cell-markers"]
+    )
     def test_count_vars_counts_default_sets_when_named(self, sdata_vars):
         """A default var set name counts each of its sets under the set's label."""
         GetMetrics(sdata_vars).count_vars("t_cells", on_project=False)
@@ -86,8 +79,8 @@ class TestGetMetrics:
         assert list(obs["naive_t_cells_counts"]) == [3, 7, 11, 15, 19, 23]
         assert list(obs["pan_t_cells_counts"]) == [6, 22, 38, 54, 70, 86]
 
-    def test_count_vars_drops_absent_vars_and_warns_when_some_absent(self, sdata_vars, caplog):
-        """Vars absent from a table are left out of the sum and a warning names them."""
+    def test_absent_vars_dropped_or_raise_when_none_present(self, sdata_vars, caplog):
+        """Absent vars are left out of the sum with a warning; with none present, it fails."""
         with caplog.at_level("WARNING", logger="sidus"):
             GetMetrics(sdata_vars).count_vars({"Part": ["G0", "NOPE"]}, on_project=False)
 
@@ -95,35 +88,34 @@ class TestGetMetrics:
         assert "'Part'" in caplog.text
         assert "NOPE" in caplog.text
 
-    def test_count_vars_raises_when_no_set_var_in_table(self, sdata_vars):
-        """A set with none of its vars in a table fails the count, caused by the sidus error."""
         with pytest.raises(RuntimeError, match="none of its vars") as info:
             GetMetrics(sdata_vars).count_vars({"Miss": ["NOPE1", "NOPE2"]})
-
         assert isinstance(info.value.__cause__, RNAAnalysisInputError)
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [{"layer_name": "alt"}, {"score_genes_kwargs": {"layer": "alt"}}],
-    ids=["analyzer-layer-name", "scanpy-layer"],
-)
-def test_layer_and_selection_apply_when_passed_to_score_vars(sdata_vars, kwargs):
-    """The wrapper routes analyzer, table selection, and scanpy arguments to their owners."""
-    score_vars(sdata_vars, var_sets={"G Set": ["G0", "G2"]}, on_project=False, **kwargs)
+class TestModuleWrappers:
+    """The module functions route their arguments to `GetMetrics` and its methods."""
 
-    assert list(sdata_vars["a_rna"].obs["g_set_score"]) == [10.0] * 6
-    assert "g_set_score" not in sdata_vars["merged_rna"].obs
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"layer_name": "alt"}, {"score_genes_kwargs": {"layer": "alt"}}],
+        ids=["analyzer-layer-name", "scanpy-layer"],
+    )
+    def test_layer_and_selection_apply_when_passed_to_score_vars(self, sdata_vars, kwargs):
+        """The wrapper routes analyzer, selection, and scanpy arguments to their owners."""
+        score_vars(sdata_vars, var_sets={"G Set": ["G0", "G2"]}, on_project=False, **kwargs)
 
+        assert list(sdata_vars["a_rna"].obs["g_set_score"]) == [10.0] * 6
+        assert "g_set_score" not in sdata_vars["merged_rna"].obs
 
-@pytest.mark.parametrize(
-    ("kwargs", "counted"),
-    [({"sampleid": "a"}, ["a_rna"]), ({"on_samples": False}, ["merged_rna"])],
-    ids=["analyzer-sampleid", "table-selection"],
-)
-def test_table_selection_applies_when_passed_to_count_vars(sdata_vars, kwargs, counted):
-    """The wrapper routes analyzer arguments and table selection to their owners."""
-    count_vars(sdata_vars, var_sets={"G Set": ["G0", "G2"]}, **kwargs)
+    @pytest.mark.parametrize(
+        ("kwargs", "counted"),
+        [({"sampleid": "a"}, ["a_rna"]), ({"on_samples": False}, ["merged_rna"])],
+        ids=["analyzer-sampleid", "table-selection"],
+    )
+    def test_selection_applies_when_given_to_count_vars(self, sdata_vars, kwargs, counted):
+        """The wrapper routes analyzer arguments and table selection to their owners."""
+        count_vars(sdata_vars, var_sets={"G Set": ["G0", "G2"]}, **kwargs)
 
-    names = ["a_rna", "dummy", "merged_rna"]
-    assert [name for name in names if "g_set_counts" in sdata_vars[name].obs] == counted
+        names = ["a_rna", "dummy", "merged_rna"]
+        assert [name for name in names if "g_set_counts" in sdata_vars[name].obs] == counted

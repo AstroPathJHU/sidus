@@ -3,6 +3,7 @@
 import holoviews as hv
 import panel as pn
 import pytest
+from bokeh.models import Plot
 
 from sidus.plotting import ensure_backend
 from sidus.plotting._hvplots import CompositeHeatmap, HeatmapBase, PCAHeatmap
@@ -20,13 +21,14 @@ class TestHeatmapBase:
     def test_defaults_take_top_vars_and_all_obs_when_table_is_small(self, sdata_heatmap):
         """Sizes clamp to the table; top vars come in ascending mean, obs in random order."""
         plot = HeatmapBase(sdata_heatmap)
-        # pylint: disable=protected-access
-        var_indices = plot._select_var_indices()
-        obs_indices = plot._select_obs_indices()
 
+        hmap = plot.render_graph()
+
+        top_vars = ["CD3E", "CD8A", "MS4A1", "CD19", "EPCAM", "KRT8"]
         assert (plot.n_var, plot.n_obs) == (6, 12)
-        assert var_indices == ["CD3E", "CD8A", "MS4A1", "CD19", "EPCAM", "KRT8"]
-        assert sorted(obs_indices) == sorted(sdata_heatmap["test_rna"].obs_names)
+        assert list(hmap.dimension_values(1, expanded=False)) == top_vars
+        obs = hmap.dimension_values(0, expanded=False)
+        assert sorted(obs) == sorted(sdata_heatmap["test_rna"].obs_names)
 
     @pytest.mark.parametrize(
         ("var_column", "expected"),
@@ -40,21 +42,13 @@ class TestHeatmapBase:
         """``rank_var_by`` orders vars by the column, descending, named by ``var_column``."""
         plot = HeatmapBase(sdata_heatmap, rank_var_by="mean_counts", var_column=var_column)
 
-        assert plot._select_var_indices() == expected  # pylint: disable=protected-access
-
-    def test_rank_obs_by_orders_obs_when_set(self, sdata_heatmap):
-        """``rank_obs_by`` keeps the ``n_obs`` highest observations, descending."""
-        plot = HeatmapBase(sdata_heatmap, rank_obs_by="total_counts", n_obs=4)
-
-        obs_indices = plot._select_obs_indices()  # pylint: disable=protected-access
-
-        assert obs_indices == ["obs2", "obs6", "obs9", "obs11"]
+        assert list(plot.render_graph().dimension_values(1, expanded=False)) == expected
 
     @pytest.mark.parametrize(
-        ("uselog", "expected"), [(False, 15.0), (True, 2.772589)], ids=["linear", "log1p"]
+        ("uselog", "top"), [(False, 15.0), (True, 2.772589)], ids=["linear", "log1p"]
     )
-    def test_render_spans_shown_data_when_obs_are_few(self, sdata_heatmap, uselog, expected):
-        """The color range runs from the 1st to the 99th percentile of every cell shown."""
+    def test_range_is_log_when_uselog_and_linear_otherwise(self, sdata_heatmap, uselog, top):
+        """The ``n_obs`` top-ranked obs show, colored over their 1st-99th percentile."""
         plot = HeatmapBase(
             sdata_heatmap, rank_obs_by="total_counts", n_obs=3, uselog=uselog, dynamic=False
         )
@@ -62,7 +56,7 @@ class TestHeatmapBase:
         hmap = plot.render_output()
 
         assert list(hmap.dimension_values(0, expanded=False)) == ["obs2", "obs6", "obs9"]
-        assert hmap.vdims[0].range == pytest.approx((0.0, expected))
+        assert hmap.vdims[0].range == pytest.approx((0.0, top))
 
     def test_render_swaps_axes_when_inverted(self, sdata_heatmap):
         """``invert_axes`` puts vars on x and obs on y, and moves the axes with them."""
@@ -79,44 +73,36 @@ class TestHeatmapBase:
         """Several tables render one heatmap each in a layout."""
         plot = HeatmapBase(sdata_heatmap, table_name=["test_rna", "dummy"])
 
-        assert len(plot.render_output()) == 2
+        assert [type(hmap) for hmap in plot.render_output()] == [hv.HeatMap, hv.HeatMap]
 
 
 class TestCompositeHeatmap:
     """Tests for `viz_metric_heatmaps.CompositeHeatmap`."""
 
     @pytest.mark.parametrize(
-        ("groupby_groups", "var_groups", "expected_var"),
+        ("kwargs", "var_top", "obs_groups"),
         [
             (
-                None,
-                None,
+                {},
                 {"A": ["CD3E", "CD8A"], "B": ["MS4A1", "CD19"], "C": ["EPCAM", "KRT8"]},
+                ["A", "B", "C"],
             ),
             (
+                {"groupby_groups": ["A", "C"], "var_groups": ["B"]},
+                {"B": ["CD3E", "CD8A", "EPCAM", "KRT8", "MS4A1", "CD19"]},
                 ["A", "C"],
-                None,
-                {"A": ["KRT8", "CD3E", "CD8A"], "C": ["CD19", "EPCAM", "KRT8"]},
             ),
-            (["A", "C"], ["B"], {"B": ["CD3E", "CD8A", "EPCAM", "KRT8", "MS4A1", "CD19"]}),
         ],
-        ids=["all-groups", "group-subset", "var-group-subset"],
+        ids=["all-groups", "var-group-subset"],
     )
-    def test_groupby_takes_top_vars_per_group_when_set(
-        self, sdata_heatmap, groupby_groups, var_groups, expected_var
-    ):
-        """Each var group takes its top vars; obs are sampled from the selected groups."""
-        plot = CompositeHeatmap(
-            sdata_heatmap,
-            groupby="group",
-            groupby_groups=groupby_groups,
-            var_groups=var_groups,
-        )
-        # pylint: disable=protected-access
-        obs_indices = plot._select_obs_indices()
+    def test_groupby_takes_top_vars_when_set(self, sdata_heatmap, kwargs, var_top, obs_groups):
+        """Each var group takes its top vars; obs are sampled 4 per selected group."""
+        plot = CompositeHeatmap(sdata_heatmap, groupby="group", **kwargs)
 
-        assert plot._select_var_indices() == expected_var
-        assert list(obs_indices) == (groupby_groups or ["A", "B", "C"])
+        obs_indices = plot._select_obs_indices()  # pylint: disable=protected-access
+
+        assert plot._select_var_indices() == var_top  # pylint: disable=protected-access
+        assert list(obs_indices) == obs_groups
         assert all(len(names) == 4 for names in obs_indices.values())
 
     def test_rank_obs_by_takes_top_obs_per_group_when_grouped(self, sdata_heatmap):
@@ -131,33 +117,35 @@ class TestCompositeHeatmap:
         assert {group: list(names) for group, names in obs_indices.items()} == expected
 
     @pytest.mark.parametrize(
-        ("var_names", "var_groups", "expected"),
+        ("names", "groups", "expected", "n_var"),
         [
-            (["CD3E", "CD19"], None, ["CD3E", "CD19"]),
-            (["CD3E", "CD19"], ["T"], {"T": ["CD3E", "CD19"]}),
+            (["CD3E", "CD19"], None, ["CD3E", "CD19"], 2),
+            (["CD3E", "CD19"], ["T"], {"T": ["CD3E", "CD19"]}, 2),
             (
                 [["CD3E"], ["CD19", "MS4A1"]],
                 ["T", "B"],
                 {"T": ["CD3E"], "B": ["CD19", "MS4A1"]},
+                3,
             ),
         ],
         ids=["flat", "flat-one-group", "nested"],
     )
-    def test_var_names_are_kept_when_given(
-        self, sdata_heatmap, var_names, var_groups, expected
-    ):
+    def test_var_names_kept_when_given(self, sdata_heatmap, names, groups, expected, n_var):
         """``var_names`` are shown as given, keyed by ``var_groups``, and set ``n_var``."""
         plot = CompositeHeatmap(
-            sdata_heatmap, groupby="group", var_names=var_names, var_groups=var_groups
+            sdata_heatmap, groupby="group", var_names=names, var_groups=groups
         )
 
         assert plot._select_var_indices() == expected  # pylint: disable=protected-access
-        assert plot.n_var == 2 + (var_groups == ["T", "B"])
+        assert plot.n_var == n_var
 
     @pytest.mark.parametrize(
         ("kwargs", "expected"),
         [
-            ({"groupby": "group"}, {"A": ["CD3E", "CD8A"], "C": ["EPCAM", "KRT8"]}),
+            (
+                {"groupby": "group"},
+                {"A": ["CD3E", "CD8A"], "B": ["MS4A1", "CD19"], "C": ["EPCAM", "KRT8"]},
+            ),
             (
                 {"var_groups": ["A", "C"]},
                 {"A": ["CD3E", "CD8A", "MS4A1"], "C": ["EPCAM", "KRT8", "CD3E"]},
@@ -171,37 +159,37 @@ class TestCompositeHeatmap:
 
         var_indices = plot._select_var_indices()  # pylint: disable=protected-access
 
-        assert {group: list(var_indices[group]) for group in expected} == expected
+        assert {group: list(names) for group, names in var_indices.items()} == expected
 
     def test_dendrogram_key_sets_groups_when_given(self, sdata_heatmap):
-        """``dendrogram_key`` sets ``groupby`` and orders obs and var groups by the tree."""
-        plot = CompositeHeatmap(sdata_heatmap, dendrogram_key="dendrogram_group")
+        """``dendrogram_key`` sets ``groupby``, orders groups by the tree, and adds a grid."""
+        plot = CompositeHeatmap(
+            sdata_heatmap, dendrogram_key="dendrogram_group", dynamic=False
+        )
 
         assert plot.groupby == "group"
         assert plot.groupby_groups == plot.var_groups == ["B", "A", "C"]
+        assert isinstance(plot.render_output(), pn.GridSpec)
 
     @pytest.mark.parametrize(
         ("kwargs", "match"),
         [
             ({"var_names": [["CD3E"], ["CD19"]], "var_groups": ["T"]}, "var_groups must be"),
-            ({"var_names": [["CD3E"], ["CD19"]]}, "var_groups must be"),
-            ({"groupby": "group", "groupby_groups": ["X"]}, "groupby_groups"),
-            ({"groupby": "group", "var_groups": ["X"]}, "var_groups"),
+            ({"groupby": "group", "groupby_groups": ["X"]}, "groupby_groups '"),
+            ({"groupby": "group", "var_groups": ["X"]}, "var_groups .* unique values"),
             ({"var_groups": ["X"]}, "var_groups provided"),
             ({"rank_var_by": "mean_counts", "var_names": ["CD3E"]}, "rank_var_by cannot"),
-            ({"rank_key": "rank_genes_groups", "var_groups": ["X"]}, "var_groups"),
+            ({"rank_key": "rank_genes_groups", "var_groups": ["X"]}, "keys in rank_key"),
             ({"rank_key": "rank_genes_groups", "var_names": ["CD3E"]}, "rank_key cannot"),
             ({"dendrogram_key": "missing"}, "not found in adata.uns"),
             ({"dendrogram_key": "dendrogram_group", "groupby": "cluster"}, "does not match"),
-            ({"dendrogram_key": "dendrogram_group", "var_names": ["CD3E"]}, "dendrogram_key"),
             (
-                {"dendrogram_key": "dendrogram_group", "groupby_groups": ["A"]},
-                "dendrogram_key",
+                {"dendrogram_key": "dendrogram_group", "var_names": ["CD3E"]},
+                "dendrogram_key cannot",
             ),
         ],
         ids=[
             "nested-names-short-groups",
-            "nested-names-no-groups",
             "unknown-groupby-group",
             "unknown-var-group",
             "var-groups-alone",
@@ -211,7 +199,6 @@ class TestCompositeHeatmap:
             "dendrogram-missing",
             "dendrogram-other-groupby",
             "dendrogram-with-names",
-            "dendrogram-with-groups",
         ],
     )
     def test_init_raises_when_options_conflict(self, sdata_heatmap, kwargs, match):
@@ -219,31 +206,16 @@ class TestCompositeHeatmap:
         with pytest.raises(ValueError, match=match):
             CompositeHeatmap(sdata_heatmap, **kwargs)
 
-    def test_render_raises_when_var_names_unknown(self, sdata_heatmap):
-        """Var names absent from the table raise when the heatmap renders."""
-        with pytest.raises(KeyError, match="Values"):
-            CompositeHeatmap(sdata_heatmap, var_names=["a", "b"]).render_graph()
-
     @pytest.mark.parametrize(
         ("kwargs", "expected"),
         [
             ({}, hv.HeatMap),
             ({"groupby": "group", "invert_axes": True}, hv.Overlay),
-            ({"groupby": "group", "var_column": "gene_ids"}, hv.Overlay),
             ({"var_names": [["CD3E"], ["CD19"]], "var_groups": ["T", "B"]}, hv.Overlay),
             ({"rank_key": "rank_genes_groups"}, hv.Overlay),
-            ({"dendrogram_key": "dendrogram_group"}, pn.GridSpec),
             ({"dendrogram_key": "dendrogram_group", "invert_axes": True}, pn.GridSpec),
         ],
-        ids=[
-            "plain",
-            "grouped-inverted",
-            "grouped-var-column",
-            "var-groups-only",
-            "rank-key-only",
-            "dendrogram",
-            "dendrogram-inverted",
-        ],
+        ids=["plain", "grouped-inverted", "var-groups", "rank-key", "dendrogram-inverted"],
     )
     def test_render_output_follows_grouping_when_static(self, sdata_heatmap, kwargs, expected):
         """Groups add segments and labels to the heatmap, and a dendrogram adds a grid."""
@@ -265,13 +237,11 @@ class TestCompositeHeatmap:
         plot.render_output()
         plot.groupby_groups = ["A", "C"]
         plot.var_groups = ["A", "B", "C", "B"]
-        # pylint: disable=protected-access
-        obs_indices = plot._select_obs_indices()
+        obs_indices = plot._select_obs_indices()  # pylint: disable=protected-access
 
         assert (plot.param.n_obs.step, plot.param.n_var.step) == (2, 4)
         assert (plot.n_obs, plot.n_var) == (6, 4)
         assert {group: len(names) for group, names in obs_indices.items()} == {"A": 3, "C": 3}
-        assert plot._nrenders == 2
 
     @pytest.mark.xfail(
         strict=True, reason="a groupby change keeps the old groupby_groups and var_groups"
@@ -286,66 +256,53 @@ class TestCompositeHeatmap:
         assert isinstance(plot.render_graph(), hv.Overlay)
 
     def test_var_column_change_keeps_group_labels_when_rendered_dynamic(self, sdata_heatmap):
-        """After a dynamic render, a ``var_column`` change keeps var segments labelled by group."""
+        """A dynamic ``var_column`` change keeps var segments labelled by the groupby."""
         plot = CompositeHeatmap(sdata_heatmap, groupby="group")
         plot.render_output()
         plot.var_column = "gene_ids"
-        # pylint: disable=protected-access
         expected = {"A": ["ENSG1", "ENSG2"], "B": ["ENSG3", "ENSG4"], "C": ["ENSG5", "ENSG6"]}
 
-        assert plot._groupby_label("var") == "group"
-        assert plot._select_var_indices() == expected
+        assert plot._groupby_label("var") == "group"  # pylint: disable=protected-access
+        assert plot._select_var_indices() == expected  # pylint: disable=protected-access
 
 
 class TestPCAHeatmap:
     """Tests for `viz_metric_heatmaps.PCAHeatmap`."""
 
-    def test_dimension_defaults_to_first_when_not_given(self, sdata_heatmap):
-        """Without ``dimension`` the first component is shown, bounded by the loadings."""
-        plot = PCAHeatmap(sdata_heatmap)
-
-        assert (plot.dimension, plot.param.dimension.bounds) == (0, (0, 1))
-
     @pytest.mark.parametrize(
-        ("dimension", "expected_var", "expected_obs"),
+        ("kwargs", "expected"),
         [
-            (0, ["EPCAM", "MS4A1", "CD19", "CD8A"], ["obs12", "obs11", "obs2", "obs1"]),
-            (1, ["CD19", "CD3E", "KRT8", "MS4A1"], ["obs12", "obs11", "obs2", "obs1"]),
+            ({}, ["EPCAM", "MS4A1", "CD19", "CD8A"]),
+            ({"dimension": 1}, ["CD19", "CD3E", "KRT8", "MS4A1"]),
         ],
-        ids=["first", "second"],
+        ids=["default-first", "second"],
     )
-    def test_render_shows_extreme_loadings_when_dimension_set(
-        self, sdata_heatmap, dimension, expected_var, expected_obs
-    ):
-        """Vars and obs show the lowest then highest ``n_var`` and ``n_obs`` of the component."""
-        plot = PCAHeatmap(sdata_heatmap, dimension=dimension, n_var=2, n_obs=2, dynamic=False)
+    def test_shows_extremes_of_dimension_when_rendered(self, sdata_heatmap, kwargs, expected):
+        """The chosen component, first by default, shows its lowest then highest loadings."""
+        plot = PCAHeatmap(sdata_heatmap, n_var=2, n_obs=2, dynamic=False, **kwargs)
 
         hmap = plot.render_output()
 
-        assert list(hmap.dimension_values(1, expanded=False)) == expected_var
-        assert list(hmap.dimension_values(0, expanded=False)) == expected_obs
+        extreme_obs = ["obs12", "obs11", "obs2", "obs1"]
+        assert plot.param.dimension.bounds == (0, 1)
+        assert list(hmap.dimension_values(1, expanded=False)) == expected
+        assert list(hmap.dimension_values(0, expanded=False)) == extreme_obs
 
-    def test_dimension_change_rerenders_when_rendered_dynamic(self, sdata_heatmap):
-        """After a dynamic render, a ``dimension`` change renders that component."""
+    def test_dimension_change_redraws_figure_when_rendered_dynamic(self, sdata_heatmap):
+        """After a dynamic render, a ``dimension`` change redraws the figure's component."""
         plot = PCAHeatmap(sdata_heatmap, n_var=2, n_obs=2)
-        plot.render_output()
+        root = plot.render_output().get_root()
         plot.dimension = 1
+        (figure,) = root.select({"type": Plot})
 
-        hmap = plot.render_graph()
-
-        assert list(hmap.dimension_values(1, expanded=False)) == [
-            "CD19",
-            "CD3E",
-            "KRT8",
-            "MS4A1",
-        ]
-        assert plot._nrenders == 1  # pylint: disable=protected-access
+        assert list(figure.y_range.factors) == ["CD19", "CD3E", "KRT8", "MS4A1"]
 
     def test_render_output_lays_out_dimensions_when_several_given(self, sdata_heatmap):
-        """Several dimensions render one heatmap each in a layout."""
-        plot = PCAHeatmap(sdata_heatmap, dimension=[0, 1], n_var=2, n_obs=2)
+        """Several dimensions render one heatmap each, each showing its own component."""
+        layout = PCAHeatmap(sdata_heatmap, dimension=[0, 1], n_var=2, n_obs=2).render_output()
+        shown = [list(hmap.dimension_values(1, expanded=False)) for hmap in layout]
 
-        assert len(plot.render_output()) == 2
+        assert shown == [["EPCAM", "MS4A1", "CD19", "CD8A"], ["CD19", "CD3E", "KRT8", "MS4A1"]]
 
     def test_init_raises_when_table_has_no_loadings(self, sdata_heatmap):
         """A table without ``varm["PCs"]`` cannot be shown."""

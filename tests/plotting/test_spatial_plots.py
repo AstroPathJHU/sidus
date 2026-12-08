@@ -1,4 +1,3 @@
-# pylint: disable=protected-access
 """Lifecycle tests for :mod:`sidus.plotting.spatial_plots`.
 
 ``SpatialPlot`` and ``SubPlots`` are covered for the wrapper's own delta:
@@ -7,530 +6,297 @@ deprecation aliases. Per-renderer drawing behavior is owned by the seams in
 ``tests/plotting/_spatial``.
 """
 
+import dask
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from IPython.lib.pretty import pretty
-from matplotlib.collections import LineCollection
 from matplotlib.legend import Legend
-from spatialdata.models import ShapesModel
 
-from sidus.plotting._spatial._shapes_styles import AnnoGeomsStyle
-from sidus.plotting._spatial._utils import _check_imvisible_deprecation
+from sidus.logging.exceptions import AxesInputError
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
-from sidus.testing import SpatialDataConfig, create_sdata, scaled_cs
+from sidus.testing import refuse_compute, scaled_cs
 from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.handlers._images import ImageHandler
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 
 
 class TestSpatialPlotDeprecationHandling:
-    """Deprecation handling coverage for legacy input aliases."""
+    """Legacy constructor inputs warn and act as their replacements."""
 
-    def test_map_legacy_inputs_for_wrapper_compatibility(self, sdata_image, caplog):
-        """Keep legacy ctor aliases working for existing wrappers."""
+    def test_legacy_aliases_map_to_replacements_when_constructed(self, sdata_image, caplog):
+        """Each legacy alias warns once and acts as its replacement, which stays silent."""
         with caplog.at_level("WARNING", logger="sidus"):
             viz = SpatialPlot(
                 data=sdata_image,
                 images_element_id="test_hires_image",
                 shapes_element_id="test_shapes",
                 bb=(1, 2, 3, 4),
+                cmap="magma",
             )
-        assert "'images_element_id' is deprecated use 'images' instead." in caplog.text
-        assert "'shapes_element_id' is deprecated use 'shapes' instead." in caplog.text
-        assert "'bb' is deprecated use 'bbox' instead." in caplog.text
-        #
+        expected = [
+            "'images_element_id' is deprecated use 'images' instead.",
+            "'shapes_element_id' is deprecated use 'shapes' instead.",
+            "'bb' is deprecated use 'bbox' instead.",
+            "'cmap' is deprecated use 'imshow_kwargs' instead.",
+        ]
+        assert [caplog.text.count(message) for message in expected] == [1, 1, 1, 1]
+        assert viz._images.style.cmap == "magma"  # pylint: disable=protected-access
         viz.show()
-        assert "test_hires_image" in viz._ehandler.images.element_ids()
-        assert "test_shapes" in viz._ehandler.shapes.element_ids()
+        # pylint: disable-next=protected-access
+        assert viz._ehandler.element_ids == ["test_hires_image", "test_shapes"]
+        assert viz.plot_context.context.bounds == BBox.from_input((1, 2, 3, 4))
         #
-        assert viz._ehandler.context.bounds == BBox.from_input((1, 2, 3, 4))
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="sidus"):
+            SpatialPlot(data=sdata_image, shapes="test_shapes", imshow_kwargs={"cmap": "gray"})
+        assert "deprecated" not in caplog.text
 
     @pytest.mark.parametrize(
-        ("legacy_kwarg", "value"),
+        "kwargs",
         [
-            pytest.param("cmap", "magma", id="cmap"),
-            pytest.param("ctransform", None, id="ctransform"),
-            pytest.param("ctransform_kwargs", {"a": 1}, id="ctransform-kwargs"),
+            pytest.param({"images": "test_hires_image", "imvisible": False}, id="false"),
+            pytest.param({"shapes": "test_shapes", "imvisible": True}, id="true"),
         ],
     )
-    def test_maps_legacy_image_aliases_onto_image_style(
-        self, sdata_image, caplog, legacy_kwarg, value
-    ):
-        """Each deprecated image kwarg lands on the image style attribute it names."""
+    def test_adds_images_when_imvisible_and_drops_otherwise(self, sdata_image, caplog, kwargs):
+        """Legacy ``imvisible`` warns once and adds or drops the images type by its value."""
         with caplog.at_level("WARNING", logger="sidus"):
-            viz = SpatialPlot(
-                data=sdata_image,
-                images="test_hires_image",
-                **{legacy_kwarg: value},
-            )
-        assert f"'{legacy_kwarg}' is deprecated use 'imshow_kwargs' instead." in caplog.text
-        assert getattr(viz._images.style, legacy_kwarg) == value
+            viz = SpatialPlot(data=sdata_image, **kwargs)
+        assert caplog.text.count("'imvisible' is deprecated use 'elements_to_plot'") == 1
+        # pylint: disable-next=protected-access
+        assert (DataElementType.IMAGES in viz._element_types_to_plot) is kwargs["imvisible"]
 
-    def test_map_legacy_imvisible_alias_to_image_style(self, sdata_image, caplog):
-        """Map deprecated imvisible input onto image visibility style."""
-        with caplog.at_level("WARNING", logger="sidus"):
-            viz = SpatialPlot(
-                data=sdata_image,
-                images="test_hires_image",
-                imvisible=False,
-            )
-        assert "'imvisible' is deprecated use 'elements_to_plot' instead." in caplog.text
-        assert DataElementType.IMAGES not in viz._element_types_to_plot
 
-    def test_check_imvisible_deprecation_does_not_mutate_input_list(self):
-        """Adding the deprecated image type back should return a new list, not mutate the input."""
-        original = [DataElementType.SHAPES]
-        result = _check_imvisible_deprecation(imvisible=True, elements_to_plot=original)
-        assert original == [DataElementType.SHAPES]
-        assert result == [DataElementType.SHAPES, DataElementType.IMAGES]
+class TestSpatialPlotRepr:
+    """Printing a plot describes its elements without drawing or computing them."""
+
+    def test_repr_builds_and_computes_nothing_when_printed(self, sdata_image):
+        """Printing builds no renderer and computes nothing, before or after ``show``."""
+        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
+        with dask.config.set(scheduler=refuse_compute):
+            pretty(viz)
+        assert not viz._images.renderers  # pylint: disable=protected-access
+        viz.show()
+        with dask.config.set(scheduler=refuse_compute):
+            pretty(viz)
+
+    def test_later_shows_and_prints_compute_nothing_when_points_shown(self, sdata, mocker):
+        """Bounds and canvas facts compute once, surviving later shows, adds, and prints."""
+        viz = SpatialPlot(data=sdata, points="test_points", column="genes")
+        spy = mocker.spy(sp.dd, "compute")
+        viz.show()
+        viz.show()
+        viz.add_shapes("test_shapes")
+        viz.show()
+        pretty(viz)
+        assert spy.call_count == 2
 
 
 class TestSpatialPlotRequestLifecycle:
-    """Request orchestration coverage."""
+    """Requests decide the element types drawn, and ``add_*`` extends them."""
 
-    def test_resolve_lifecycle(self, sdata_image):
-        """Resolve should reuse the same handler until requests change.
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            pytest.param({}, ["images", "labels", "shapes", "points"], id="no-selector"),
+            pytest.param({"elements_to_plot": ["images"]}, ["images"], id="explicit"),
+        ],
+    )
+    def test_plots_explicit_types_or_all_by_default(self, sdata_image, kwargs, expected):
+        """``elements_to_plot`` sets the drawn types; without it, every spatial type is drawn."""
+        viz = SpatialPlot(data=sdata_image, **kwargs)
+        assert viz._element_types_to_plot == expected  # pylint: disable=protected-access
 
-        Adding a request should clear cached handler and re-resolve later.
-        """
+    def test_draws_requested_types_when_requests_are_added(self, sdata_image):
+        """``show`` draws only the requested types; an ``add_*`` that resolves extends them."""
         viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        # constructor only selects the proper element.
-        assert "test_lowres_image" not in viz._ehandler.images.element_ids()
-        out = viz.add_image("test_lowres_image")
-        assert out is viz
-        assert "test_lowres_image" in viz._ehandler.images.element_ids()
-        assert viz._resolver.context is viz.plot_context.context
-        assert viz._ehandler.context is viz.plot_context.context
-
-    def test_failed_add_leaves_the_plot_usable(self, sdata_image):
-        """A request that resolves nothing does not change the plot's state."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        #
+        handler = viz._ehandler  # pylint: disable=protected-access
+        context = viz.plot_context.context
+        assert viz._resolver.context is context  # pylint: disable=protected-access
+        assert handler.context is context
         with pytest.raises(ValueError, match="No elements were resolved"):
             viz.add_points("absent")
+        assert handler.element_ids == ["test_hires_image"]
+        _, ax = viz.show()
+        assert len(ax.images) == 1
+        assert not ax.collections
         #
-        assert DataElementType.POINTS not in viz._element_types_to_plot
-        assert viz._ehandler.element_ids == ["test_hires_image"]
-        viz.show()
+        assert viz.add_shapes("test_shapes") is viz
+        assert handler.element_ids == ["test_hires_image", "test_shapes"]
+        _, ax = viz.show()
+        assert len(ax.images) == 1
+        assert ax.collections
+        #
+        viz.add_image("test_lowres_image")
+        assert handler.element_ids == ["test_hires_image", "test_shapes", "test_lowres_image"]
 
-    def test_call_show_selects_elements_to_plot_and_can_be_added_to(self, sdata_image, mocker):
-        """Adding a request should add that element type to rendered types."""
-        viz = SpatialPlot(
-            data=sdata_image,
-            images="test_hires_image",
-            elements_to_plot=[DataElementType.IMAGES],
-        )
-        images_show = mocker.patch.object(viz._images, "show")
-        labels_show = mocker.patch.object(viz._labels, "show")
-        shapes_show = mocker.patch.object(viz._shapes, "show")
-        points_show = mocker.patch.object(viz._points, "show")
-        #
+    def test_add_spares_other_layers_and_widens_extent_when_shown_again(self, sdata):
+        """``add_*`` keeps other layers' renderers and held bounds; the next show widens."""
+        viz = SpatialPlot(data=sdata, shapes="test_shapes")
         viz.show()
-        #
-        images_show.assert_called_once()
-        labels_show.assert_not_called()
-        shapes_show.assert_not_called()
-        points_show.assert_not_called()
-        #
-        viz.add_shapes("test_shapes")
-        assert DataElementType.SHAPES in viz._element_types_to_plot
+        renderer = viz._shapes.renderers["test_shapes"]  # pylint: disable=protected-access
+        held = viz.plot_context.context.bounds
+        viz.add_points("test_points")
         viz.show()
+        fresh = SpatialPlot(data=sdata, shapes="test_shapes", points="test_points")
+        fresh.show()
         #
-        assert images_show.call_count == 2
-        shapes_show.assert_called_once()
-        labels_show.assert_not_called()
-        points_show.assert_not_called()
-
-    def test_build_properties_with_copied_kwarg_mappings(self, sdata_image):
-        """Plot context stores mutable kwargs as copied mappings."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        imshow_kwargs = {"alpha": 0.5}
-        shapes_kwargs = {"lw": 1.2}
-        points_kwargs = {"s": 10}
-        legend_kwargs = {"loc": "best"}
-        #
-        viz = SpatialPlot(
-            data=sdata_image,
-            images="test_hires_image",
-            imshow_kwargs=imshow_kwargs,
-            shapes_kwargs=shapes_kwargs,
-            points_kwargs=points_kwargs,
-            legend_kwargs=legend_kwargs,
-        )
-        #
-        assert viz.plot_context.axes_style.axes_visible is False
-        assert viz.plot_context.legend_style.kwargs["loc"] == legend_kwargs["loc"]
-        assert viz._images.style.kwargs["alpha"] == imshow_kwargs["alpha"]
-        assert viz._shapes.style.kwargs["lw"] == shapes_kwargs["lw"]
-        assert viz._points.style.kwargs["s"] == points_kwargs["s"]
-        #
-        imshow_kwargs["alpha"] = 0.1
-        shapes_kwargs["lw"] = 2.0
-        points_kwargs["s"] = 99
-        legend_kwargs["loc"] = "upper left"
-        #
-        assert viz._images.style.kwargs["alpha"] == 0.5
-        assert viz._shapes.style.kwargs["lw"] == 1.2
-        assert viz._points.style.kwargs["s"] == 10
-        assert viz.plot_context.legend_style.kwargs["loc"] == "best"
-
-    def test_defaults_element_types_to_all_spatial_types_when_no_selector_given(
-        self, sdata_image
-    ):
-        """No element selector should default to every spatial type as a real list."""
-        viz = SpatialPlot(data=sdata_image)
-        assert viz._element_types_to_plot == [
-            DataElementType.IMAGES,
-            DataElementType.LABELS,
-            DataElementType.SHAPES,
-            DataElementType.POINTS,
-        ]
+        assert viz.plot_context.context.bounds == fresh.plot_context.context.bounds
+        # pylint: disable-next=protected-access
+        assert viz._shapes.renderers["test_shapes"] is renderer
+        assert viz._ehandler.elements[0].bounds == held  # pylint: disable=protected-access
 
 
 class TestSpatialPlotShowAndContext:
-    """Show orchestration and coordinate-system behavior."""
+    """``show`` routes its inputs to the plot context, the layers, and the extent."""
 
-    def test_bounds_lifecycle_for_constructor_and_added_types(self, sdata_image):
-        """The first resolve sets bounds to the one object and the bounds updates when added."""
-        viz = SpatialPlot(data=sdata_image, shapes="test_shapes")
-        viz.show()
-        expected_xmax = sdata_image["test_shapes"].total_bounds[2]
-        assert viz.plot_context.context.bounds.xmax == pytest.approx(expected_xmax)
-        #
-        viz.add_points("test_points")
-        assert DataElementType.POINTS in viz._element_types_to_plot
-        viz.show()
-        bbox = viz.plot_context.context.bounds
-        shapes_bounds = sdata_image["test_shapes"].total_bounds
-        points_x = sdata_image["test_points"]["x"].compute()
-        points_y = sdata_image["test_points"]["y"].compute()
-        #
-        assert bbox.xmin == pytest.approx(min(shapes_bounds[0], points_x.min()))
-        assert bbox.xmax == pytest.approx(max(shapes_bounds[2], points_x.max()))
-        assert bbox.ymin == pytest.approx(min(shapes_bounds[1], points_y.min()))
-        assert bbox.ymax == pytest.approx(max(shapes_bounds[3], points_y.max()))
-
-    def test_return_coordinate_system_after_resolve(self, sdata_image):
-        """Coordinate system property should read from resolved handler."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        viz._resolve()
-        assert viz.coordinate_system == "global"
-
-    def test_render_smoke_show_with_image_layer(self, multichannel_images_1_3_4):
-        """Show should run headlessly and draw an image."""
+    def test_routes_kwargs_to_styles_when_constructed_and_shown(self, sdata_image):
+        """Constructor kwargs reach their styles as copies; ``show`` kwargs merge over them."""
+        image, shapes, points, legend = {"alpha": 0.5}, {"lw": 1.2}, {"s": 10}, {"loc": "best"}
         viz = SpatialPlot(
-            data=create_sdata(SpatialDataConfig(image=multichannel_images_1_3_4)),
+            data=sdata_image,
             images="test_hires_image",
+            fontsize=12,
+            imshow_kwargs=image,
+            shapes_kwargs=shapes,
+            points_kwargs=points,
+            legend_kwargs=legend,
         )
-        viz.show()
-        assert viz.plot_context.ax is not None
-        assert len(viz.plot_context.ax.images) >= 1
-
-    def test_show_updates_base_styles_from_kwargs(self, sdata_image):
-        """Show should update plot context and layer base styles."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image", fontsize=12)
-        #
+        image["alpha"], shapes["lw"], points["s"], legend["loc"] = 0.1, 2.0, 99, "upper left"
         figure, ax = viz.show(
-            imshow_kwargs={"alpha": 0.4},
+            imshow_kwargs={"interpolation": "nearest"},
             fig_kwargs={"figsize": (2, 2), "dpi": 100},
-            legend_kwargs={"loc": "upper left"},
+            legend_kwargs={"ncols": 2},
             axes_visible=True,
             label_color="red",
         )
-        #
-        assert figure is viz.plot_context.figure
-        assert ax is viz.plot_context.ax
-        assert viz._images.style.kwargs["alpha"] == 0.4
-        assert tuple(viz.plot_context.fig_style.figsize) == (2, 2)
-        assert viz.plot_context.fig_style.dpi == 100
-        assert viz.plot_context.legend_style.kwargs["loc"] == "upper left"
-        assert viz.plot_context.axes_style.axes_visible is True
-        assert viz.plot_context.axes_style.label_color == "red"
-        assert viz.plot_context.axes_style.fontsize_style.fontsize == 12
+        context = viz.plot_context
+        assert figure is context.figure
+        assert ax is context.ax
+        # pylint: disable-next=protected-access
+        assert viz._images.style.kwargs == {"alpha": 0.5, "interpolation": "nearest"}
+        assert viz._shapes.style.kwargs["lw"] == 1.2  # pylint: disable=protected-access
+        assert viz._points.style.kwargs == {"s": 10}  # pylint: disable=protected-access
+        assert context.legend_style.kwargs == {"loc": "best", "ncols": 2}
+        assert (tuple(context.fig_style.figsize), context.fig_style.dpi) == ((2, 2), 100)
+        assert context.axes_style.axes_visible is True
+        assert context.axes_style.label_color == "red"
+        assert context.axes_style.fontsize_style.fontsize == 12
 
-    def test_repeated_show_resets_axes_and_applies_figure_kwargs(self, sdata_image):
-        """Repeated show calls should recreate axes for new figure settings."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
+    def test_bbox_replaces_extent_when_shown_until_context_reset(self, sdata):
+        """A ``show`` bbox replaces the extent and axes limits until ``reset_context``."""
+        viz = SpatialPlot(data=sdata, shapes="test_shapes")
+        viz.show()
+        resolved = viz.plot_context.context.bounds
         #
-        first_figure, first_ax = viz.show(fig_kwargs={"figsize": (2, 2), "dpi": 100})
-        second_figure, second_ax = viz.show(fig_kwargs={"figsize": (3, 3), "dpi": 150})
+        _, ax = viz.show(bbox=(0, 3, 0, 2))
+        assert viz.plot_context.context.bounds == BBox.from_input((0, 3, 0, 2))
+        assert (sorted(ax.get_xlim()), sorted(ax.get_ylim())) == ([0, 2], [0, 3])
         #
-        assert second_figure is not first_figure
-        assert second_ax is not first_ax
-        assert tuple(viz.plot_context.fig_style.figsize) == (3, 3)
-        assert viz.plot_context.fig_style.dpi == 150
+        viz.show(reset_context=True)
+        assert viz.plot_context.context.bounds == resolved
+
+    @pytest.mark.parametrize(
+        ("system", "scale"), [("scaled", 10.0), ("global", 1.0)], ids=["switched", "same"]
+    )
+    def test_rescales_when_system_switches_and_keeps_otherwise(self, sdata, system, scale):
+        """A ``show`` coordinate system becomes the plot's and rescales the extent into it."""
+        scaled_cs(sdata["test_shapes"], cs="scaled", sx=10.0, sy=10.0)
+        viz = SpatialPlot(data=sdata, shapes="test_shapes")
+        viz.show()
+        expected = [value * scale for value in viz.plot_context.context.bounds[:4]]
+        #
+        viz.show(coordinate_system=system)
+        assert viz.coordinate_system == system
+        np.testing.assert_allclose(viz.plot_context.context.bounds[:4], expected, rtol=1e-12)
 
 
 class TestSpatialPlotViewportUpdates:
-    """Show orchestration coverage for viewport-dependent renderers."""
+    """A re-show rebuilds the viewport-dependent image renderers only when they go stale."""
 
-    def test_show_clears_viewport_dependent_renderers_for_figure_changes(
-        self, sdata_image, mocker
-    ):
-        """Changing figure size or DPI should clear image/label renderers."""
+    @pytest.mark.parametrize(
+        ("change", "kept"),
+        [
+            pytest.param({"fig_kwargs": {"figsize": (3, 3), "dpi": 150}}, False, id="figure"),
+            pytest.param({"imshow_kwargs": {"alpha": 0.4}}, False, id="image-style"),
+            pytest.param({}, True, id="plain"),
+        ],
+    )
+    def test_rebuilds_images_when_changed_and_keeps_otherwise(self, sdata_image, change, kept):
+        """Each re-show opens a figure and rebuilds images for a new viewport or style only."""
+        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
+        first_figure, _ = viz.show()
+        first = viz._images.renderers["test_hires_image"]  # pylint: disable=protected-access
+        #
+        figure, _ = viz.show(**change)
+        # pylint: disable-next=protected-access
+        assert (viz._images.renderers["test_hires_image"] is first) is kept
+        assert figure is not first_figure
+        assert first_figure.number in plt.get_fignums()
+
+    @pytest.mark.parametrize(
+        ("axes", "kept"),
+        [
+            pytest.param({"figsize": (6, 6), "dpi": 50}, False, id="differs"),
+            pytest.param({"figsize": (3, 3), "dpi": 200}, True, id="matches"),
+        ],
+    )
+    def test_rebuilds_when_new_axes_differ_and_keeps_otherwise(self, sdata_image, axes, kept):
+        """Showing on given axes opens no figure and rebuilds images for a new viewport."""
         viz = SpatialPlot(data=sdata_image, images="test_hires_image")
         viz.show()
-        images_clear = mocker.spy(viz._images, "clear_renderers")
-        labels_clear = mocker.spy(viz._labels, "clear_renderers")
+        first = viz._images.renderers["test_hires_image"]  # pylint: disable=protected-access
+        _, ax = plt.subplots(**axes)
+        fignums = plt.get_fignums()
         #
-        viz.show(fig_kwargs={"figsize": (3, 3), "dpi": 150})
-        #
-        images_clear.assert_called_once()
-        labels_clear.assert_called_once()
-
-    def test_show_clears_layer_renderers_for_layer_style_changes(self, sdata_image, mocker):
-        """Changing layer style kwargs should clear that layer's renderers."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        viz.show()
-        images_clear = mocker.spy(viz._images, "clear_renderers")
-        #
-        viz.show(imshow_kwargs={"alpha": 0.4})
-        #
-        images_clear.assert_called_once()
-        assert viz._images.style.kwargs["alpha"] == 0.4
-
-    def test_show_clears_viewport_renderers_when_external_axes_differ(
-        self, sdata_image, mocker
-    ):
-        """An external axes with a new viewport should clear image/label renderers."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        viz.show()
-        images_clear = mocker.spy(viz._images, "clear_renderers")
-        labels_clear = mocker.spy(viz._labels, "clear_renderers")
-        #
-        _, ax = plt.subplots(figsize=(6, 6), dpi=50)
         viz.show(ax=ax)
-        #
-        images_clear.assert_called_once()
-        labels_clear.assert_called_once()
-
-    def test_show_keeps_viewport_renderers_when_external_axes_match(self, sdata_image, mocker):
-        """An external axes matching the current viewport should keep renderer caches."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        #
-        viz.show()
-        first = viz._images.renderers["test_hires_image"]
-        images_clear = mocker.spy(viz._images, "clear_renderers")
-        #
-        viz.show()
-        assert viz._images.renderers["test_hires_image"] is first
-        images_clear.assert_not_called()
-        #
-        _, ax = plt.subplots(figsize=(3, 3), dpi=200)
-        viz.show(ax=ax)
-        images_clear.assert_not_called()
-
-    def test_does_not_rebuild_renderers_when_added_element_is_not_the_same(self, sdata_image):
-        """An add_* for a different element does not trigger a build on a different element."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        viz.show()
-        first = viz._images.renderers["test_hires_image"]
-        first_bbox = viz.plot_context.context.bounds
-        #
-        viz.add_points("test_points")
-        _ = viz.show()
-        #
-        bbox = viz.plot_context.context.bounds
-        assert bbox.xmin != first_bbox.xmin
-        assert viz._images.renderers["test_hires_image"] is first
-
-    def test_skips_element_bounds_recompute_when_re_show_keeps_elements(self, sdata, mocker):
-        """Re-resolution with an unchanged element set reuses cached element bounds."""
-        viz = SpatialPlot(data=sdata, points="test_points")
-        viz.show()
-        bounds_spy = mocker.spy(PointsHandler, "_set_default_bounds")
-        #
-        viz.show()
-        bounds_spy.assert_not_called()
-
-    def test_does_not_recompute_bounds_when_added_element(self, sdata_image, mocker):
-        """Adding one element recomputes bounds for it alone; cached bounds are reused."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        viz.show()
-        points_bounds_spy = mocker.spy(PointsHandler, "_set_default_bounds")
-        image_bounds_spy = mocker.spy(ImageHandler, "_set_default_bounds")
-        viz.add_points("test_points")
-        viz.show()
-        points_bounds_spy.assert_called_once()
-        image_bounds_spy.assert_not_called()
+        # pylint: disable-next=protected-access
+        assert (viz._images.renderers["test_hires_image"] is first) is kept
+        assert viz.plot_context.ax is ax
+        assert plt.get_fignums() == fignums
 
 
 class TestSpatialPlotShowAxesAndFigures:
-    """Show orchestration coverage for axes and figure handling."""
+    """``ax`` and ``fig_kwargs`` are exclusive; show-time legend kwargs reach the shapes."""
 
-    def test_keeps_ticks_across_bbox_when_extent_wider_than_data(self, sdata):
-        """Ticks should span the requested bbox, not the shapes' data extent."""
-        viz = SpatialPlot(data=sdata, shapes="test_shapes", bbox=(-50, 50, -50, 50))
-        #
-        _, ax = viz.show()
-        #
-        xticks = ax.get_xticks()
-        assert xticks.min() < -10
-        assert xticks.max() > 10
-
-    def test_creates_new_figure_when_show_is_repeated(self, sdata_image):
-        """Each show() without ax opens a new figure and leaves earlier ones open."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        viz.show()
-        fignums_before = plt.get_fignums()
-        first_figure = viz.plot_context.figure
-        #
-        viz.show()
-        #
-        fignums_after = plt.get_fignums()
-        assert len(fignums_after) == len(fignums_before) + 1
-        assert first_figure.number in fignums_after
-
-    def test_draws_on_external_axes_when_show_receives_ax(self, sdata_image):
-        """show(ax=...) draws directly on the given axis without a new figure."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        _, external_ax = plt.subplots()
-        fignums_before = plt.get_fignums()
-        #
-        viz.show(ax=external_ax)
-        #
-        assert plt.get_fignums() == fignums_before
-        assert viz.plot_context.ax is external_ax
-
-    def test_raises_when_constructor_ax_and_fig_kwargs_combined(self, sdata_image):
-        """Constructing with both ax and fig_kwargs should fail eagerly."""
+    def test_raises_when_constructor_gets_ax_and_fig_kwargs(self, sdata_image):
+        """Constructing with both ``ax`` and ``fig_kwargs`` fails eagerly."""
         _, ax = plt.subplots()
-        #
-        with pytest.raises(
-            ValueError,
-            match="fig_kwargs cannot be applied when an existing ax is passed",
-        ):
-            SpatialPlot(
-                data=sdata_image,
-                images="test_hires_image",
-                ax=ax,
-                fig_kwargs={"figsize": (3, 3)},
-            )
+        with pytest.raises(AxesInputError, match="cannot be applied"):
+            SpatialPlot(data=sdata_image, ax=ax, fig_kwargs={"figsize": (3, 3)})
 
-    def test_raise_without_mutating_axes_when_ax_and_fig_kwargs_passed(self, sdata_image):
-        """Existing axes cannot be combined with figure creation kwargs."""
+    def test_raises_without_changing_axes_when_show_gets_ax_and_fig_kwargs(self, sdata_image):
+        """``show`` rejects ``ax`` with ``fig_kwargs`` and keeps the plot's axes."""
         viz = SpatialPlot(data=sdata_image, images="test_hires_image")
         original_ax = viz.plot_context.ax
-        _, external_ax = plt.subplots()
-        #
-        with pytest.raises(
-            ValueError,
-            match="fig_kwargs cannot be applied when an existing ax is passed",
-        ):
-            viz.show(ax=external_ax, fig_kwargs={"figsize": (3, 3)})
+        _, ax = plt.subplots()
+        with pytest.raises(AxesInputError, match="cannot be applied"):
+            viz.show(ax=ax, fig_kwargs={"figsize": (3, 3)})
         assert viz.plot_context.ax is original_ax
 
-    def test_draws_legend_when_shapes_kwargs_request_it(self, sdata):
-        """shapes_kwargs={"legend": True, "legend_kwds": {...}} should draw a legend."""
-        viz = SpatialPlot(
-            data=sdata,
-            shapes="test_shapes",
-            column="phenotype",
-            shapes_kwargs={"legend": True, "legend_kwds": {"loc": "upper left"}},
-        )
-        _, ax = viz.show()
-        #
-        legend = ax.get_legend()
-        assert legend is not None
-        assert legend._loc == Legend.codes["upper left"]
-
     def test_updates_shapes_legend_when_show_receives_legend_kwargs(self, sdata):
-        """show(legend_kwargs=...) should reach the shapes layer's legend style."""
+        """``show`` legend kwargs reach the shapes layer and draw its legend."""
         viz = SpatialPlot(data=sdata, shapes="test_shapes", column="phenotype")
         _, ax = viz.show()
         assert ax.get_legend() is None
         #
         _, ax = viz.show(legend_kwargs={"legend": True, "loc": "upper left"})
-        #
-        legend = ax.get_legend()
-        assert legend is not None
-        assert legend._loc == Legend.codes["upper left"]
-
-
-class TestSpatialPlotResolvedContext:
-    """The resolved spatial context is carried, not re-resolved, once a plot resolves."""
-
-    @staticmethod
-    def _add_distant_shapes(sdata, element_id="distant_shapes", shift=100.0):
-        """Register a copy of the shapes element translated well outside its extent."""
-        shapes = sdata["test_shapes"]
-        moved = shapes.set_geometry(shapes.geometry.translate(shift, shift))
-        sdata[element_id] = ShapesModel.parse(moved)
-        return element_id
-
-    def test_an_element_keeps_resolved_bounds_when_a_layer_is_added(self, mocker, sdata):
-        """`add_*` after a show does not re-resolve the bbox from the wider element set."""
-        viz = SpatialPlot(data=sdata, shapes="test_shapes")
-        viz.show()
-        resolved = viz.plot_context.context.bounds
-        #
-        bounds_spy = mocker.spy(ShapesHandler, "_set_default_bounds")
-        viz.add_shapes(self._add_distant_shapes(sdata))
-        _ = viz.show()
-        #
-        assert viz._ehandler.elements[0].bounds == resolved
-        bounds_spy.assert_called_once()
-
-    def test_updates_bbox_when_show_receives_a_bbox(self, sdata):
-        """A deliberate bbox update through `show` replaces the resolved extent."""
-        viz = SpatialPlot(data=sdata, shapes="test_shapes")
-        viz.show()
-        #
-        _, ax = viz.show(bbox=(0, 3, 0, 2))
-        #
-        assert viz.plot_context.context.bounds == BBox.from_input((0, 3, 0, 2))
-        assert sorted(ax.get_xlim()) == pytest.approx([0, 2])
-        assert sorted(ax.get_ylim()) == pytest.approx([0, 3])
-
-    def test_recomputes_bbox_when_show_switches_coordinate_system(self, sdata):
-        """Switching coordinate system invalidates the extent and resolves it again."""
-        scaled_cs(sdata["test_shapes"], cs="scaled", sx=10.0, sy=10.0)
-        viz = SpatialPlot(data=sdata, shapes="test_shapes")
-        viz.show()
-        resolved = viz.plot_context.context.bounds
-        #
-        viz.show(coordinate_system="scaled")
-        #
-        scaled = viz.plot_context.context.bounds
-        assert viz.plot_context.context.coordinate_system == "scaled"
-        assert scaled.xmax == pytest.approx(resolved.xmax * 10.0)
-        assert scaled.ymax == pytest.approx(resolved.ymax * 10.0)
-
-    def test_keeps_bbox_when_show_repeats_the_same_coordinate_system(self, sdata):
-        """Re-requesting the coordinate system a plot already resolved changes nothing."""
-        viz = SpatialPlot(data=sdata, shapes="test_shapes")
-        viz.show()
-        resolved = viz.plot_context.context.bounds
-        #
-        viz.show(coordinate_system="global")
-        #
-        assert viz.plot_context.context.bounds == resolved
-
-    def test_recomputes_bbox_when_the_resolved_context_is_cleared(self, sdata):
-        """Clearing `plot_context.context` drops the resolved extent so it resolves again."""
-        viz = SpatialPlot(data=sdata, shapes="test_shapes")
-        viz.show()
-        resolved = viz.plot_context.context.bounds
-        viz.add_shapes(self._add_distant_shapes(sdata))
-        #
-        viz.update_spatial_context(reset_context=True)
-        viz.show()
-        #
-        assert viz.plot_context.context.bounds.xmax > resolved.xmax
+        # pylint: disable-next=protected-access
+        assert ax.get_legend()._loc == Legend.codes["upper left"]
 
 
 class TestSpatialPlotShowWithPointsShapes:
-    """Show orchestration coverage for points and shapes layers."""
+    """``show`` draws points and shapes through the styles its inputs resolve."""
 
-    def test_render_smoke_show_with_points_layer(self, sdata):
-        """Show should shade dask points headlessly and draw one image."""
-        viz = SpatialPlot(data=sdata, points="test_points")
+    def test_shades_points_with_user_alpha_when_points_shown(self, sdata):
+        """``show`` shades points into one image whose style carries the user alpha."""
+        viz = SpatialPlot(data=sdata, points="test_points", points_kwargs={"alpha": 1})
         _, ax = viz.show()
         assert len(ax.images) == 1
         assert (ax.images[0].get_array()[..., 3] > 0).any()
+        # pylint: disable-next=protected-access
+        assert viz._points.renderers["test_points"].style.alpha == 255
 
     def test_draws_the_shapes_when_they_are_colored_by_a_table_label(self, sdata):
         """A joined frame keeps the transform the renderer needs, so a table label colors."""
@@ -538,215 +304,35 @@ class TestSpatialPlotShowWithPointsShapes:
         _, ax = viz.show()
         assert len(ax.collections[0].get_paths()) == 4
 
-    @pytest.mark.parametrize(
-        "plot_kwargs",
-        [
-            pytest.param({"column": "genes"}, id="discrete-column"),
-            pytest.param({"column": "instance_id"}, id="numeric-column"),
-            pytest.param({"bbox": (-1, 1, -1, 1)}, id="bbox"),
-            pytest.param({"where": {"genes": "CD8"}}, id="where"),
-            pytest.param({"shapes": "test_shapes"}, id="with-shapes"),
-        ],
-    )
-    def test_show_points_when_selection_options_vary(self, sdata, plot_kwargs):
-        """Points render alongside column, bbox, where, and shapes selections."""
-        viz = SpatialPlot(data=sdata, points="test_points", **plot_kwargs)
-        _, ax = viz.show()
-        assert len(ax.images) == 1
-        assert (ax.images[0].get_array()[..., 3] > 0).any()
-        assert "test_points" in viz._points.renderers
-
-    @pytest.mark.parametrize(
-        "column_kwargs",
-        [
-            pytest.param({}, id="no-column"),
-            pytest.param({"column": "genes"}, id="with-colour-column"),
-        ],
-    )
-    def test_draws_nothing_when_points_selection_is_empty(self, sdata, column_kwargs):
-        """An all-empty points selection draws nothing; a blank plot is not a warning."""
-        viz = SpatialPlot(
-            data=sdata,
-            points="test_points",
-            where={"genes": "missing"},
-            **column_kwargs,
-        )
-        _, ax = viz.show()
-        assert not ax.images
-
-    def test_carries_a_user_alpha_into_the_resolved_datashader_style(self, sdata):
-        """A user alpha reaches the style, which reads 1 as a fully opaque fraction."""
-        viz = SpatialPlot(data=sdata, points="test_points", points_kwargs={"alpha": 1})
-        viz.show()
-        assert viz._points.renderers["test_points"].style.alpha == 255
-
-    def test_colors_by_column_when_update_shapes_style_sets_it(self, sdata):
-        """update_shapes_style(column=...) should rebuild the resolved query."""
-        viz = SpatialPlot(data=sdata, shapes="test_shapes")
-        viz.update_shapes_style(column="phenotype")
-        viz.show()
-        assert viz._shapes.renderers["test_shapes"].style.resolved_column == "phenotype"
-
-    def test_colors_by_column_when_show_receives_shapes_kwargs(self, sdata):
-        """show(shapes_kwargs={"column": ...}) should rebuild the resolved query."""
-        viz = SpatialPlot(data=sdata, shapes="test_shapes")
-        viz.show(shapes_kwargs={"column": "phenotype"})
-        assert viz._shapes.renderers["test_shapes"].style.resolved_column == "phenotype"
-
-    def test_classifies_when_show_receives_a_scheme_in_shapes_kwargs(self, sdata):
-        """show(shapes_kwargs={"scheme": ...}) reaches the style and fits the requested k."""
+    def test_show_kwargs_merge_over_style_when_column_set_earlier(self, sdata):
+        """``show`` shapes kwargs merge over a column set through ``update_shapes_style``."""
         shapes = sdata["test_shapes"]
         shapes["score"] = np.arange(len(shapes.index), dtype=float)
-        viz = SpatialPlot(data=sdata, shapes="test_shapes", column="score")
+        viz = SpatialPlot(data=sdata, shapes="test_shapes")
+        assert viz.update_shapes_style(column="score") is viz
         #
         viz.show(shapes_kwargs={"scheme": "quantiles", "k": 2})
-        #
-        style = viz._shapes.renderers["test_shapes"].style
+        style = viz._shapes.renderers["test_shapes"].style  # pylint: disable=protected-access
         assert style.resolved_column == "score"
-        assert len(style.bin_edges) == 2
-
-    def test_reshow_draws_the_same_classification_for_a_scheme(self, sdata):
-        """Two successive show() calls on a scheme'd column draw the same classes."""
-        shapes = sdata["test_shapes"]
-        shapes["score"] = np.arange(len(shapes.index), dtype=float)
-        viz = SpatialPlot(
-            data=sdata,
-            shapes="test_shapes",
-            column="score",
-            shapes_kwargs={"scheme": "quantiles", "k": 2},
-        )
-
-        def _fill_colors(ax):
-            for collection in ax.collections:
-                collection.update_scalarmappable()
-            fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
-            return fills[0].get_facecolors()
-
-        #
-        _, ax = viz.show()
-        first = _fill_colors(ax).copy()
-        _, ax = viz.show()
-        second = _fill_colors(ax)
-        #
-        assert np.allclose(first, second)
-        # a merely continuous re-render would also draw identical colours twice;
-        # pin the class count so this cannot pass on an unclassified column.
-        assert len({tuple(c) for c in first}) == 2
-        assert len(viz._shapes.renderers["test_shapes"].style.bin_edges) == 2
-
-    def test_reshow_draws_the_same_classification_for_a_scheme_on_points(self, sdata):
-        """Two successive show() calls on a scheme'd points column draw the same classes."""
-        points = sdata["test_points"]
-        points["score"] = points["x"] * 2.0
-        viz = SpatialPlot(
-            data=sdata,
-            points="test_points",
-            column="score",
-            points_kwargs={"scheme": "quantiles", "k": 2},
-        )
-        #
-        _, ax = viz.show()
-        first = ax.images[0].get_array().copy()
-        _, ax = viz.show()
-        second = ax.images[0].get_array()
-        #
-        np.testing.assert_array_equal(first, second)
-        assert len(viz._points.renderers["test_points"].style.bin_edges) == 2
-
-    def test_reuses_the_cached_spot_renderer_without_compounding_buffering(self):
-        """Repeated show() redraws the same buffered spot area instead of compounding.
-
-        The reused renderer stores compact point geometry; buffering is per render.
-        """
-        viz = SpatialPlot(
-            data=create_sdata(SpatialDataConfig(with_spots=True)), shapes="test_spots"
-        )
-        renderers = []
-        areas = []
-        for _ in range(3):
-            viz.show()
-            renderer = viz._shapes.renderers["test_spots"]
-            assert (renderer.data.geometry.geom_type == "Point").all()
-            renderers.append(renderer)
-            areas.append(renderer.resolve_data_values().geometry.area.iloc[0])
-        #
-        assert renderers[0] is renderers[1] is renderers[2]
-        assert (renderers[0].data.geometry.geom_type == "Point").all()
-        assert areas == pytest.approx([np.pi * 1.25**2] * 3, rel=0.02)
-
-    def test_renders_annotation_shapes_when_lname_column_present(self):
-        """Annotation shapes with an lname column should render via AnnoGeomsStyle."""
-        viz = SpatialPlot(
-            data=create_sdata(SpatialDataConfig(with_annotation=True)),
-            shapes="test_annotations",
-        )
-        _, ax = viz.show()
-        assert len(ax.collections) >= 1
-        assert isinstance(viz._shapes.renderers["test_annotations"].style, AnnoGeomsStyle)
-
-
-class TestSpatialPlotRepr:
-    """Pretty-repr coverage: printing resolves elements but must not load data."""
-
-    def test_pretty_repr_resolves_without_loading_image_data(self, sdata_image, mocker):
-        """Pretty-printing should resolve elements without building renderers or images."""
-        query_spy = mocker.spy(ImageHandler, "query")
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
-        #
-        pretty(viz)
-        #
-        assert not viz._images.renderers
-        query_spy.assert_not_called()
-        #
-        viz.show()
-        #
-        pretty(viz)
-        pretty(viz)
-        #
-        query_spy.assert_called_once()
-
-    def test_reshows_and_reprints_points_without_recomputing_canvas_facts(self, sdata, mocker):
-        """The interactive loop costs the aggregation and nothing else.
-
-        The canvas facts are fixed for a renderer's lifetime, so a plain re-show
-        must not walk the graph for them again and a print must not walk it at all.
-        """
-        viz = SpatialPlot(data=sdata, points="test_points", column="genes")
-        viz.show()
-        spy = mocker.spy(sp.dd, "compute")
-        #
-        viz.show()
-        pretty(viz)
-        #
-        spy.assert_not_called()
+        assert list(style.bin_edges) == [1.5, 3.0]
 
 
 class TestSubPlots:
-    """SubPlots layout and re-show integration coverage."""
+    """SubPlots lays plots out on one figure's grid."""
 
-    def test_places_shown_plots_in_subplot_figure(self, sdata_image):
-        """A plot shown before SubPlots should be redrawn into the subplot figure."""
-        p = SpatialPlot(data=sdata_image, images="test_hires_image")
-        p.show()
-        #
-        sub = SubPlots(p)
-        #
-        assert p.plot_context.ax.figure is sub.fig
-
-    def test_lays_out_rows_from_columns(self, sdata_image):
-        """Three plots with columns=2 should lay out across two rows."""
+    def test_grids_plots_by_columns_when_some_were_shown(self, sdata_image):
+        """Plots, shown before or not, are redrawn row by row into ``columns`` columns."""
         plots = [SpatialPlot(data=sdata_image, images="test_hires_image") for _ in range(3)]
+        plots[0].show()
         #
-        SubPlots(*plots, columns=2)
-        #
-        for pl in plots:
-            gridspec = pl.plot_context.ax.get_subplotspec().get_gridspec()
-            assert gridspec.nrows == 2
-            assert gridspec.ncols == 2
+        sub = SubPlots(*plots, columns=2)
+        axes = [plot.plot_context.ax for plot in plots]
+        assert [ax.figure for ax in axes] == [sub.fig] * 3
+        expected = [(2, 2, 0, 0), (2, 2, 1, 1), (2, 2, 2, 2)]
+        assert [ax.get_subplotspec().get_geometry() for ax in axes] == expected
 
     def test_raises_when_columns_not_positive(self, sdata_image):
-        """Non-positive columns should raise instead of failing obscurely."""
+        """Non-positive columns raise instead of failing obscurely."""
         p = SpatialPlot(data=sdata_image, images="test_hires_image")
-        #
         with pytest.raises(ValueError, match="columns"):
             SubPlots(p, columns=0)
