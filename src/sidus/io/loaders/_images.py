@@ -435,9 +435,9 @@ def _check_astropath_image_version(store: str | Path) -> None:
         AstroPathCONST.IMAGE_VERSION, AstroPathCONST.IMAGE_VERSION_UNSET
     )
     if image_version != AstroPathCONST.IMAGE_VERSION_SUPPORTED:
-        warnings.warn(
-            WARN.UNSUPPORTED_ASTROPATH_IMAGE_VERSION % image_version, UserWarning, stacklevel=2
-        )
+        with sidus_warning():
+            msg = WARN.UNSUPPORTED_ASTROPATH_IMAGE_VERSION % image_version
+            warnings.warn(msg, UserWarning, stacklevel=2)
 
 
 class OMEZarrImageReader(ImageReaderBase):
