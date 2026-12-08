@@ -10,8 +10,14 @@ import re
 from collections import OrderedDict
 from collections.abc import Callable, Generator
 from importlib import import_module
-from types import GetSetDescriptorType, MemberDescriptorType, ModuleType
-from typing import Any, ClassVar, MethodDescriptorType, MethodWrapperType
+from types import (
+    GetSetDescriptorType,
+    MemberDescriptorType,
+    MethodDescriptorType,
+    MethodWrapperType,
+    ModuleType,
+)
+from typing import Any, ClassVar
 
 from sidus.logging.exceptions import MalformedDocstringSubstitutionError
 from sidus.shared._docs._substitutions import SUBSTITUTION_REFS
