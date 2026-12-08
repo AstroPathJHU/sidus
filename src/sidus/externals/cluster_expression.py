@@ -13,7 +13,7 @@ from sidus.tools.handlers._tables import TablesAnalyzer
 
 @_docstring.interpd
 class ClusterExprScanpy(TablesAnalyzer):
-    """Cluster expression tables with :mod:`scanpy` (non-spatial).
+    """Cluster expression tables with scanpy (non-spatial).
 
     :meth:`~.ClusterExprScanpy.cluster_leiden` runs scaling, PCA, the neighbors graph, UMAP,
     and leiden clustering on each selected table; :meth:`~.ClusterExprScanpy.import_clusters`
@@ -208,7 +208,7 @@ def apply_leiden(
 
 @_docstring.interpd
 class RankAndDendrogramScanpy(TablesAnalyzer):
-    """Rank marker genes per leiden cluster with :mod:`scanpy`.
+    """Rank marker genes per leiden cluster with scanpy.
 
     :meth:`~.RankAndDendrogramScanpy.rank_genes_groups` ranks genes per ``obs["leiden"]``
     cluster and builds the dendrogram of those clusters on each selected table.
