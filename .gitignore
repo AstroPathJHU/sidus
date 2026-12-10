@@ -95,6 +95,5 @@ Thumbs.db
 
 # Agent extras #
 ################
-.agents/reflections/
 scratch/
-.agents/handoffs/
+.agents/

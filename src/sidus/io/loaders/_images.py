@@ -427,16 +427,17 @@ class OMETIFFImageReader(TIFFImageReader):
     _type = ImageType.OMETIFF
 
 
-def _get_astropath_image_version(store: str | Path) -> str:
-    """Gets the AstroPath ImageVersion from the zarr store.
-
-    Will return '0.0' if not found.
-    """
+def _check_astropath_image_version(store: str | Path) -> None:
+    """Checks the AstroPath ImageVersion from the zarr store."""
     z = zarr.open(store, mode="r")
     astropath_version = z.attrs.get(AstroPathCONST.IMAGE_ATTRS, {})
-    return astropath_version.get(
+    image_version = astropath_version.get(
         AstroPathCONST.IMAGE_VERSION, AstroPathCONST.IMAGE_VERSION_UNSET
     )
+    if image_version != AstroPathCONST.IMAGE_VERSION_SUPPORTED:
+        with sidus_warning():
+            msg = WARN.UNSUPPORTED_ASTROPATH_IMAGE_VERSION % image_version
+            warnings.warn(msg, UserWarning, stacklevel=2)
 
 
 class OMEZarrImageReader(ImageReaderBase):
@@ -612,9 +613,7 @@ class OMEZarrImageReader(ImageReaderBase):
 
     def read(self, **_) -> DataTree:
         """Read the image and return as a DataTree."""
-        image_version = _get_astropath_image_version(self._image_path)
-        if image_version != AstroPathCONST.IMAGE_VERSION_SUPPORTED:
-            raise _image_io_errors.UnsupportedAstroPathImageVersionError(image_version)
+        _check_astropath_image_version(self._image_path)
         #
         transforms = self._get_transforms()
         transforms = self._validate_output_coordinate_systems(transforms)

@@ -26,7 +26,6 @@ from sidus.tools._query._coordinator import QueryCoordinator
 from sidus.tools._query.backends._anndata import AnnDataEngine
 from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
 from sidus.tools.apply_transforms import transform_bbox
-from sidus.tools.elements._request_parsers import _validate_table_name_consistency
 from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.utils._spatial import BBox, bbox_from_points_model, bbox_from_shapes_model
@@ -89,9 +88,9 @@ class AnnotatedHandler(DataHandlerBase):
         if bbox:
             frame = self._filter_by_bb(frame, element.element_id, bbox, scope)
         #
-        table_name = _validate_table_name_consistency(element.query)
+        join = element.query.join
         table_engine = (
-            None if table_name is None else AnnDataEngine(self.sdata.tables[table_name])
+            None if join is None else AnnDataEngine(self.sdata.tables[join.table_name])
         )
         #
         return QueryCoordinator(SpatialFrameEngine(frame), table_engine).execute(
@@ -137,8 +136,7 @@ class AnnotatedHandler(DataHandlerBase):
 
         Raises:
             ValueError: If ``element_id`` is not one of the handler's elements.
-            QueryCoordinationError: If the table holds several rows per binding value, or
-                the query breaks the join contract.
+            QueryCoordinationError: If the table holds several rows per binding value.
             CompileError: If the frame or its table cannot serve a grouping key or a
                 reduced field, such as a floating-point or geometry key, or a spanning,
                 multi-column, or ragged read on the table side; the Grouped plans section

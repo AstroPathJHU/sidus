@@ -1,6 +1,12 @@
 """Package exceptions for sidus."""
 
-from sidus.logging.exceptions._analysis import RNAAnalysisInputError
+from sidus.logging.exceptions._analysis import (
+    ClusterEvalInputError,
+    HVGWorkingLayerError,
+    RNAAnalysisInputError,
+    SpaGCNInputError,
+    TableAnalysisSelectionError,
+)
 from sidus.logging.exceptions._base_exceptions import (
     OperationInputError,
     SidusTypeError,
@@ -41,6 +47,7 @@ from sidus.logging.exceptions._plotting import (
     AlphaRangeError,
     AxesInputError,
     ImageCropTooSmallError,
+    PlotExportError,
     PlotTableNameError,
     SchemeNonNumericColumnError,
 )
@@ -68,6 +75,7 @@ __all__ = [
     "AnnotationTableLookupError",
     "AxesInputError",
     "ChunkBatchSizeError",
+    "ClusterEvalInputError",
     "ColumnInputError",
     "CompileError",
     "CompileIncompatibleComparisonError",
@@ -81,6 +89,7 @@ __all__ = [
     "ElementLookupError",
     "ElementPathNotFoundError",
     "ElementTypeError",
+    "HVGWorkingLayerError",
     "ImageCropTooSmallError",
     "ImageDimensionalityError",
     "InvalidAstroPathSampleIDError",
@@ -95,6 +104,7 @@ __all__ = [
     "MissingHighResImageError",
     "MissingLowResImageError",
     "OperationInputError",
+    "PlotExportError",
     "PlotTableNameError",
     "QueryCoordinationError",
     "QueryFormRefusalError",
@@ -108,6 +118,8 @@ __all__ = [
     "SchemeNonNumericColumnError",
     "SidusTypeError",
     "SidusValueError",
+    "SpaGCNInputError",
     "TIFFReadError",
+    "TableAnalysisSelectionError",
     "XOAOutputError",
 ]

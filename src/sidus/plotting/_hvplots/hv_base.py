@@ -30,9 +30,10 @@ class HVRenderBase(param.Parameterized):
     for rendering as single graphs, layouts, or Panel objects.
     """
 
-    height = param.Integer(default=500)
-    width = param.Integer(default=600)
+    height = param.Integer(default=500, doc="Figure height when the plot options set none.")
+    width = param.Integer(default=600, doc="Figure width when the plot options set none.")
     _nrenders: int = param.Integer(default=0, doc="Number of renders.")
+    plot_options: dict[str, Any]
     __abstract = True
 
     def __init__(self, *, dynamic: bool = True, debug: bool = False, **params: Any) -> None:
@@ -79,7 +80,7 @@ class HVRenderBase(param.Parameterized):
         margin: int = 5,
         *,
         show_name: bool = False,
-        sizing_mode: str = "scale_both",
+        sizing_mode: str = "stretch_width",
         align: str = "center",
         max_height: int = 75,
         **kwargs: Any,
@@ -109,16 +110,16 @@ class HVRenderBase(param.Parameterized):
 
     def _render_panel_grid(self) -> None:
         """Render the plot as a Panel grid."""
-        width = 400 + self.width
+        width = 400 + self.plot_options["width"]
         if self._debug:
             width += 400
         ncols = 1 + (width // 200)
         #
         self.__panel_grid = pn.GridSpec(
+            min_width=width,
             max_width=width,
             ncols=ncols,
-            sizing_mode="scale_both",
-            max_height=450,
+            sizing_mode="fixed",
             design=pn.theme.Material,
         )
         # widgets panel
@@ -126,12 +127,13 @@ class HVRenderBase(param.Parameterized):
             self.widgets, align="center", hide_header=True, collapsible=True
         )
         # graph panel
+        graph = pn.panel(self.render_graph, align="center")
         if self._debug:
             dpane = ncols - 2
             self.__panel_grid[:, dpane:] = self._debug_pane
-            self.__panel_grid[:, 2:dpane] = self.render_graph
+            self.__panel_grid[:, 2:dpane] = graph
         else:
-            self.__panel_grid[:, 2:] = self.render_graph
+            self.__panel_grid[:, 2:] = graph
 
     def _set_watchers(self) -> None:
         """Set watchers for the parameters to trigger refresh on change."""
@@ -169,6 +171,8 @@ class HVRenderBase(param.Parameterized):
         """Render the output of the plot."""
         if self.as_layout:
             return self.render_layout()
+        self.plot_options.setdefault("width", self.width)
+        self.plot_options.setdefault("height", self.height)
         if not self._dynamic:
             return self.render_graph()
         self._render_panel_grid()
@@ -220,7 +224,7 @@ class ParamUtils(param.Parameterized):
             c_new_params = list(c_param)
             for dim in range(min(ndims, len(c_new_params))):
                 if c_new_params[dim] not in new_params:
-                    c_new_params[dim] = new_params[dim]
+                    c_new_params[dim] = new_params[min(dim, len(new_params) - 1)]
             if c_new_params != c_param:
                 setattr(self, param_name, c_new_params)
         # integer selectors inside range

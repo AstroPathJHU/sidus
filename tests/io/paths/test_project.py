@@ -1,62 +1,42 @@
-"""irrefs tests."""
-
-from pathlib import Path
+"""Tests for project-level path references."""
 
 import pytest
 
 from sidus.io.paths.project import ProjectSpatialPaths
-from sidus.shared._constants import PathCONST
 
 
 class TestProjectSpatialPaths:
-    """Tests for ProjectSpatialPaths."""
-
-    @pytest.fixture(autouse=True)
-    def setup_method(self, tmp_path):
-        """Setup for each test method."""
-        samples_path = Path(tmp_path / "samples.csv")
-        samples_path.touch()
-        #
-        subdir_path = Path(tmp_path / "subdir")
-        subdir_path.mkdir()
+    """The project folder and its samples file resolve from either input."""
 
     @pytest.mark.parametrize(
-        ("input_paths", "output_paths"),
+        ("given", "project"),
         [
-            pytest.param(("", None), ("", "samples.csv"), id="project-only"),
-            pytest.param((None, "samples.csv"), ("", "samples.csv"), id="samples-only"),
-            pytest.param(
-                ("subdir", "samples.csv"), ("subdir", "samples.csv"), id="samples-path"
-            ),
-            pytest.param((None, None), (None, None), id="both-none"),
+            ({"project_path": ""}, ""),
+            ({"samples_csv_path": "samples.csv"}, ""),
+            ({"project_path": "subdir", "samples_csv_path": "samples.csv"}, "subdir"),
         ],
+        ids=["project-only", "samples-only", "both"],
     )
-    def test_init(
-        self,
-        tmp_path: Path,
-        input_paths: tuple[str | None, str | None],
-        output_paths: tuple[str | None, str | None],
-    ):
-        """Test project/sample path resolution and defaults."""
-        input_paths = [None if i is None else Path(tmp_path, i) for i in input_paths]
-        output_paths = [None if o is None else Path(tmp_path, o) for o in output_paths]
-        #
-        s = ProjectSpatialPaths(*input_paths)
-        #
-        assert s.project == output_paths[0]
-        assert s.samples == output_paths[1]
+    def test_paths_resolve_when_given_either_or_both(self, tmp_path, given, project):
+        """Each path resolves as given, or defaults from the other input when absent."""
+        (tmp_path / "samples.csv").touch()
+        (tmp_path / "subdir").mkdir()
 
-    def test_append_project_path(self, tmp_path):
-        """Test append_project_path helper method."""
-        s = ProjectSpatialPaths(project_path=tmp_path)
-        assert s.append_project_path("sample_1") == Path(tmp_path, "sample_1")
+        s = ProjectSpatialPaths(**{key: tmp_path / value for key, value in given.items()})
 
-    def test_project_kwargs_are_retained(self, tmp_path):
-        """Test extra kwargs are stored as project_kwargs."""
+        assert s.project == tmp_path / project
+        assert s.samples == tmp_path / "samples.csv"
+
+    def test_paths_are_none_when_given_neither(self):
+        """Without a project or a samples file both paths are ``None``."""
+        s = ProjectSpatialPaths()
+
+        assert s.project is None
+        assert s.samples is None
+
+    def test_appends_to_project_and_keeps_kwargs_when_given_extra_keywords(self, tmp_path):
+        """``append_project_path`` joins onto the project and extra keywords are kept."""
         s = ProjectSpatialPaths(project_path=tmp_path, modality="visium", merge_tables=True)
-        assert s.project_kwargs == {"modality": "visium", "merge_tables": True}
 
-    def test_samples_default_uses_project_constant(self, tmp_path):
-        """Test default samples file comes from PathCONST.SAMPLES_SPEC."""
-        s = ProjectSpatialPaths(project_path=tmp_path)
-        assert s.samples == Path(tmp_path, PathCONST.SAMPLES_SPEC)
+        assert s.append_project_path("sample_1") == tmp_path / "sample_1"
+        assert s.project_kwargs == {"modality": "visium", "merge_tables": True}
