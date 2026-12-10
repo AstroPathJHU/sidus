@@ -8,7 +8,6 @@ import dask.array as da
 import numpy as np
 from matplotlib.colors import Colormap
 
-from sidus.plotting._spatial._base_styles import PlotContext
 from sidus.plotting._spatial._rasters import RasterRenderer, RasterRendererFactory, RasterStyle
 from sidus.tools._colors import ColorTransform
 from sidus.tools.elements._elements import ElementRequest
@@ -70,27 +69,14 @@ class ImageRenderer(RasterRenderer):
 
 
 class ImageRendererFactory(RasterRendererFactory):
-    """Renderer factory for images in spatial plots.
-
-    Args:
-        images: Image handler for the elements to render, or a request describing them.
-        plot_context: Plot context holding the axes, viewport, and bbox.
-        style: Image style each element's style is built over.
-    """
+    """Renderer factory for images in spatial plots."""
 
     ELEMENT_TYPE = DataElementType.IMAGES
     STYLE = ImageStyle
     RENDERER = ImageRenderer
 
+    handler: ImageHandler | ElementRequest
     style: ImageStyle
-
-    def __init__(
-        self,
-        images: ImageHandler | ElementRequest,
-        plot_context: PlotContext,
-        style: ImageStyle,
-    ) -> None:
-        super().__init__(images, plot_context, style)
 
     def _query_kwargs(self) -> dict[str, Any]:
         """Return the ``channels`` and ``scale`` keywords of the style."""

@@ -390,7 +390,14 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
 
 
 class AnnotatedRendererFactory(SpatialPlotRendererFactory):
-    """Factory for resolving style kwargs for shapes plotting."""
+    """Factory resolving the style, colour column, and backend of shapes and points elements.
+
+    A leaf pins ``ELEMENT_TYPE`` and ``STYLE`` and supplies
+    :meth:`~.AnnotatedRendererFactory._resolve_backend`, the style and renderer classes an
+    annotated frame draws with.
+    """
+
+    STYLE: type[ShapeStyle] | type[PointsStyle]
 
     handler: ShapesHandler | PointsHandler | ElementRequest
     style: SpatialObjectStyle
@@ -419,10 +426,9 @@ class AnnotatedRendererFactory(SpatialPlotRendererFactory):
         return None, None
 
     def _update_style(self, data_element: BaseElement, shape_type: str | None = None) -> None:
-        """Update style and optionally re-resolve image properties."""
-        style_cls = ShapeStyle if self.ELEMENT_TYPE == DataElementType.SHAPES else PointsStyle
+        """Rebuild the style over the initial style from the element's config."""
         sub_key = None if shape_type is None else f"{shape_type}_kwargs"
-        self.style = style_cls.from_element(data_element, self._init_style, sub_key=sub_key)
+        self.style = self.STYLE.from_element(data_element, self._init_style, sub_key=sub_key)
 
     def _resolve_column(
         self, shape_key: str | None, shape_type: SpatialFeatureType | None
@@ -512,10 +518,13 @@ class AnnotatedRendererFactory(SpatialPlotRendererFactory):
         """Resolve style for datashader plotting."""
         return DiscreteDatashaderStyle if self.style.categorical else DatashaderStyle
 
-    def _resolve_renderer(
+    def resolve_renderer(
         self, element_id: str, anno: GeoDataFrame | dd.DataFrame
     ) -> GeometryRenderer | DatashaderRenderer | None:
-        """Resolve the renderer for the given element ID."""
+        """Return the renderer for one element's annotated frame.
+
+        Returns ``None`` when the frame's colour column holds no value to draw.
+        """
         data_element = self._get_element(element_id)
         # only an element fetched through a handler carries a join the resolver completed
         join = None if isinstance(self.handler, ElementRequest) else data_element.query.join
@@ -538,9 +547,10 @@ class AnnotatedRendererFactory(SpatialPlotRendererFactory):
 
 
 class ShapesRendererFactory(AnnotatedRendererFactory):
-    """Factory for resolving style kwargs for shapes plotting."""
+    """Renderer factory for shapes, drawn by geopandas or datashader as the style chooses."""
 
     ELEMENT_TYPE = DataElementType.SHAPES
+    STYLE = ShapeStyle
 
     def _resolve_geopandas_style(
         self, ganno: GeoDataFrame, shape_type: SpatialFeatureType | None
@@ -582,26 +592,15 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         #
         return self._resolve_geopandas_style(anno, anno_type), GeometryRenderer
 
-    def resolve_renderer(
-        self, element_id: str, ganno: GeoDataFrame
-    ) -> GeometryRenderer | DatashaderRenderer | None:
-        """Resolve shape key, style, and merged kwargs for one element."""
-        return self._resolve_renderer(element_id, ganno)
-
 
 class PointsRendererFactory(AnnotatedRendererFactory):
-    """Factory for resolving style kwargs for point shapes plotting."""
+    """Renderer factory for points, always drawn with datashader."""
 
     ELEMENT_TYPE = DataElementType.POINTS
+    STYLE = PointsStyle
 
     def _resolve_backend(
         self, _anno: dd.DataFrame, _anno_type: SpatialFeatureType | None
     ) -> tuple[type[DatashaderStyle], type[DatashaderRenderer]]:
         """Resolve backend for points plotting."""
         return self._resolve_datashader_style(), DatashaderRenderer
-
-    def resolve_renderer(
-        self, element_id: str, panno: dd.DataFrame
-    ) -> DatashaderRenderer | None:
-        """Resolve style and merged kwargs for point geometries."""
-        return self._resolve_renderer(element_id, panno)

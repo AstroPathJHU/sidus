@@ -109,6 +109,15 @@ SUB_RASTER_RETURNS = """The transformed element for ``element_id``, or a dict of
     elements keyed by element id when no element is named. A multiscale element with no
     scale given or set on the handler is returned as a :class:`~xarray.DataTree` with every
     scale transformed."""
+# later entries carry the four-space indent of a Raises section body, their wraps eight
+SUB_LABELS_KWARGS_RAISES = """\
+:class:`~.SidusTypeError`: If the label image ``cmap`` is a DataFrame or another
+        unsupported form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not
+        a number.
+    :class:`~.SidusValueError`: If the label image ``cmap`` is an unknown colormap name,
+        holds no colors, or maps id ``0``, or if ``alpha`` lies outside ``[0, 1]``.
+    :class:`ValueError`: If the label image ``color`` or a color in its ``cmap`` is not a
+        valid color. With ``color`` given, ``cmap`` is ignored and not validated."""
 # fmt: off
 PARAM_SUBSTITUTIONS = {
     "on_project": (
@@ -322,15 +331,6 @@ PARAM_SUBSTITUTIONS = {
         "points_kwargs: Keyword arguments for the points layer style; see "
         ":class:`~.PointsStyle`."
     ),
-    "labels_kwargs_raises": (
-        ":class:`~.SidusTypeError`: If the label image ``cmap`` is a DataFrame or another "
-        "unsupported form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not "
-        "a number.\n"
-        "    :class:`~.SidusValueError`: If the label image ``cmap`` is an unknown colormap "
-        "name, holds no colors, or maps id ``0``, or if ``alpha`` lies outside ``[0, 1]``.\n"
-        "    :class:`ValueError`: If the label image ``color`` or a color in its ``cmap`` is "
-        "not a valid color. With ``color`` given, ``cmap`` is ignored and not validated."
-    ),
 }
 # fmt: on
 
@@ -421,6 +421,7 @@ SUBSTITUTION_REFS = {
     "element_config_note": SUB_ELEMENT_CONFIG_NOTE,
     "query_element_kinds": SUB_QUERY_ELEMENT_KINDS,
     "raster_returns": SUB_RASTER_RETURNS,
+    "labels_kwargs_raises": SUB_LABELS_KWARGS_RAISES,
     **PARAM_SUBSTITUTIONS,
     **PlotDocs.BASIC,
 }
