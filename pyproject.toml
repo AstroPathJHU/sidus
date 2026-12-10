@@ -218,13 +218,17 @@ ignore-decorators = ["sidus.shared._docs._docstring.interpd"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/sidus/__init__.py" = ["I001", "F401"]
+
 # too many arguments for plotting is expected
 "src/sidus/plotting/hv_plot.py" = [
     "PLR0917", "PLR0913"
 ]
+"src/sidus/plotting/_hvplots/hv_save.py" = ["PLC0415"]
 "src/sidus/plotting/spatial_plots.py" = ["PLR0917", "PLR0913", "FBT001"]
+
 # Color normalizer inherits matplotlib, these keep signatures the same
 "src/sidus/tools/_colors.py" = ["N802", "N803", "FBT001"]
+
 # same for the spatial data patch
 "src/sidus/shared/_spatialdata_patch.py" = ["SLF001", "PLW1641", "ERA001", "S101"]
 

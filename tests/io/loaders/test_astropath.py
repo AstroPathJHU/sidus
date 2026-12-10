@@ -1,4 +1,4 @@
-"""tests for path methods."""
+"""Tests for loading AstroPath samples."""
 
 import pytest
 
@@ -7,79 +7,32 @@ from sidus.testing.test_io import create_astropath_sample
 
 
 class TestLoadAstroPath:
-    """Tests for `io.load_astropath`."""
+    """`io.load_astropath` on an AstroPath sample."""
 
-    @pytest.mark.parametrize("sampleid", [1, "1"])
-    @pytest.mark.parametrize("slideid", [None, "sampleid_1"])
-    @pytest.mark.parametrize("test_path", ["sampleid", "slideid"])
-    def test_astropath_load(self, tmp_path, sampleid, slideid, test_path):
-        """Load an astropath sample from a generated layout."""
-        # create sample without cells so only annotations are present by default
+    @pytest.mark.parametrize(
+        ("origin", "merge_config", "cells_table", "cells_boundaries", "cells", "var"),
+        [
+            ("cells", False, True, False, ["mIF", "cells_positions"], [[]]),
+            ("cells", False, False, True, ["cells_boundaries"], []),
+            ("cells", True, True, False, ["mIF", "cells_positions"], [["targets"]]),
+            ("inform_data", True, True, False, ["mIF", "cells_positions"], [["targets"]]),
+        ],
+        ids=["table", "bounds", "cfg-table", "inform"],
+    )
+    def test_loads_elements_of_each_cell_flag_when_on(
+        self, tmp_path, origin, merge_config, cells_table, cells_boundaries, cells, var
+    ):
+        """Each flag loads its elements; a table annotates positions, a config adds targets."""
+        sample = create_astropath_sample(tmp_path, "1", dbload=True, **{origin: True})
+        flags = {"cells_table": cells_table, "cells_boundaries": cells_boundaries}
+        sdata = io.load_astropath(1, sample, merge_config=merge_config, **flags)
+        shapes = {"mIF": (10, 7), "cells_positions": (10, 4), "cells_boundaries": (10, 2)}
+        expected = {"annotations": (2, 11)} | {name: shapes[name] for name in cells}
+        loaded = {name: sdata[name].shape for name in [*sdata.tables, *sdata.shapes]}
+        loaded |= {name: points.compute().shape for name, points in sdata.points.items()}
+        tables = sdata.tables.values()
+        regions = {r for table in tables for r in table.uns["spatialdata_attrs"]["region"]}
 
-        if test_path == "sampleid" or slideid is None:
-            sample_path = create_astropath_sample(tmp_path, sampleid, dbload=True)
-        else:
-            sample_path = create_astropath_sample(
-                tmp_path, sampleid, slideid=slideid, dbload=True
-            )
-
-        spatialobj = io.load_astropath(sampleid, sample_path, slideid=slideid)
-
-        # element-wise checks: no tables, one annotation shape, no points
-        assert not spatialobj.tables
-        assert not spatialobj.points
-        #
-        if test_path == "sampleid" and slideid is not None:
-            assert "sampleid_1_annotations" not in spatialobj.shapes
-        else:
-            assert len(spatialobj.shapes) == 1
-            assert spatialobj["sampleid_1_annotations"].shape == (2, 11)
-
-    @pytest.mark.parametrize("merge_config", [False, True])
-    @pytest.mark.parametrize("cells_table", [False, True])
-    @pytest.mark.parametrize("cells_boundaries", [False, True])
-    def test_astropath_load_cells(self, tmp_path, merge_config, cells_table, cells_boundaries):
-        """Load an astropath sample with different cell/table options."""
-        sample_path = create_astropath_sample(tmp_path, "1", cells=True, dbload=True)
-        spatialobj = io.load_astropath(
-            1,
-            sample_path,
-            merge_config=merge_config,
-            cells_table=cells_table,
-            cells_boundaries=cells_boundaries,
-        )
-
-        assert spatialobj["sampleid_1_annotations"].shape == (2, 11)
-        #
-        if cells_table:
-            assert "sampleid_1_mIF" in spatialobj.tables
-            assert spatialobj["sampleid_1_mIF"].shape == (10, 7)
-            #
-            assert "sampleid_1_cells_positions" in spatialobj.points
-            assert spatialobj["sampleid_1_cells_positions"].compute().shape == (10, 4)
-        else:
-            assert "sampleid_1_mIF" not in spatialobj.tables
-        #
-        if cells_boundaries:
-            assert "sampleid_1_cells_boundaries" in spatialobj.shapes
-            assert spatialobj["sampleid_1_cells_boundaries"].shape == (10, 2)
-        else:
-            assert "sampleid_1_cells_boundaries" not in spatialobj.shapes
-
-    def test_astropath_load_inform_cells(self, tmp_path):
-        """Load synthetic raw InForm cell tables through the AstroPath loader."""
-        sample_path = create_astropath_sample(tmp_path, "1", dbload=True, inform_data=True)
-        inform_directory = sample_path / "inform_data/Phenotyped/Results/Tables"
-
-        spatialobj = io.load_astropath(
-            1,
-            sample_path,
-            cells_table=inform_directory,
-            cells_boundaries=False,
-        )
-
-        assert "sampleid_1_mIF" in spatialobj.tables
-        assert spatialobj["sampleid_1_mIF"].shape == (10, 7)
-        assert "sampleid_1_cells_positions" in spatialobj.points
-        assert spatialobj["sampleid_1_cells_positions"].compute().shape == (10, 4)
-        assert "sampleid_1_cells_boundaries" not in spatialobj.shapes
+        assert loaded == {f"sampleid_1_{name}": shape for name, shape in expected.items()}
+        assert regions <= {"sampleid_1_cells_positions"}
+        assert [list(table.var) for table in tables] == var

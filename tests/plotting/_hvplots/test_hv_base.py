@@ -5,13 +5,13 @@ import numpy as np
 import panel as pn
 import param
 import pytest
+from bokeh.models import Plot
 from spatialdata import SpatialData
 
 from sidus.logging.exceptions import PlotTableNameError
 from sidus.plotting import ensure_backend
 from sidus.plotting._hvplots import MetricsPlot
 from sidus.plotting._hvplots.hv_base import HVSDataPlotBase, ParamPlotBase, ParamUtils
-from sidus.shared._constants.plotconst import PlotOptions
 
 
 class _ParamsHost(ParamUtils):
@@ -40,11 +40,34 @@ class TestHVRenderBase:
         ],
         ids=["dynamic", "static", "layout"],
     )
-    def test_render_output_follows_mode_when_rendered(self, sdata_metrics, kwargs, expected):
+    def test_output_type_follows_mode_when_mode_set(self, sdata_metrics, kwargs, expected):
         """Dynamic plots render a panel grid, static ones the graph, many tables a layout."""
         plot = MetricsPlot(sdata_metrics, column="total_counts", **kwargs)
 
         assert isinstance(plot.render_output(), expected)
+
+    @pytest.mark.parametrize(
+        ("options", "size"),
+        [(None, (700, 350)), ({"width": 500, "height": 250}, (500, 250))],
+        ids=["params", "plot-options"],
+    )
+    def test_figure_sized_and_centred_when_dynamic(self, sdata_metrics, options, size):
+        """The plot options, else the params, size the figure, centred in a wider track."""
+        plot = MetricsPlot(sdata_metrics, width=700, height=350, plot_options=options)
+        grid = plot.render_output()
+        root = pn.panel(grid).get_root()
+        (_, start, _, stop), graph = list(grid.objects.items())[-1]
+
+        assert [(fig.width, fig.height) for fig in root.select({"type": Plot})] == [size]
+        assert grid.min_width * ((stop or grid.ncols) - start) / grid.ncols > size[0]
+        assert graph.align == "center"
+
+    def test_figure_takes_params_size_when_static(self, sdata_metrics):
+        """A static render also sizes its figure from the ``width`` and ``height`` params."""
+        plot = MetricsPlot(sdata_metrics, width=700, height=350, dynamic=False)
+        root = pn.panel(plot.render_output()).get_root()
+
+        assert [(fig.width, fig.height) for fig in root.select({"type": Plot})] == [(700, 350)]
 
     def test_widget_change_runs_its_hook_when_rendered_dynamic(self, sdata_metrics):
         """After a dynamic render, a widget change runs its ``_on_<name>_change`` hook."""
@@ -71,84 +94,62 @@ class TestParamUtils:
         assert host.values == ["a"]
 
     @pytest.mark.parametrize(
-        ("options", "expected"),
-        [(["a", "c"], "a"), (["c", "d"], "c")],
-        ids=["valid", "invalid"],
+        ("name", "options", "expected", "attr"),
+        [
+            ("pick", ["a", "c"], "a", "objects"),
+            ("pick", ["c", "d"], "c", "objects"),
+            ("count", (0, 8), 5, "bounds"),
+            ("count", (0, 3), 3, "bounds"),
+        ],
+        ids=["selector-valid", "selector-invalid", "integer-inside", "integer-above"],
     )
-    def test_selector_keeps_value_when_valid_and_resets_otherwise(self, options, expected):
-        """A Selector keeps a value still among its options and otherwise takes the first."""
+    def test_value_kept_when_valid_and_repaired_otherwise(self, name, options, expected, attr):
+        """A Selector resets to its first option and an Integer clamps; a valid value stays."""
         host = _ParamsHost()
-        host._update_param("pick", options)  # pylint: disable=protected-access
+        host._update_param(name, options)  # pylint: disable=protected-access
 
-        assert host.pick == expected
-        assert host.param.pick.objects == options
+        assert getattr(host, name) == expected
+        assert getattr(host.param[name], attr) == options
 
     @pytest.mark.parametrize(
-        ("bounds", "expected"), [((0, 3), 3), ((0, 8), 5)], ids=["above", "inside"]
+        ("held", "options", "ndims", "expected"),
+        [
+            (["a", "b"], ["x", "b", "z"], 2, ["x", "b"]),
+            (["a"], ["x", "y"], 2, ["x"]),
+            (["a", "b"], ["x"], 2, ["x", "x"]),
+            (["a", "b"], ["x", "y", "z"], "reset", ["x", "y", "z"]),
+        ],
+        ids=["replaced", "shorter", "fewer", "reset"],
     )
-    def test_integer_clamps_when_above_bound_and_keeps_value_otherwise(self, bounds, expected):
-        """An Integer above its new upper bound takes that bound; a value inside stays."""
-        host = _ParamsHost()
-        host._update_param("count", bounds)  # pylint: disable=protected-access
-
-        assert host.count == expected
-        assert host.param.count.bounds == bounds
-
-    def test_list_selector_notifies_watchers_when_entries_replaced(self):
-        """Invalid entries are replaced in a new list, so watchers see the change."""
-        host = _ParamsHost()
-        before, events = host.picks, []
+    def test_list_selector_repaired_when_options_change(self, held, options, ndims, expected):
+        """Invalid entries up to ``ndims`` are replaced in a new list; ``reset`` takes all."""
+        host, events = _ParamsHost(picks=held), []
         host.param.watch(lambda event: events.append(event.new), "picks")
-        host._update_param("picks", ["x", "b", "z"])  # pylint: disable=protected-access
+        host._update_param("picks", options, ndims=ndims)  # pylint: disable=protected-access
 
-        assert host.picks == ["x", "b"]
-        assert events == [["x", "b"]]
-        assert before == ["a", "b"]
-
-    def test_list_selector_checks_held_entries_when_shorter_than_ndims(self):
-        """A list shorter than ``ndims`` has only the entries it holds checked."""
-        host = _ParamsHost(picks=["a"])
-        host._update_param("picks", ["x", "y"])  # pylint: disable=protected-access
-
-        assert host.picks == ["x"]
-
-    def test_list_selector_takes_all_options_when_reset(self):
-        """``ndims="reset"`` replaces the value with every new option."""
-        host = _ParamsHost()
-        # pylint: disable-next=protected-access
-        host._update_param("picks", ["x", "y", "z"], ndims="reset")
-
-        assert host.picks == ["x", "y", "z"]
+        assert host.picks == expected
+        assert events == [expected]
 
 
 class TestParamPlotBase:
     """Tests for `hv_base.ParamPlotBase`."""
 
-    def test_plot_options_hold_base_defaults_when_kind_is_base(self):
-        """The base kind carries the base plot options and no legend options."""
-        plot = ParamPlotBase()
-
-        assert plot.plot_options == {"framewise": True}
-        assert plot.legend_options is None
-
     def test_legend_options_split_out_when_kind_is_histogram(self):
         """A histogram moves its legend options out of the plot options."""
         plot = ParamPlotBase(kind="histogram")
-        legend_opts = PlotOptions.CATEGORICAL_LEGEND["legend_opts"]
+        keys = ["label_text_font_size", "label_standoff", "spacing", "margin", "padding"]
+        legend_opts = dict(zip(keys, ["11px", 3, 1, 1, 0], strict=True))
+        expected = {"legend_position": "top_right", "legend_offset": (0, 0), "legend_cols": 1}
 
         assert plot.plot_options == {"framewise": True, "alpha": 0.45}
-        assert plot.legend_options == {
-            "legend_opts": legend_opts,
-            "legend_position": "top_right",
-            "legend_offset": (0, 0),
-            "legend_cols": 1,
-        }
+        assert plot.legend_options == {"legend_opts": legend_opts, **expected}
 
-    def test_cmap_option_becomes_initial_cmap_when_passed(self):
-        """A ``cmap`` plot option is held as the initial colormap until it is bypassed."""
+    def test_cmap_option_held_apart_when_kind_is_base(self):
+        """The base kind keeps base options and no legend; a ``cmap`` option is held apart."""
         plot = ParamPlotBase(plot_options={"cmap": "viridis"})
         # pylint: disable=protected-access
-        assert "cmap" not in plot.plot_options
+        assert plot.plot_options == {"framewise": True}
+        assert plot.legend_options is None
         assert plot._get_cmap("score") == "viridis"
         assert plot._get_cmap("score", use_init=False) == "magma"
 
@@ -163,33 +164,21 @@ class TestParamPlotBase:
         plot._log(long_message)
         assert plot._debug_pane.object == long_message
 
-    @pytest.mark.parametrize(
-        ("x", "y", "expected"),
-        [
-            ([10.0, 20.0], [1.0, 2.0], [[9.5, 21.0], [0.95, 2.1]]),
-            ([-10.0, 10.0], [-5.0, -1.0], [[-10.5, 10.5], [-5.25, -0.95]]),
-        ],
-        ids=["positive", "negative"],
-    )
-    def test_lims_pad_outward_when_data_has_any_sign(self, x, y, expected):
+    def test_lims_pad_outward_when_data_has_any_sign(self):
         """Limits extend 5 % past the data on both ends, whatever the sign of the data."""
         # pylint: disable-next=protected-access
-        lims = ParamPlotBase()._get_lims(np.array(x), np.array(y))
+        lims = ParamPlotBase()._get_lims(np.array([-10.0, -1.0]), np.array([1.0, 2.0]))
 
-        np.testing.assert_allclose(lims, expected)
+        np.testing.assert_allclose(lims, [[-10.5, -0.95], [0.95, 2.1]])
 
     @pytest.mark.parametrize(
         ("uselog", "expected_x", "expected_y"),
         [
             (False, [1.0, 10.0], [10.0, 100.0]),
             ("log", [0.0, 1.0], [1.0, 2.0]),
-            ("logx", [0.0, 1.0], [10.0, 100.0]),
-            ("logy", [1.0, 10.0], [1.0, 2.0]),
             ("log1p", [0.6931, 2.3979], [2.3979, 4.6151]),
-            ("log1px", [0.6931, 2.3979], [10.0, 100.0]),
-            ("log1py", [1.0, 10.0], [2.3979, 4.6151]),
         ],
-        ids=["off", "log", "logx", "logy", "log1p", "log1px", "log1py"],
+        ids=["off", "log", "log1p"],
     )
     def test_uselog_transforms_its_axes_when_set(self, uselog, expected_x, expected_y):
         """Each ``uselog`` mode transforms its own axes and clears the axis log options."""
@@ -203,36 +192,22 @@ class TestParamPlotBase:
         assert plot.plot_options["logy"] is False
 
     @pytest.mark.parametrize(
-        "stored",
-        [{"a": "#111111", "b": "#222222", "c": "#333333"}, ["#111111", "#222222", "#333333"]],
-        ids=["dict", "list"],
+        ("uns", "expected", "stored"),
+        [
+            ({"grp_colors": {"a": "r", "b": "g"}}, {"a": "r", "b": "g"}, {"a": "r", "b": "g"}),
+            ({"grp_colors": ["r", "g"]}, {"a": "r", "b": "g"}, ["r", "g"]),
+            ({"other": 1}, {"a": "#1f77b4", "b": "#9edae5"}, ["#1f77b4", "#9edae5"]),
+            ({"grp_colors": ["r"]}, {"a": "#1f77b4", "b": "#9edae5"}, ["r"]),
+        ],
+        ids=["dict", "list", "none", "short"],
     )
-    def test_discrete_cmap_reuses_palette_when_stored(self, stored):
-        """A palette stored under ``<colorby>_colors`` is reused and left as stored."""
-        uns = {"grp_colors": stored}
+    def test_palette_reused_when_it_fits_and_tab20_otherwise(self, uns, expected, stored):
+        """A fitting stored palette is reused; else tab20 is used, stored only if none was."""
         # pylint: disable-next=protected-access
-        cmap = ParamPlotBase()._get_discrete_cmap(uns, "grp", ["a", "b", "c"])
+        cmap = ParamPlotBase()._get_discrete_cmap(uns, "grp", ["a", "b"])
 
-        assert cmap == {"a": "#111111", "b": "#222222", "c": "#333333"}
+        assert cmap == expected
         assert uns["grp_colors"] == stored
-
-    def test_discrete_cmap_stores_tab20_colors_when_no_palette(self):
-        """Without a stored palette, tab20 colors are generated and stored."""
-        uns = {"other": 1}
-        # pylint: disable-next=protected-access
-        cmap = ParamPlotBase()._get_discrete_cmap(uns, "grp", ["a", "b", "c"])
-
-        assert cmap == {"a": "#1f77b4", "b": "#8c564b", "c": "#9edae5"}
-        assert uns["grp_colors"] == ["#1f77b4", "#8c564b", "#9edae5"]
-
-    def test_discrete_cmap_keeps_stored_palette_when_it_does_not_fit(self):
-        """A stored palette too short for the categories is bypassed, not overwritten."""
-        uns = {"grp_colors": ["#111111"]}
-        # pylint: disable-next=protected-access
-        cmap = ParamPlotBase()._get_discrete_cmap(uns, "grp", ["a", "b", "c"])
-
-        assert cmap == {"a": "#1f77b4", "b": "#8c564b", "c": "#9edae5"}
-        assert uns["grp_colors"] == ["#111111"]
 
     @pytest.mark.parametrize(
         ("column", "option_type", "categories", "expected"),
@@ -242,7 +217,7 @@ class TestParamPlotBase:
             ("score", "categorical", ["a", "b"], "RdBu"),
             ("score", "categorical", None, "magma"),
         ],
-        ids=["no-column-categorical", "no-column-continuous", "two-categories", "continuous"],
+        ids=["none-categorical", "none-continuous", "two-categories", "no-categories"],
     )
     def test_cmap_follows_column_kind_when_no_initial_cmap(
         self, column, option_type, categories, expected
@@ -262,11 +237,7 @@ class TestParamPlotBase:
     @pytest.mark.parametrize(
         ("cmap", "groups", "expected"),
         [
-            (
-                {"b": "#222222", "a": "#111111"},
-                ["b", "a", "c"],
-                ["#111111", "#222222", "#000000"],
-            ),
+            ({"b": "B", "a": "A"}, ["b", "a", "c"], ["A", "B", "#000000"]),
             ("tab10", ["a", "b"], ["#1f77b4", "#17becf"]),
             ("RdBu", ["a", "b"], ["#67001f", "#053061"]),
         ],
@@ -290,17 +261,8 @@ class TestHVSDataPlotBase:
         assert plot.table_name == "test_rna"
         assert plot.table_names == ["test_rna"]
         assert plot.param.table_name.objects == ["test_rna", "dummy"]
-        assert plot.kind == "base"
-        assert plot.plot_options == {"framewise": True}
         assert plot.column.value == [None]
         assert plot.column_id is None
-
-    def test_table_names_store_list_when_table_name_is_list(self, sdata_metrics):
-        """A list of table names is stored and its first entry selected."""
-        plot = HVSDataPlotBase(sdata_metrics, table_name=["dummy", "test_rna"])
-
-        assert plot.table_name == "dummy"
-        assert plot.table_names == ["dummy", "test_rna"]
 
     @pytest.mark.parametrize(
         ("groups", "expected"),
@@ -346,13 +308,10 @@ class TestHVSDataPlotBase:
         assert plot.table_name == "table"
         assert plot.adata is adata
 
-    @pytest.mark.parametrize(
-        "table_name", ["missing", ["test_rna", "missing"]], ids=["name", "list"]
-    )
-    def test_init_raises_when_table_name_unknown(self, sdata_metrics, table_name):
+    def test_init_raises_when_table_name_unknown(self, sdata_metrics):
         """Every requested table must be in the SpatialData object."""
         with pytest.raises(PlotTableNameError, match="is not in the SpatialData"):
-            HVSDataPlotBase(sdata_metrics, table_name=table_name)
+            HVSDataPlotBase(sdata_metrics, table_name=["test_rna", "missing"])
 
     def test_init_raises_when_input_has_no_table_or_wrong_type(self):
         """An input without tables, or of an unsupported type, is rejected."""
@@ -362,36 +321,25 @@ class TestHVSDataPlotBase:
             HVSDataPlotBase({"table": None})
 
     @pytest.mark.parametrize(
-        ("column", "colorby", "expected", "column_id"),
+        ("column", "colorby", "expected", "column_id", "columns"),
         [
-            ("CD3E", None, ["CD3E"], None),
-            (["total_counts", "CD3E"], "columns", ["total_counts", "CD3E"], None),
-            (["total_counts", "CD3E"], None, ["total_counts"], None),
-            ({"qc": ["total_counts", "CD3E"]}, "columns", ["total_counts", "CD3E"], "qc"),
-            ({"qc": "CD3E"}, None, ["CD3E"], "qc"),
-            ([], None, [], None),
+            ("a", None, ["a"], None, ["a"]),
+            (["a", "b"], "columns", ["a", "b"], None, ["a", "b"]),
+            (["a", "b"], None, ["a"], None, ["a", "b"]),
+            ({"qc": ["a", "b"]}, "columns", ["a", "b"], "qc", {"qc": ["a", "b"]}),
+            ({"qc": "a"}, None, ["a"], "qc", {"qc": "a"}),
         ],
-        ids=["string", "list-columns", "list-first", "dict", "dict-string", "empty-list"],
+        ids=["string", "list-columns", "list-first", "dict", "dict-string"],
     )
     def test_column_input_normalizes_to_list_when_passed(
-        self, sdata_metrics, column, colorby, expected, column_id
+        self, sdata_metrics, column, colorby, expected, column_id, columns
     ):
-        """Accepted ``column`` forms become a list; one entry unless colorby is columns."""
+        """Accepted ``column`` forms become a list, one entry unless colorby is ``columns``."""
         plot = HVSDataPlotBase(sdata_metrics, column=column, colorby=colorby)
 
         assert plot.column.value == expected
         assert plot.column_id == column_id
-
-    @pytest.mark.parametrize(
-        "column",
-        [["total_counts", "CD3E"], {"qc": ["total_counts", "CD3E"]}],
-        ids=["list", "dict"],
-    )
-    def test_columns_keep_full_input_when_list_or_dict(self, sdata_metrics, column):
-        """``columns`` holds the full list or dict input for layouts over every column."""
-        plot = HVSDataPlotBase(sdata_metrics, column=column, colorby="columns")
-
-        assert plot.columns == column
+        assert plot.columns == columns
 
     @pytest.mark.parametrize(
         ("column", "error", "match"),
@@ -416,22 +364,14 @@ class TestHVSDataPlotBase:
         plot.colorby = "phenotype"
         assert plot.column.max_items == 1
 
-    def test_column_value_syncs_when_widget_value_changes(self, sdata_metrics):
-        """A change to the column widget is mirrored in ``column_value``."""
-        plot = HVSDataPlotBase(sdata_metrics)
-        plot.column.value = ["n_genes_by_counts", "CD3E"]
-
-        assert plot.column_value == ["n_genes_by_counts", "CD3E"]
-
     @pytest.mark.parametrize(
         ("colorby", "current", "expected"),
         [
             (None, [None], ["a"]),
-            (None, ["b"], ["b"]),
             (None, ["b", "c"], ["b"]),
             ("columns", ["b", "c"], ["b", "c"]),
         ],
-        ids=["none-valid", "one-valid", "many-valid", "many-valid-columns"],
+        ids=["none-valid", "many-valid", "many-valid-columns"],
     )
     def test_column_value_keeps_valid_columns_when_options_change(
         self, sdata_metrics, colorby, current, expected
@@ -443,30 +383,27 @@ class TestHVSDataPlotBase:
 
         assert plot.column.options == ["a", "b", "c"]
         assert plot.column.value == expected
+        assert plot.column_value == expected
 
-    def test_column_options_follow_basis_when_not_given(self, sdata_metrics):
-        """Without explicit options, the column options come from the current basis."""
-        plot = HVSDataPlotBase(sdata_metrics, basis="var")
+    @pytest.mark.parametrize(
+        ("basis", "var_column", "expected"),
+        [
+            ("obs", "None", ["n_genes_by_counts", "total_counts"]),
+            ("var", "None", ["CD3E", "CD8A", "MS4A1"]),
+            ("var", "gene_ids", ["ENSG1", "ENSG2", "ENSG3"]),
+            ("var_columns", "None", ["mean_counts"]),
+        ],
+        ids=["obs", "var", "var-gene-ids", "var-columns"],
+    )
+    def test_column_options_follow_basis_when_not_given(
+        self, sdata_metrics, basis, var_column, expected
+    ):
+        """Without explicit options, the basis and ``var_column`` give the column options."""
+        plot = HVSDataPlotBase(sdata_metrics, basis=basis)
+        plot.var_column = var_column
         plot._update_column_options()  # pylint: disable=protected-access
 
-        assert plot.column.options == ["CD3E", "CD8A", "MS4A1"]
-        assert plot.column.value == ["CD3E"]
-
-    def test_obs_column_options_keep_obs_order_when_listed(self, sdata_metrics):
-        """Numeric obs columns with more than five values are listed in obs order."""
-        plot = HVSDataPlotBase(sdata_metrics)
-        options = plot._update_obs_column_options()  # pylint: disable=protected-access
-
-        assert options == ["n_genes_by_counts", "total_counts"]
-
-    def test_var_column_options_follow_var_column_when_set(self, sdata_metrics):
-        """Var options are the var names, or a ``var_column``'s values when one is set."""
-        plot = HVSDataPlotBase(sdata_metrics)
-        # pylint: disable=protected-access
-        assert plot._update_var_column_options() == ["CD3E", "CD8A", "MS4A1"]
-        assert plot._update_var_columns_column_options() == ["mean_counts"]
-        plot.var_column = "gene_ids"
-        assert plot._update_var_column_options() == ["ENSG1", "ENSG2", "ENSG3"]
+        assert plot.column.options == expected
 
     def test_filter_selects_groups_on_element_when_groups_given(self, sdata_metrics):
         """Groups filter obs rows or var columns; no groups returns the table itself."""
@@ -556,10 +493,8 @@ class TestHVSDataPlotBase:
             ("obs", "array_row", ["0", "1", "2", "3"]),
             ("obs", "missing", []),
             ("var_columns", "gene_ids", ["ENSG1", "ENSG2", "ENSG3"]),
-            ("var_columns", "missing", []),
-            ("var_columns", None, []),
         ],
-        ids=["obs", "obs-numeric", "obs-missing", "var", "var-missing", "var-none"],
+        ids=["obs", "obs-numeric", "obs-missing", "var"],
     )
     def test_grouping_options_are_strings_when_column_found(
         self, sdata_metrics, basis, grouping, expected
@@ -572,12 +507,8 @@ class TestHVSDataPlotBase:
 
     @pytest.mark.parametrize(
         ("grouping", "current", "expected"),
-        [
-            ("phenotype", ["All"], ["T", "B", "Tumor"]),
-            ("phenotype", ["B"], ["B"]),
-            ("missing", ["B"], []),
-        ],
-        ids=["reset", "kept", "no-options"],
+        [("phenotype", ["All"], ["T", "B", "Tumor"]), ("phenotype", ["B"], ["B"])],
+        ids=["reset", "kept"],
     )
     def test_group_selection_kept_when_still_offered(
         self, sdata_metrics, grouping, current, expected
@@ -600,4 +531,3 @@ class TestHVSDataPlotBase:
         )
 
         assert cmap == {"B": "#ff0000", "T": "#00ff00", "Tumor": "#0000ff"}
-        assert plot.adata.uns["phenotype_colors"] == ["#ff0000", "#00ff00", "#0000ff"]

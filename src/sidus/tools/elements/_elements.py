@@ -539,7 +539,6 @@ class TablesElement(AnnotatedElement):
 
     element_type: ClassVar[DataElementType] = DataElementType.TABLES
 
-    layer_name: str | None = None
     dtype: str | None = None
 
 

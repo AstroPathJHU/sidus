@@ -122,13 +122,13 @@ class PlotWidgets:
     SELECTOR: ClassVar[dict[str, str | int]] = {
         "type": pn.widgets.Select,
         "align": "center",
-        "sizing_mode": "scale_both",
+        "sizing_mode": "stretch_width",
     }
     AUTOCOMPLETE: ClassVar[dict[str, str | int]] = {
         "type": pn.widgets.AutocompleteInput,
         "align": "center",
         "case_sensitive": False,
-        "sizing_mode": "scale_both",
+        "sizing_mode": "stretch_width",
     }
 
     MULTI_SELECT: ClassVar[dict[str, str | int]] = {
@@ -153,7 +153,7 @@ class PlotWidgets:
         "placeholder": "Select...",
         "max_width": 300,
         "max_height": 100,
-        "sizing_mode": "scale_both",
+        "sizing_mode": "stretch_width",
         "align": "center",
     }
     DEBUG_STYLES: ClassVar[dict[str, str]] = {
@@ -275,3 +275,27 @@ class PCAHeatmapWidgets:
     BOTTOM_LEFT: ClassVar[dict[str, str | int]] = {"n_obs": PlotWidgets.INT_INPUT}
     #
     BOTTOM_RIGHT: ClassVar[dict[str, str | int]] = {"n_var": PlotWidgets.INT_INPUT}
+
+
+@dataclass(frozen=True)
+class SavePlotTemplates:
+    """define the templates for the save_plot function."""
+
+    PAGE_TEMPLATE: ClassVar[str] = """\
+    {% block preamble %}
+    <style>
+    html, body {
+        box-sizing: border-box;
+        width: max-content;
+        height: max-content;
+        margin: 0;
+        border: 0;
+        padding: 0;
+        overflow: hidden;
+        background: white;
+    }
+    </style>
+    {% endblock %}
+    """
+    # The page shrinks to its content, so a plot wider or taller than the browser window
+    # is laid out and captured whole, over a white page.

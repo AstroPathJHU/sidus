@@ -61,8 +61,7 @@ def query_mask(
 
     A table holding several samples, such as a merged project table, masks only the rows
     of the requested sample when it carries that sample and the filter does not already
-    constrain its sample column. A sample the table does not carry restricts nothing and logs
-    a warning.
+    constrain its sample column. A sample the table does not carry restricts nothing.
 
     Args:
         %{data}s
@@ -151,8 +150,7 @@ def query(  # noqa: PLR0913
 
     A table holding several samples, such as a merged project table, returns only the rows
     of the requested sample when it carries that sample and the query does not already
-    filter its sample column. A sample the table does not carry restricts nothing and logs a
-    warning.
+    filter its sample column. A sample the table does not carry restricts nothing.
 
     Args:
         %{data}s

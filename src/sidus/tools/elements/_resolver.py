@@ -48,6 +48,7 @@ class ElementResolver:
             global precedence.
         %{strict}s
         %{allow_extras}s
+        %{allow_table_queries}s
 
     %{sample_elements_support}s
 
@@ -98,6 +99,7 @@ class ElementResolver:
         request_set: ElementRequestSet | None = None,
         strict: bool = True,
         allow_extras: bool | Collection[str] = False,
+        allow_table_queries: bool = True,
     ) -> None:
         self.context = context or SpatialContext()
         self.element_type = DataElementType.parse(element_type)
@@ -105,6 +107,7 @@ class ElementResolver:
         self.request_set = request_set or ElementRequestSet()
         self._strict = strict
         self._allow_extras = allow_extras
+        self._allow_table_queries = allow_table_queries
         self._resolved_keys: defaultdict[
             str | None,
             set[tuple[DataElementType | None, str | None, str | None, str | None]],
@@ -119,6 +122,7 @@ class ElementResolver:
         element_type: str | Sequence[str] | None = None,
         strict: bool = True,
         allow_extras: bool | Collection[str] = False,
+        allow_table_queries: bool = True,
         **kwargs,
     ) -> Self:
         """Build a resolver from high-level raw input grammar.
@@ -138,6 +142,7 @@ class ElementResolver:
             %{where}s
             %{strict}s
             %{allow_extras}s
+            %{allow_table_queries}s
             **kwargs: Additional keyword arguments passed through to
                 :func:`~.build_element_requests`.
         """
@@ -151,6 +156,7 @@ class ElementResolver:
             request_set=normalized_request_set,
             strict=strict,
             allow_extras=allow_extras,
+            allow_table_queries=allow_table_queries,
         )
 
     def add_request(self, request: ElementRequest | DirectElementRequest) -> Self:
@@ -193,7 +199,10 @@ class ElementResolver:
     def _set_parsers(self) -> None:
         """Set the request and annotation parsers for this resolver."""
         self._request_parser = _ElementParser(
-            self.sdata, self.element_type, strict=self._strict
+            self.sdata,
+            self.element_type,
+            strict=self._strict,
+            allow_table_queries=self._allow_table_queries,
         )
         self._annotation_parser = _AnnotationParser(self.sdata)
 
@@ -273,6 +282,7 @@ def _elements_from_requests(
     request_set: ElementRequestSet | None = None,
     *,
     strict: bool = True,
+    allow_table_queries: bool = True,
 ) -> tuple[SpatialData, list[ElementObjectType], SpatialContext]:
     """Resolve a pre-built request set into typed elements and context.
 
@@ -285,6 +295,7 @@ def _elements_from_requests(
         request_set: A :class:`~.ElementRequestSet` containing normalized
             element selection requests to resolve.
         %{strict}s
+        %{allow_table_queries}s
 
     Returns:
         The input :class:`~spatialdata.SpatialData`, resolved element configs,
@@ -296,6 +307,7 @@ def _elements_from_requests(
         context=context,
         request_set=request_set,
         strict=strict,
+        allow_table_queries=allow_table_queries,
     )
     #
     elements, resolved_context = resolver.resolve()
@@ -311,13 +323,16 @@ def resolve_elements(
     element_type: str | Sequence[str] | None = None,
     strict: bool = True,
     allow_extras: bool | Collection[str] = False,
+    allow_table_queries: bool = True,
     **kwargs,
 ) -> tuple[SpatialData, list[ElementObjectType], SpatialContext]:
     """Function to resolve elements in a :class:`~spatialdata.SpatialData`.
 
-    Wraps :func:`~.build_element_requests` and
-    :func:`~._elements_from_requests` to provide a single interface for
-    resolving elements from raw user input grammar.
+    Wraps :func:`~.build_element_requests` and :func:`~._elements_from_requests`
+    to provide a single interface for resolving elements from raw user input grammar.
+    All user inputs come through here. The other seams (the other entry points at query
+    interfaces on the Handler classes) are for internal use. This way they do not need
+    additional error checking or validation for user inputs.
 
     Args:
         %{data}s
@@ -334,6 +349,7 @@ def resolve_elements(
         %{where}s
         %{strict}s
         %{allow_extras}s
+        %{allow_table_queries}s
         **kwargs: Additional configuration applied to the selected elements,
             restricted to the supported element properties (``scale``, ``channels``,
             etc.) and query keys, unless ``allow_extras`` permits additional names.
@@ -348,4 +364,11 @@ def resolve_elements(
         data, sampleid, element_type=element_type, allow_extras=allow_extras, **kwargs
     )
     #
-    return _elements_from_requests(sdata, element_type, context, requests, strict=strict)
+    return _elements_from_requests(
+        sdata,
+        element_type,
+        context,
+        requests,
+        strict=strict,
+        allow_table_queries=allow_table_queries,
+    )
