@@ -395,10 +395,6 @@ class ColorMapNormalizer:
             return self.cmap
         return None
 
-    def _color_rgbs(self) -> list[tuple[float, float, float]]:
-        """Return normalized RGB colors from the resolved color map."""
-        return [color.valid_rgb for color in self.to_normalized().colors]
-
     def to_geopandas(self) -> mcolors.Colormap:
         """Export a Matplotlib colormap for GeoPandas."""
         return self._continuous_colormap() or mcolors.ListedColormap(self.to_normalized().rgb)
@@ -438,7 +434,7 @@ class ColorMapNormalizer:
 
     def to_image_matrix(self) -> np.ndarray:
         """Export an ``(n_colors, 3)`` float RGB matrix for image mixing."""
-        return np.asarray(self._color_rgbs(), dtype=float)
+        return np.asarray(self.to_normalized().rgb, dtype=float)
 
 
 class DataFrameColorMapNormalizer:
@@ -584,8 +580,9 @@ class LabelsColorMapNormalizer:
 
     A colormap name, :class:`~matplotlib.colors.Colormap`, list of colors, or ``color``
     cycles as ``(i - 1) % n`` for id ``i``; a mapping from integer id draws only its keys,
-    kept as ``values``. ``None`` is glasbey, ``color`` wins, a color's own alpha is dropped,
-    and the unlabeled id ``0`` is never drawn.
+    kept as ``values``. ``None`` is glasbey, a color's own alpha is dropped, and the
+    unlabeled id ``0`` is never drawn. With ``color`` given, ``cmap`` is ignored and not
+    validated.
     """
 
     ARGNAME = "cmap"
@@ -595,7 +592,11 @@ class LabelsColorMapNormalizer:
     UNLABELED_KEY = "Id 0 is unlabeled and never drawn; a 'cmap' mapping cannot name it."
     EMPTY_CMAP = "'cmap' %r holds no colors, so no label id could be drawn."
 
-    def __init__(self, cmap: ColorInputType | None, color: ColorType | None = None) -> None:
+    def __init__(
+        self,
+        cmap: str | mcolors.Colormap | Sequence[ColorType] | Mapping[int, ColorType] | None,
+        color: ColorType | None = None,
+    ) -> None:
         self.cmap = ColorCONST.DEFAULT_LABELS_CMAP if cmap is None else cmap
         self.color = color
 
@@ -622,13 +623,13 @@ class LabelsColorMapNormalizer:
 
 
 def validate_labels_cmap(
-    cmap: ColorInputType | None, color: ColorType | None = None
+    cmap: str | mcolors.Colormap | Sequence[ColorType] | Mapping[int, ColorType] | None,
+    color: ColorType | None = None,
 ) -> NormalizedColorMap:
     """Validate a label image's ``cmap`` or ``color`` and return its color table.
 
-    A colormap name, :class:`~matplotlib.colors.Colormap`, list of colors, or ``color``
-    cycles as ``(i - 1) % n`` for id ``i``; a mapping from integer id draws only its keys.
-    The unlabeled id ``0`` is never drawn.
+    The table colors ids by the rule :class:`~.LabelsColorMapNormalizer` states. With
+    ``color`` given, ``cmap`` is ignored and not validated.
     """
     return LabelsColorMapNormalizer(cmap, color=color).validate_cmap()
 
@@ -930,16 +931,14 @@ class ColorTransform:
 class LabelsColorTransform:
     """Color a label image by instance id as a float32 ``(y, x, 4)`` RGBA display array.
 
-    A colormap name, :class:`~matplotlib.colors.Colormap`, list of colors, or ``color``
-    cycles as ``(i - 1) % n`` for id ``i`` and a mapping from integer id colors only its
-    keys, each at opacity ``alpha``. The unlabeled id ``0`` is never drawn, and it and
-    unmapped pixels are transparent black.
+    Ids take their colors by the rule :class:`~.LabelsColorMapNormalizer` states, each at
+    opacity ``alpha``. Id ``0`` and unmapped pixels are transparent black.
     """
 
     def __init__(
         self,
         labels: DataArray,
-        cmap: ColorInputType | None,
+        cmap: str | mcolors.Colormap | Sequence[ColorType] | Mapping[int, ColorType] | None,
         color: ColorType | None,
         alpha: float,
     ) -> None:

@@ -280,16 +280,26 @@ PARAM_SUBSTITUTIONS = {
         "strict: If ``False``, return all elements of ``element_type`` when neither "
         "``sampleid`` nor an element identifier is provided."
     ),
-
-    "imshow_kwargs": "imshow_kwargs: Keyword arguments for the image layer style.",
+    #
+    "imshow_kwargs": (
+        "imshow_kwargs: Keyword arguments for the image layer style; see "
+        ":class:`~.ImageStyle`."
+    ),
     "labels_kwargs": (
         "labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``, "
         "``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see "
-        ":class:`~.LabelsStyle`. The plot draws each label image as its own layer in "
-        "resolution order."
+        ":class:`~.LabelsStyle`. The plot draws each label image as its own layer, in the "
+        "order the label images are selected; a sample-only selection draws them in the "
+        "order the SpatialData object holds them."
     ),
-    "shapes_kwargs": "shapes_kwargs: Keyword arguments for the shapes layer style.",
-    "points_kwargs": "points_kwargs: Keyword arguments for the points layer style.",
+    "shapes_kwargs": (
+        "shapes_kwargs: Keyword arguments for the shapes layer style; see "
+        ":class:`~.ShapeStyle`."
+    ),
+    "points_kwargs": (
+        "points_kwargs: Keyword arguments for the points layer style; see "
+        ":class:`~.PointsStyle`."
+    ),
 }
 # fmt: on
 

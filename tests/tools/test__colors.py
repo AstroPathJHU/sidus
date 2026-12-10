@@ -103,7 +103,9 @@ class TestColorSelector:
     @pytest.mark.parametrize(
         ("fallback_cmap", "error", "match"),
         [
-            pytest.param("no_such_map", ValueError, "Unknown colormap", id="unknown-name"),
+            pytest.param(
+                "no_such_map", SidusValueError, "Unknown colormap", id="unknown-name"
+            ),
             pytest.param(3, SidusTypeError, "fallback_cmap", id="not-a-colormap"),
         ],
     )

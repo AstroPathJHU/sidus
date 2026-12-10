@@ -280,8 +280,8 @@ class LabelsConfig:
             is unlabeled. The raster is ``int32``.
         multiscale: If True, return a :class:`~xarray.DataTree` with multiscale levels.
             If False, return a single :class:`~xarray.DataArray`.
-        transform: Transforms keyed by coordinate system. If None, the label image maps to
-            ``"global"`` by identity.
+        transform: Transforms keyed by coordinate system. An empty dict maps the label image
+            to ``"global"`` by identity (default). If None, no transform is added.
         chunks: Dask chunks of the raster, in any form :func:`~dask.array.from_array`
             accepts.
         labels_data: The label image raster, in place of the blocks that ``shape`` and
@@ -293,7 +293,7 @@ class LabelsConfig:
     shape: tuple[int, int] = ConfigSettings.DEFAULT_SHAPE
     label_ids: tuple[int, ...] = (1, 2, 3)
     multiscale: bool = False
-    transform: dict[str, BaseTransformation] | None = None
+    transform: dict[str, BaseTransformation] | None = field(default_factory=dict)
     chunks: int | tuple[int, int] | str = "auto"
     labels_data: np.ndarray | None = None
     as_spatialdata: bool = False
@@ -354,6 +354,8 @@ def create_labels(config: LabelsConfig) -> DataArray | DataTree | SpatialData:
         transformations=config.transform,
         scale_factors=ConfigSettings.MULTISCALE_FACTORS if config.multiscale else None,
     )
+    if config.transform is None:  # the parser maps to "global" by identity by default
+        _set_transformations(labels, {})
     #
     if config.as_spatialdata:
         return SpatialData(labels={"test_labels": labels})
