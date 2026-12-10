@@ -89,7 +89,12 @@ def join_geoms_on_category(
     #
     if label is None:
         label = f"{sampleid}_regions"
-    add_shape(sdata, merged_gdf.set_geometry(GeoPandasCONST.GEOMETRY), label=label)
+    add_shape(
+        sdata,
+        merged_gdf.set_geometry(GeoPandasCONST.GEOMETRY),
+        label=label,
+        transformations=_get_transformations(shape_w_col),
+    )
 
 
 def _translate_geoms(

@@ -13,13 +13,10 @@ from geopandas import GeoDataFrame
 from shapely.geometry import box
 from spatialdata import SpatialData
 from spatialdata.models import ShapesModel
-from spatialdata.transformations import Identity
+from spatialdata.transformations._utils import _get_transformations
 
 from sidus.shared._constants import (
     SpatialCONST,
-    SpatialDataCONST,
-    SpatialImageCONST,
-    TransformCONST,
 )
 from sidus.shared._types import BBoxInputType
 from sidus.tools._query._coordinator import QueryCoordinator
@@ -204,40 +201,38 @@ class PointsHandler(AnnotatedHandler):
 
 
 def add_shape(
-    sdata: SpatialData, shape: GeoDataFrame, label: str, *, append: bool = False, **kwargs
+    sdata: SpatialData,
+    shape: GeoDataFrame,
+    label: str,
+    *,
+    append: bool = False,
+    transformations: dict | None = None,
+    **kwargs,
 ) -> None:
     """Add shapes with default coordinate systems.
 
-    Runs :meth:`spatialdata.models.ShapesModel.parse` and assigns
-    the shape to the :class:`~spatialdata.SpatialData` with the specified
-    `label`. By default this will also add the 'global' and 'scale0'
-    as
-    :class:`~spatialdata.transformations.Identity`
-    transformations for the shape.
+    Runs :meth:`spatialdata.models.ShapesModel.parse` and assigns the shape to the
+    :class:`~spatialdata.SpatialData` with the specified `label`. By default this will
+    also add the 'global' and 'scale0' transformations as
+    :class:`~spatialdata.transformations.Identity` transformations for the shape.
 
     Args:
-        sdata: A :class:`~spatialdata.SpatialData` object to
-            load data into.
+        sdata: A :class:`~spatialdata.SpatialData` object to load data into.
         shape: The :class:`~geopandas.GeoDataFrame` data to parse (see
-            :meth:`spatialdata.models.ShapesModel.parse` for details
-            on input).
-        label: The label to use for the geometry in the
-            :class:`~spatialdata.SpatialData`.
-        append: Logical switch to append if an element already exists
-            with the provided `label`.
-        **kwargs: Keyword arguments passed to
-            :meth:`spatialdata.models.ShapesModel.parse`.
+            :meth:`spatialdata.models.ShapesModel.parse` for details on input).
+        label: The label to use for the geometry in the :class:`~spatialdata.SpatialData`.
+        append: Logical switch to append if an element already exists with the provided `label`.
+        transformations: A dictionary of transformations to apply to the shape. If not
+            provided, default transformations will be added.
+        **kwargs: Keyword arguments passed to :meth:`spatialdata.models.ShapesModel.parse`.
     """
-    kwargs = dict(kwargs)
-    kwargs.setdefault(
-        TransformCONST.TRANSFORMATIONS,
-        {SpatialImageCONST.SCALE0: Identity(), SpatialDataCONST.GLOBAL_CS: Identity()},
-    )
+    shape_transforms = _get_transformations(shape) or {}
+    transformations = transformations or {}
+    shape_transforms.update(transformations)
+
     if append and label in sdata.shapes:
         anno = sdata.shapes[label].copy()
         del sdata.shapes[label]
-        sdata.shapes[label] = ShapesModel.parse(
-            pd.concat([anno, shape]).reset_index(drop=True), **kwargs
-        )
-    else:
-        sdata.shapes[label] = ShapesModel.parse(shape, **kwargs)
+        shape = pd.concat([anno, shape]).reset_index(drop=True)
+
+    sdata.shapes[label] = ShapesModel.parse(shape, transformations=shape_transforms, **kwargs)
