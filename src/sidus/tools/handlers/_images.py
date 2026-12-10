@@ -12,13 +12,13 @@ from spatialdata.transformations import Identity
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import (
-    DCONST,
     MIFCONST,
     SpatialCONST,
     SpatialDataCONST,
     TransformCONST,
 )
 from sidus.shared._constants.pkgconst import SpatialImageCONST
+from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._rasters import RasterHandler
@@ -66,7 +66,6 @@ class ImageHandler(RasterHandler):
     """
 
     element_type = DataElementType.IMAGES
-    RASTER_INTERP = DCONST.IMAGE_INTERP
 
     def _image_from_channels(
         self,
@@ -129,6 +128,7 @@ class ImageHandler(RasterHandler):
         image = self._image_from_channels(element_id, channels, scale)
         return self._transform_and_crop(image, element_id, **kwargs)
 
+    @_docstring.interpd
     def query(
         self,
         element_id: str | None = None,
@@ -144,19 +144,13 @@ class ImageHandler(RasterHandler):
             element_id: The image element to select. When omitted, every element the
                 handler was resolved to is selected.
             channels: The channels to select from the image.
-            scale: The scale at which to retrieve the image.
-            coordinate_system: Target coordinate system for transforms.
-            bbox: The bounding box to use for the output image. If ``None``, it is the
-                bounds of the image transformed into the target coordinate system.
-            **kwargs: Transformation keyword arguments, such as ``image_interp``,
-                ``output_chunks``, ``overlap``, and ``min_coverage``; see
-                :class:`~.ApplyTransformsToImages`.
+            %{raster_scale}s
+            %{raster_coordinate_system}s
+            %{raster_bbox}s
+            %{raster_kwargs}s
 
         Returns:
-            The transformed image for ``element_id``, or a dict of transformed images
-            keyed by element id when no element is named. A multiscale element with no
-            scale given or set on the handler is returned as a :class:`~xarray.DataTree`
-            with every scale transformed.
+            %{raster_returns}s
 
         Raises:
             ValueError: If ``element_id`` is not one of the handler's elements.

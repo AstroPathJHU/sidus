@@ -94,10 +94,3 @@ class TestLabelsHandler:
             source = labels_multiscale[scale].image
             np.testing.assert_array_equal(out[scale].image.values, source.values)
             np.testing.assert_array_equal(out[scale].image.y.values, source.y.values + 8)
-
-    def test_query_refuses_scale_when_passed_positionally(self, sdata_labels):
-        """Only the element id is positional; the images ``query`` takes channels next."""
-        handler = LabelsHandler.from_inputs(sdata_labels, "test", labels="labels")
-
-        with pytest.raises(TypeError, match="positional argument"):
-            handler.query("test_labels", "scale0")  # pylint: disable=too-many-function-args

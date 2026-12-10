@@ -2,23 +2,30 @@
 
 import dask
 import dask.dataframe as dd
-import numpy as np
 import pandas as pd
 import pytest
 from anndata import AnnData
 from geopandas import GeoDataFrame
 from spatialdata import SpatialData
-from spatialdata.models import Labels2DModel, PointsModel, TableModel
+from spatialdata.models import PointsModel, TableModel
 from spatialdata.transformations import Scale, get_transformation, set_transformation
 from xarray import DataArray
 
 from sidus.logging.exceptions import CompileError, QueryFormRefusalError
-from sidus.testing import PointsConfig, SpatialDataConfig, create_sdata, refuse_compute
+from sidus.testing import (
+    LabelsConfig,
+    PointsConfig,
+    SpatialDataConfig,
+    create_labels,
+    create_sdata,
+    refuse_compute,
+)
 from sidus.tools import agg, groupby
 from sidus.tools.elements._elements import SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
+from sidus.tools.handlers._labels import LabelsHandler
 from sidus.utils._spatial import BBox
 
 
@@ -26,19 +33,27 @@ class TestElementHandler:
     """``ElementHandler`` construction, global bounds, and added elements."""
 
     def test_typed_handlers_hold_their_elements_when_constructed(self, sdata_image):
-        """Each typed handler holds the resolved elements of its type, stored as a list."""
+        """Each typed handler holds the resolved elements of its type, stored as a list.
+
+        The labels type's handler, spatial or not, is the labels accessor.
+        """
+        sdata_image.labels["test_labels"] = create_labels(LabelsConfig())
         sdata, elements, context = resolve_elements(
-            sdata_image, "test", images="hires_image", shapes="shapes"
+            sdata_image, "test", images="hires_image", labels="labels", shapes="shapes"
         )
 
         handler = ElementHandler(sdata, tuple(elements), context)
 
         assert handler.elements == elements
         assert [e.element_id for e in handler.images] == ["test_hires_image"]
+        assert [e.element_id for e in handler.labels] == ["test_labels"]
         assert [e.element_id for e in handler.shapes] == ["test_shapes"]
         assert [e.element_id for e in handler.points] == ["test_points"]
         assert [e.element_id for e in handler.tables] == ["test_rna"]
-        assert not handler.labels
+        assert isinstance(handler.labels, LabelsHandler)
+        for spatial in (False, True):
+            labels = handler.handler_for_element_type(DataElementType.LABELS, spatial=spatial)
+            assert labels is handler.labels
 
     def test_global_bounds_prefer_explicit_box_then_cache_when_given(self, sdata_image):
         """An explicit bbox wins without touching the context; cached bounds come next."""
@@ -176,24 +191,19 @@ class TestElementHandlerQuery:
         source_attrs = sdata_image["test_rna"].uns["spatialdata_attrs"]
         assert table.uns["spatialdata_attrs"] == source_attrs
 
-    @pytest.mark.parametrize("scale_factors", [None, [2]], ids=["single-scale", "multiscale"])
-    def test_table_keeps_ids_inside_crop_when_box_crops_labels(self, scale_factors):
+    @pytest.mark.parametrize(
+        "sdata_labels", [False, True], indirect=True, ids=["single-scale", "multiscale"]
+    )
+    def test_table_keeps_ids_inside_crop_when_box_crops_labels(self, sdata_labels):
         """A box that crops labels drops the rows of the ids outside the crop."""
-        raster = np.zeros((8, 8), dtype=np.int32)
-        raster[0:2, 0:2] = 1
-        raster[0:2, 6:8] = 2
-        raster[6:8, 6:8] = 3
-        sdata = create_sdata(SpatialDataConfig())
-        labels = Labels2DModel.parse(raster, dims=("y", "x"), scale_factors=scale_factors)
-        sdata.labels["test_labels"] = labels
-        region = pd.Categorical(["test_labels"] * 3)
-        cells = {"cell": [1, 2, 3], "region": region, "sampleid": "test"}
-        obs = pd.DataFrame(cells, index=["0", "1", "2"])
-        sdata.tables["test_labels_table"] = TableModel.parse(
+        region = pd.Categorical(["test_labels"] * 2)
+        cells = {"cell": [1, 9], "region": region, "sampleid": "test"}
+        obs = pd.DataFrame(cells, index=["0", "1"])
+        sdata_labels.tables["test_labels_table"] = TableModel.parse(
             AnnData(obs=obs), region="test_labels", region_key="region", instance_key="cell"
         )
         handler = ElementHandler.from_inputs(
-            sdata, "test", labels="labels", tables="labels_table", bbox=(0, 4, 0, 4)
+            sdata_labels, "test", labels="labels", tables="labels_table", bbox=(0, 16, 0, 16)
         )
         #
         out = handler.query(as_sdata=True)

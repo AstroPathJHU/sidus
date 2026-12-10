@@ -12,8 +12,10 @@ from sidus.logging.exceptions import (
 )
 from sidus.testing import (
     AnnDataConfig,
+    LabelsConfig,
     SpatialDataConfig,
     copy_and_update_anndata,
+    create_labels,
     create_sdata,
 )
 from sidus.tools._query._expr import Column, Join
@@ -61,18 +63,47 @@ class TestElementSelector:
     """Requests resolve to the element keys their selector matches."""
 
     @pytest.mark.parametrize(
-        ("etype", "eid", "sid", "expected"),
+        ("etype", "eid", "sid", "labels", "expected"),
         [
-            ("images", "hires_image", "test", ["test_hires_image"]),
-            ("images", None, "test", ["test_hires_image", "test_lowres_image"]),
-            ("tables", None, None, ["test_rna", "dummy"]),
-            ("labels", None, "test", []),
-            ("points", None, "test", ["test_points"]),
+            ("images", "hires_image", "test", (), ["test_hires_image"]),
+            ("images", None, "test", (), ["test_hires_image", "test_lowres_image"]),
+            ("tables", None, None, (), ["test_rna", "dummy"]),
+            ("labels", None, "test", (), []),
+            ("points", None, "test", (), ["test_points"]),
+            (
+                "labels",
+                None,
+                "1",
+                ("1_cells", "1_nucleus", "2_cells"),
+                ["sampleid_1_cells_labels", "sampleid_1_nucleus_labels"],
+            ),
+            (
+                "labels",
+                "nucleus_labels",
+                "1",
+                ("1_cells", "1_nucleus", "2_cells"),
+                ["sampleid_1_nucleus_labels"],
+            ),
         ],
-        ids=["explicit-id", "default-label", "all-keys", "missing-type", "no-default-label"],
+        ids=[
+            "explicit-id",
+            "default-label",
+            "all-keys",
+            "missing-type",
+            "no-default-label",
+            "sample-labels",
+            "named-label",
+        ],
     )
-    def test_keys_follow_selector_when_looked_up(self, sdata_image, etype, eid, sid, expected):
-        """An explicit id, a default label, or no selector picks the matching keys."""
+    def test_keys_follow_selector_when_looked_up(
+        self, sdata_image, etype, eid, sid, labels, expected
+    ):
+        """An explicit id, a default label, or no selector picks the matching keys.
+
+        A sample alone picks every label image of the sample; a named label picks one.
+        """
+        for name in labels:
+            sdata_image.labels[f"sampleid_{name}_labels"] = create_labels(LabelsConfig())
         selector = _ElementSelector(sdata_image, element_type=etype)
         request = ElementRequest(element_type=etype, element_id=eid, sampleid=sid)
 

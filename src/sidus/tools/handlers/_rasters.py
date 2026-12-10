@@ -22,12 +22,12 @@ from sidus.utils._spatial import BBox, _get_bbox_edges
 class RasterHandler(DataHandlerBase):
     """Shared access for the raster element types.
 
-    A subclass sets :attr:`~.RasterHandler.RASTER_INTERP`, the sampling default a caller's
+    A subclass may set :attr:`~.RasterHandler.RASTER_INTERP`, sampling keywords a caller's
     ``image_interp`` is merged over, and may override
     :meth:`~.RasterHandler._transform_raster` to narrow the raster first.
     """
 
-    RASTER_INTERP: ClassVar[Mapping[str, Any]]
+    RASTER_INTERP: ClassVar[Mapping[str, Any]] = MappingProxyType({})
 
     def _raster_at_scale(
         self, element_id: str | None = None, scale: str | int | None = None

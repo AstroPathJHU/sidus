@@ -25,7 +25,7 @@
 ## Preferred implementation patterns
 
 - Keep public module functions as thin wrappers around classes. Example: `analysis.metrics.score_vars()` delegates to `GetMetrics`.
-- Prefer the typed handlers for behavior tied to SpatialData elements or tables: `ImageHandler`, `ShapesHandler`, `TablesHandler`, `PointsHandler`, and `TablesAnalyzer` from `sidus.tools.handlers`.
+- Prefer the typed handlers for behavior tied to SpatialData elements or tables: `ImageHandler`, `LabelsHandler`, `ShapesHandler`, `TablesHandler`, `PointsHandler`, and `TablesAnalyzer` from `sidus.tools.handlers`.
 
 ## Finish criteria
 

@@ -250,12 +250,6 @@ def labels(request: pytest.FixtureRequest) -> DataArray:
 
 
 @pytest.fixture
-def labels_multiscale() -> DataTree:
-    """A multiscale 32x32 label image holding ids 1 and 9 as blocks side by side."""
-    return create_labels(LabelsConfig(shape=(32, 32), label_ids=(1, 9), multiscale=True))
-
-
-@pytest.fixture
 def image_multiscale() -> DataTree:
     """Medium multiscale 2D image (128x128) with 3 channels."""
     return create_image(ImageConfig(shape=(128, 128), n_channels=3, ndim=3, multiscale=True))

@@ -3,6 +3,7 @@
 from xarray import DataArray, DataTree
 
 from sidus.shared._constants import DCONST
+from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._rasters import RasterHandler
@@ -13,8 +14,9 @@ class LabelsHandler(RasterHandler):
     """Access the label images of a selection, transformed into its coordinate system.
 
     A label image (segmentation mask) is an integer raster of instance ids in which ``0`` is
-    unlabeled. Every pixel outside the source raster is ``0`` by default. Resampled under a
-    transform, an id above ``2**53`` may not be kept exactly.
+    unlabeled. When the label image is resampled under a transform, every pixel outside the
+    source is the ``cval`` of ``image_interp``, ``0`` by default, and an id above ``2**53``
+    may not be kept exactly.
 
     Examples:
         >>> import numpy as np
@@ -36,10 +38,10 @@ class LabelsHandler(RasterHandler):
     element_type = DataElementType.LABELS
     RASTER_INTERP = DCONST.LABELS_INTERP
 
+    @_docstring.interpd
     def query(
         self,
         element_id: str | None = None,
-        *,
         scale: str | int | None = None,
         coordinate_system: str | None = None,
         bbox: BBox | BBoxInputType | None = None,
@@ -50,26 +52,16 @@ class LabelsHandler(RasterHandler):
         Args:
             element_id: The label image to select. When omitted, every label image the
                 handler was resolved to is selected.
-            scale: The scale at which to retrieve a multiscale label image.
-            coordinate_system: Target coordinate system for transforms.
-            bbox: The bounding box of the output label image in the target coordinate
-                system. If None, the bbox set on the element or the handler is used, else
-                the handler's bounds, which default to the label image's extent.
-            **kwargs: Transform and tiling keywords, as accepted by
-                :class:`~.ApplyTransformsToImages`. An ``image_interp`` mapping of
-                :func:`~scipy.ndimage.map_coordinates` keywords sets how the label image
-                is sampled; its ``cval`` is the fill outside the source, ``0`` by
-                default.
+            %{raster_scale}s
+            %{raster_coordinate_system}s
+            %{raster_bbox}s
+            %{raster_kwargs}s
 
         Returns:
-            The transformed label image for ``element_id``, or a dict of transformed label
-            images keyed by element id when no element is named. A multiscale element with
-            no scale given or set on the handler is returned as a :class:`~xarray.DataTree`
-            with every scale transformed.
+            %{raster_returns}s
 
         Raises:
-            ValueError: If ``element_id`` is not one of the handler's elements, or no
-                bounding box is given or set.
+            ValueError: If ``element_id`` is not one of the handler's elements.
         """
         return self._query_rasters(
             element_id,

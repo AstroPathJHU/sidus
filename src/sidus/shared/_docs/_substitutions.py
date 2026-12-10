@@ -235,6 +235,29 @@ PARAM_SUBSTITUTIONS = {
     "bbox": (
         "bbox: A bounding box to use as a spatial filter on selected elements."
     ),
+    "raster_scale": "scale: The scale at which to retrieve a multiscale element.",
+    "raster_coordinate_system": (
+        "coordinate_system: The coordinate system to transform the element into. If "
+        "``None``, the one set on the element or the handler."
+    ),
+    "raster_bbox": (
+        "bbox: The bounding box of the output in the target coordinate system. If ``None``, "
+        "the bounding box set on the element or the handler, else the bounds set on the "
+        "handler or the element, which default to the element's extent."
+    ),
+    "raster_kwargs": (
+        "**kwargs: Transform and tiling keywords, as accepted by "
+        ":class:`~.ApplyTransformsToImages`, such as ``output_chunks``, ``overlap``, and "
+        "``min_coverage``. An ``image_interp`` mapping of "
+        ":func:`~scipy.ndimage.map_coordinates` keywords sets how the element is sampled "
+        "when it is resampled under a transform."
+    ),
+    "raster_returns": (
+        "The transformed element for ``element_id``, or a dict of transformed elements "
+        "keyed by element id when no element is named. A multiscale element with no scale "
+        "given or set on the handler is returned as a :class:`~xarray.DataTree` with every "
+        "scale transformed."
+    ),
     "allow_extras": (
         "allow_extras: Permit configuration keys outside the supported element "
         "properties and query keys. ``False`` raises for unknown keys, ``True`` skips "

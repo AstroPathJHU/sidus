@@ -22,7 +22,7 @@ from sidus.tools.elements._elements import ElementObjectType, SpatialContext
 from sidus.tools.elements._resolver import resolve_elements
 from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
-from sidus.tools.handlers._handler_base import concat_grouped
+from sidus.tools.handlers._handler_base import DataHandlerBase, concat_grouped
 from sidus.tools.handlers._images import ImageHandler
 from sidus.tools.handlers._labels import LabelsHandler
 from sidus.tools.handlers._tables import TablesHandler
@@ -106,7 +106,7 @@ class ElementHandler:
 
     def handler_for_element_type(
         self, element_type: DataElementType, *, spatial: bool = False
-    ) -> ImageHandler | LabelsHandler | ShapesHandler | PointsHandler | TablesHandler | None:
+    ) -> DataHandlerBase | None:
         """Return the typed handler for an element type.
 
         Args:
@@ -132,9 +132,7 @@ class ElementHandler:
         self,
         element_type: DataElementType | None = None,
         *,
-        handler: (
-            ImageHandler | LabelsHandler | ShapesHandler | PointsHandler | TablesHandler | None
-        ) = None,
+        handler: DataHandlerBase | None = None,
     ) -> bool:
         """Return True if the handler has elements of a given type.
 
