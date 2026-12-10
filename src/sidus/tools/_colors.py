@@ -616,6 +616,8 @@ class LabelsColorMapNormalizer:
         colormap = ColorMapNormalizer(self.cmap).to_normalized()
         if not colormap.colors:
             raise ColorMapError(ColorMapError.EMPTY_CMAP, self.cmap)
+        if any(color.rgb is None for color in colormap.colors):
+            raise ColorMapError(ColorMapError.MISSING_COLOR, self.cmap)
         return colormap
 
 

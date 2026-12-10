@@ -50,11 +50,11 @@ class LabelsStyle(RasterStyle):
     def __post_init__(self) -> None:
         """Validate ``cmap``, ``color``, and ``alpha`` before any label image is read."""
         validate_labels_cmap(self.cmap, color=self.color)
+        argname = "alpha"
         if not isinstance(self.alpha, Real):
-            argname = "alpha"
             raise SidusTypeError(argname, "a number", self.alpha)
         if not 0 <= self.alpha <= 1:
-            raise AlphaRangeError(name="alpha", value=self.alpha)
+            raise AlphaRangeError(AlphaRangeError.UNIT_RANGE, argname, self.alpha)
 
     def to_kwargs(self) -> dict[str, Any]:
         """Return the :meth:`~matplotlib.axes.Axes.imshow` keywords.

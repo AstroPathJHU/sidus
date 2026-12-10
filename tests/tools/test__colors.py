@@ -422,11 +422,23 @@ class TestValidateLabelsCmap:
             (dict, {0: "red", 1: "blue"}, ColorMapError, "0 is unlabeled"),
             (list, [], ColorMapError, "holds no colors"),
             (dict, {}, ColorMapError, "holds no colors"),
+            (dict, {5: None}, ColorMapError, "holds a missing color"),
+            (list, ["red", None], ColorMapError, "holds a missing color"),
         ],
-        ids=["frame", "str-key", "float-key", "bool-key", "key-0", "empty-list", "empty-map"],
+        ids=[
+            "frame",
+            "str-key",
+            "float-key",
+            "bool-key",
+            "key-0",
+            "empty-list",
+            "empty-map",
+            "map-none",
+            "list-none",
+        ],
     )
     def test_raises_when_cmap_cannot_colour_label_ids(self, build, data, error, match):
-        """A DataFrame, a non-integer key, the unlabeled id 0, and an empty table fail."""
+        """A DataFrame, a non-integer key, id 0, an empty table, and a missing colour fail."""
         with pytest.raises(error, match=match):
             validate_labels_cmap(build(data))
 

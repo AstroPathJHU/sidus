@@ -115,7 +115,7 @@ SUB_LABELS_KWARGS_RAISES = """\
         unsupported form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not
         a number.
     :class:`~.ColorMapError`: If the label image ``cmap`` is an unknown colormap name,
-        holds no colors, or maps id ``0``.
+        holds no colors, holds a missing color (``None`` or NaN), or maps id ``0``.
     :class:`~.AlphaRangeError`: If ``alpha`` lies outside ``[0, 1]``.
     :class:`ValueError`: If the label image ``color`` or a color in its ``cmap`` is not a
         valid color. With ``color`` given, ``cmap`` is ignored and not validated."""
