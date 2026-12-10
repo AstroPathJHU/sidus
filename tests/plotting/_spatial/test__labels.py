@@ -7,7 +7,7 @@ Style validation is covered at the ``LabelsStyle`` seam; rendering through
 import numpy as np
 import pytest
 
-from sidus.logging.exceptions import AlphaRangeError, SidusTypeError, SidusValueError
+from sidus.logging.exceptions import AlphaRangeError, ColorMapError, SidusTypeError
 from sidus.plotting._spatial._labels import LabelsRenderer, LabelsRendererFactory, LabelsStyle
 from sidus.tools.handlers._labels import LabelsHandler
 
@@ -18,7 +18,7 @@ class TestLabelsStyle:
     @pytest.mark.parametrize(
         ("inputs", "error", "match"),
         [
-            ({"cmap": {0: "red", 9: "cyan"}}, SidusValueError, "Id 0 is unlabeled"),
+            ({"cmap": {0: "red", 9: "cyan"}}, ColorMapError, "Id 0 is unlabeled"),
             ({"alpha": -0.1}, AlphaRangeError, "opacity in"),
             ({"alpha": 1.5}, AlphaRangeError, "opacity in"),
             ({"alpha": "0.5"}, SidusTypeError, "Invalid input type for 'alpha'"),

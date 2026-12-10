@@ -32,7 +32,7 @@ from spatialdata.transformations import Affine, BaseTransformation, Identity, Se
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import SidusValueError
+from sidus.logging.exceptions import LabelBlockLayoutError
 from sidus.shared._constants.pkgconst import MODALITYCONST
 from sidus.shared._spatialdata_patch import Bijection, Displacements
 from sidus.testing._data import ConfigSettings, TransformsTestData
@@ -306,8 +306,7 @@ def _place_label_blocks(config: LabelsConfig) -> np.ndarray:
     if not label_ids:
         return raster
     if 0 in label_ids or len(set(label_ids)) < len(label_ids):
-        msg = "Label ids %r must be distinct and exclude 0, the unlabeled id."
-        raise SidusValueError(msg, label_ids)
+        raise LabelBlockLayoutError(LabelBlockLayoutError.INVALID_IDS, label_ids)
     #
     n_cols = math.ceil(math.sqrt(len(label_ids)))
     n_rows = math.ceil(len(label_ids) / n_cols)
@@ -315,11 +314,8 @@ def _place_label_blocks(config: LabelsConfig) -> np.ndarray:
     # the coarsest level shrinks a cell by every factor and still needs a one-pixel inset
     min_cell = 4 * math.prod(ConfigSettings.MULTISCALE_FACTORS) if config.multiscale else 4
     if min(cell_y, cell_x) < min_cell:
-        msg = (
-            "Shape %r is too small for %d label ids: each cell of the %d x %d block grid "
-            "needs at least %d pixels a side."
-        )
-        raise SidusValueError(msg, shape, len(label_ids), n_rows, n_cols, min_cell)
+        msg = LabelBlockLayoutError.SHAPE_TOO_SMALL
+        raise LabelBlockLayoutError(msg, shape, len(label_ids), n_rows, n_cols, min_cell)
     #
     inset_y, inset_x = cell_y // 4, cell_x // 4
     for i, label_id in enumerate(label_ids):
@@ -344,7 +340,7 @@ def create_labels(config: LabelsConfig) -> DataArray | DataTree | SpatialData:
         ``as_spatialdata`` is set.
 
     Raises:
-        :class:`~.SidusValueError`: If ``label_ids`` holds ``0`` or a repeated id, or
+        :class:`~.LabelBlockLayoutError`: If ``label_ids`` holds ``0`` or a repeated id, or
             ``shape`` is too small to hold its blocks.
     """
     raster = _place_label_blocks(config) if config.labels_data is None else config.labels_data

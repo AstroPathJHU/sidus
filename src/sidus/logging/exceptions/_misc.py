@@ -100,6 +100,21 @@ class LabelDtypeRangeError(SidusValueError):
         super().__init__(self.LABEL_OUT_OF_RANGE, low, high, info.dtype, info.min, info.max)
 
 
+class LabelBlockLayoutError(SidusValueError):
+    """Raised when synthetic label ids cannot be laid out as blocks on a raster.
+
+    Raised under the following conditions:
+        - The ids hold ``0`` or a repeated id.
+        - The raster is too small to give every id's block its cell.
+    """
+
+    INVALID_IDS = "Label ids %r must be distinct and exclude 0, the unlabeled id."
+    SHAPE_TOO_SMALL = (
+        "Shape %r is too small for %d label ids: each cell of the %d x %d block grid "
+        "needs at least %d pixels a side."
+    )
+
+
 class RasterShapeUndefinedError(SidusValueError):
     """Raised when a raster shape must be inferred from geometries that have no extent."""
 

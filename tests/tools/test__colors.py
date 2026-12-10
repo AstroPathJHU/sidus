@@ -8,7 +8,7 @@ import pytest
 from matplotlib import colormaps
 from matplotlib import colors as mcolors
 
-from sidus.logging.exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions import ColorMapError, SidusTypeError
 from sidus.shared._enums import PlotBackend
 from sidus.testing import (
     ImageConfig,
@@ -103,9 +103,7 @@ class TestColorSelector:
     @pytest.mark.parametrize(
         ("fallback_cmap", "error", "match"),
         [
-            pytest.param(
-                "no_such_map", SidusValueError, "Unknown colormap", id="unknown-name"
-            ),
+            pytest.param("no_such_map", ColorMapError, "Unknown colormap", id="unknown-name"),
             pytest.param(3, SidusTypeError, "fallback_cmap", id="not-a-colormap"),
         ],
     )
@@ -172,7 +170,7 @@ class TestColorMapNormalizerInputs:
         out = ColorMapNormalizer("glasbey", **kwargs).to_geopandas()
 
         assert [mcolors.to_hex(color) for color in out([0, 1])] == ["#d70000", "#8c3cff"]
-        with pytest.raises(SidusValueError, match="Unknown colormap"):
+        with pytest.raises(ColorMapError, match="Unknown colormap"):
             ColorMapNormalizer("no_such_map", **kwargs).to_geopandas()
 
     def test_samples_evenly_when_colormap_is_segmented(self):
@@ -421,9 +419,9 @@ class TestValidateLabelsCmap:
             (dict, {1: "red", "2": "blue"}, SidusTypeError, "integer label id"),
             (dict, {1.0: "red"}, SidusTypeError, "integer label id"),
             (dict, {True: "red"}, SidusTypeError, "integer label id"),
-            (dict, {0: "red", 1: "blue"}, SidusValueError, "0 is unlabeled"),
-            (list, [], SidusValueError, "holds no colors"),
-            (dict, {}, SidusValueError, "holds no colors"),
+            (dict, {0: "red", 1: "blue"}, ColorMapError, "0 is unlabeled"),
+            (list, [], ColorMapError, "holds no colors"),
+            (dict, {}, ColorMapError, "holds no colors"),
         ],
         ids=["frame", "str-key", "float-key", "bool-key", "key-0", "empty-list", "empty-map"],
     )

@@ -14,7 +14,7 @@ from pandas import CategoricalDtype, DataFrame
 from skimage import color as skicolor
 from xarray import DataArray
 
-from sidus.logging.exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions import ColorMapError, SidusTypeError
 from sidus.shared._constants import (
     DCONST,
     MIFDEFCONST,
@@ -123,8 +123,7 @@ def _resolve_colormap(cmap: str | mcolors.Colormap) -> mcolors.Colormap:
         return colormaps[cmap]
     if cmap in cc.cm:
         return cc.cm[cmap]
-    msg = "Unknown colormap=%r"
-    raise SidusValueError(msg, cmap)
+    raise ColorMapError(ColorMapError.UNKNOWN_NAME, cmap)
 
 
 class ColorSelector:
@@ -589,8 +588,6 @@ class LabelsColorMapNormalizer:
     CMAP_FORMS = (str, mcolors.Colormap, Mapping, Sequence, np.ndarray)
     EXPECTED_CMAP = "a colormap name, Colormap, list of colors, or mapping from label id"
     EXPECTED_KEY = "an integer label id as each mapping key"
-    UNLABELED_KEY = "Id 0 is unlabeled and never drawn; a 'cmap' mapping cannot name it."
-    EMPTY_CMAP = "'cmap' %r holds no colors, so no label id could be drawn."
 
     def __init__(
         self,
@@ -606,7 +603,7 @@ class LabelsColorMapNormalizer:
             if isinstance(key, bool) or not isinstance(key, int | np.integer):
                 raise SidusTypeError(self.ARGNAME, self.EXPECTED_KEY, key)
             if key == 0:
-                raise SidusValueError(self.UNLABELED_KEY)
+                raise ColorMapError(ColorMapError.UNLABELED_KEY)
 
     def validate_cmap(self) -> NormalizedColorMap:
         """Validate and return the color table."""
@@ -618,7 +615,7 @@ class LabelsColorMapNormalizer:
             self._validate_mapping_keys()
         colormap = ColorMapNormalizer(self.cmap).to_normalized()
         if not colormap.colors:
-            raise SidusValueError(self.EMPTY_CMAP, self.cmap)
+            raise ColorMapError(ColorMapError.EMPTY_CMAP, self.cmap)
         return colormap
 
 

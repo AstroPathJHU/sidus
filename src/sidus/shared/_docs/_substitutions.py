@@ -114,8 +114,9 @@ SUB_LABELS_KWARGS_RAISES = """\
 :class:`~.SidusTypeError`: If the label image ``cmap`` is a DataFrame or another
         unsupported form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not
         a number.
-    :class:`~.SidusValueError`: If the label image ``cmap`` is an unknown colormap name,
-        holds no colors, or maps id ``0``, or if ``alpha`` lies outside ``[0, 1]``.
+    :class:`~.ColorMapError`: If the label image ``cmap`` is an unknown colormap name,
+        holds no colors, or maps id ``0``.
+    :class:`~.AlphaRangeError`: If ``alpha`` lies outside ``[0, 1]``.
     :class:`ValueError`: If the label image ``color`` or a color in its ``cmap`` is not a
         valid color. With ``color`` given, ``cmap`` is ignored and not validated."""
 # fmt: off

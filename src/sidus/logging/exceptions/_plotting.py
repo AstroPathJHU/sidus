@@ -50,6 +50,20 @@ class AlphaOrderError(SidusValueError):
         super().__init__(self.ALPHA_ORDER, min_alpha, alpha)
 
 
+class ColorMapError(SidusValueError):
+    """Raised when a colormap cannot be resolved or cannot color a label image.
+
+    Raised under the following conditions:
+        - A colormap name is in neither the matplotlib nor the colorcet registry.
+        - A label image's ``cmap`` mapping names the unlabeled id ``0``.
+        - A label image's ``cmap`` holds no colors.
+    """
+
+    UNKNOWN_NAME = "Unknown colormap=%r"
+    UNLABELED_KEY = "Id 0 is unlabeled and never drawn; a 'cmap' mapping cannot name it."
+    EMPTY_CMAP = "'cmap' %r holds no colors, so no label id could be drawn."
+
+
 class SchemeNonNumericColumnError(SidusValueError):
     """Raised when ``scheme`` classification is requested on a non-numeric column."""
 
