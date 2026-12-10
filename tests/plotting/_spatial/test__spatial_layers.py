@@ -3,13 +3,21 @@
 Layers are covered at their ``show`` seam with real handlers and renderers:
 the missing-element error, per-element renderer fan-out, and the empty-frame
 policies (shapes skip; points keep). Per-renderer drawing behavior is owned
-by ``test__images.py`` and ``test__shapes_render.py``.
+by ``test__images.py``, ``test__labels.py``, and ``test__shapes_render.py``.
 """
 
 import pytest
+from spatialdata import SpatialData
 
 from sidus.logging.exceptions import ElementLookupError
-from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
+from sidus.plotting._spatial._labels import LabelsStyle
+from sidus.plotting._spatial._spatial_layers import (
+    ImageLayer,
+    LabelsLayer,
+    PointsLayer,
+    ShapesLayer,
+)
+from sidus.testing import LabelsConfig, create_labels
 from sidus.tools.handlers._handler import get_element_handler
 
 
@@ -38,6 +46,40 @@ class TestImageLayer:
         #
         assert sorted(image_layer.renderers) == sorted(image_ids)
         assert len(plot_context.ax.images) == 2
+
+
+class TestLabelsLayer:
+    """Coverage for label image layer show behavior and style inputs."""
+
+    def test_raises_lookup_error_when_no_labels_selected(self, sdata_labels, plot_context):
+        """LabelsLayer.show raises a lookup error naming labels when none are selected."""
+        labels_layer = LabelsLayer()
+        ehandler = get_element_handler(sdata_labels, sampleid="test", element_type="shapes")
+        with pytest.raises(ElementLookupError, match="No 'labels' found"):
+            labels_layer.show(ehandler, plot_context)
+
+    def test_renders_each_label_image_when_sample_holds_two(self, plot_context):
+        """A sample-only selection draws each label image of the sample in resolution order."""
+        names = ["test_nucleus_labels", "test_cells_labels"]
+        config = LabelsConfig(shape=(32, 32), label_ids=(1, 9))
+        sdata = SpatialData(labels={name: create_labels(config) for name in names})
+        ehandler = get_element_handler(sdata, sampleid="test", element_type="labels")
+        labels_layer = LabelsLayer()
+        #
+        labels_layer.show(ehandler, plot_context)
+        #
+        assert list(labels_layer.renderers) == names
+        assert len(plot_context.ax.images) == 2
+
+    def test_style_holds_labels_kwargs_when_updated(self):
+        """``labels_kwargs`` and ``update_style`` land on the label image style's fields."""
+        labels_layer = LabelsLayer(labels_kwargs={"cmap": "tab20", "alpha": 0.3})
+        #
+        labels_layer.update_style(color="red")
+        #
+        style = labels_layer.style
+        assert isinstance(style, LabelsStyle)
+        assert (style.cmap, style.alpha, style.color) == ("tab20", 0.3, "red")
 
 
 class TestShapesLayer:

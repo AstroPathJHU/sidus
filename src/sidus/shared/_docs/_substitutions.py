@@ -92,8 +92,10 @@ SUB_ELEMENT_CONFIG_NOTE = """
     region, and a ``cmap`` would be applied to the element during plotting.
 """
 SUB_QUERY_ELEMENT_KINDS = """
-- Images and labels: the raster with its channels, scale, bounding box, and coordinate
-  system applied, see :meth:`~.ImageHandler.query`.
+- Images: the raster with its channels, scale, bounding box, and coordinate system
+  applied, see :meth:`~.ImageHandler.query`.
+- Labels: the label image with its scale, bounding box, and coordinate system applied,
+  sampled nearest neighbour, see :meth:`~.LabelsHandler.query`.
 - Shapes: the frame annotated with the values projected from its table and filtered by
   ``where``, see :meth:`~.ShapesHandler.query`.
 - Points: the lazy frame annotated the same way, see :meth:`~.PointsHandler.query`.
@@ -141,11 +143,12 @@ PARAM_SUBSTITUTIONS = {
         "and ``element`` arguments."
     ),
     "labels": (
-        "labels: Label element to select in the SpatialData object. Allows "
+        "labels: Label image to select in the SpatialData object. Allows "
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
         "or a mapping of a name to specific element variables "
-        '(e.g. ``{"labels": {"channels": "channels"}}``). See the '
+        '(e.g. ``{"labels": {"scale": "scale0"}}``). '
+        "A selection by ``sampleid`` alone selects every label image of the sample. See the "
         "note below for details on providing different input to ``sampleid`` "
         "and ``element`` arguments."
     ),
@@ -277,6 +280,16 @@ PARAM_SUBSTITUTIONS = {
         "strict: If ``False``, return all elements of ``element_type`` when neither "
         "``sampleid`` nor an element identifier is provided."
     ),
+
+    "imshow_kwargs": "imshow_kwargs: Keyword arguments for the image layer style.",
+    "labels_kwargs": (
+        "labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``, "
+        "``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see "
+        ":class:`~.LabelsStyle`. The plot draws each label image as its own layer in "
+        "resolution order."
+    ),
+    "shapes_kwargs": "shapes_kwargs: Keyword arguments for the shapes layer style.",
+    "points_kwargs": "points_kwargs: Keyword arguments for the points layer style.",
 }
 # fmt: on
 

@@ -5,23 +5,24 @@ format from SpatialData instances.
 """
 
 from collections.abc import Sequence
-from typing import Any
 
-import numpy as np
 from spatialdata import SpatialData
 from spatialdata.models import Image2DModel
 from spatialdata.transformations import Identity
-from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
-from sidus.shared._constants import MIFCONST, SpatialCONST, SpatialDataCONST, TransformCONST
+from sidus.shared._constants import (
+    DCONST,
+    MIFCONST,
+    SpatialCONST,
+    SpatialDataCONST,
+    TransformCONST,
+)
 from sidus.shared._constants.pkgconst import SpatialImageCONST
 from sidus.shared._types import BBoxInputType
-from sidus.tools.apply_transforms import ApplyTransformsToImages, apply_transforms_to_points
-from sidus.tools.elements._types import DataElementType, UpdateScope
-from sidus.tools.handlers._handler_base import DataHandlerBase
-from sidus.utils._images import ImageProperties, _validate_image_scale
-from sidus.utils._spatial import BBox, _get_bbox_edges
+from sidus.tools.elements._types import DataElementType
+from sidus.tools.handlers._rasters import RasterHandler
+from sidus.utils._spatial import BBox
 
 
 def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwargs) -> None:
@@ -50,83 +51,22 @@ def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwa
     sdata.images[label] = Image2DModel.parse(image, **kwargs)
 
 
-class ImageHandler(DataHandlerBase):
-    """Handle the image when needed, mainly used by plotting methods."""
+class ImageHandler(RasterHandler):
+    """Select image elements and read them transformed into a coordinate system.
+
+    Get a handler from the ``images`` attribute of an :class:`~.ElementHandler`.
+
+    Examples:
+        .. code-block:: python
+
+            from sidus.tools.handlers import get_element_handler
+
+            handler = get_element_handler(sdata, "pt15", images="image")
+            image = handler.images.query(coordinate_system="global")
+    """
 
     element_type = DataElementType.IMAGES
-
-    def _image_at_scale(
-        self, element_id: str | None = None, scale: str | int | None = None
-    ) -> DataArray:
-        """Get the full size image at the selected scale.
-
-        Args:
-            element_id: The element id to use. If None, will use the first
-                element if only one is available, otherwise will raise an
-                error. Can also be a DataArray or DataTree, in which case
-                it will be returned directly.
-            scale: The scale to use. If None, will use the default scale if
-                available, otherwise will raise an error.
-        """
-        element = self.get_element(element_id)
-        scale = self.get_scale(element_id, scale)
-        scale = _validate_image_scale(element, scale)
-        return element if scale is None else element[scale][SpatialImageCONST.IMAGE_KEY]
-
-    def _get_image_properties(self, element_id: str | None = None) -> ImageProperties:
-        """Get the image properties for the image at the selected scale.
-
-        Args:
-            element_id: The element id to use. If None, will use the first
-                element if only one is available, otherwise will raise an
-                error. Can also be a DataArray or DataTree, in which case
-                it will be returned directly.
-        """
-        element = self.get_element(element_id)
-        return ImageProperties.from_spatial_image(element)
-
-    def _infer_output_bbox(
-        self,
-        element_id: str | None = None,
-        properties: ImageProperties | None = None,
-        coordinate_system: str | None = None,
-        min_samples: int = 32,
-        max_samples: int = 256,
-    ) -> BBox:
-        """Infer output domain by forward-transforming edge-sampled bounds.
-
-        Results in a tight-fitting output domain that preserves the input
-        spacing.
-
-        Returns:
-            BBox in the output coordinate system with edges aligned to the
-            input pixel boundaries.
-        """
-        if properties is None:
-            properties = self._get_image_properties(element_id)
-        #
-        y_edges, x_edges = _get_bbox_edges(min_samples, max_samples, properties)
-        transforms = self.get_transformation(element_id, coordinate_system)
-        y_trans, x_trans = apply_transforms_to_points(
-            y_edges, x_edges, transforms=transforms, inverse=False
-        )
-        #
-        mins = np.array([np.min(y_trans), np.min(x_trans)], dtype=np.float64)
-        maxs = np.array([np.max(y_trans), np.max(x_trans)], dtype=np.float64)
-        #
-        return BBox(ymin=mins[0], xmin=mins[1], ymax=maxs[0], xmax=maxs[1])
-
-    def _set_default_bounds(self, element_id: str | None = None) -> None:
-        #
-        if element_id is None:
-            self._set_spatial_extent()
-            return
-        #
-        image = self._image_at_scale(element_id, scale=SpatialImageCONST.SCALE0)
-        properties = ImageProperties.from_spatial_image(image)
-        #
-        bbox = self._infer_output_bbox(element_id, properties)
-        self.set_attrs(element_id, bounds=bbox, scope=UpdateScope.ELEMENT)
+    RASTER_INTERP = DCONST.IMAGE_INTERP
 
     def _image_from_channels(
         self,
@@ -138,12 +78,12 @@ class ImageHandler(DataHandlerBase):
 
         Args:
             element_id: The resolved image element identifier.
-            channels: The channels to select. If None, will use all channels.
-                Can be a string, an int, or a list of strings or ints.
+            channels: The channels to select. If None, the element's configured channels, else all
+                but the autofluorescence channels unless ``use_autofluorescence`` is set.
             scale: The image scale level to resolve before channel selection.
         """
         #
-        element = self._image_at_scale(element_id, scale)
+        element = self._raster_at_scale(element_id, scale)
         if "c" not in element.dims:
             return element
         #
@@ -177,39 +117,17 @@ class ImageHandler(DataHandlerBase):
         )
         raise TypeError(msg)
 
-    def _transform_image(
+    def _transform_raster(
         self,
-        element_id: str | None = None,
+        element_id: str,
+        *,
         channels: str | int | Sequence[str | int] | None = None,
         scale: str | int | None = None,
-        coordinate_system: str | None = None,
-        bbox: BBox | None = None,
-        scope: UpdateScope | str | None = None,
         **kwargs,
     ) -> DataArray:
-        """Apply transformations to the image element."""
-        element = self._image_from_channels(element_id, channels, scale)
-        properties = ImageProperties.from_spatial_image(element)
-        #
-        bbox = self.get_bounds(element_id, bbox, scope)
-        #
-        output_shape, output_origin = bbox.to_output_domain(properties.spacing)
-        transforms = self.get_transformation(element_id, coordinate_system, scope)
-        #
-        if isinstance(transforms, Identity):
-            if properties.shape == output_shape:
-                return element
-            return element.sel(y=slice(bbox.ymin, bbox.ymax), x=slice(bbox.xmin, bbox.xmax))
-        #
-        transformer = ApplyTransformsToImages(
-            image=element,
-            transforms=transforms,
-            output_shape=output_shape,
-            output_origin=output_origin,
-            inverse=True,
-            **kwargs,
-        )
-        return transformer.transformed_xarray()
+        """Return the image's selected channels at ``scale``, transformed and cropped."""
+        image = self._image_from_channels(element_id, channels, scale)
+        return self._transform_and_crop(image, element_id, **kwargs)
 
     def query(
         self,
@@ -228,26 +146,11 @@ class ImageHandler(DataHandlerBase):
             channels: The channels to select from the image.
             scale: The scale at which to retrieve the image.
             coordinate_system: Target coordinate system for transforms.
-            transforms: The transformations to apply. Should be in the
-                in physical coordinate system for the output image. If
-                None, it will be determined from the context
-                coordinate system.
-            inverse: Whether to apply inverse transforms.
-            compute: If True, compute the result and return in-memory arrays.
-                If False, return dask-backed graphs (when possible).
-            displacement_interp: Interpolation kwargs for displacement fields.
-            image_interp: Interpolation kwargs for image sampling.
-            bbox: The bounding box to use for the output image. If None, it
-                will be inferred from forward-transforming the input image
-                bounds.
-            output_chunks: Output tile chunking (pixels).
-            output_mask: Optional mask for output tile coverage filtering.
-            input_mask: Optional mask for input tile coverage filtering.
-            overlap: Tile overlap (fraction or pixels).
-            min_coverage: Minimum tile mask coverage to keep.
-            **kwargs: Additional interpolation and tiling keyword arguments
-                forwarded to
-                :class:`~sidus.tools.apply_transforms.ApplyTransformsToImages`.
+            bbox: The bounding box to use for the output image. If ``None``, it is the
+                bounds of the image transformed into the target coordinate system.
+            **kwargs: Transformation keyword arguments, such as ``image_interp``,
+                ``output_chunks``, ``overlap``, and ``min_coverage``; see
+                :class:`~.ApplyTransformsToImages`.
 
         Returns:
             The transformed image for ``element_id``, or a dict of transformed images
@@ -257,36 +160,14 @@ class ImageHandler(DataHandlerBase):
 
         Raises:
             ValueError: If ``element_id`` is not one of the handler's elements.
+            TypeError: If ``channels`` is not an int, a string, or a sequence of only ints or
+                only strings.
         """
-        if element_id is None:
-            return {
-                eid: self.query(eid, channels, scale, coordinate_system, bbox, **kwargs)
-                for eid in self.element_ids()
-            }
-        #
-        element = self.get_element(element_id)
-        scale = self.get_scale(element_id, scale)
-        # Apply lazily using the dask tiling path; compute optionally.
-        if isinstance(element, DataTree) and scale is None:
-            #
-            out_levels: dict[str, Any] = {}
-            for sc in element.groups:
-                if sc == SpatialCONST.DATATREE_SEPARATOR:
-                    continue
-                out_img = self._transform_image(
-                    element_id, channels, sc, coordinate_system, bbox, **kwargs
-                )
-                out_levels[sc] = out_img.to_dataset(
-                    name=SpatialImageCONST.IMAGE_KEY, promote_attrs=True
-                )
-            #
-            out_img = DataTree.from_dict(out_levels)
-        else:
-            out_img = self._transform_image(
-                element_id, channels, scale, coordinate_system, bbox, **kwargs
-            )
-        #
-        coordinate_system = self.get_coordinate_system(element_id, coordinate_system)
-        _set_transformations(out_img, {coordinate_system: Identity()})
-        #
-        return out_img
+        return self._query_rasters(
+            element_id,
+            scale=scale,
+            coordinate_system=coordinate_system,
+            bbox=bbox,
+            channels=channels,
+            **kwargs,
+        )

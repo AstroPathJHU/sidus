@@ -24,6 +24,7 @@ from sidus.tools.elements._types import DataElementType, UpdateScope
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.handlers._handler_base import concat_grouped
 from sidus.tools.handlers._images import ImageHandler
+from sidus.tools.handlers._labels import LabelsHandler
 from sidus.tools.handlers._tables import TablesHandler
 from sidus.utils._spatial import BBox
 from sidus.utils._tables import _get_table_keys
@@ -50,7 +51,7 @@ class ElementHandler:
         """Resolved spatial context for elements selected."""
 
         self.images: ImageHandler = self._make_handler(DataElementType.IMAGES, ImageHandler)
-        self.labels: ImageHandler = self._make_handler(DataElementType.LABELS, ImageHandler)
+        self.labels: LabelsHandler = self._make_handler(DataElementType.LABELS, LabelsHandler)
         self.shapes: ShapesHandler = self._make_handler(DataElementType.SHAPES, ShapesHandler)
         self.points: PointsHandler = self._make_handler(DataElementType.POINTS, PointsHandler)
         self.tables: TablesHandler = self._make_handler(DataElementType.TABLES, TablesHandler)
@@ -105,8 +106,16 @@ class ElementHandler:
 
     def handler_for_element_type(
         self, element_type: DataElementType, *, spatial: bool = False
-    ) -> ImageHandler | ShapesHandler | PointsHandler | TablesHandler | None:
-        """Return the typed handler for an element type."""
+    ) -> ImageHandler | LabelsHandler | ShapesHandler | PointsHandler | TablesHandler | None:
+        """Return the typed handler for an element type.
+
+        Args:
+            element_type: The element type to look up.
+            spatial: If ``True``, tables have no handler.
+
+        Returns:
+            The handler, or ``None`` when the type has none.
+        """
         if element_type == DataElementType.IMAGES:
             return self.images
         if element_type == DataElementType.LABELS:
@@ -123,9 +132,17 @@ class ElementHandler:
         self,
         element_type: DataElementType | None = None,
         *,
-        handler: ImageHandler | ShapesHandler | PointsHandler | TablesHandler | None = None,
+        handler: (
+            ImageHandler | LabelsHandler | ShapesHandler | PointsHandler | TablesHandler | None
+        ) = None,
     ) -> bool:
-        """Return True if the handler has elements of a given type."""
+        """Return True if the handler has elements of a given type.
+
+        Args:
+            element_type: The element type to check. If ``None`` and no ``handler`` is
+                given, every element type is checked.
+            handler: The handler to check, used in place of the one for ``element_type``.
+        """
         if handler is None and element_type is None:
             return any(self.has_elements(element_type=etype) for etype in DataElementType)
         if handler is None:

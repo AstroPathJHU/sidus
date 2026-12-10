@@ -5,7 +5,12 @@ from typing import Any
 
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_styles import PlotContext
-from sidus.plotting._spatial._spatial_layers import ImageLayer, PointsLayer, ShapesLayer
+from sidus.plotting._spatial._spatial_layers import (
+    ImageLayer,
+    LabelsLayer,
+    PointsLayer,
+    ShapesLayer,
+)
 from sidus.tools.elements._elements import ElementRequest, SpatialContext
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
@@ -29,9 +34,9 @@ class _SpatialPlotPrettify:
         p: Any,
         ehandler: ElementHandler,
         element_type: DataElementType,
-        layer: ImageLayer | PointsLayer | ShapesLayer,
+        layer: ImageLayer | LabelsLayer | PointsLayer | ShapesLayer,
     ) -> None:
-        """Get the repr pritty print for each element to plot."""
+        """Write each element of the type and its renderer repr to the printer ``p``."""
         if not ehandler.has_elements(element_type):
             return
         with p.indent(6):

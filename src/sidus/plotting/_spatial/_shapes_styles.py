@@ -874,7 +874,7 @@ class DatashaderStyle(ShapeStyle):
         if not isinstance(value, Real):
             raise SidusTypeError(name, "a number", value)
         if not 0 <= value <= self.MAX_ALPHA:
-            raise AlphaRangeError(name, value)
+            raise AlphaRangeError(name, value, dual_scale=True)
         #
         return int(value * self.MAX_ALPHA) if value <= 1 else int(value)
 
