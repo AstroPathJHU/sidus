@@ -1,6 +1,6 @@
 """Style, renderer, and factory bases shared by the raster element types of spatial plots."""
 
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -11,13 +11,13 @@ from spatialdata.transformations import get_transformation
 from xarray import DataArray, DataTree
 
 from sidus.logging.exceptions import ImageCropTooSmallError
-from sidus.plotting._spatial._base_render import SpatialPlotRenderer
+from sidus.plotting._spatial._base_render import (
+    SpatialPlotRenderer,
+    SpatialPlotRendererFactory,
+)
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.shared._constants.plotconst import SpatialPlotDefaults
 from sidus.tools.apply_transforms import transform_bbox
-from sidus.tools.elements._elements import BaseElement, ElementRequest
-from sidus.tools.elements._types import DataElementType
-from sidus.tools.handlers._handler_base import DataHandlerBase
 from sidus.utils._images import ImageProperties
 from sidus.utils._spatial import BBox
 
@@ -134,33 +134,18 @@ class RasterRenderer(SpatialPlotRenderer[DataArray, RasterStyle]):
         )
 
 
-class RasterRendererFactory(ABC):
+class RasterRendererFactory(SpatialPlotRendererFactory):
     """Factory resolving the style, scale, and queried raster of each element it renders.
 
     Owns the style update for an element, the scale choice, and the renderer it returns. A
     leaf pins ``ELEMENT_TYPE``, ``STYLE``, and ``RENDERER`` and supplies
     :meth:`~.RasterRendererFactory._query_kwargs`, the keywords its handler's ``query`` takes.
-
-    Args:
-        handler: Handler for the elements to render, or a request describing them.
-        plot_context: Plot context holding the axes, viewport, and bbox.
-        style: Style each element's style is built over.
     """
 
-    ELEMENT_TYPE: DataElementType
     STYLE: type[RasterStyle]
     RENDERER: type[RasterRenderer]
 
-    def __init__(
-        self,
-        handler: DataHandlerBase | ElementRequest,
-        plot_context: PlotContext,
-        style: RasterStyle,
-    ) -> None:
-        self.handler = handler
-        self.plot_context = plot_context
-        self._init_style = style
-        self.style = style
+    style: RasterStyle
 
     @abstractmethod
     def _query_kwargs(self) -> dict[str, Any]:
@@ -168,18 +153,7 @@ class RasterRendererFactory(ABC):
 
     def update_style(self, element_id: str) -> None:
         """Rebuild the style over the initial style from the element's config."""
-        if isinstance(self.handler, ElementRequest):
-            element = BaseElement.from_inputs(
-                element_type=self.ELEMENT_TYPE,
-                element_id=element_id,
-                sampleid=self.handler.sampleid,
-                name=self.handler.name,
-                **self.handler.kwargs,
-            )
-        else:
-            element = self.handler.get_element(element_id, as_object=False)
-        #
-        self.style = self.STYLE.from_element(element, self._init_style)
+        self.style = self.STYLE.from_element(self._get_element(element_id), self._init_style)
 
     def get_scale(self, data: DataTree | DataArray) -> None:
         """Set the style's scale for a multiscale raster; a single-scale one keeps it."""

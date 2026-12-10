@@ -1,7 +1,7 @@
 """Classes for rendering shapes in spatial plots."""
 
 import warnings
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict
 from typing import Any, ClassVar
@@ -19,8 +19,10 @@ from pandas.api.types import is_numeric_dtype
 
 from sidus.logging.exceptions import SchemeNonNumericColumnError
 from sidus.logging.warnings import WARN, sidus_warning
-from sidus.plotting._spatial._base_render import SpatialPlotRenderer
-from sidus.plotting._spatial._base_styles import PlotContext
+from sidus.plotting._spatial._base_render import (
+    SpatialPlotRenderer,
+    SpatialPlotRendererFactory,
+)
 from sidus.plotting._spatial._shapes_styles import (
     AnnoGeomsStyle,
     CellsPointsGeomStyle,
@@ -387,26 +389,11 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
         # ax.legend(handles, labels, loc='upper right') # noqa: ERA001
 
 
-class AnnotatedRendererFactory(ABC):
-    """Factory for resolving style kwargs for shapes plotting.
+class AnnotatedRendererFactory(SpatialPlotRendererFactory):
+    """Factory for resolving style kwargs for shapes plotting."""
 
-    Args:
-        handler: Handler instance to access elements or element request.
-        plot_context: PlotContext instance with global plotting settings.
-        style: Initial style to use as a base for resolving styles.
-    """
-
-    def __init__(
-        self,
-        handler: ShapesHandler | PointsHandler | ElementRequest,
-        plot_context: PlotContext,
-        style: SpatialObjectStyle,
-    ) -> None:
-
-        self.handler = handler
-        self.plot_context = plot_context
-        self._init_style = style
-        self.style = style
+    handler: ShapesHandler | PointsHandler | ElementRequest
+    style: SpatialObjectStyle
 
     def _get_anno_key(
         self, anno: GeoDataFrame | dd.DataFrame, join: Join | None = None
@@ -431,26 +418,9 @@ class AnnotatedRendererFactory(ABC):
                     return key, default_type.feature_type
         return None, None
 
-    def _get_element(self, element_type: DataElementType, element_id: str) -> BaseElement:
-        """Fetch the element config the handler or request describes."""
-        if isinstance(self.handler, ElementRequest):
-            return BaseElement.from_inputs(
-                element_type=element_type,
-                element_id=element_id,
-                sampleid=self.handler.sampleid,
-                name=self.handler.name,
-                **self.handler.kwargs,
-            )
-        return self.handler.get_element(element_id, as_object=False)
-
-    def _update_style(
-        self,
-        data_element: BaseElement,
-        element_type: DataElementType,
-        shape_type: str | None = None,
-    ) -> None:
+    def _update_style(self, data_element: BaseElement, shape_type: str | None = None) -> None:
         """Update style and optionally re-resolve image properties."""
-        style_cls = ShapeStyle if element_type == DataElementType.SHAPES else PointsStyle
+        style_cls = ShapeStyle if self.ELEMENT_TYPE == DataElementType.SHAPES else PointsStyle
         sub_key = None if shape_type is None else f"{shape_type}_kwargs"
         self.style = style_cls.from_element(data_element, self._init_style, sub_key=sub_key)
 
@@ -543,15 +513,15 @@ class AnnotatedRendererFactory(ABC):
         return DiscreteDatashaderStyle if self.style.categorical else DatashaderStyle
 
     def _resolve_renderer(
-        self, element_type: DataElementType, element_id: str, anno: GeoDataFrame | dd.DataFrame
+        self, element_id: str, anno: GeoDataFrame | dd.DataFrame
     ) -> GeometryRenderer | DatashaderRenderer | None:
-        """Resolve the renderer for the given element type and ID."""
-        data_element = self._get_element(element_type, element_id)
+        """Resolve the renderer for the given element ID."""
+        data_element = self._get_element(element_id)
         # only an element fetched through a handler carries a join the resolver completed
         join = None if isinstance(self.handler, ElementRequest) else data_element.query.join
         anno_key, anno_type = self._get_anno_key(anno, join)
         #
-        self._update_style(data_element, element_type, anno_type)
+        self._update_style(data_element, anno_type)
         self._resolve_column(anno_key, anno_type)
         #
         if not self._validate_column(anno):
@@ -568,13 +538,9 @@ class AnnotatedRendererFactory(ABC):
 
 
 class ShapesRendererFactory(AnnotatedRendererFactory):
-    """Factory for resolving style kwargs for shapes plotting.
+    """Factory for resolving style kwargs for shapes plotting."""
 
-    Args:
-        shapes: ShapesHandler instance to access shape elements.
-        plot_context: PlotContext instance with global plotting settings.
-        style: Initial ShapeStyle to use as a base for resolving styles.
-    """
+    ELEMENT_TYPE = DataElementType.SHAPES
 
     def _resolve_geopandas_style(
         self, ganno: GeoDataFrame, shape_type: SpatialFeatureType | None
@@ -620,11 +586,13 @@ class ShapesRendererFactory(AnnotatedRendererFactory):
         self, element_id: str, ganno: GeoDataFrame
     ) -> GeometryRenderer | DatashaderRenderer | None:
         """Resolve shape key, style, and merged kwargs for one element."""
-        return self._resolve_renderer(DataElementType.SHAPES, element_id, ganno)
+        return self._resolve_renderer(element_id, ganno)
 
 
 class PointsRendererFactory(AnnotatedRendererFactory):
     """Factory for resolving style kwargs for point shapes plotting."""
+
+    ELEMENT_TYPE = DataElementType.POINTS
 
     def _resolve_backend(
         self, _anno: dd.DataFrame, _anno_type: SpatialFeatureType | None
@@ -636,4 +604,4 @@ class PointsRendererFactory(AnnotatedRendererFactory):
         self, element_id: str, panno: dd.DataFrame
     ) -> DatashaderRenderer | None:
         """Resolve style and merged kwargs for point geometries."""
-        return self._resolve_renderer(DataElementType.POINTS, element_id, panno)
+        return self._resolve_renderer(element_id, panno)

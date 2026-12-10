@@ -8,6 +8,9 @@ import dask.dataframe as dd
 
 from sidus.plotting._spatial._base_styles import PlotContext, SpatialStyleBase
 from sidus.shared._types import SpatialElementType
+from sidus.tools.elements._elements import BaseElement, ElementRequest
+from sidus.tools.elements._types import DataElementType
+from sidus.tools.handlers._handler_base import DataHandlerBase
 
 type SpatialPlotDataGeneric = SpatialElementType
 """The input data for the spatial plot, which can be any of the spatial element types."""
@@ -80,3 +83,41 @@ class SpatialPlotRenderer[
         if isinstance(data, dd.DataFrame):
             return data.reset_index()
         return data.reset_index(level=column)
+
+
+class SpatialPlotRendererFactory(ABC):
+    """Factory resolving each element of one element type into its renderer.
+
+    Owns the handler or request, the plot context, the style each element's style is built
+    over, and the lookup of an element's config. A leaf pins ``ELEMENT_TYPE``.
+
+    Args:
+        handler: Handler for the elements to render, or a request describing them.
+        plot_context: Plot context holding the axes, viewport, and bbox.
+        style: Style each element's style is built over.
+    """
+
+    ELEMENT_TYPE: DataElementType
+
+    def __init__(
+        self,
+        handler: DataHandlerBase | ElementRequest,
+        plot_context: PlotContext,
+        style: SpatialStyleBase,
+    ) -> None:
+        self.handler = handler
+        self.plot_context = plot_context
+        self._init_style = style
+        self.style = style
+
+    def _get_element(self, element_id: str) -> BaseElement:
+        """Return the element config the handler or request describes."""
+        if isinstance(self.handler, ElementRequest):
+            return BaseElement.from_inputs(
+                element_type=self.ELEMENT_TYPE,
+                element_id=element_id,
+                sampleid=self.handler.sampleid,
+                name=self.handler.name,
+                **self.handler.kwargs,
+            )
+        return self.handler.get_element(element_id, as_object=False)

@@ -72,12 +72,21 @@ class TestSpatialPlotDeprecationHandling:
 class TestSpatialPlotRepr:
     """Printing a plot describes its elements without drawing or computing them."""
 
-    def test_repr_builds_and_computes_nothing_when_printed(self, sdata_image):
+    @pytest.mark.parametrize(
+        "request_kwargs",
+        [{"images": "test_image"}, {"labels": "test_labels"}],
+        ids=["images", "labels"],
+    )
+    def test_repr_builds_and_computes_nothing_when_printed(
+        self, sdata_labels, image, request_kwargs
+    ):
         """Printing builds no renderer and computes nothing, before or after ``show``."""
-        viz = SpatialPlot(data=sdata_image, images="test_hires_image")
+        sdata_labels.images["test_image"] = image
+        viz = SpatialPlot(data=sdata_labels, **request_kwargs)
         with dask.config.set(scheduler=refuse_compute):
             pretty(viz)
         assert not viz._images.renderers  # pylint: disable=protected-access
+        assert not viz._labels.renderers  # pylint: disable=protected-access
         viz.show()
         with dask.config.set(scheduler=refuse_compute):
             pretty(viz)
@@ -131,6 +140,17 @@ class TestSpatialPlotRequestLifecycle:
         #
         viz.add_image("test_lowres_image")
         assert handler.element_ids == ["test_hires_image", "test_shapes", "test_lowres_image"]
+
+    def test_draws_image_under_labels_only_when_sample_given(self, sdata_labels, image):
+        """``labels`` alone draws only its label image; a sample id adds the image under it."""
+        sdata_labels.images["test_image"] = image
+        _, alone_ax = SpatialPlot(data=sdata_labels, labels="test_labels").show()
+        by_sample = SpatialPlot(data=sdata_labels, sampleid="test", labels="test_labels")
+        _, by_sample_ax = by_sample.show()
+        #
+        assert [artist.get_array().shape for artist in alone_ax.images] == [(32, 32, 4)]
+        shapes = [artist.get_array().shape for artist in by_sample_ax.images]
+        assert shapes == [(64, 128, 3), (32, 32, 4)]
 
     def test_add_spares_other_layers_and_widens_extent_when_shown_again(self, sdata):
         """``add_*`` keeps other layers' renderers and held bounds; the next show widens."""

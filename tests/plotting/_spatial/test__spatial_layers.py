@@ -17,7 +17,7 @@ from sidus.plotting._spatial._spatial_layers import (
     PointsLayer,
     ShapesLayer,
 )
-from sidus.testing import LabelsConfig, create_labels
+from sidus.testing import ImageConfig, LabelsConfig, create_image, create_labels
 from sidus.tools.handlers._handler import get_element_handler
 
 
@@ -32,44 +32,38 @@ class TestSpatialLayer:
             image_layer.show(ehandler, plot_context)
 
 
-class TestImageLayer:
-    """Coverage for image layer show behavior and renderer delegation."""
+class TestRasterLayer:
+    """Coverage for the renderer loop the image and label image layers share."""
 
-    def test_renders_every_image_when_two_are_selected(self, sdata_image, plot_context):
-        """Image layer draws one image per selected element id."""
-        image_layer = ImageLayer()
-        sdata_image["test_1_image"] = sdata_image["test_hires_image"]
-        image_ids = ["test_hires_image", "test_1_image"]
-        ehandler = get_element_handler(sdata_image, images=image_ids)
+    @pytest.mark.parametrize(
+        ("layer_cls", "element_type", "names"),
+        [
+            (ImageLayer, "images", ["test_b_image", "test_a_image"]),
+            (LabelsLayer, "labels", ["test_nucleus_labels", "test_cells_labels"]),
+        ],
+        ids=["images", "labels"],
+    )
+    def test_renders_each_element_in_resolution_order_when_sample_holds_two(
+        self, plot_context, layer_cls, element_type, names
+    ):
+        """Selecting by sample draws each element of the layer's type in resolution order."""
+        labels = create_labels(LabelsConfig(shape=(32, 32), label_ids=(1, 9)))
+        image = create_image(ImageConfig(shape=(32, 32)))
+        sdata = SpatialData(
+            images={"test_b_image": image, "test_a_image": image},
+            labels={"test_nucleus_labels": labels, "test_cells_labels": labels},
+        )
+        ehandler = get_element_handler(sdata, sampleid="test", element_type=element_type)
+        layer = layer_cls()
         #
-        image_layer.show(ehandler, plot_context)
+        layer.show(ehandler, plot_context)
         #
-        assert sorted(image_layer.renderers) == sorted(image_ids)
+        assert list(layer.renderers) == names
         assert len(plot_context.ax.images) == 2
 
 
 class TestLabelsLayer:
-    """Coverage for label image layer show behavior and style inputs."""
-
-    def test_raises_lookup_error_when_no_labels_selected(self, sdata_labels, plot_context):
-        """LabelsLayer.show raises a lookup error naming labels when none are selected."""
-        labels_layer = LabelsLayer()
-        ehandler = get_element_handler(sdata_labels, sampleid="test", element_type="shapes")
-        with pytest.raises(ElementLookupError, match="No 'labels' found"):
-            labels_layer.show(ehandler, plot_context)
-
-    def test_renders_each_label_image_when_sample_holds_two(self, plot_context):
-        """A sample-only selection draws each label image of the sample in resolution order."""
-        names = ["test_nucleus_labels", "test_cells_labels"]
-        config = LabelsConfig(shape=(32, 32), label_ids=(1, 9))
-        sdata = SpatialData(labels={name: create_labels(config) for name in names})
-        ehandler = get_element_handler(sdata, sampleid="test", element_type="labels")
-        labels_layer = LabelsLayer()
-        #
-        labels_layer.show(ehandler, plot_context)
-        #
-        assert list(labels_layer.renderers) == names
-        assert len(plot_context.ax.images) == 2
+    """Coverage for label image layer style inputs."""
 
     def test_style_holds_labels_kwargs_when_updated(self):
         """``labels_kwargs`` and ``update_style`` land on the label image style's fields."""

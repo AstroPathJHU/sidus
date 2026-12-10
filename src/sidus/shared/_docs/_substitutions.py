@@ -323,6 +323,15 @@ PARAM_SUBSTITUTIONS = {
         "points_kwargs: Keyword arguments for the points layer style; see "
         ":class:`~.PointsStyle`."
     ),
+    "labels_kwargs_raises": (
+        ":class:`~.SidusTypeError`: If the label image ``cmap`` is a DataFrame or another "
+        "unsupported form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not "
+        "a number.\n"
+        "    :class:`~.SidusValueError`: If the label image ``cmap`` is an unknown colormap "
+        "name, holds no colors, or maps id ``0``, or if ``alpha`` lies outside ``[0, 1]``.\n"
+        "    :class:`ValueError`: If the label image ``color`` or a color in its ``cmap`` is "
+        "not a valid color. With ``color`` given, ``cmap`` is ignored and not validated."
+    ),
 }
 # fmt: on
 

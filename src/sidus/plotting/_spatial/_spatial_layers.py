@@ -19,7 +19,6 @@ from sidus.plotting._spatial._shapes_render import (
 from sidus.plotting._spatial._shapes_styles import PointsStyle, ShapeStyle
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
-from sidus.tools.handlers._handler_base import DataHandlerBase
 
 
 class SpatialLayer:
@@ -44,8 +43,17 @@ class SpatialLayer:
         """Display the layer on the plot axes."""
         raise NotImplementedError
 
-    def _element_handler(self, ehandler: ElementHandler) -> DataHandlerBase:
-        """Return the typed handler for the layer's element type, raising if it is empty."""
+    def update_style(self, **kwargs) -> None:
+        """Update the style of the layer."""
+        if not kwargs:
+            return
+        self.style = self.style.from_style(self.style, **kwargs)
+        self.clear_renderers()
+
+    def get_renderer(
+        self, ehandler: ElementHandler, plot_context: PlotContext
+    ) -> RasterRendererFactory | PointsRendererFactory | ShapesRendererFactory:
+        """Return the factory over the layer type's handler, which must hold elements."""
         #
         element_handler = ehandler.handler_for_element_type(self.ELEMENT_TYPE)
         #
@@ -56,19 +64,6 @@ class SpatialLayer:
                 sampleid=ehandler.samples,
                 coordinate_system=ehandler.coordinate_system,
             )
-        return element_handler
-
-    def update_style(self, **kwargs) -> None:
-        """Update the style of the layer."""
-        if not kwargs:
-            return
-        self.style = self.style.from_style(self.style, **kwargs)
-        self.clear_renderers()
-
-    def get_renderer(
-        self, element_handler: DataHandlerBase, plot_context: PlotContext
-    ) -> RasterRendererFactory | PointsRendererFactory | ShapesRendererFactory:
-        """Return the renderer factory over ``element_handler`` with the layer's style."""
         return self.RENDERER_FACTORY(
             element_handler, plot_context=plot_context, style=self.style
         )
@@ -105,12 +100,10 @@ class RasterLayer(SpatialLayer):
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Resolve one renderer per element of the layer's type, in resolution order."""
+        factory = self.get_renderer(ehandler, plot_context)
         #
-        element_handler = self._element_handler(ehandler)
-        _renderer = self.get_renderer(element_handler, plot_context)
-        #
-        for element_id in element_handler.element_ids():
-            self.renderers[element_id] = _renderer.resolve_renderer(element_id)
+        for element_id in factory.handler.element_ids():
+            self.renderers[element_id] = factory.resolve_renderer(element_id)
 
     def _show(self) -> None:
         """Display the layer on the plot axes."""
@@ -156,14 +149,13 @@ class ShapesLayer(SpatialLayer):
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Resolve renderers for every non-empty shapes element in the handler."""
-        #
-        _renderer = self.get_renderer(self._element_handler(ehandler), plot_context)
-        shapes_data = ehandler.shapes.query()
+        factory = self.get_renderer(ehandler, plot_context)
+        shapes_data = factory.handler.query()
         #
         for element_id, ganno in shapes_data.items():
             if ganno.empty:
                 continue
-            render_cls = _renderer.resolve_renderer(element_id, ganno)
+            render_cls = factory.resolve_renderer(element_id, ganno)
             if render_cls is not None:
                 self.renderers[element_id] = render_cls
 
@@ -188,11 +180,11 @@ class PointsLayer(SpatialLayer):
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Resolve renderers for every points element in the handler."""
-        _renderer = self.get_renderer(self._element_handler(ehandler), plot_context)
-        points_data = ehandler.points.query()
+        factory = self.get_renderer(ehandler, plot_context)
+        points_data = factory.handler.query()
         #
         for element_id, panno in points_data.items():
-            render_cls = _renderer.resolve_renderer(element_id, panno)
+            render_cls = factory.resolve_renderer(element_id, panno)
             if render_cls is not None:
                 self.renderers[element_id] = render_cls
 

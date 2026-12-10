@@ -69,6 +69,7 @@ class SpatialPlot:
 
     Raises:
         :class:`~.AxesInputError`: If ``ax`` and ``fig_kwargs`` are both given.
+        %{labels_kwargs_raises}s
 
     Examples:
         .. code-block:: python
@@ -195,7 +196,11 @@ class SpatialPlot:
     def _element_types_to_plot(self) -> list[DataElementType]:
         """Return the requested element types in draw order, from images to points."""
         requested = self._resolver.element_type
-        return [element_type for element_type in DataElementType if element_type in requested]
+        return [
+            element_type
+            for element_type in DataElementType.spatial()
+            if element_type in requested
+        ]
 
     def _resolve_elements_to_plot(
         self,
@@ -378,6 +383,7 @@ class SpatialPlot:
         self._images.update_style(**images_kwargs)
         return self
 
+    @_docstring.interpd
     def update_labels_style(self, **labels_kwargs) -> Self:
         """Update the label image style by overriding or adding to pre-existing settings.
 
@@ -387,6 +393,9 @@ class SpatialPlot:
 
         Returns:
             This plot, for chaining.
+
+        Raises:
+            %{labels_kwargs_raises}s
 
         Examples:
             .. code-block:: python
@@ -471,6 +480,7 @@ class SpatialPlot:
 
         Raises:
             :class:`~.AxesInputError`: If ``ax`` and ``fig_kwargs`` are both given.
+            %{labels_kwargs_raises}s
 
         Examples:
             .. code-block:: python
