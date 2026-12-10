@@ -1,3 +1,397 @@
+/* ==========================================================================
+   sidus brand
+   Midnight #17212F | Deep Slate #354758 | Mineral Slate #8399AB
+   Champagne #D6BF92 | Ivory #F6F4EF
+   ========================================================================== */
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+html {
+  --sidus-midnight: #17212f;
+  --sidus-deep-slate: #354758;
+  --sidus-mineral-slate: #8399ab;
+  --sidus-champagne: #d6bf92;
+  --sidus-ivory: #f6f4ef;
+
+  --pst-font-family-base: "Inter", var(--pst-font-family-base-system);
+  --pst-font-family-heading: "Space Grotesk", "Inter",
+    var(--pst-font-family-base-system);
+  --pst-font-family-monospace: "JetBrains Mono",
+    var(--pst-font-family-monospace-system);
+}
+
+/* Champagne is an accent: it fails contrast as text on Ivory, so the light
+   theme carries links and controls in Deep Slate and keeps Champagne for
+   fills and underlines. */
+html[data-theme="light"] {
+  --pst-color-primary: #354758;
+  --pst-color-primary-text: #f6f4ef;
+  --pst-color-primary-highlight: #17212f;
+  --pst-color-primary-bg: #dfe5ea;
+  --pst-color-secondary: #7a6431;
+  --pst-color-secondary-text: #f6f4ef;
+  --pst-color-secondary-highlight: #5d4b22;
+  --pst-color-secondary-bg: #f0e7d3;
+  --pst-color-accent: #d6bf92;
+  --pst-color-background: #f6f4ef;
+  --pst-color-on-background: #fffefb;
+  --pst-color-surface: #ece9e1;
+  --pst-color-on-surface: #17212f;
+  --pst-color-text-base: #17212f;
+  --pst-color-text-muted: #4f6072;
+  --pst-color-heading: #17212f;
+  --pst-color-border: #cfd3d3;
+  --pst-color-border-muted: #dedfda;
+  --pst-color-link: #2f5273;
+  --pst-color-link-hover: #17212f;
+  --pst-color-inline-code: #354758;
+  --pst-color-inline-code-links: #2f5273;
+  --pst-color-target: #f0e7d3;
+  --pst-color-table-row-hover-bg: #ece9e1;
+  --pst-color-info: #354758;
+  --pst-color-info-bg: #e3e7e8;
+  --sidus-card-bg: #fffefb;
+  --sidus-card-border: #d9dad5;
+}
+
+html[data-theme="dark"] {
+  --pst-color-primary: #b4c4d2;
+  --pst-color-primary-text: #17212f;
+  --pst-color-primary-highlight: #f6f4ef;
+  --pst-color-primary-bg: #2a3a4c;
+  --pst-color-secondary: #d6bf92;
+  --pst-color-secondary-text: #17212f;
+  --pst-color-secondary-highlight: #e6d6b4;
+  --pst-color-secondary-bg: #4a4230;
+  --pst-color-accent: #d6bf92;
+  --pst-color-background: #17212f;
+  --pst-color-on-background: #1e2b3b;
+  --pst-color-surface: #243345;
+  --pst-color-on-surface: #f6f4ef;
+  --pst-color-text-base: #dfe3e6;
+  --pst-color-text-muted: #9fb1c0;
+  --pst-color-heading: #f6f4ef;
+  --pst-color-border: #3a4c5f;
+  --pst-color-border-muted: #2c3b4d;
+  --pst-color-link: #b4c4d2;
+  --pst-color-link-hover: #d6bf92;
+  --pst-color-inline-code: #d6bf92;
+  --pst-color-inline-code-links: #b4c4d2;
+  --pst-color-target: #4a4230;
+  --pst-color-table-row-hover-bg: #243345;
+  --pst-color-info: #8399ab;
+  --pst-color-info-bg: #243345;
+  --sidus-card-bg: #1e2b3b;
+  --sidus-card-border: #33455a;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  letter-spacing: -0.015em;
+}
+
+.navbar-brand img {
+  height: 34px;
+}
+
+/* --------------------------------------------------------------------------
+   Home page
+   -------------------------------------------------------------------------- */
+
+/* The hero carries the wordmark, so the page title stays for the document
+   outline and screen readers only. */
+section:has(> .sidus-hero) > h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.bd-main:has(.sidus-hero) .bd-article-container {
+  max-width: 76rem;
+}
+
+.sidus-hero {
+  position: relative;
+  overflow: hidden;
+  margin: 0.5rem 0 3rem;
+  padding: clamp(2rem, 5vw, 4.5rem);
+  border-radius: 20px;
+  background-color: var(--sidus-midnight);
+  background-image: url("brand/hero_field.svg");
+  background-repeat: no-repeat;
+  background-position: right center;
+  background-size: cover;
+  color: var(--sidus-ivory);
+}
+
+html[data-theme="dark"] .sidus-hero {
+  background-color: #111a26;
+  border: 1px solid var(--sidus-card-border);
+}
+
+.sidus-hero-body {
+  position: relative;
+  max-width: 40rem;
+}
+
+/* On narrow screens the point field would sit behind the text. */
+@media (width < 768px) {
+  .sidus-hero {
+    background-image: none;
+  }
+}
+
+.sidus-hero img.sidus-hero-wordmark {
+  display: block;
+  height: auto;
+  margin: 0 0 1.25rem -0.4rem;
+  background: none;
+}
+
+.sidus-hero p {
+  margin: 0;
+}
+
+.sidus-hero p.sidus-hero-kicker {
+  margin-bottom: 2.25rem;
+  color: var(--sidus-mineral-slate);
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.sidus-hero p.sidus-hero-headline {
+  margin-bottom: 1.25rem;
+  color: var(--sidus-ivory);
+  font-family: var(--pst-font-family-heading);
+  font-size: clamp(1.9rem, 4.2vw, 3.1rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.sidus-hero p.sidus-hero-lede {
+  max-width: 34rem;
+  margin-bottom: 2.25rem;
+  color: #c3ced8;
+  font-size: 1.08rem;
+  line-height: 1.6;
+}
+
+.sidus-hero p.sidus-hero-lede a {
+  color: var(--sidus-ivory);
+  text-decoration-color: var(--sidus-champagne);
+}
+
+.sidus-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.sidus-hero-actions p {
+  display: contents;
+}
+
+.sidus-hero .sidus-btn {
+  padding: 0.7rem 1.35rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  box-shadow: none;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.sidus-hero .sidus-btn-primary {
+  background-color: var(--sidus-champagne);
+  color: var(--sidus-midnight);
+}
+
+.sidus-hero .sidus-btn-primary:hover {
+  background-color: #e6d6b4;
+  color: var(--sidus-midnight);
+}
+
+.sidus-hero .sidus-btn-outline {
+  border-color: var(--sidus-mineral-slate);
+  color: var(--sidus-ivory);
+}
+
+.sidus-hero .sidus-btn-outline:hover {
+  border-color: var(--sidus-ivory);
+  background-color: rgb(246 244 239 / 8%);
+  color: var(--sidus-ivory);
+}
+
+.sidus-hero .sidus-btn-ghost {
+  padding-inline: 0.75rem;
+  color: #c3ced8;
+}
+
+.sidus-hero .sidus-btn-ghost:hover {
+  color: var(--sidus-champagne);
+}
+
+.sidus-hero .sidus-btn:focus-visible {
+  outline: 2px solid var(--sidus-champagne);
+  outline-offset: 3px;
+}
+
+/* Keep the card grids flush with the headings above them. */
+.sidus-overview,
+.sidus-capabilities,
+.sidus-workflows,
+.sidus-ecosystem {
+  padding-inline: 0;
+}
+
+.sidus-overview {
+  margin-bottom: 2.5rem;
+  font-size: 1.05rem;
+  line-height: 1.7;
+}
+
+.sidus-overview .sd-col:first-child p {
+  color: var(--pst-color-text-muted);
+}
+
+figure.sidus-showcase {
+  margin: 0 0 3.5rem;
+}
+
+.sidus-showcase img {
+  border-radius: 18px;
+  background: none;
+}
+
+.sidus-showcase figcaption p {
+  margin: 0;
+}
+
+.sidus-showcase figcaption {
+  max-width: 44rem;
+  margin: 0.9rem auto 0;
+  color: var(--pst-color-text-muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+section:has(> .sidus-hero) > section > h2 {
+  margin-top: 3.5rem;
+  margin-bottom: 1.25rem;
+  font-size: 1.75rem;
+}
+
+/* A short Champagne rule marks each home page section. */
+section:has(> .sidus-hero) > section > h2::before {
+  display: block;
+  width: 2rem;
+  height: 3px;
+  margin-bottom: 0.9rem;
+  border-radius: 2px;
+  background: var(--sidus-champagne);
+  content: "";
+}
+
+.sidus-capabilities .sd-card,
+.sidus-workflows .sd-card,
+.sidus-ecosystem .sd-card {
+  overflow: hidden;
+  border: 1px solid var(--sidus-card-border);
+  border-radius: 14px;
+  background-color: var(--sidus-card-bg);
+  box-shadow: none;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.sidus-capabilities .sd-card:hover,
+.sidus-workflows .sd-card:hover,
+.sidus-ecosystem .sd-card:hover {
+  border-color: var(--sidus-mineral-slate);
+  transform: translateY(-2px);
+}
+
+.sidus-capabilities .sd-card-body,
+.sidus-ecosystem .sd-card-body {
+  padding: 1.4rem 1.5rem;
+}
+
+.sidus-capabilities .sd-card-title,
+.sidus-workflows .sd-card-title,
+.sidus-ecosystem .sd-card-title {
+  margin-bottom: 0.6rem;
+  color: var(--pst-color-heading);
+  font-family: var(--pst-font-family-heading);
+  font-size: 1.08rem;
+  font-weight: 600;
+}
+
+.sidus-capabilities .sd-card-title .material-icons-outlined,
+.sidus-capabilities .sd-card-title .sd-material-icon {
+  display: block;
+  margin-bottom: 0.9rem;
+  color: var(--pst-color-secondary);
+}
+
+.sidus-capabilities .sd-card-text,
+.sidus-workflows .sd-card-text,
+.sidus-ecosystem .sd-card-text {
+  color: var(--pst-color-text-muted);
+  font-size: 0.94rem;
+  line-height: 1.55;
+}
+
+.sidus-workflows .sd-card-img-top {
+  border-radius: 0;
+  background: var(--sidus-midnight);
+}
+
+.sidus-workflows .sd-card-body {
+  padding: 1.1rem 1.25rem 1.3rem;
+}
+
+.sidus-ecosystem .sd-card-title::after {
+  margin-left: 0.4rem;
+  color: var(--pst-color-secondary);
+  content: "\2197";
+}
+
 .wy-nav-content {
     max-width: 99% !important;
 }
@@ -9,15 +403,6 @@
 
 .py.property {
     display: block !important;
-}
-
-.text-container {
-    background-image: url('../_figs/sidus_logo.png');
-    background-size: cover;
-    /* Adjust as needed */
-    background-repeat: no-repeat;
-    /* Ensure the image doesn't repeat */
-    /* Additional background properties can be added as needed */
 }
 
 div.admonition.microscope {

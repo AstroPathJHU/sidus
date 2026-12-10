@@ -96,13 +96,17 @@ html_title = project
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 #
-html_logo = f"./_figs/{pkg_name}_logo.svg"
-html_favicon = f"./_figs/{pkg_name}_favicon.ico"
+html_favicon = f"./_static/brand/{pkg_name}_favicon.svg"
 #
 html_context = {"default_mode": "auto"}
 html_last_updated_fmt = ""
 #
 html_theme_options = {
+    "logo": {
+        "alt_text": project,
+        "image_light": f"_static/brand/{pkg_name}_lockup_light.svg",
+        "image_dark": f"_static/brand/{pkg_name}_lockup_dark.svg",
+    },
     "header_links_before_dropdown": 4,
     "navigation_with_keys": False,
     "navigation_depth": 5,
