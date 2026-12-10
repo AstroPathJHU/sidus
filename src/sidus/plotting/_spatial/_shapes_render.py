@@ -46,10 +46,7 @@ from sidus.tools.apply_transforms import (
     apply_transforms_to_dask_dataframe,
     apply_transforms_to_geodataframe,
 )
-from sidus.tools.elements._elements import (
-    BaseElement,
-    ElementRequest,
-)
+from sidus.tools.elements._elements import ElementRequest
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._annotated import PointsHandler, ShapesHandler
 from sidus.tools.spatial import _is_point, _polygons_to_points
@@ -397,8 +394,6 @@ class AnnotatedRendererFactory(SpatialPlotRendererFactory):
     annotated frame draws with.
     """
 
-    STYLE: type[ShapeStyle] | type[PointsStyle]
-
     handler: ShapesHandler | PointsHandler | ElementRequest
     style: SpatialObjectStyle
 
@@ -424,11 +419,6 @@ class AnnotatedRendererFactory(SpatialPlotRendererFactory):
                 if key in data_keys:
                     return key, default_type.feature_type
         return None, None
-
-    def _update_style(self, data_element: BaseElement, shape_type: str | None = None) -> None:
-        """Rebuild the style over the initial style from the element's config."""
-        sub_key = None if shape_type is None else f"{shape_type}_kwargs"
-        self.style = self.STYLE.from_element(data_element, self._init_style, sub_key=sub_key)
 
     def _resolve_column(
         self, shape_key: str | None, shape_type: SpatialFeatureType | None
@@ -530,7 +520,7 @@ class AnnotatedRendererFactory(SpatialPlotRendererFactory):
         join = None if isinstance(self.handler, ElementRequest) else data_element.query.join
         anno_key, anno_type = self._get_anno_key(anno, join)
         #
-        self._update_style(data_element, anno_type)
+        self._update_style(data_element, None if anno_type is None else f"{anno_type}_kwargs")
         self._resolve_column(anno_key, anno_type)
         #
         if not self._validate_column(anno):

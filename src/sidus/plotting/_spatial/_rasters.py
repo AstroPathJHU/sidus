@@ -137,12 +137,11 @@ class RasterRenderer(SpatialPlotRenderer[DataArray, RasterStyle]):
 class RasterRendererFactory(SpatialPlotRendererFactory):
     """Factory resolving the style, scale, and queried raster of each element it renders.
 
-    Owns the style update for an element, the scale choice, and the renderer it returns. A
-    leaf pins ``ELEMENT_TYPE``, ``STYLE``, and ``RENDERER`` and supplies
-    :meth:`~.RasterRendererFactory._query_kwargs`, the keywords its handler's ``query`` takes.
+    Owns the scale choice and the renderer it returns. A leaf pins ``ELEMENT_TYPE``,
+    ``STYLE``, and ``RENDERER`` and supplies :meth:`~.RasterRendererFactory._query_kwargs`,
+    the keywords its handler's ``query`` takes.
     """
 
-    STYLE: type[RasterStyle]
     RENDERER: type[RasterRenderer]
 
     style: RasterStyle
@@ -150,10 +149,6 @@ class RasterRendererFactory(SpatialPlotRendererFactory):
     @abstractmethod
     def _query_kwargs(self) -> dict[str, Any]:
         """Return the keywords the handler's ``query`` takes from the resolved style."""
-
-    def update_style(self, element_id: str) -> None:
-        """Rebuild the style over the initial style from the element's config."""
-        self.style = self.STYLE.from_element(self._get_element(element_id), self._init_style)
 
     def get_scale(self, data: DataTree | DataArray) -> None:
         """Set the style's scale for a multiscale raster; a single-scale one keeps it."""
@@ -170,7 +165,7 @@ class RasterRendererFactory(SpatialPlotRendererFactory):
             element_id: The element to render.
             data: The element's raster, read from the handler when omitted.
         """
-        self.update_style(element_id)
+        self._update_style(self._get_element(element_id))
         data = data if data is not None else self.handler.get_element(element_id)
         self.get_scale(data)
         queried = self.handler.query(element_id=element_id, **self._query_kwargs())

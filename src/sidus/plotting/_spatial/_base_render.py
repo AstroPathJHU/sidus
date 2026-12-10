@@ -88,8 +88,9 @@ class SpatialPlotRenderer[
 class SpatialPlotRendererFactory(ABC):
     """Factory resolving each element of one element type into its renderer.
 
-    Owns the handler or request, the plot context, the style each element's style is built
-    over, and the lookup of an element's config. A leaf pins ``ELEMENT_TYPE``.
+    Owns the handler or request, the plot context, the lookup of an element's config, and
+    the rebuild of the style from that config over the initial style. A leaf pins
+    ``ELEMENT_TYPE`` and ``STYLE``.
 
     Args:
         handler: Handler for the elements to render, or a request describing them.
@@ -98,6 +99,7 @@ class SpatialPlotRendererFactory(ABC):
     """
 
     ELEMENT_TYPE: DataElementType
+    STYLE: type[SpatialStyleBase]
 
     def __init__(
         self,
@@ -121,3 +123,7 @@ class SpatialPlotRendererFactory(ABC):
                 **self.handler.kwargs,
             )
         return self.handler.get_element(element_id, as_object=False)
+
+    def _update_style(self, element: BaseElement, sub_key: str | None = None) -> None:
+        """Rebuild the style over the initial style from ``element``'s config."""
+        self.style = self.STYLE.from_element(element, self._init_style, sub_key=sub_key)

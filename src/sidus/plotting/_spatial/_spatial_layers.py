@@ -64,6 +64,7 @@ class SpatialLayer:
                 sampleid=ehandler.samples,
                 coordinate_system=ehandler.coordinate_system,
             )
+        #
         return self.RENDERER_FACTORY(
             element_handler, plot_context=plot_context, style=self.style
         )
