@@ -115,7 +115,11 @@ h4 {
 }
 
 .navbar-brand img {
-  height: 34px;
+  height: 36px;
+}
+
+.bd-header {
+  background-color: var(--pst-color-background) !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -134,44 +138,76 @@ section:has(> .sidus-hero) > h1 {
 }
 
 .bd-main:has(.sidus-hero) .bd-article-container {
-  max-width: 76rem;
+  max-width: 72rem;
+}
+
+/* The hero is a full-bleed Midnight band in both themes: it breaks out of
+   the article column and sits directly under the navbar. */
+body:has(.sidus-hero) {
+  overflow-x: clip;
+}
+
+.bd-main:has(.sidus-hero) .bd-content .bd-article-container {
+  overflow: visible;
+  padding-top: 0;
+}
+
+.bd-main:has(.sidus-hero) .bd-content .bd-article-container .bd-article {
+  padding: 0 1rem 1rem;
+}
+
+.bd-main:has(.sidus-hero) .bd-header-article {
+  display: none;
 }
 
 .sidus-hero {
   position: relative;
+  width: 100vw;
+  margin: 0 0 3.5rem calc(50% - 50vw);
   overflow: hidden;
-  margin: 0.5rem 0 3rem;
-  padding: clamp(2rem, 5vw, 4.5rem);
-  border-radius: 20px;
   background-color: var(--sidus-midnight);
-  background-image: url("brand/hero_field.svg");
-  background-repeat: no-repeat;
-  background-position: right center;
-  background-size: cover;
   color: var(--sidus-ivory);
 }
 
 html[data-theme="dark"] .sidus-hero {
-  background-color: #111a26;
-  border: 1px solid var(--sidus-card-border);
+  border-bottom: 1px solid var(--sidus-card-border);
+}
+
+.sidus-hero::before {
+  position: absolute;
+  top: 50%;
+  right: max(-18rem, calc(50vw - 62rem));
+  width: 60rem;
+  height: 60rem;
+  background: url("brand/hero_field.svg") center / contain no-repeat;
+  content: "";
+  pointer-events: none;
+  transform: translateY(-50%);
 }
 
 .sidus-hero-body {
   position: relative;
-  max-width: 40rem;
+  box-sizing: content-box;
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: clamp(3.5rem, 8vw, 6.5rem) 2rem clamp(4rem, 8vw, 7rem);
+}
+
+.sidus-hero-body > * {
+  max-width: 38rem;
 }
 
 /* On narrow screens the point field would sit behind the text. */
-@media (width < 768px) {
-  .sidus-hero {
-    background-image: none;
+@media (width < 960px) {
+  .sidus-hero::before {
+    display: none;
   }
 }
 
 .sidus-hero img.sidus-hero-wordmark {
   display: block;
   height: auto;
-  margin: 0 0 1.25rem -0.4rem;
+  margin: 0 0 1.4rem;
   background: none;
 }
 
@@ -180,11 +216,12 @@ html[data-theme="dark"] .sidus-hero {
 }
 
 .sidus-hero p.sidus-hero-kicker {
-  margin-bottom: 2.25rem;
+  margin: 1.1rem 0 3rem;
   color: var(--sidus-mineral-slate);
-  font-size: 0.8rem;
+  font-family: var(--pst-font-family-monospace);
+  font-size: 0.72rem;
   font-weight: 500;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
@@ -192,8 +229,8 @@ html[data-theme="dark"] .sidus-hero {
   margin-bottom: 1.25rem;
   color: var(--sidus-ivory);
   font-family: var(--pst-font-family-heading);
-  font-size: clamp(1.9rem, 4.2vw, 3.1rem);
-  font-weight: 700;
+  font-size: clamp(1.9rem, 4vw, 2.9rem);
+  font-weight: 600;
   letter-spacing: -0.025em;
   line-height: 1.08;
   text-wrap: balance;
@@ -294,6 +331,7 @@ figure.sidus-showcase {
 }
 
 .sidus-showcase img {
+  border: 1px solid var(--sidus-card-border);
   border-radius: 18px;
   background: none;
 }

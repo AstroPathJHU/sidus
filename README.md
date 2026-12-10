@@ -1,4 +1,10 @@
-# <p align="center"><img src='./docs/_figs/sidus_logo_wide.png' alt="sidus (Scalable Interface for Data and Universal Spatial-Omics)" /></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/_static/brand/sidus_lockup_display_dark.svg">
+    <img src="./docs/_static/brand/sidus_lockup_display_light.svg" width="320" alt="sidus (Scalable Interface for Data and Universal Spatial-Omics)" />
+  </picture>
+</p>
+<p align="center"><em>Scalable Interface for Data and Universal Spatial-Omics</em></p>
 
 [![Format and Lint](https://github.com/AstroPathJHU/sidus/actions/workflows/format-and-lint.yml/badge.svg?branch=main&event=push)](https://github.com/AstroPathJHU/sidus/actions/workflows/format-and-lint.yml)
 [![Tests](https://github.com/AstroPathJHU/sidus/actions/workflows/pytests.yml/badge.svg?branch=main&event=push)](https://github.com/AstroPathJHU/sidus/actions/workflows/pytests.yml)

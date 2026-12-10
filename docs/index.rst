@@ -13,10 +13,10 @@ sidus
 
    .. div:: sidus-hero-body
 
-      .. image:: ./_static/brand/sidus_lockup_dark.svg
+      .. image:: ./_static/brand/sidus_wordmark_dark.svg
          :alt: sidus
          :class: sidus-hero-wordmark no-scaled-link dark-light
-         :width: 260px
+         :width: 250px
 
       .. rst-class:: sidus-hero-kicker
 
