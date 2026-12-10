@@ -79,18 +79,19 @@ class TestLabelsHandler:
         assert tiled.data.numblocks != whole.data.numblocks == (1, 1)
         np.testing.assert_array_equal(tiled.values, whole.values)
 
-    def test_query_transforms_every_scale_when_no_scale_given(self, labels_multiscale):
+    @pytest.mark.parametrize("sdata_labels", [True], indirect=True, ids=["multiscale"])
+    def test_query_transforms_every_scale_when_no_scale_given(self, sdata_labels):
         """A multiscale label image queried with no scale returns each scale transformed."""
-        set_transformation(labels_multiscale, Translation([8, 0], axes=("y", "x")), "shifted")
-        sdata = SpatialData(labels={"test_labels": labels_multiscale})
+        labels = sdata_labels["test_labels"]
+        set_transformation(labels, Translation([8, 0], axes=("y", "x")), "shifted")
         handler = LabelsHandler.from_inputs(
-            sdata, labels="test_labels", coordinate_system="shifted"
+            sdata_labels, "test", labels="labels", coordinate_system="shifted"
         )
 
         out = handler.query("test_labels")
 
         assert list(out.children) == ["scale0", "scale1", "scale2"]
         for scale in out.children:
-            source = labels_multiscale[scale].image
+            source = labels[scale].image
             np.testing.assert_array_equal(out[scale].image.values, source.values)
             np.testing.assert_array_equal(out[scale].image.y.values, source.y.values + 8)

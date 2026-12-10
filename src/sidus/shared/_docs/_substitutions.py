@@ -104,6 +104,11 @@ SUB_QUERY_ELEMENT_KINDS = """
 - Shapes, points, and tables whose query groups: the computed grouped relation, one row
   per group, see the Grouped plans section of :mod:`~.sidus.tools.query_api`.
 """
+# continuation lines carry the four-space indent of a Returns section body
+SUB_RASTER_RETURNS = """The transformed element for ``element_id``, or a dict of transformed
+    elements keyed by element id when no element is named. A multiscale element with no
+    scale given or set on the handler is returned as a :class:`~xarray.DataTree` with every
+    scale transformed."""
 # fmt: off
 PARAM_SUBSTITUTIONS = {
     "on_project": (
@@ -251,12 +256,6 @@ PARAM_SUBSTITUTIONS = {
         "``min_coverage``. An ``image_interp`` mapping of "
         ":func:`~scipy.ndimage.map_coordinates` keywords sets how the element is sampled "
         "when it is resampled under a transform."
-    ),
-    "raster_returns": (
-        "The transformed element for ``element_id``, or a dict of transformed elements "
-        "keyed by element id when no element is named. A multiscale element with no scale "
-        "given or set on the handler is returned as a :class:`~xarray.DataTree` with every "
-        "scale transformed."
     ),
     "allow_extras": (
         "allow_extras: Permit configuration keys outside the supported element "
@@ -421,6 +420,7 @@ SUBSTITUTION_REFS = {
     "sample_elements_support": SAMPLE_ELEMENTS_SUPPORT,
     "element_config_note": SUB_ELEMENT_CONFIG_NOTE,
     "query_element_kinds": SUB_QUERY_ELEMENT_KINDS,
+    "raster_returns": SUB_RASTER_RETURNS,
     **PARAM_SUBSTITUTIONS,
     **PlotDocs.BASIC,
 }

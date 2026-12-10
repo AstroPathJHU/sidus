@@ -77,8 +77,9 @@ class ImageHandler(RasterHandler):
 
         Args:
             element_id: The resolved image element identifier.
-            channels: The channels to select. If None, the element's configured channels, else all
-                but the autofluorescence channels unless ``use_autofluorescence`` is set.
+            channels: The channels to select. If None, the element's configured channels,
+                else all but the autofluorescence channels unless ``use_autofluorescence``
+                is set.
             scale: The image scale level to resolve before channel selection.
         """
         #
