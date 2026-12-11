@@ -381,17 +381,20 @@ class SampleAlignment(NoiseShiftBase):
     def _derive_sample_alignment_shift(
         self,
         _x_neg: np.ndarray,
-        mu2_j: np.ndarray,
+        mu2_g: np.ndarray,
         n_j: np.ndarray,
         _neg_sample_idx: np.ndarray,
     ) -> np.ndarray:
         #
         mu_j_original = np.bincount(_neg_sample_idx, weights=_x_neg) / n_j
         #
-        # w_j = sigma2_g2 / (sigma2_g2 + sigma2_j2) noqa: ERA001
-        # delta = (1-w_j) * (mu2_g-mu_j_original) noqa: ERA001
+        # move every sample's negative mean onto the global mean, so all
+        # samples share one background and a global cutoff is meaningful.
+        # shifting to the EM sample means (mu2_j) instead only moves sample j
+        # a fraction sigma2_j2 / (sigma2_j2 + sigma2_g2) of the way, which
+        # leaves residual per-sample offsets
         #
-        return mu2_j - mu_j_original
+        return mu2_g - mu_j_original
 
     def compute_sample_alignment(
         self,
@@ -431,7 +434,7 @@ class SampleAlignment(NoiseShiftBase):
             if self._test_convergence(mu2_j_prev, mu2_j, mu2_g_prev, mu2_g):
                 break
         #
-        delta = self._derive_sample_alignment_shift(_x_neg, mu2_j, n_j, _neg_sample_idx)
+        delta = self._derive_sample_alignment_shift(_x_neg, mu2_g, n_j, _neg_sample_idx)
         _x += delta[self._sample_idx]
         #
         align_factors = {
