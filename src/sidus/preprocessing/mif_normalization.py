@@ -168,16 +168,16 @@ class NoiseShiftBase:
             )
             raise ValueError(msg)
         #
-        target_indices = self.adata.var.index.get_indexer(
-            self.adata.var.index[var_names.isin(targets)]
-        )
-        #
-        if len(target_indices) != len(targets):
+        # indices follow the order of `targets`, so each name is paired with
+        # its own column when zipped later
+        var_list = var_names.tolist()
+        duplicated = {t for t in targets if targets.count(t) > 1 or var_list.count(t) > 1}
+        if duplicated:
             msg = (
-                "Some targets were not found in the data or were duplicated. "
-                f"Found {len(target_indices)} out of {len(targets)} targets."
+                f"Some targets were duplicated in the targets list or the data: {duplicated}."
             )
             raise ValueError(msg)
+        target_indices = np.array([var_list.index(t) for t in targets])
         #
         self._target_idxs = target_indices
         self._targets = targets
