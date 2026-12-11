@@ -465,7 +465,11 @@ class MarkersStandardization(NoiseShiftBase):
         x_neg = self._x_all * is_valid_negative
         #
         mu = np.sum(x_neg, axis=0) / neg_marker_counts
-        sigma = np.sqrt(np.sum((x_neg - mu) ** 2, axis=0) / neg_marker_counts)
+        # only valid negatives contribute deviations; zeroed non-negatives
+        # would otherwise each add mu**2 and inflate the SD
+        sigma = np.sqrt(
+            np.sum(((self._x_all - mu) * is_valid_negative) ** 2, axis=0) / neg_marker_counts
+        )
         #
         scale_factors = {
             "means": mu,
