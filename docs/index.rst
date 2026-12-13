@@ -1,4 +1,5 @@
-:html_theme.sidebar_secondary.remove:
+:layout: landing
+:content_max_width: 72rem
 
 .. include:: ./defs/external_refs.txt
 
@@ -49,7 +50,7 @@ sidus
          .. button-link:: https://github.com/AstroPathJHU/sidus
             :class: sidus-btn sidus-btn-ghost
 
-            :fab:`github` GitHub
+            :octicon:`mark-github` GitHub
 
 .. grid:: 1 1 2 2
    :gutter: 4
