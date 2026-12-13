@@ -338,6 +338,15 @@ body:has(.sidus-hero) {
   color: var(--sidus-midnight);
 }
 
+/* With sidus-hero-ivory-dark on the hero, the main button turns Ivory in dark mode. */
+html.dark .sidus-hero-ivory-dark .sidus-btn-primary {
+  background-color: var(--sidus-ivory);
+}
+
+html.dark .sidus-hero-ivory-dark .sidus-btn-primary:hover {
+  background-color: #fff;
+}
+
 .sidus-hero .sidus-btn-outline {
   border-color: var(--sidus-mineral-slate);
   color: var(--sidus-ivory);
