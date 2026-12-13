@@ -48,15 +48,27 @@ html.light {
   --sy-c-heading: #17212f;
   --sy-c-bold: #17212f;
   --sy-c-light: #4f6072;
-  --sy-c-border: #cfd3d3;
+  --sy-c-border: #d9dad5;
   --sy-c-divider: #dedfda;
   --sy-c-link: #2f5273;
   --sy-c-link-hover: #17212f;
   --sy-c-foot-background: #ece9e1;
-  --sy-c-foot-divider: #cfd3d3;
+  --sy-c-foot-divider: #d9dad5;
   --sidus-secondary: #7a6431;
   --sidus-card-bg: #fffefb;
   --sidus-card-border: #d9dad5;
+
+  --accent-3: #e3e7ea;
+  --accent-9: #354758;
+  --accent-10: #2a3947;
+  --accent-contrast: #f6f4ef;
+  --accent-a2: rgb(53 71 88 / 4%);
+  --accent-a3: rgb(53 71 88 / 8%);
+  --accent-a4: rgb(53 71 88 / 12%);
+  --accent-a8: rgb(53 71 88 / 45%);
+  --accent-a9: rgb(53 71 88 / 85%);
+  --accent-a10: #2f5273;
+  --accent-a11: #2f5273;
 }
 
 html.dark {
@@ -67,7 +79,7 @@ html.dark {
   --sy-c-heading: #f6f4ef;
   --sy-c-bold: #f6f4ef;
   --sy-c-light: #9fb1c0;
-  --sy-c-border: #3a4c5f;
+  --sy-c-border: #33455a;
   --sy-c-divider: #2c3b4d;
   --sy-c-link: #b4c4d2;
   --sy-c-link-hover: #d6bf92;
@@ -76,6 +88,26 @@ html.dark {
   --sidus-secondary: #d6bf92;
   --sidus-card-bg: #1e2b3b;
   --sidus-card-border: #33455a;
+
+  --accent-3: #243345;
+  --accent-9: #b4c4d2;
+  --accent-10: #c9d5df;
+  --accent-contrast: #17212f;
+  --accent-a2: rgb(180 196 210 / 5%);
+  --accent-a3: rgb(180 196 210 / 10%);
+  --accent-a4: rgb(180 196 210 / 14%);
+  --accent-a8: rgb(180 196 210 / 50%);
+  --accent-a9: rgb(180 196 210 / 85%);
+  --accent-a10: #c9d5df;
+  --accent-a11: #c9d5df;
+}
+
+html.light,
+html.dark {
+  --sd-color-primary: var(--accent-9);
+  --sd-color-primary-highlight: var(--accent-10);
+  --sd-color-primary-text: var(--accent-contrast);
+  --code-block-background: var(--sy-c-surface);
 }
 
 h1,
@@ -83,6 +115,40 @@ h2,
 h3,
 h4 {
   letter-spacing: -0.015em;
+}
+
+/* Navigation: mono captions on the left, an accent rule on the active page section. */
+
+.globaltoc .caption {
+  font-family: var(--sy-f-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+}
+
+.localtoc > ul li > a {
+  display: block;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--sy-c-divider);
+}
+
+.localtoc > ul li.active > a {
+  border-left-color: var(--sy-c-link);
+  font-weight: 600;
+}
+
+/* Content components */
+
+.yue .admonition.note,
+.yue .admonition.seealso {
+  --color-1: var(--accent-a2);
+  --color-2: var(--accent-a3);
+  --color-3: var(--accent-9);
+  --color-4: var(--accent-a11);
+}
+
+.yue .sd-card {
+  border-color: var(--sidus-card-border);
+  background-color: var(--sidus-card-bg);
 }
 
 /* The lockup already spells the project name. */
