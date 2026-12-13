@@ -185,6 +185,14 @@ h4 {
   display: none;
 }
 
+/* The copy-page button heads the right sidebar, in place of the theme's spot beside the title. */
+.sy-rside .copy-page-wrapper {
+  position: relative;
+  inset: auto;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0;
+}
+
 /* --------------------------------------------------------------------------
    Home page
    -------------------------------------------------------------------------- */

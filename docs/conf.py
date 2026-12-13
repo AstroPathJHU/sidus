@@ -112,6 +112,7 @@ html_context = {
 # The theme's default right sidebar also carries two advertisement slots.
 html_sidebars = {
     "**": [
+        "sidebars/copy-page.html",
         "sidebars/localtoc.html",
         "sidebars/repo-stats.html",
         "sidebars/edit-this-page.html",
