@@ -14,9 +14,14 @@ sidus
 
    .. div:: sidus-hero-body
 
+      .. image:: ./_static/brand/sidus_wordmark_light.svg
+         :alt: sidus
+         :class: sidus-hero-wordmark no-scaled-link light-only
+         :width: 250px
+
       .. image:: ./_static/brand/sidus_wordmark_dark.svg
          :alt: sidus
-         :class: sidus-hero-wordmark no-scaled-link dark-light
+         :class: sidus-hero-wordmark no-scaled-link dark-only
          :width: 250px
 
       .. rst-class:: sidus-hero-kicker

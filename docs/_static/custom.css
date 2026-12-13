@@ -574,3 +574,74 @@ html.dark {
   text-transform: uppercase;
   color: var(--sy-c-light);
 }
+
+/* The paper hero: the home page opens on the page ground rather than a Midnight band. */
+.sidus-hero {
+  background-color: transparent;
+  color: var(--sy-c-text);
+}
+
+html.dark .sidus-hero {
+  border-bottom: 0;
+}
+
+/* The hero's own display rule outranks the theme's, so the off-mode wordmark is hidden here. */
+html.light .sidus-hero img.dark-only,
+html.dark .sidus-hero img.light-only {
+  display: none;
+}
+
+.sidus-hero p.sidus-hero-kicker {
+  color: var(--sy-c-light);
+}
+
+.sidus-hero p.sidus-hero-headline {
+  color: var(--sy-c-heading);
+}
+
+.sidus-hero p.sidus-hero-lede {
+  color: var(--sy-c-light);
+}
+
+.sidus-hero p.sidus-hero-lede a {
+  color: var(--sy-c-link);
+}
+
+.sidus-hero .sidus-btn-primary {
+  background-color: var(--accent-9);
+  color: var(--accent-contrast);
+}
+
+.sidus-hero .sidus-btn-primary:hover {
+  background-color: var(--accent-10);
+  color: var(--accent-contrast);
+}
+
+.sidus-hero .sidus-btn-outline {
+  border-color: var(--accent-a8);
+  color: var(--sy-c-heading);
+}
+
+.sidus-hero .sidus-btn-outline:hover {
+  border-color: var(--accent-9);
+  background-color: var(--accent-a3);
+  color: var(--sy-c-heading);
+}
+
+.sidus-hero .sidus-btn-ghost {
+  color: var(--sy-c-light);
+}
+
+.sidus-hero .sidus-btn-ghost:hover {
+  color: var(--sy-c-link);
+}
+
+/* The paper hero closes on a short strip. */
+.sidus-hero-body::after {
+  display: block;
+  width: 10rem;
+  height: 3px;
+  margin-top: 2.75rem;
+  background: var(--sidus-strip);
+  content: "";
+}
