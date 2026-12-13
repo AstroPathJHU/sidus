@@ -528,26 +528,6 @@ section:has(> .sidus-hero) > section > h2::before {
    Instrument details: the brand sits in the edges of each page.
    ========================================================================== */
 
-/* The brand's three slates, as one strip. */
-:root {
-  --sidus-strip: linear-gradient(
-    90deg,
-    #354758 0 40%,
-    #8399ab 0 75%,
-    #d6bf92 0
-  );
-}
-
-.sy-head::after {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 3px;
-  background: var(--sidus-strip);
-  content: "";
-}
-
 /* The parent section names the page in a mono kicker above its title. */
 .sy-breadcrumbs {
   display: block;
@@ -572,7 +552,13 @@ section:has(> .sidus-hero) > section > h2::before {
 }
 
 .sy-breadcrumbs ol a {
-  color: var(--sy-c-link);
+  color: var(--sidus-secondary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sy-breadcrumbs ol a:hover {
+  text-decoration: underline;
 }
 
 .sy-breadcrumbs + div > div {
@@ -588,11 +574,11 @@ section:has(> .sidus-hero) > section > h2::before {
 
 /* Viewfinder corners around code. */
 html.light {
-  --sidus-corner: #354758;
+  --sidus-corner: rgb(53 71 88 / 45%);
 }
 
 html.dark {
-  --sidus-corner: #d6bf92;
+  --sidus-corner: rgb(214 191 146 / 50%);
 }
 
 .yue div[class^="highlight-"] {

@@ -1,8 +1,8 @@
 /* ==========================================================================
-   Observatory: a Midnight header over the home page's Midnight hero.
+   Observatory: a Midnight header on every page.
    ========================================================================== */
 
-body:has(.sidus-hero) .sy-head {
+.sy-head {
   --sy-c-text: #dfe3e6;
   --sy-c-bold: var(--sidus-ivory);
   --sy-c-light: #9fb1c0;
@@ -16,17 +16,29 @@ body:has(.sidus-hero) .sy-head {
   color: #dfe3e6;
 }
 
+/* A Champagne hairline over the header's bottom border. */
+.sy-head::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background-color: var(--sidus-champagne);
+  content: "";
+  pointer-events: none;
+}
+
 /* The theme's focus ring is hard to see on Midnight. */
-body:has(.sidus-hero) .sy-head :is(a, button, input):focus-visible {
+.sy-head :is(a, button, input):focus-visible {
   outline: 2px solid var(--sidus-champagne);
   outline-offset: 2px;
 }
 
-/* The header is Midnight in both modes here, so it always shows the dark lockup. */
-html.light body:has(.sidus-hero) .sy-head-brand .light-logo {
+/* The header is Midnight in both modes, so it always shows the dark lockup. */
+html.light .sy-head-brand .light-logo {
   display: none;
 }
 
-html.light body:has(.sidus-hero) .sy-head-brand .dark-logo {
+html.light .sy-head-brand .dark-logo {
   display: inline;
 }
