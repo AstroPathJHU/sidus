@@ -18,6 +18,9 @@
 .. image:: https://img.shields.io/badge/Python-3.13-3776AB?style=flat&logo=python&logoColor=ffdd54
    :alt: Python 3.13
 
+.. image:: https://img.shields.io/badge/Python-3.14-3776AB?style=flat&logo=python&logoColor=ffdd54
+   :alt: Python 3.14
+
 -------------------------------------------------------------------------------
 
 *sidus* is a |python| package designed for convenient and scalable analysis of

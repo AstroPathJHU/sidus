@@ -6,9 +6,10 @@ random generation uses a fixed seed for reproducibility.
 """
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Self
 
 import anndata as ad
 import awkward as ak
@@ -701,17 +702,23 @@ class AnnDataConfig:
 
 
 def create_anndata(config: AnnDataConfig) -> AnnData | SpatialData:
-    """Create an AnnData instance."""
+    """Create an AnnData instance that owns copies of the config's fields."""
+    # AnnData keeps the arrays and mappings it is given and adds `layers[None]` to the mapping
+    fields = deepcopy(
+        {
+            "X": config.x_,
+            "layers": config.layers_,
+            "obsm": config.obsm_,
+            "varm": config.varm_,
+            "obsp": config.obsp_,
+            "varp": config.varp_,
+            "uns": config.uns_,
+        }
+    )
     table = AnnData(
-        X=config.x_,
         obs=pd.DataFrame(index=config.obs_names_),
         var=pd.DataFrame(index=config.var_names_),
-        layers=config.layers_,
-        obsm=config.obsm_,
-        varm=config.varm_,
-        obsp=config.obsp_,
-        varp=config.varp_,
-        uns=config.uns_,
+        **fields,
     )
     #
     config.get_col_values(table, "var")
@@ -793,7 +800,8 @@ class SpatialDataConfig:
     Used by `create_sdata` to build a SpatialData instance with the following structure:
         - Table with `count` rows. Default `obs` column is "total_counts".
         - Second table reusing the config, but replacing the sampleid with 'dummy' and obs
-          columns with 'total_counts', 'regions', and 'another_column'.
+          columns with 'total_counts', 'regions', and 'another_column', and a copy of the
+          shapes named `dummy_shapes`; both are replaced by `other_samples` when it is set.
         - Shape with `count` geometries. Default columns are "sampleid", "cell_id",
           "phenotype", "immune", "region", "geometry".
         - Points with `count` points. Default columns are "sampleid", "cell_id", "genes",
@@ -830,6 +838,9 @@ class SpatialDataConfig:
             sample's shapes, obs names suffixed `-<position>`, `X` numbered from 0 across
             the samples unless the config sets `x`, and the first sample's `uns`. No table
             when empty.
+        other_samples: Further samples, each built from its own config, whose elements take
+            the place of the dummy table and shapes; none of them adds dummy elements. An
+            empty list adds no further elements.
     """
 
     sampleid: str = "test"
@@ -845,6 +856,7 @@ class SpatialDataConfig:
     with_spots: bool = False
     use_high_low_res: bool = True
     merged_samples: tuple[str, ...] = ()
+    additional_samples: Self | list[Self] | None = None
 
 
 def _create_merged_table(config: AnnDataConfig, sampleids: tuple[str, ...]) -> AnnData:
@@ -872,6 +884,37 @@ def _create_merged_table(config: AnnDataConfig, sampleids: tuple[str, ...]) -> A
     return merged
 
 
+def _create_additional_samples(
+    config: SpatialDataConfig, adata_config: AnnDataConfig, polygons: gpd.GeoDataFrame
+) -> dict[str, AnnData | gpd.GeoDataFrame | dd.DataFrame | DataArray | DataTree]:
+    """Build the elements beside the primary sample's.
+
+    These are the elements of `config.additional_samples`, or the dummy table and shapes if unset.
+    """
+    if config.additional_samples is None:
+        dummy = create_anndata(
+            replace(
+                adata_config,
+                sampleid="dummy",
+                regions="dummy_shapes",
+                obs_cols={
+                    "total_counts": [i * 5 for i in range(1, config.count + 1)],
+                    "regions": [f"{config.sampleid}_shapes"] * config.count,
+                    "another_column": np.arange(config.count, dtype=float),
+                },
+            )
+        )
+        return {"dummy": dummy, "dummy_shapes": polygons.copy()}
+    #
+    samples = config.additional_samples
+    samples = [samples] if isinstance(samples, SpatialDataConfig) else samples
+    elements = {}
+    for sample in samples:
+        sdata = create_sdata(replace(sample, additional_samples=[]))
+        elements.update({name: element for _, name, element in sdata.gen_elements()})
+    return elements
+
+
 def create_sdata(config: SpatialDataConfig) -> SpatialData:
     """Create a spatialdata instance from a config."""
     polygon_config = (
@@ -896,19 +939,6 @@ def create_sdata(config: SpatialDataConfig) -> SpatialData:
     )
     first = create_anndata(adata_config)
     #
-    second = create_anndata(
-        replace(
-            adata_config,
-            sampleid="dummy",
-            regions="dummy_shapes",
-            obs_cols={
-                "total_counts": [i * 5 for i in range(1, config.count + 1)],
-                "regions": [f"{config.sampleid}_shapes"] * config.count,
-                "another_column": np.arange(config.count, dtype=float),
-            },
-        )
-    )
-    #
     points_config = (
         PointsConfig(sampleid=config.sampleid, count=100)
         if config.points_config is None
@@ -917,10 +947,9 @@ def create_sdata(config: SpatialDataConfig) -> SpatialData:
     #
     elements = {
         f"{config.sampleid}_{adata_config.dtype}": first,
-        "dummy": second,
         f"{config.sampleid}_shapes": polygons,
-        "dummy_shapes": polygons.copy(),
         f"{config.sampleid}_points": create_points(points_config),
+        **_create_additional_samples(config, adata_config, polygons),
     }
     #
     if config.points_table:

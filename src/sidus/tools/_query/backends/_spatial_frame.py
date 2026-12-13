@@ -211,8 +211,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
     def compile_column(self, expr: Column) -> _SpatialFrameExpr:
         """Read a frame column, or the index when ``field`` names it and no column does."""
-        if expr.table_name is not None:
-            raise CompileError(CompileError.TABLE_ADDRESSED, expr.field, expr.table_name)
         facets = {
             "layer_name": expr.layer_name,
             "id_column": expr.id_column,

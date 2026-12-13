@@ -14,7 +14,7 @@ from sidus.tools._query._dsl import (
     select,
     where,
 )
-from sidus.tools.cluster.spagcn_method import spagcn
+from sidus.tools.cluster._spagcn import spagcn
 from sidus.tools.handlers._annotated import ShapesHandler
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.tools.handlers._images import ImageHandler

@@ -32,10 +32,6 @@ class CompileError(SidusValueError):
         "holds one value per row. Project it alone, or reduce it to one value per row first."
     )
 
-    TABLE_ADDRESSED: ClassVar[str] = (
-        "Column %r is addressed at the table %r, but a spatial frame engine reads only the "
-        "frame's own columns. Route table-side columns through the annotation engine."
-    )
     FRAME_FACET: ClassVar[str] = (
         "Column %r carries %s=%r, which addresses an AnnData table; a spatial frame has "
         "only its columns and its index."
@@ -215,34 +211,12 @@ class QueryCoordinationError(SidusValueError):
     The message formats are owned by :class:`~.QueryCoordinator`, one per failure case.
     """
 
-    UNRESOLVED_JOIN: ClassVar[str] = (
-        "The plan's join is not resolved: left=%r, left_on=%r, right=%r, right_on=%r. A "
-        "resolved join gives all four slots; 'left' is evaluated on the spatial frame and "
-        "must not address a table, and 'right' is evaluated on the annotation table and "
-        "must read a column pinned to it by 'table_name'. Resolve the plan through the "
-        "elements resolver or give such a join; the coordinator never completes a join."
-    )
-    """Message raised when a join is partial or its sides address the wrong relations."""
-
     CROSS_RELATION_PREDICATE: ClassVar[str] = (
         "A %r expression reads both the spatial frame (columns %s) and the annotation "
         "table (columns %s). Each relation filters itself: combine predicates on "
         "different relations with a top-level 'and' only."
     )
     """Message raised when one conjunct or projection cannot be assigned to one side."""
-
-    KEY_MISSING: ClassVar[str] = (
-        "The binding key %r is not a column or index level of the spatial frame; it "
-        "carries %s."
-    )
-    """Message raised when a frame-side binding key is missing from the frame at execution."""
-
-    INSTANCE_KEY_MISMATCH: ClassVar[str] = (
-        "Column %r asserts instance key %r, but table %r declares instance key %r and "
-        "region key %r. A grain assertion is the declared instance key, or the pair "
-        "(region key, instance key) as a tuple."
-    )
-    """Message raised when a table-side column asserts a grain the table does not declare."""
 
 
 class JoinQueryGrainError(QueryCoordinationError):

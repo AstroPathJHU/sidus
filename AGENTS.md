@@ -30,13 +30,3 @@
 ## Finish criteria
 
 Before completing a code change, verify that naming conventions, sidus table attrs, public wrappers, tests, and related documentation still agree.
-
-## Agent docs
-
-- **Issue tracker**: issues and specs live as GitHub issues in the separate tracker repo `beng1290/sidus-tracker`, managed through the `gh` CLI. See `.agents/docs/issue-tracker.md`. When a spec or issue is named in a task, update the relevant spec or tickets before completing it.
-- **Triage labels**: default vocabulary is `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `.agents/docs/triage-labels.md`.
-- **Domain docs**: `.agents/GLOSSARY.md` holds the canonical vocabulary — terms to use in code and discussion. ADRs in `.agents/docs/adr/`. See `.agents/docs/domain.md`.
-
-Documents within .agents/ (ADRs, domain docs, etc.) and the specs and tickets on the issue tracker are strictly for internal package development. Referencing them from package source or public documentation may inadvertently expose internal development materials as public-facing resources.
-
-Issues and specs are only created upon request. Review the referenced markdown files before editing or creating.

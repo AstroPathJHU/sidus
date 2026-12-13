@@ -85,3 +85,23 @@ class PlotTableNameError(SidusValueError):
 
     def __init__(self, table_name: str, tables: list[str]) -> None:
         super().__init__(self.PLOT_TABLE_NAME, table_name, tables)
+
+
+class PlotExportError(SidusValueError):
+    """Raised when no browser is available to save a plot as a PNG image.
+
+    Raised when selenium is not installed, or when selenium cannot start Chrome.
+    """
+
+    SELENIUM_MISSING = (
+        "Saving a plot as PNG requires the 'selenium' package; install it with "
+        "'pip install selenium'. Got %r."
+    )
+    BROWSER_MISSING = (
+        "Saving a plot as PNG requires Google Chrome or Chromium, which selenium could not "
+        "start; install Chrome, or set 'panel.state.webdriver' to a running driver. Got %s."
+    )
+
+    def __init__(self, error: Exception) -> None:
+        msg = self.SELENIUM_MISSING if isinstance(error, ImportError) else self.BROWSER_MISSING
+        super().__init__(msg, error)

@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 
 pkg_name = "sidus"
 github_url = "https://github.com/AstroPathJHU/sidus"
-#
 sys.path.insert(0, str(pathlib.Path().resolve()))  # For extensions
 #
 # -- Project information -----------------------------------------------------

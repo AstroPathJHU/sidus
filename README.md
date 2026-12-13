@@ -7,6 +7,7 @@
 
 [![python](https://img.shields.io/badge/Python-3.12-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 [![python](https://img.shields.io/badge/Python-3.13-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
+[![python](https://img.shields.io/badge/Python-3.14-3776AB.svg?style=flat&logo=python&logoColor=ffdd54)](https://www.python.org)
 #
 *sidus* is a package for spatial data visualization and analysis. The full documentation for the package can be found
 [here](https://astropathjhu.github.io/sidus/).

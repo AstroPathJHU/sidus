@@ -1,23 +1,121 @@
-"""tests for summarize_ir methods."""
+"""Tests for the var set metrics in `sidus.analysis.metrics`."""
 
-from sidus import analysis as al
-from sidus import io
+import pytest
 
-
-def test_vars_in_sets(datafiles):
-    """Test initialization of spatial sample, check some of the properties."""
-    sp = io.load_project(project_path=datafiles, modality="visium", merge_tables=True)
-    al.count_vars(sp, var_sets={"CD3E": ["CD3E"]})
-    assert len(sp["merged_rna"].obs.columns.tolist()) == 7
-    al.count_vars(sp, var_sets="t_cells")
-    assert len(sp["merged_rna"].obs.columns.tolist()) == 11
-    al.count_vars(sp, var_sets="b_cells")
-    assert len(sp["merged_rna"].obs.columns.tolist()) == 16
+from sidus.analysis.metrics import GetMetrics, count_vars, score_vars
+from sidus.logging.exceptions import RNAAnalysisInputError
 
 
-def test_score_vars(datafiles):
-    """Test initialization of spatial sample, check some of the properties."""
-    sp = io.load_project(project_path=datafiles, modality="visium", merge_tables=True)
-    # al.score_vars(sp, var_sets="t_cells") # noqa: ERA001
-    # al.score_vars(sp, var_sets="b_cells") # noqa: ERA001
-    assert len(sp["merged_rna"].obs.columns.tolist()) == 6
+class TestGetMetrics:
+    """Tests for :class:`~sidus.analysis.metrics.GetMetrics`."""
+
+    @pytest.mark.parametrize(
+        ("var_sets", "fragment"),
+        [("nope", "not a default var set"), ({}, "holds no var sets")],
+        ids=["unknown-name", "empty-mapping"],
+    )
+    def test_validate_var_sets_raises_when_no_sets(self, var_sets, fragment):
+        """An unknown default var set name or an empty mapping raises."""
+        with pytest.raises(RNAAnalysisInputError, match=fragment):
+            GetMetrics.validate_var_sets(var_sets)
+
+    def test_validate_var_sets_returns_mapping_when_given_one(self):
+        """A non-empty mapping is returned as given."""
+        var_sets = {"G Set": ["G0", "G2"]}
+
+        assert GetMetrics.validate_var_sets(var_sets) is var_sets
+
+    @pytest.mark.parametrize(
+        ("analyzer_kwargs", "score_kwargs", "sample_score", "project_score"),
+        [
+            ({"tables": {"a_rna": {"layer_name": "alt"}, "dummy": {}}}, {}, 10.0, -1.0),
+            ({}, {"layer": "alt"}, 10.0, 10.0),
+        ],
+        ids=["table-layer-name", "scanpy-layer"],
+    )
+    def test_score_vars_reads_layer_when_selected_and_x_otherwise(
+        self, sdata_vars, analyzer_kwargs, score_kwargs, sample_score, project_score
+    ):
+        """The score is the set mean less the control (`G1`, `G3`) mean in each table's layer.
+
+        In `X` that is `4r + 1 - (4r + 2) = -1` on every row; in `alt`, `10 - 0 = 10`.
+        """
+        metrics = GetMetrics(sdata_vars, **analyzer_kwargs)
+        metrics.score_vars({"G Set": ["G0", "G2"]}, **score_kwargs)
+
+        assert list(sdata_vars["a_rna"].obs["g_set_score"]) == [sample_score] * 6
+        assert list(sdata_vars["merged_rna"].obs["g_set_score"]) == [project_score] * 12
+
+    @pytest.mark.parametrize(
+        ("flags", "counted"),
+        [
+            ({}, ["a_rna", "dummy", "merged_rna"]),
+            ({"on_samples": False}, ["merged_rna"]),
+            ({"on_project": False}, ["a_rna", "dummy"]),
+        ],
+        ids=["project-and-samples", "project-only", "samples-only"],
+    )
+    def test_count_vars_sums_set_when_table_selected(self, sdata_vars, flags, counted):
+        """Each selected table, all by default, gains the per-cell sum of the set's vars."""
+        GetMetrics(sdata_vars).count_vars({"G Set": ["G0", "G2"]}, **flags)
+
+        sums = [2, 10, 18, 26, 34, 42, 50, 58, 66, 74, 82, 90]
+        expected = {"a_rna": sums[:6], "dummy": sums[:6], "merged_rna": sums}
+        assert [name for name in expected if "g_set_counts" in sdata_vars[name].obs] == counted
+        for name in counted:
+            assert list(sdata_vars[name].obs["g_set_counts"]) == expected[name]
+
+    @pytest.mark.parametrize(
+        "sdata_vars", [["CD3E", "CD4", "CD8A", "LEF1"]], indirect=True, ids=["t-cell-markers"]
+    )
+    def test_count_vars_counts_default_sets_when_named(self, sdata_vars):
+        """A default var set name counts each of its sets under the set's label."""
+        GetMetrics(sdata_vars).count_vars("t_cells", on_project=False)
+
+        obs = sdata_vars["a_rna"].obs
+        assert list(obs["cd3e_counts"]) == [0, 4, 8, 12, 16, 20]
+        assert list(obs["cd4_t_cells_counts"]) == [1, 5, 9, 13, 17, 21]
+        assert list(obs["cd8_t_cells_counts"]) == [2, 6, 10, 14, 18, 22]
+        assert list(obs["naive_t_cells_counts"]) == [3, 7, 11, 15, 19, 23]
+        assert list(obs["pan_t_cells_counts"]) == [6, 22, 38, 54, 70, 86]
+
+    def test_absent_vars_dropped_or_raise_when_none_present(self, sdata_vars, caplog):
+        """Absent vars are left out of the sum with a warning; with none present, it fails."""
+        with caplog.at_level("WARNING", logger="sidus"):
+            GetMetrics(sdata_vars).count_vars({"Part": ["G0", "NOPE"]}, on_project=False)
+
+        assert list(sdata_vars["a_rna"].obs["part_counts"]) == [0, 4, 8, 12, 16, 20]
+        assert "'Part'" in caplog.text
+        assert "NOPE" in caplog.text
+
+        with pytest.raises(RuntimeError, match="none of its vars") as info:
+            GetMetrics(sdata_vars).count_vars({"Miss": ["NOPE1", "NOPE2"]})
+        assert isinstance(info.value.__cause__, RNAAnalysisInputError)
+
+
+class TestModuleWrappers:
+    """The module functions route their arguments to `GetMetrics` and its methods."""
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"layer_name": "alt"}, {"score_genes_kwargs": {"layer": "alt"}}],
+        ids=["analyzer-layer-name", "scanpy-layer"],
+    )
+    def test_layer_and_selection_apply_when_passed_to_score_vars(self, sdata_vars, kwargs):
+        """The wrapper routes analyzer, selection, and scanpy arguments to their owners."""
+        score_vars(sdata_vars, var_sets={"G Set": ["G0", "G2"]}, on_project=False, **kwargs)
+
+        assert list(sdata_vars["a_rna"].obs["g_set_score"]) == [10.0] * 6
+        assert "g_set_score" not in sdata_vars["merged_rna"].obs
+
+    @pytest.mark.parametrize(
+        ("kwargs", "counted"),
+        [({"sampleid": "a"}, ["a_rna"]), ({"on_samples": False}, ["merged_rna"])],
+        ids=["analyzer-sampleid", "table-selection"],
+    )
+    def test_selection_applies_when_given_to_count_vars(self, sdata_vars, kwargs, counted):
+        """The wrapper routes analyzer arguments and table selection to their owners."""
+        count_vars(sdata_vars, var_sets={"G Set": ["G0", "G2"]}, **kwargs)
+
+        names = ["a_rna", "dummy", "merged_rna"]
+        assert [name for name in names if "g_set_counts" in sdata_vars[name].obs] == counted

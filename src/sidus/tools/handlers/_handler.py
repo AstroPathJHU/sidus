@@ -390,8 +390,7 @@ class ElementHandler:
             CompileError: If an element's storage cannot serve a grouping key or a
                 reduced field; the Grouped plans section of :mod:`~sidus.tools.query_api`
                 lists each refusal.
-            ValueError: If ``element_id`` matches none, or several, of the resolved
-                elements.
+            ValueError: If ``element_id`` matches none, or several, of the resolved elements.
         """
         elements = (
             self.elements

@@ -10,6 +10,7 @@ import matplotlib as mpl
 mpl.use("Agg")
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import awkward as ak
@@ -248,37 +249,6 @@ def labels(request: pytest.FixtureRequest) -> DataArray:
     return Labels2DModel.parse(da.from_array(raster, chunks=request.param))
 
 
-@pytest.fixture(
-    params=[{"n_channels": 1}, {"n_channels": 3}, {"n_channels": 4}], ids=["1ch", "3ch", "4ch"]
-)
-def multichannel_images_1_3_4(request: pytest.FixtureRequest) -> tuple[DataArray, int]:
-    """2D image (128x128) with 1, 3, or 4 channels."""
-    return create_image(ImageConfig(shape=(128, 128), ndim=3, **request.param))
-
-
-@pytest.fixture(params=[{"n_channels": 3}, {"n_channels": 4}], ids=["3ch", "4ch"])
-def multichannel_images_3_4(request: pytest.FixtureRequest) -> tuple[DataArray, int]:
-    """2D image (128x128) with 3 or 4 channels."""
-    return create_image(ImageConfig(shape=(128, 128), ndim=3, **request.param))
-
-
-@pytest.fixture(
-    params=[
-        ImageConfig(shape=(128, 128), n_channels=1, ndim=3, multiscale=True),
-        ImageConfig(shape=(128, 128), n_channels=3, ndim=3, multiscale=True),
-        ImageConfig(shape=(128, 128), n_channels=4, ndim=3, multiscale=True),
-    ],
-    ids=[
-        "medium_multiscale_1ch",
-        "medium_multiscale_3ch",
-        "medium_multiscale_4ch",
-    ],
-)
-def image_multiscale_param(request: pytest.FixtureRequest) -> DataTree:
-    """Medium multiscale 2D image (128x128) with 1, 3, or 4 channels."""
-    return create_image(request.param)
-
-
 @pytest.fixture
 def image_multiscale() -> DataTree:
     """Medium multiscale 2D image (128x128) with 3 channels."""
@@ -304,6 +274,33 @@ def sdata_image(image: DataArray, request: pytest.FixtureRequest) -> SpatialData
         for i in range(1, n_images):
             sdata.images[f"test_{i}_image"] = image.copy()
     return sdata
+
+
+@pytest.fixture
+def two_sample_sdata(request: pytest.FixtureRequest) -> SpatialData:
+    """Samples `pt01` and `pt02`, each with one image, 30 spots, their table and points.
+
+    Each sample holds a 64 by 64 three-channel image `{sampleid}_image` and spots
+    `{sampleid}_shapes` of radius 0.5, spot `i` near column `i % 5` and row `i // 5`, each
+    covering at least one pixel. Table `{sampleid}_rna` annotates them row for row by
+    `cell_id`. Accepts `param` from `request` as the `merged_samples` of a `merged_rna`
+    project table, whose rows all annotate `pt01_shapes`; no project table by default.
+    """
+    second = SpatialDataConfig(
+        sampleid="pt02",
+        count=30,
+        image=create_image(ImageConfig(shape=(64, 64))),
+        use_high_low_res=False,
+        polygon_config=SpotPolygonConfig(poly_id="cell", label="cell_id", radius=0.5),
+    )
+    first = replace(
+        second,
+        sampleid="pt01",
+        image=create_image(ImageConfig(shape=(64, 64))),
+        merged_samples=getattr(request, "param", ()),
+        additional_samples=second,
+    )
+    return create_sdata(first)
 
 
 @pytest.fixture

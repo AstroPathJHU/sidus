@@ -5,7 +5,8 @@ from sidus.plotting._hvplots.viz_metric_heatmaps import (
     HeatmapBase,
     PCAHeatmap,
 )
-from sidus.plotting._hvplots.viz_metrics import MetricsPlot, ScatterPlot
+from sidus.plotting._hvplots.viz_metrics import MetricsPlot
+from sidus.plotting._hvplots.viz_scatter import ScatterPlot
 
 __all__ = (
     "CompositeHeatmap",

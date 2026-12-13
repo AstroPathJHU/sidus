@@ -320,6 +320,29 @@ class RNADCONST:
 
 
 @dataclass(frozen=True)
+class ClusterCONST:
+    """Constants for evaluating clustering results."""
+
+    METHODS: ClassVar[tuple[str, ...]] = ("leiden", "kmeans")
+    OWNED_LEIDEN_KWARGS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "key_added",
+            "resolution",
+            "neighbors_key",
+        }
+    )
+    MIN_CLUSTERS: ClassVar[int] = 2
+
+    MATRIX_NDIM: ClassVar[int] = 2
+    N_CHANNELS: ClassVar[int] = 3
+    CONTRAST_RTOL: ClassVar[float] = 1e-6
+    """The spread of the combined channel over the spots, relative to its largest magnitude,
+    at or below which an image has no contrast."""
+    N_REFINE_NEIGHBORS: ClassVar[int] = 6
+    MAX_IDS_SHOWN: ClassVar[int] = 10
+
+
+@dataclass(frozen=True)
 class GENESETCONST:
     """Gene sets to use.
 
@@ -409,3 +432,20 @@ class GENESETCONST:
         "t_cells": T_CELL_SETS,
         "b_cells": B_CELL_SETS,
     }
+    #
+
+    HOUSEKEEPING_PATTERNS: ClassVar[dict[str, str]] = {
+        "mt": "^MT-",
+        "ribo": "^RP[SL]",
+        "hb": "^HB[^P]",
+    }
+    QC_GROUPS: ClassVar[dict[str, list[str]]] = {"qc_vars": list(HOUSEKEEPING_PATTERNS)}
+    MIN_CELLS: ClassVar[str] = "min_cells"
+    GENE_THRESHOLDS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "min_counts",
+            MIN_CELLS,
+            "max_counts",
+            "max_cells",
+        }
+    )

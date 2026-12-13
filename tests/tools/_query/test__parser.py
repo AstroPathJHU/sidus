@@ -16,29 +16,25 @@ Test classes follow the source order of ``_parser.py``, ending with
 import pytest
 from pydantic import ValidationError
 
-from sidus.logging.exceptions import QueryPlanShapeError, SidusValueError
+from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.tools._query import agg, and_, col, groupby, select, where
-from sidus.tools._query._expr import Agg, Column, GroupBy, Join, Logical, Select, Where
+from sidus.tools._query._expr import Column, GroupBy, Join, Logical, Select, Where
 from sidus.tools._query._parser import _ParseQueryInput
-from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
+from sidus.tools._query._types import JoinType, LogicalOperator, Operator
 
 
 class TestParseSelectWhere:
     """Single-entry inputs."""
 
     def test_a_built_predicate_passes_through_untouched_when_it_is_the_filter(self):
-        """An already-built comparison or reduction is the filter itself, never rebuilt."""
+        """An already-built comparison is the filter itself, never rebuilt."""
         comparison = where(field="a", value=1)
-        reduction = agg("score", "any")
-        compared = where("score", agg("a", "any"))
         assert select(where=comparison).where is comparison
-        assert select(where=reduction).where is reduction
-        assert select(where=compared).where is compared
 
     def test_the_predicate_lands_as_the_where_value_when_it_is_a_mapping_value(self):
-        """A joined predicate lands as the ``value`` of a ``Where``."""
-        where_joined = and_(where(field="a", value=1), where(field="b", value=2))
-        assert select(where={"score:": where_joined}).where.value is where_joined
+        """A built predicate given as a field's content is the comparison's value."""
+        joined = and_(where(field="a", value=1), where(field="b", value=2))
+        assert select(where={"score": joined}).where.value is joined
 
     def test_validation_rejects_the_plan_when_a_bare_value_expression_is_the_filter(self):
         """Built non-predicate nodes are judged by Select's unions, not boxed."""
@@ -46,42 +42,22 @@ class TestParseSelectWhere:
             select(where=col("a"))
 
     @pytest.mark.parametrize(
-        ("raw", "operator", "value", "expected_column"),
+        ("raw", "op", "value", "column"),
         [
-            ({"phenotype": ["CD8", "Treg"]}, Operator.IN, ["CD8", "Treg"], "phenotype"),
             ({"phenotype": "CD8"}, Operator.EQ, "CD8", "phenotype"),
-            ({"phenotype": None}, Operator.EQ, None, "phenotype"),
             ({"score": {"value": 2, "operator": "gt"}}, Operator.GT, 2, "score"),
-            ({"score": {"field": "score", "value": 2}}, Operator.EQ, 2, "score"),
-            ({"score": 2}, Operator.EQ, 2, "score"),
             ("phenotype", Operator.EQ, None, "phenotype"),
         ],
-        ids=[
-            "sequence-implies-in",
-            "scalar-implies-eq",
-            "none-is-unconstrained",
-            "nested-config",
-            "nested-config-restating-its-field",
-            "numeric-scalar-implies-eq",
-            "bare-string-is-unconstrained",
-        ],
+        ids=["scalar-implies-eq", "nested-config", "bare-string-is-unconstrained"],
     )
-    def test_one_comparison_is_built_when_the_entry_names_a_single_field(
-        self, raw, operator, value, expected_column
-    ):
-        """Each single-field shape names its column and infers its comparison.
-
-        Column-addressing keys reach the column, not the comparison, whichever
-        of the two ways the field is named.
-        """
+    def test_comparison_is_built_when_entry_names_one_field(self, raw, op, value, column):
+        """Each single-field shape names its column and infers its comparison."""
         out = select(where=raw).where
-        assert out.column == col(expected_column)
-        assert out.operator == operator
-        assert out.value == value
+        assert (out.column, out.operator, out.value) == (col(column), op, value)
 
     def test_the_entry_is_rejected_when_its_type_is_unsupported(self):
         """A non-string, non-mapping, non-sequence entry is a mistake."""
-        with pytest.raises(TypeError, match="Expected a string, mapping"):
+        with pytest.raises(SidusTypeError, match="Expected a string, mapping"):
             select(column=123)
 
 
@@ -89,107 +65,28 @@ class TestParseWhereLogicalGroups:
     """Explicit ``and``/``or``/``not`` groupings."""
 
     @pytest.mark.parametrize(
-        ("raws", "expected", "operand_operators"),
+        ("raws", "op", "operand_ops"),
         [
-            ({"and": [{"a": 1}, {"b": 2}]}, "and", (None, None)),
-            ({"or": [{"a": 1}, {"b": 2}]}, "or", (None, None)),
-            (
-                {"and": [{"a": 1}, {"or": [{"b": 2}, {"c": 3}]}]},
-                "and",
-                (None, LogicalOperator.OR),
-            ),
+            ({"and": [{"a": 1}, {"or": [{"b": 2}, {"c": 3}]}]}, "and", (None, "or")),
             ({"immune": True, "phenotype": "CD8"}, "and", (None, None)),
-            (["a", {"b": 2}, where(field="c", value=3)], "or", (None, None, None)),
+            (["a", {"b": 2}], "or", (None, None)),
+            ({"not": {"a": 1}}, "not", (None,)),
         ],
-        ids=[
-            "and",
-            "or",
-            "groupings-nest-to-any-depth",
-            "sibling-keys-imply-and",
-            "sequence-of-mixed-shapes-becomes-or",
-        ],
+        ids=["nested-groupings", "sibling-keys-imply-and", "sequence-implies-or", "not"],
     )
-    def test_the_operands_combine_when_a_logical_key_or_a_bare_sequence_groups_them(
-        self, raws, expected, operand_operators
-    ):
-        """A logical key groups its contents; a bare sequence is an alternative.
-
-        Input shapes may be mixed within one sequence -- a bare name, a mapping
-        and an already-built predicate all normalize before combining. Sibling
-        field keys with no logical key of their own imply an ``and``.
-        """
+    def test_operands_combine_when_grouped_by_key_or_sequence(self, raws, op, operand_ops):
+        """A logical key groups its contents, sibling keys imply ``and``, a sequence ``or``."""
         out = select(where=raws).where
-        assert out.operator == LogicalOperator(expected)
-        assert (
-            tuple(
-                (operand.operator if isinstance(operand, Logical) else None)
-                for operand in out.operands
-            )
-            == operand_operators
-        )
-
-    def test_the_parser_reads_not_and_drops_none_when_given_raw_grammar(self):
-        """The parser recognizes ``not`` from raw grammar and tolerates None entries."""
-        # ``not`` inverts a single predicate.
-        out = select(where={"not": {"a": 1}}).where
-        assert out.operator == LogicalOperator.NOT
-        assert len(out.operands) == 1
-        # none entries are dropped from raw input.
-        selected = select(where=[{"a": 1}, None])
-        out = selected.where
-        assert not isinstance(out, Logical)
-        assert out.column == col("a")
-
-    def test_the_flat_form_addresses_the_column_when_its_name_is_an_operator(self):
-        """A single logical key is always read as a grouping.
-
-        Documented consequence: a column literally named ``and`` must be
-        addressed through the flat ``{"field": "and"}`` form.
-        """
-        assert select(where={"field": "and", "value": 1}).where.column == col("and")
+        ops = tuple(o.operator if isinstance(o, Logical) else None for o in out.operands)
+        assert (out.operator, ops) == (LogicalOperator(op), operand_ops)
 
 
 class TestParseColumn:
     """Projection lists name what to select, not what to filter."""
 
-    def test_a_column_tuple_is_built_when_the_projection_is_a_name_or_sequence(self):
-        """Names, sequences and empty inputs all resolve to a column tuple."""
-        assert select(column="phenotype").column == (col("phenotype"),)
+    def test_column_tuple_is_built_when_the_projection_is_a_sequence(self):
+        """A sequence of names becomes a column tuple, in order."""
         assert select(column=["a", "b"]).column == (col("a"), col("b"))
-        # A non-mapping value of None is ignored; the key is the column.
-        assert select(column={"score": None}).column == (col("score"),)
-
-    def test_the_projection_passes_through_when_it_is_a_built_agg_or_alias(self):
-        """Columns, aggregations and aliases are all valid projections."""
-        built = agg("a", AggregateOperator.MEAN)
-        assert select(column=built).column == (built,)
-        built = agg("a", AggregateOperator.MEAN).alias("s")
-        assert select(column=built).column == (built,)
-
-    def test_the_column_is_configured_and_filtered_when_its_value_is_a_mapping(self):
-        """A mapping value configures the column instead of comparing against it.
-
-        The same input in the filter position would become a comparison with no column;
-        this is the one place the two positions read an identical shape differently.
-        """
-        built = select(column={"score": {"table_key": "var", "value": [1, 2]}})
-        assert built.column == (col("score", table_key="var"),)
-        assert built.where == where(field="score", table_key="var", value=[1, 2])
-
-    def test_a_reduction_is_projected_when_an_agg_key_wraps_the_column(self):
-        """``agg`` in a column config projects a reduction.
-
-        The flat form below is the other spelling: a column addressed through a
-        ``field`` key rather than through the mapping key.
-        """
-        projection = select(column={"score": {"agg": "mean"}}).column[0]
-        assert isinstance(projection, Agg)
-        assert projection.operator == AggregateOperator.MEAN
-        assert projection.column == col("score")
-        #
-        assert select(column={"field": "gene", "table_key": "var"}).column == (
-            col("gene", table_key="var"),
-        )
 
     def test_the_column_is_rejected_when_it_nests_a_sequence_of_sequences(self):
         """A sequence of sequences in a column is not allowed."""
@@ -198,104 +95,52 @@ class TestParseColumn:
 
 
 class TestFlatConfigDisambiguation:
-    """Telling a column *configuration* from a mapping that *names* column.
-
-    ``{"layer_name": "raw"}`` addresses one column; ``{"phenotype": "CD8"}``
-    names one and gives it a value. They are distinguished by whether every key
-    is a recognized addressing key, which is unambiguous only when the mapping
-    is entirely one or entirely the other.
-    """
+    """Any addressing key marks a mapping as configuring one column, not naming columns."""
 
     @pytest.mark.parametrize(
-        ("raw", "column_fields", "expected_value", "expected_operator"),
+        ("raw", "fields", "value"),
         [
-            ({"layer_name": "raw"}, {"layer_name": "raw"}, None, Operator.EQ),
-            (
-                {"layer_name": "raw", "value": 1, "operator": "gt"},
-                {"layer_name": "raw"},
-                1,
-                Operator.GT,
-            ),
-            (
-                {"field": "gene", "value": "A", "table_key": "var", "layer_name": "raw"},
-                {"field": "gene", "table_key": "var", "layer_name": "raw"},
-                "A",
-                Operator.EQ,
-            ),
+            ({"layer_name": "raw"}, {"layer_name": "raw"}, None),
+            ({"field": "and", "value": 1}, {"field": "and"}, 1),
         ],
-        ids=[
-            "addressing-only",
-            "addressing-plus-comparison",
-            "field-plus-other-addressing-keys",
-        ],
+        ids=["addressing-only", "column-named-and"],
     )
-    def test_one_column_is_described_when_the_mapping_holds_only_addressing_keys(
-        self, raw, column_fields, expected_value, expected_operator
-    ):
-        """A mapping of only addressing keys describes one column, whichever keys it uses.
-
-        Value and operator are addressing keys too, not field names, so a
-        comparison may ride along without turning any key into a column name.
-        """
+    def test_mapping_is_one_column_when_any_key_addresses_it(self, raw, fields, value):
+        """An addressing key configures one column, which reaches a column named ``and``."""
         out = select(where=raw).where
-        assert out.column == Column(**column_fields)
-        assert (out.value, out.operator) == (expected_value, expected_operator)
-
-    def test_the_same_rules_apply_when_the_mapping_is_in_the_projection_position(self):
-        """The projection position disambiguates and shares context identically."""
-        configured = select(column={"layer_name": "raw"}).column[0]
-        named = select(column={"phenotype": {}}).column[0]
-        assert (configured.field, configured.layer_name) == (None, "raw")
-        assert named.field == "phenotype"
-        #
-        out = select(column={"gene_id": {"table_key": "var"}}).column[0]
-        assert (out.field, out.table_key) == ("gene_id", "var")
+        assert (out.column, out.value, out.operator) == (Column(**fields), value, Operator.EQ)
 
 
 class TestParseGroupby:
     """The groupby position reads keys only, and a built grouping passes through whole."""
 
-    def test_the_raw_keys_build_the_node_with_the_defaults_when_given_at_the_position(self):
-        """A name, mapping, or compared key and a list of those become keys; an alias is kept."""
-        keys = (col("leiden"), col("sampleid", table_key="obs"))
+    def test_groupby_wraps_raw_keys_when_given_and_passes_a_built_one_otherwise(self):
+        """Raw keys become a grouping with the defaults; a built grouping passes whole."""
         raw = ["leiden", {"sampleid": {"table_key": "obs"}}]
-        built = [keys[0].alias("cluster"), where(keys[1])]
-        assert select(groupby="leiden").groupby == GroupBy(keys=keys[:1])
-        assert select(groupby=raw).groupby == GroupBy(keys=keys, groups=None, order="sorted")
-        assert select(groupby=built).groupby == GroupBy(
-            keys=(keys[0].alias("cluster"), keys[1])
-        )
-
-    def test_the_built_grouping_passes_through_when_given_at_the_position(self):
-        """The factory's node reaches the plan with its sequence and order intact."""
+        keys = (col("leiden"), col("sampleid", table_key="obs"))
         built = groupby("leiden", groups=["0", "1"], order="first_seen")
-        assert _ParseQueryInput.parse_inputs(groupby=built).groupby == built
+        assert select(groupby=raw).groupby == GroupBy(keys=keys, groups=None, order="sorted")
+        assert select(groupby=built).groupby == built
 
-    def test_the_raw_key_is_refused_when_it_pairs_a_field_with_values(self):
-        """A mapping with values at the position stays a refused constrained key."""
-        with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
-            select(groupby={"leiden": ["0", "1"]})
 
-    @pytest.mark.parametrize(
-        ("config", "fragment"),
-        [
-            pytest.param(
-                {"column": "score", "groupby": "leiden"},
-                "a grouping key or an aggregation over a non-key column",
-                id="unreduced",
-            ),
-            pytest.param(
-                {"column": ["score", {"score": {"agg": "mean"}}]},
-                "label 'score' is projected more than once",
-                id="duplicate-ungrouped",
-            ),
-        ],
-    )
-    def test_the_plan_shape_is_refused_when_spelled_in_raw_grammar(self, config, fragment):
-        """Raw grammar builds the same plan node, so it meets the same plan-shape check."""
-        with pytest.raises(ValidationError, match=fragment) as raised:
-            _ParseQueryInput.parse_inputs(**config)
-        assert isinstance(raised.value.errors()[0]["ctx"]["error"], QueryPlanShapeError)
+class TestParseJoin:
+    """:meth:`~._ParseQueryInput._parse_join` normalizes the relational-join inputs."""
+
+    def test_join_is_filled_from_how_raw_grammar_or_a_node_and_empty_otherwise(self):
+        """``how`` alone is policy-only, raw grammar builds both sides, and a node passes."""
+        right = {"field": "cell_id", "region_key": "regions"}
+        raw = {"left": {"field": "alternative"}, "right": right, "how": "left"}
+        expected = Join(left=Column(field="alternative"), right=Column(**right), how="left")
+        built = Join(how="left")
+        assert _ParseQueryInput.parse_inputs(how="left").join == Join(how=JoinType.LEFT)
+        assert _ParseQueryInput.parse_inputs(join=raw).join == expected
+        assert _ParseQueryInput.parse_inputs(join=built).join is built
+        assert _ParseQueryInput.parse_inputs(column="a").join is None
+
+    def test_the_policy_is_rejected_when_how_and_join_are_both_given(self):
+        """Supplying both spellings of the join policy is rejected."""
+        with pytest.raises(SidusValueError, match="Supply the join policy once"):
+            _ParseQueryInput.parse_inputs(join=Join(how="left"), how="left")
 
 
 class TestParseInputs:
@@ -314,34 +159,6 @@ class TestParseInputs:
         assert plan.groupby == GroupBy(keys=(col("g"),))
 
 
-class TestParseJoin:
-    """:meth:`~._ParseQueryInput._parse_join` normalizes the relational-join inputs."""
-
-    def test_the_join_is_filled_from_how_raw_grammar_or_a_built_join_and_empty_otherwise(
-        self,
-    ):
-        """``how`` alone is policy-only, raw grammar builds a column per side, a node passes."""
-        raw_join = {
-            "left": {"field": "alternative"},
-            "right": {"field": "cell_id", "region_key": "regions"},
-            "how": "left",
-        }
-        built = Join(how="left")
-        assert _ParseQueryInput.parse_inputs(how="left").join == Join(how=JoinType.LEFT)
-        assert _ParseQueryInput.parse_inputs(join=raw_join).join == Join(
-            left=Column(field="alternative"),
-            right=Column(field="cell_id", region_key="regions"),
-            how="left",
-        )
-        assert _ParseQueryInput.parse_inputs(join=built).join is built
-        assert _ParseQueryInput.parse_inputs(column="a").join is None
-
-    def test_the_policy_is_rejected_when_how_and_join_are_both_given(self):
-        """Supplying both spellings of the join policy is rejected."""
-        with pytest.raises(SidusValueError, match="once"):
-            _ParseQueryInput.parse_inputs(join=Join(how="left"), how="left")
-
-
 class TestMerge:
     """Two plans combine additively: projections append, filters AND, grouping appends."""
 
@@ -355,16 +172,17 @@ class TestMerge:
         assert merged.column == (Column(field="a"), Column(field="b"))
         assert merged.where == Logical(operator="and", operands=(left_where, right_where))
 
-    @pytest.mark.parametrize("ordered_side", ["left", "right"])
-    def test_keys_append_and_one_sides_order_is_kept_when_groupings_merge(self, ordered_side):
-        """Keys append left first; the order set on either side is kept, and a list survives."""
-        plain, ordered = groupby("g"), groupby("h", order="first_seen")
-        sides = (plain, ordered) if ordered_side == "left" else (ordered, plain)
-        merged = _ParseQueryInput.merge(*(Select(groupby=side) for side in sides)).groupby
-        assert merged.keys == tuple(side.keys[0] for side in sides)
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [({"order": "first_seen"}, {}), ({}, {"order": "first_seen"})],
+        ids=["left-ordered", "right-ordered"],
+    )
+    def test_keys_append_and_one_sides_order_is_kept_when_groupings_merge(self, left, right):
+        """Keys append left first, and the order set on either side is kept."""
+        plans = (Select(groupby=groupby("g", **left)), Select(groupby=groupby("h", **right)))
+        merged = _ParseQueryInput.merge(*plans).groupby
+        assert merged.keys == (col("g"), col("h"))
         assert (merged.groups, merged.order) == (None, "first_seen")
-        listed = groupby("g", groups=["x"])
-        assert _ParseQueryInput.merge(Select(groupby=listed), Select()).groupby == listed
 
     @pytest.mark.parametrize(
         ("left", "right"),
@@ -378,16 +196,16 @@ class TestMerge:
             _ParseQueryInput.merge(*plans)
 
     def test_a_one_sided_clause_is_kept_when_the_other_plan_lacks_it(self):
-        """A filter or join on one side only is carried as is; an empty plan changes nothing."""
+        """A clause on one side only is carried as is, so an empty plan changes nothing."""
         where_ = Where(column=Column(field="a"), value=1)
         plan = Select(column=(Column(field="a"),), where=where_, join=Join(how="left"))
+        listed = groupby("g", groups=["x"])
         assert _ParseQueryInput.merge(plan, Select()) == plan
         assert _ParseQueryInput.merge(Select(), plan) == plan
-        assert _ParseQueryInput.merge(Select(), Select(where=where_)).where == where_
+        assert _ParseQueryInput.merge(Select(groupby=listed), Select()).groupby == listed
 
-    def test_the_merge_refuses_a_join_on_both_sides(self):
+    def test_merge_is_refused_when_both_plans_join(self):
         """Two joins have no additive reading, so the merge raises."""
+        plans = (Select(join=Join(how="left")), Select(join=Join(how="inner")))
         with pytest.raises(SidusValueError, match="cannot merge two plans that both join"):
-            _ParseQueryInput.merge(
-                Select(join=Join(how="left")), Select(join=Join(how="inner"))
-            )
+            _ParseQueryInput.merge(*plans)

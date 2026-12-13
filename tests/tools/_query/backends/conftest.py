@@ -101,18 +101,6 @@ def missing_frame(request):
 
 
 @pytest.fixture
-def unobserved() -> ad.AnnData:
-    """A table whose ``cell_type`` is ``[B, T, B, T]`` under categories ``[T, NK, B]``.
-
-    ``NK`` is never observed, and ``score`` is ``[1, 2, 3, 4]``.
-    """
-    cell_type = pd.Categorical(["B", "T", "B", "T"], categories=["T", "NK", "B"])
-    return create_anndata(
-        AnnDataConfig(count=4, obs_cols={"cell_type": cell_type, "score": [1, 2, 3, 4]})
-    )
-
-
-@pytest.fixture
 def nan_layer(adata: ad.AnnData) -> ad.AnnData:
     """``adata`` with ``normalized`` as float, ``NaN`` on row 0 throughout and at ``103``."""
     layer = adata.layers["normalized"].astype(float)
@@ -128,13 +116,6 @@ def nan_ragged(adata_awkward: ad.AnnData) -> ad.AnnData:
     rows = [[1.0, np.nan], [np.nan], [2.0], []]
     adata_awkward.obsm["f"] = ak.Array([[{"v": v} for v in row] for row in rows])
     return adata_awkward
-
-
-@pytest.fixture
-def nullable_float(adata: ad.AnnData) -> ad.AnnData:
-    """``adata`` with ``obs["nullable"]`` a ``Float64`` column ``[0.5, NA, 1.5, 0.5]``."""
-    adata.obs["nullable"] = pd.array([0.5, None, 1.5, 0.5], dtype="Float64")
-    return adata
 
 
 @pytest.fixture

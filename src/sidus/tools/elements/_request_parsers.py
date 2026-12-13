@@ -14,6 +14,7 @@ from sidus.logging.exceptions import (
     DirectTableDtypeMismatchError,
     InvalidTableNameConsistencyError,
     SidusValueError,
+    TableAnalysisSelectionError,
 )
 from sidus.logging.exceptions._element_lookup import JoinResolutionError
 from sidus.shared._constants.dataconst import DCONST, QueryCONST
@@ -186,7 +187,10 @@ class _ElementSelector:
 
 
 class _ElementParser:
-    """Parse concrete element keys from resolved selections to typed configs."""
+    """Parse concrete element keys from resolved selections to typed configs.
+
+    With ``allow_table_queries`` off, a table that a query would attach to is refused.
+    """
 
     def __init__(
         self,
@@ -194,9 +198,11 @@ class _ElementParser:
         element_type: DataElementType | None = None,
         *,
         strict: bool = False,
+        allow_table_queries: bool = True,
     ) -> None:
         self.sdata = sdata
         self._element_selector = _ElementSelector(sdata, element_type, strict=strict)
+        self._allow_table_queries = allow_table_queries
 
     def _is_not_table_dtype(
         self,
@@ -239,7 +245,7 @@ class _ElementParser:
         This is used to convert resolved element requests to typed configs that
         can be used for downstream processing and error messages. Table
         requests return ``None`` when query targets or dtype filters exclude the
-        resolved table.
+        resolved table. A table's query is attached without its join.
         """
         merged = candidate.merged_config.copy()
         #
@@ -249,6 +255,12 @@ class _ElementParser:
             if resolved := candidate.get_query_config_with_source():
                 query, idx = resolved
                 if candidate.is_table_valid(query, element_id, element):
+                    # A join binds a frame to a table; a table reads only itself.
+                    query = query if query.join is None else query.with_join(None)
+                    if query and not self._allow_table_queries:
+                        raise TableAnalysisSelectionError(
+                            TableAnalysisSelectionError.QUERY_CLAUSES, element_id
+                        )
                     merged["query"] = query
                     candidate.mark_query_attached(idx, query)
         #
@@ -454,6 +466,20 @@ class _AnnotationParser:
             message, element.element_id, table_name, instance_key, names, detail
         )
 
+    def _check_left_side(
+        self,
+        element: ShapesElement | PointsElement,
+        table_name: str,
+        left: Expr | None,
+    ) -> None:
+        """Refuse a user ``left`` pinned to a table; ``left`` is evaluated on the element."""
+        if left is None:
+            return
+        for column in walk_filtered(left, Column, QueryCONST.TABLE_NAME):
+            raise self._join_error(
+                element, table_name, JoinResolutionError.LEFT_ON_TABLE, column.table_name
+            )
+
     def _check_grain_assertions(
         self,
         element: ShapesElement | PointsElement,
@@ -561,11 +587,12 @@ class _AnnotationParser:
             A join with all four slots, the right side pinned to ``table_name``.
 
         Raises:
-            JoinResolutionError: If the shared keys are ambiguous, a user key is not
-                on the frame or the table's obs, or a column's ``instance_key``
-                assertion disagrees with the table.
+            JoinResolutionError: If the user's ``left`` addresses a table, the shared
+                keys are ambiguous, a user key is not on the frame or the table's obs,
+                or a column's ``instance_key`` assertion disagrees with the table.
         """
         join = join or Join()
+        self._check_left_side(element, table_name, join.left)
         self._check_grain_assertions(
             element, table_name, tuple(filter(None, (*columns, join.right)))
         )
@@ -581,11 +608,12 @@ class _AnnotationParser:
     def _split_direct_element_matches(
         self, element: ShapesElement | PointsElement, query: Query
     ) -> tuple[Column, ...]:
-        """Return the query's columns the element does not itself hold, once each.
+        """Return the query's table-side columns, once each.
 
-        Walks every column the query references, not only its projection, so a
-        field reached through ``where`` is resolved the same way as one named
-        by ``column``.
+        A column is table-side when the element does not hold its field, or when it is
+        pinned to a table by ``table_name``. Walks every column the query references, not
+        only its projection, so a field reached through ``where`` is resolved the same way
+        as one named by ``column``.
         """
         element_columns = {
             *_get_index_name(self.sdata[element.element_id]),
@@ -595,7 +623,8 @@ class _AnnotationParser:
             dict.fromkeys(
                 column
                 for column in query.walk_query(expr_type=Column)
-                if column.field is not None and column.field not in element_columns
+                if column.field is not None
+                and (column.table_name is not None or column.field not in element_columns)
             )
         )
 
@@ -604,10 +633,10 @@ class _AnnotationParser:
     ) -> ShapesElement | PointsElement:
         """Bind the effective query to this element, directly or through a table.
 
-        Columns the element holds stay as they are; the rest are bound to the
-        table that annotates it, and the plan carries the join completed from that
-        table's match. Both live in one plan, since ``table_name`` is
-        addressed per column rather than per query.
+        Columns the element holds stay as they are unless pinned to a table; the
+        rest are bound to the table that annotates it, and the plan carries the join
+        completed from that table's match. Both live in one plan, since ``table_name``
+        is addressed per column rather than per query.
         """
         resolved = candidate.get_query_config_with_source()
         if resolved is None:
@@ -618,19 +647,17 @@ class _AnnotationParser:
         if not any(column.field for column in query.walk_query(expr_type=Column)):
             return element
         #
-        not_in_element = self._split_direct_element_matches(element, query)
+        table_side = self._split_direct_element_matches(element, query)
         #
-        if not not_in_element:
+        if not table_side:
             # No table-side columns means no annotation relation, whatever the join says.
             element.query = query if query.join is None else query.with_join(None)
         elif found := self._get_annotation_target_from_tables(
-            element, Query(column=list(not_in_element)).with_join(query.join)
+            element, Query(column=list(table_side)).with_join(query.join)
         ):
             table_name, match = found
-            join = self._synthesize_join(
-                element, table_name, match, not_in_element, query.join
-            )
-            bound = query.with_columns(not_in_element, table_name=table_name)
+            join = self._synthesize_join(element, table_name, match, table_side, query.join)
+            bound = query.with_columns(table_side, table_name=table_name)
             element.query = bound.with_join(join)
         else:
             return element

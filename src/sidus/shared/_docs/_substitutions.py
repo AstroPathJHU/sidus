@@ -239,6 +239,11 @@ PARAM_SUBSTITUTIONS = {
         "to the supported set. Allowed extras are stored on the built requests and "
         "surface in the resolved element ``kwargs``."
     ),
+    "allow_table_queries": (
+        "allow_table_queries: Whether a table may be selected with a query. ``False`` "
+        "raises for a table that a ``column``, ``where``, ``groupby``, or ``layer_name`` "
+        "selection applies to, for a caller that reads every table whole."
+    ),
     "set_table_annotation_target": (
         "set_table_annotation_target: If ``True``, update table annotation metadata using "
         ":meth:`~spatialdata.SpatialData.set_table_annotates_spatialelement` when a "

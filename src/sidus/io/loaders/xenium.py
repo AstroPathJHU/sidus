@@ -1,5 +1,6 @@
 """Load a Xenium Onboard Analysis (XOA) output."""
 
+import weakref
 from collections.abc import Mapping
 from functools import partial
 from itertools import combinations
@@ -291,8 +292,13 @@ class XeniumSample(PathUtils):
         return images
 
     def _read_label_image(self, segmentation: Path, mask: str) -> DataTree:
-        """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image."""
-        array = zarr.open_array(ZipStore(segmentation, read_only=True), path=mask, mode="r")
+        """Parse one mask of the cell segmentation, a zarr v2 zip store, into a label image.
+
+        The store stays open while the lazy image reads from it and closes when it is collected.
+        """
+        store = ZipStore(segmentation, read_only=True)
+        array = zarr.open_array(store, path=mask, mode="r")
+        weakref.finalize(array, store.close)
         return Labels2DModel.parse(
             from_zarr(array),
             transformations={self.coordinate_system: Identity()},

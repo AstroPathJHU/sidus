@@ -94,16 +94,3 @@ class TIFFReadError(SidusValueError):
         "The image '%s' has axes '%s' of shape %s, which are neither interleaved RGB, 'YXS' "
         "with three samples, nor channel-first, 'CYX'."
     )
-
-
-class UnsupportedAstroPathImageVersionError(SidusValueError):
-    """Raised when AstroPath OME-Zarr image version is unsupported."""
-
-    UNSUPPORTED_ASTROPATH_IMAGE_VERSION = (
-        "Unsupported AstroPath ImageVersion. Expected '1.0', got %s (Note a "
-        "value of 0.0 may indicate this is not an AstroPath OME ZARR image "
-        "which is not yet implemented)."
-    )
-
-    def __init__(self, image_version: str) -> None:
-        super().__init__(self.UNSUPPORTED_ASTROPATH_IMAGE_VERSION, image_version)

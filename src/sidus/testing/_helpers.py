@@ -41,21 +41,45 @@ def scaled_cs(element: Any, *, cs: str = "scaled", sx: float = 10.0, sy: float =
 
 
 def assert_fills_match_outlines(ax: Axes, n_outlines: int | None = None) -> None:
-    """Assert the boundary outlines drawn on ``ax`` carry the RGBA of the polygon fills.
+    """Assert each boundary outline drawn on ``ax`` carries the RGBA of the fill it bounds.
 
-    Compares the face colours of the first fill collection with the edge colours of the
-    first ``LineCollection`` once both have resolved their scalar mappables. When
-    ``n_outlines`` is given, that many outlines must have been drawn.
+    Every segment of the first ``LineCollection`` on ``ax`` must match the face colour of a
+    fill path holding all of its vertices, in whichever fill collection draws that path; a
+    backend may draw all fills in one collection or one collection per category.
+
+    Args:
+        ax: Axes holding the rendered fills and their outline ``LineCollection``.
+        n_outlines: Number of outline segments the render must have drawn.
+
+    Raises:
+        AssertionError: An outline matches no fill holding its vertices, or the number of
+            outlines differs from ``n_outlines``.
     """
     __tracebackhide__ = True  # pylint: disable=unused-variable
     for collection in ax.collections:
         collection.update_scalarmappable()
-    fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
-    outlines = [c for c in ax.collections if isinstance(c, LineCollection)]
-    fill_colors, outline_colors = fills[0].get_facecolors(), outlines[0].get_edgecolors()
-    np.testing.assert_allclose(outline_colors, fill_colors)
-    if n_outlines is not None and len(outline_colors) != n_outlines:
-        msg = f"expected {n_outlines} outlines, drew {len(outline_colors)}"
+    #
+    fills = []
+    for collection in ax.collections:
+        if isinstance(collection, LineCollection):
+            continue
+        face_colors = collection.get_facecolors()
+        fills.extend(
+            ({tuple(v) for v in path.vertices}, face_colors[i % len(face_colors)])
+            for i, path in enumerate(collection.get_paths())
+        )
+    #
+    outlines = next(c for c in ax.collections if isinstance(c, LineCollection))
+    segments, outline_colors = outlines.get_segments(), outlines.get_edgecolors()
+    for i, segment in enumerate(segments):
+        outline_color = outline_colors[i % len(outline_colors)]
+        ring = {tuple(v) for v in segment}
+        held_by = [color for vertices, color in fills if ring <= vertices]
+        if not any(np.allclose(outline_color, color, rtol=1e-7, atol=0) for color in held_by):
+            msg = f"outline {i} drew {outline_color}; the fills holding it drew {held_by}"
+            raise AssertionError(msg)
+    if n_outlines is not None and len(segments) != n_outlines:
+        msg = f"expected {n_outlines} outlines, drew {len(segments)}"
         raise AssertionError(msg)
 
 

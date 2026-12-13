@@ -1,139 +1,75 @@
-"""irrefs tests."""
-
-from pathlib import Path
+"""Tests for sample-level path references."""
 
 import pytest
 
 from sidus.io.paths.sample import SampleSpatialPaths
-from sidus.logging.exceptions import InvalidInputPathError
+from sidus.logging.exceptions import ElementPathNotFoundError, InvalidInputPathError
 from sidus.testing import Data
-
-# pylint: disable=protected-access
 
 
 class TestSampleSpatialPaths:
-    """Tests for SampleSpatialPaths."""
+    """A sample's identifier, folder, and element flags resolve at construction."""
 
     @pytest.fixture(autouse=True)
     def setup(self, tmp_path):
-        """Setup a temporary sample path for testing."""
+        """A sample folder holding ``spatial_rna/matrix.h5``."""
         # pylint: disable=attribute-defined-outside-init
         self.sample_path = tmp_path / Data.SAMPLEID
         self.sample_path.mkdir(parents=True)
         (self.sample_path / "spatial_rna").mkdir()
         (self.sample_path / "spatial_rna" / "matrix.h5").touch()
 
-    def test_init(self, tmp_path):
-        """Test init with alternative sample IDs and sample paths."""
-        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID)
-        assert s.sampleid == Data.SAMPLEID
-        assert s.sample == tmp_path / Data.SAMPLEID
+    def test_keeps_sampleid_as_str_and_sample_when_given_int_id(self):
+        """An int sample ID is kept as a str and the sample folder is resolved."""
+        s = SampleSpatialPaths(10, self.sample_path)
 
-    def test_init_sampleid_cast_to_str(self, tmp_path):
-        """Test sampleid is normalized to string during init."""
-        sample_path = tmp_path / "10"
-        sample_path.mkdir(parents=True)
-        s = SampleSpatialPaths(10, tmp_path / "10")
         assert s.sampleid == "10"
+        assert s.sample == self.sample_path
 
-    def test_init_h5ad_file(self, tmp_path):
-        """Test h5ad_file default False resolves to None."""
-        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID)
-        assert s.h5ad_file is None
+    def test_h5ad_file_resolves_when_on_or_path_and_is_none_otherwise(self):
+        """``h5ad_file``, off by default, finds ``adata.h5ad`` under a modality or a path."""
+        (self.sample_path / "adata.h5ad").touch()
+        (self.sample_path / "spatial_rna" / "adata.h5ad").touch()
+        (self.sample_path / "custom").mkdir()
+        (self.sample_path / "custom" / "a.h5ad").touch()
 
-        expected = tmp_path / Data.SAMPLEID / "adata.h5ad"
-        expected.touch()
+        off = SampleSpatialPaths(Data.SAMPLEID, self.sample_path)
+        on = SampleSpatialPaths(Data.SAMPLEID, self.sample_path, "spatial_rna", h5ad_file=True)
+        given = SampleSpatialPaths(Data.SAMPLEID, self.sample_path, h5ad_file="custom/a.h5ad")
 
-        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID, h5ad_file=True)
-        assert s.h5ad_file == expected
+        assert off.h5ad_file is None
+        assert on.h5ad_file == self.sample_path / "spatial_rna" / "adata.h5ad"
+        assert given.h5ad_file == self.sample_path / "custom" / "a.h5ad"
 
-    def test_init_h5ad_file_as_explicit_path(self, tmp_path):
-        """Test explicit h5ad_file paths are resolved from the sample."""
-        expected = tmp_path / Data.SAMPLEID / "custom" / "sample.h5ad"
-        expected.parent.mkdir()
-        expected.touch()
-        s = SampleSpatialPaths(
-            Data.SAMPLEID, tmp_path / Data.SAMPLEID, h5ad_file="custom/sample.h5ad"
-        )
-        assert s.h5ad_file == expected
+    def test_search_returns_file_or_its_folder_when_glob_is_recursive(self):
+        """A ``**`` glob finds the nested file, or its folder with ``use_dirname``."""
+        target = self.sample_path / "spatial_rna" / "matrix.h5"
+        pattern = str(self.sample_path / "**" / "matrix.h5")
 
-    def test_append_sample_path(self, tmp_path):
-        """Test sample-level path appending."""
-        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID)
-        new_path = s._append_sample_path("thing")
-        assert Path(tmp_path / Data.SAMPLEID).joinpath("thing") == new_path
+        s = SampleSpatialPaths(Data.SAMPLEID, self.sample_path)
 
-    def test_append_sample_path_with_modality(self, tmp_path):
-        """Test append includes modality prefix when set."""
-        s = SampleSpatialPaths(Data.SAMPLEID, tmp_path / Data.SAMPLEID, modality="spatial_rna")
-        new_path = s._append_sample_path("spatial", "image.png")
-        expected = Path(tmp_path / Data.SAMPLEID, "spatial_rna", "spatial", "image.png")
-        assert new_path == expected
+        # pylint: disable=protected-access
+        assert s._search_on_path(pattern) == target
+        assert s._search_on_path(pattern, use_dirname=True) == target.parent
 
-    def test_search_on_path_use_dirname(self, tmp_path):
-        """Test _search_on_path returns parent path when requested."""
-        sample_path = tmp_path / Data.SAMPLEID
-        target = sample_path / "spatial_rna" / "matrix.h5"
+    def test_validate_element_args_resolves_when_given_each_input_form(self):
+        """None searches defaults only, True adds fallbacks, a path resolves, others raise."""
+        rna = self.sample_path / "spatial_rna"
 
-        s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
-        result = s._search_on_path(str(sample_path / "**" / "matrix.h5"))
-        assert result == target
+        s = SampleSpatialPaths(Data.SAMPLEID, self.sample_path)
 
-        result_dir = s._search_on_path(str(sample_path / "**" / "matrix.h5"), use_dirname=True)
-        assert result_dir == target.parent
+        # pylint: disable=protected-access
+        assert s._validate_element_args(("spatial_rna",)) == rna
+        assert s._validate_element_args(("missing",), ("spatial_rna",)) is None
+        assert s._validate_element_args(("missing",), ("spatial_rna",), input_path=True) == rna
+        assert s._validate_element_args(("missing",), input_path="spatial_rna") == rna
+        with pytest.raises(InvalidInputPathError, match="Invalid input path"):
+            s._validate_element_args(("spatial_rna",), input_path=3.4)
 
-    def test_validate_element_args(self, tmp_path):
-        """Test _validate_element_args behavior for supported input types."""
-        sample_path = tmp_path / Data.SAMPLEID
-        spatial_rna_path = sample_path / "spatial_rna"
+    def test_validate_element_args_raises_when_true_has_no_match(self):
+        """True raises when neither a default nor a fallback exists."""
+        s = SampleSpatialPaths(Data.SAMPLEID, self.sample_path)
 
-        s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
-        spatial_rna_path = Path.joinpath(sample_path, "spatial_rna")
-        # None input, should find default
-        new_path = s._validate_element_args(defaults=("spatial_rna",))
-        assert spatial_rna_path == new_path
-        # boolean True input, should find default
-        new_path = s._validate_element_args(input_path=True, defaults=("spatial_rna",))
-        assert spatial_rna_path == new_path
-        # boolean False input, should skip lookup
-        new_path = s._validate_element_args(input_path=False, defaults=("spatial_rna",))
-        assert new_path is None
-        # None input, with multiple preferred paths, should find first matching path
-        new_path = s._validate_element_args(
-            defaults=("spatial_rna", "other_path2"), input_path="spatial_rna"
-        )
-        assert spatial_rna_path == new_path
-        # None input ignores the fallback paths
-        new_path = s._validate_element_args(
-            defaults=("other_path2",), fallbacks=("spatial_rna",)
-        )
-        assert new_path is None
-        # True input searches fallback paths after preferred paths
-        new_path = s._validate_element_args(
-            input_path=True, defaults=("other_path2",), fallbacks=("spatial_rna",)
-        )
-        assert spatial_rna_path == new_path
-        # invalid input type should raise InvalidInputPathError
-        with pytest.raises(InvalidInputPathError):
-            s._validate_element_args(input_path=3.4, defaults=("spatial_rna",))
-
-    def test_validate_element_args_raises_when_true_has_no_match(self, tmp_path):
-        """Require a matching candidate when an element is explicitly enabled."""
-        sample_path = tmp_path / Data.SAMPLEID
-        s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
-        with pytest.raises(FileNotFoundError, match="test_sample"):
-            s._validate_element_args(
-                input_path=True, defaults=("first_missing",), fallbacks=("second_missing",)
-            )
-
-    def test_validate_element_args_resolves_explicit_path_from_sample(self, tmp_path):
-        """Resolve an explicit relative element path from the sample directory."""
-        sample_path = tmp_path / Data.SAMPLEID
-        target = sample_path / "custom" / "adata.h5ad"
-        target.parent.mkdir()
-        target.touch()
-        s = SampleSpatialPaths(Data.SAMPLEID, sample_path)
-
-        result = s._validate_element_args(input_path="custom/adata.h5ad", defaults=())
-
-        assert result == target
+        with pytest.raises(ElementPathNotFoundError, match="could not be found"):
+            # pylint: disable-next=protected-access
+            s._validate_element_args(("missing",), ("absent",), input_path=True)

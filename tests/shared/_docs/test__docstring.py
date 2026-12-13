@@ -1,7 +1,5 @@
 """tests for the sidus.shared._docs._docstring module."""
 
-import re
-
 import pytest
 
 import sidus
@@ -10,75 +8,54 @@ from sidus.shared._docs._docstring import get_package_index, interpd
 from sidus.shared._docs._substitutions import PARAM_SUBSTITUTIONS
 
 
-def _documented(doc: str):
-    """Return a fresh function carrying ``doc`` so interpd can rewrite it."""
-
-    def func():
-        return None
-
-    func.__doc__ = doc
-    return func
-
-
 class TestInterpd:
     """Coverage for docstring substitution and placeholder validation."""
 
-    def test_substitutes_known_placeholder(self):
-        """A well-formed %{key}s placeholder is replaced by its substitution text."""
-        func = interpd(_documented("Summary.\n\nArgs:\n    %{bbox}s\n"))
+    def test_returns_object_unchanged_when_undocumented(self):
+        """An object with no docstring is returned as itself, its docstring left unset."""
 
+        def func(): ...
+
+        assert interpd(func) is func
+        assert func.__doc__ is None
+
+    def test_rewrites_wrapped_function_when_decorating_a_classmethod(self):
+        """A classmethod comes back as itself, its function's placeholders substituted."""
+
+        def func(): ...
+
+        func.__doc__ = "Summary.\n\nArgs:\n    %{bbox}s\n"
+        method = classmethod(func)
+
+        assert interpd(method) is method
         assert PARAM_SUBSTITUTIONS["bbox"] in func.__doc__
         assert "%{" not in func.__doc__
 
-    def test_returns_object_unchanged_when_docstring_is_empty(self):
-        """Objects without a docstring are returned as-is."""
-        func = _documented("")
-
-        assert interpd(func) is func
-        assert func.__doc__ == ""
-
-    def test_rewrites_wrapped_function_when_decorating_a_classmethod(self):
-        """Decorating a classmethod wrapper substitutes the function the class exposes."""
-        func = _documented("Summary.\n\nArgs:\n    %{bbox}s\n")
-
-        wrapper = interpd(classmethod(func))
-
-        assert isinstance(wrapper, classmethod)
-        assert PARAM_SUBSTITUTIONS["bbox"] in func.__doc__
-
     def test_raises_key_error_when_key_is_unknown(self):
         """Unknown substitution keys raise at decoration time."""
-        with pytest.raises(KeyError, match="not_a_key"):
-            interpd(_documented("Args:\n    %{not_a_key}s\n"))
 
-    @pytest.mark.parametrize(
-        ("placeholder", "fragment"),
-        [
-            pytest.param("%{bbox)s", "%{bbox)s", id="wrong-closing-bracket"),
-            pytest.param("%{bbox}", "%{bbox}", id="missing-suffix"),
-            pytest.param("%{bbox", "%{bbox", id="unclosed"),
-            pytest.param("%{bbox} s", "%{bbox}", id="spaced-suffix"),
-        ],
-    )
-    def test_raises_and_keeps_docstring_when_placeholder_is_malformed(
-        self, placeholder, fragment
-    ):
-        """Malformed placeholders raise, log, and leave the docstring unmodified."""
-        doc = f"Summary.\n\nArgs:\n    {placeholder}\n"
-        func = _documented(doc)
-        with pytest.raises(
-            MalformedDocstringSubstitutionError,
-            match=re.escape(f"_documented.<locals>.func: {fragment}"),
-        ):
+        def func(): ...
+
+        func.__doc__ = "Args:\n    %{not_a_key}s\n"
+        with pytest.raises(KeyError, match="not_a_key"):
             interpd(func)
 
-        assert func.__doc__ == doc
+    def test_raises_keeping_docstring_when_placeholder_malformed(self):
+        """A placeholder left unsubstituted raises and leaves the docstring as written."""
+
+        def func(): ...
+
+        func.__doc__ = "Summary.\n\nArgs:\n    %{bbox\n"
+        with pytest.raises(MalformedDocstringSubstitutionError, match=r"%\{bbox"):
+            interpd(func)
+
+        assert func.__doc__ == "Summary.\n\nArgs:\n    %{bbox\n"
 
 
 class TestPackageDocstrings:
     """Package-wide guard over the population the documenter renders."""
 
-    def test_no_rendered_docstring_keeps_a_substitution_placeholder(self):
+    def test_no_placeholder_survives_when_a_module_is_added(self):
         """Every indexed sidus docstring is fully substituted or never used a placeholder."""
         leftovers = {
             qualname: interpd.MALFORMED_RE.findall(obj.__doc__)

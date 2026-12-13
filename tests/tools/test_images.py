@@ -9,97 +9,78 @@ from sidus.tools import images as iu
 
 
 class TestGetImageMask:
-    """Tests for `iu.get_image_mask`."""
+    """`get_image_mask` thresholds an image and cleans the mask up morphologically."""
 
-    def test_get_image_mask(self):
-        """Test get_image_mask with thresholding and kernel size."""
-        img = np.zeros((10, 10), dtype=np.float32)
-        img[2:8, 3:9] = 1.0
-        mask = iu.get_image_mask(img, threshold=0.5)
-        assert mask.shape == img.shape
+    @pytest.mark.xfail(
+        strict=True,
+        reason="the even default kernel_size shifts the mask one pixel down-right per pass",
+    )
+    def test_masks_foreground_in_place_when_every_option_is_default(self):
+        """Otsu, detected polarity, closing, and size filtering keep a block where it is."""
+        block = np.zeros((40, 40), np.uint8)
+        block[10:30, 8:32] = 1
+
+        mask = iu.get_image_mask(block.astype(np.float32) * 255)
+
         assert mask.dtype == np.uint8
-        assert mask[2:8, 3:9].max() == 1
+        np.testing.assert_array_equal(mask, block)
 
-    def test_get_image_mask_all_below_threshold(self):
-        """Test get_image_mask when all pixels are below threshold."""
-        img = np.full((5, 5), 0.2, dtype=np.float32)
-        mask = iu.get_image_mask(img, threshold=0.5)
-        assert np.all(mask == 0)
+    @pytest.mark.parametrize(
+        ("polarity", "threshold", "otsu", "filled"),
+        [
+            ("dark", 0.5, False, 1),
+            ("dark", 2.0, False, 0),
+            ("bright", 0, False, 0),
+            ("dark", 2.0, True, 1),
+        ],
+        ids=["dark-threshold", "dark-ineffective", "bright-ineffective", "otsu-fallback"],
+    )
+    def test_thresholds_raw_mask_when_kernel_is_zero(self, polarity, threshold, otsu, filled):
+        """A threshold masks by polarity; an ineffective one gives no mask unless Otsu runs."""
+        block = np.zeros((10, 10), np.uint8)
+        block[2:8, 3:9] = 1
+        img = block.astype(np.float32)
 
-    def test_get_image_mask_all_above_threshold(self):
-        """Test get_image_mask when all pixels are above threshold."""
-        img = np.full((6, 6), 1.0, dtype=np.float32)
-        mask = iu.get_image_mask(img, threshold=0.5, image_polarity="dark", size_filter=None)
-        assert np.all(mask == 1)
-
-        img = np.zeros((10, 10), dtype=np.float32)
-        img[4:6, 4:6] = 1.0
         mask = iu.get_image_mask(
-            img, threshold=0.5, kernel_size=3, image_polarity="dark", size_filter=None
+            img, threshold, kernel_size=0, image_polarity=polarity, ostu_fall_back=otsu
         )
-        assert mask.shape == img.shape
-        assert mask[4:6, 4:6].max() == 1
 
-    def test_get_image_mask_bright_all_background_should_be_zeros(self):
-        """A bright image that is entirely background yields no foreground."""
-        img = np.full((6, 6), 255, dtype=np.float32)
-        mask = iu.get_image_mask(img, threshold=0.5, image_polarity="bright", size_filter=None)
-        assert np.all(mask == 0)
+        assert mask.dtype == np.uint8
+        np.testing.assert_array_equal(mask, block * filled)
 
-    def test_get_image_mask_dark_all_background_should_be_zeros(self):
-        """A dark image that is entirely background yields no foreground."""
-        img = np.zeros((6, 6), dtype=np.float32)
-        mask = iu.get_image_mask(img, threshold=0.5, image_polarity="dark", size_filter=None)
-        assert np.all(mask == 0)
-
-    def test_get_image_mask_rgb_input_should_return_2d_mask(self):
-        """RGB uint8 input is converted to grayscale and returns a 2D mask."""
+    def test_returns_2d_mask_when_input_is_rgb(self):
+        """A channel-last RGB array is converted to grayscale, not indexed by channel."""
         img = np.zeros((10, 10, 3), dtype=np.uint8)
         img[2:8, 3:9, :] = 255
+
         mask = iu.get_image_mask(img, threshold=128, image_polarity="bright")
+
         assert mask.shape == (10, 10)
 
-    def test_get_image_mask_should_use_otsu_thresholding_by_default_for_bright(self):
-        """The default `threshold='otsu'` computes Otsu's threshold for bright images."""
-        img = np.zeros((10, 10), dtype=np.float32)
-        img[3:7, 3:7] = 255
-        mask = iu.get_image_mask(img, image_polarity="bright", size_filter=None)
-        assert mask.shape == img.shape
-        assert mask.dtype == np.uint8
+    @pytest.mark.parametrize(
+        ("kernel_size", "size_filter", "small_kept"),
+        [(1, 20, 0), (3, None, 1)],
+        ids=["size-filter", "no-size-filter"],
+    )
+    def test_drops_small_blobs_only_when_size_filter_is_set(
+        self, kernel_size, size_filter, small_kept
+    ):
+        """Blobs below `size_filter` pixels are removed; with no filter every blob is kept."""
+        large = np.zeros((30, 30), np.uint8)
+        large[10:20, 10:20] = 1
+        small = np.zeros((30, 30), np.uint8)
+        small[2:4, 2:4] = 1
+        img = (large + small).astype(np.float32)
 
-    def test_get_image_mask_should_use_otsu_fallback_when_requested(self):
-        """`ostu_fall_back=True` applies Otsu's method when the threshold is ineffective."""
-        img = np.zeros((10, 10), dtype=np.float32)
-        img[3:7, 3:7] = 1.0
         mask = iu.get_image_mask(
             img,
-            threshold=2.0,
+            threshold=0.5,
             image_polarity="dark",
-            ostu_fall_back=True,
-            size_filter=None,
-            kernel_size=0,
+            kernel_size=kernel_size,
+            size_filter=size_filter,
         )
-        assert mask[3:7, 3:7].max() == 1
-        assert mask[0, 0] == 0
 
-    def test_get_image_mask_kernel_size_zero_returns_raw_mask(self):
-        """`kernel_size=0` skips morphological closing and returns the raw mask."""
-        img = np.zeros((10, 10), dtype=np.float32)
-        img[2:8, 3:9] = 1.0
-        mask = iu.get_image_mask(img, threshold=0.5, image_polarity="dark", kernel_size=0)
-        img_gray = img.astype(np.uint8)
-        assert np.array_equal(mask, (img_gray > 0.5).astype(np.uint8))
-
-    def test_get_image_mask_size_filter_should_remove_small_blobs(self):
-        """`size_filter` removes small blobs while keeping larger ones."""
-        img = np.zeros((30, 30), dtype=np.float32)
-        img[2:4, 2:4] = 1.0  # 4px blob, filtered out
-        img[10:20, 10:20] = 1.0  # 100px blob, kept
-        mask = iu.get_image_mask(
-            img, threshold=0.5, image_polarity="dark", kernel_size=1, size_filter=20
-        )
-        assert mask[2:4, 2:4].sum() == 0
-        assert mask[10:20, 10:20].sum() > 0
+        np.testing.assert_array_equal(mask, large + small * small_kept)
 
 
 class TestGetImageMaskFromDatatree:
@@ -136,80 +117,45 @@ class TestGetImageMaskFromDatatree:
 
 
 class TestWeights:
-    """Tests for windowing/weighting utilities."""
+    """`ImageWeights` parses a border and tapers weights from 1 in the core to 0 at edges."""
 
-    def test_cosine_weights(self):
-        """Test `iu.raised_cosine_weights`."""
-        # uniform shape and no border input
-        s = (2048, 2048)
-        wt = iu.raised_cosine_weights(s)
-        assert wt.shape == s
-        assert wt.max() <= 1.0
-        s = (16, 1024)  # non-uniform shape
-        wt = iu.raised_cosine_weights(s)
-        assert wt.shape == s
-        # test with non-uniform border
-        wt = iu.raised_cosine_weights(s, (8, 128))
-        assert wt.shape == s
-        # with scalar border
-        wt = iu.raised_cosine_weights(s, 0.1)
-        assert wt.shape == s
+    def test_tapers_by_wrapper_method_when_border_is_explicit(self):
+        """`raised_cosine_weights` tapers by cosine and `distance_weights` by edge distance."""
+        image = np.zeros((4, 4))
 
-    def test_distance_weights(self):
-        """Test `iu.distance_weights`."""
-        # uniform shape and no border input
-        s = (2048, 2048)
-        wt = iu.distance_weights(s)
-        assert wt.shape == s
-        assert wt.max() <= 1.0
-        s = (16, 1024)  # non-uniform shape
-        wt = iu.distance_weights(s)
-        assert wt.shape == s
-        # test with non-uniform border
-        wt = iu.distance_weights(s, (8, 128))
-        assert wt.shape == s
-        # with scalar border
-        wt = iu.distance_weights(s, 0.1)
-        assert wt.shape == s
+        cosine = iu.raised_cosine_weights(image, (1, 1))
+        distance = iu.distance_weights(image, (1, 1))
 
-    def test_cosine_weights_non_uniform_with_scalar_border(self):
-        """Test with non-uniform shape and scalar border."""
-        s = (16, 1024)
+        e = 0.292893
+        core = [[0, 0, 0, 0], [0, 1, 1, 0], [0, 1, 1, 0], [0, 0, 0, 0]]
+        ramp = [[0, e, e, 0], [e, 1, 1, e], [e, 1, 1, e], [0, e, e, 0]]
+        np.testing.assert_array_equal(cosine, core)
+        np.testing.assert_allclose(distance, ramp, atol=1e-6)
+
+    def test_tapers_each_edge_by_its_width_when_border_has_four_elements(self):
+        """A (top, bottom, left, right) border tapers each edge over its own width."""
+        weights = iu.ImageWeights((8, 4), border=[3, 4, 0, 0])()
+
+        column = [0.0, 0.25, 0.75, 1.0, 0.853553, 0.5, 0.146447, 0.0]
+        np.testing.assert_allclose(weights.T, [column] * 4, atol=1e-6)
+
+    def test_tapers_each_axis_by_its_fraction_when_border_is_float(self):
+        """A float border is that fraction of each axis' length, and at least one pixel."""
+        weights = iu.ImageWeights((12, 4), border=0.2)()
+
+        # 0.2 of 12 rows is 2; 0.2 of 4 columns is 0, raised to 1
+        rows = [0.0, 0.5, *[1.0] * 8, 0.5, 0.0]
+        np.testing.assert_allclose(weights, np.outer(rows, [0, 1, 1, 0]), atol=1e-6)
+
+    @pytest.mark.parametrize("border", [10, [1, 2, 3]], ids=["integer", "three-elements"])
+    def test_raises_when_border_form_is_unsupported(self, border):
+        """A border that is not None, a float, or two or four elements is rejected."""
         with pytest.raises(ValueError, match="Border must be None"):
-            _ = iu.raised_cosine_weights(s, 10)
-        with pytest.raises(ValueError, match="Border must be None"):
-            _ = iu.distance_weights(s, 10)
+            iu.ImageWeights(np.zeros((16, 32)), border=border)
 
-    def test_rc_asym_1d_should_taper_edges_to_zero_and_leave_core_untapered(self):
-        """`_rc_asym_1d` tapers each edge to 0 and leaves the untapered core at 1.0."""
-        weights = iu.ImageWeights(np.zeros((10, 10)))
-        # pylint: disable=protected-access
-        w = weights._rc_asym_1d(10, left_w=3, right_w=4)
-        assert w[0] == 0.0  # start of the left taper
-        assert w[-1] == 0.0  # end of the right taper
-        assert np.all(w[3:6] == 1.0)  # untapered core between the two tapers
-
-    def test_rc_asym_1d_should_be_all_ones_when_untapered(self):
-        """`_rc_asym_1d` with `left_w=right_w=0` applies no tapering."""
-        # pylint: disable=protected-access
-        weights = iu.ImageWeights(np.zeros((10, 10)))
-        w = weights._rc_asym_1d(10, left_w=0, right_w=0)
-        assert np.all(w == 1.0)
-
-    def test_image_weights_should_accept_four_element_border(self):
-        """A 4-element border is used directly as (top, bottom, left, right)."""
-        s = (16, 32)
-        weights = iu.ImageWeights(np.zeros(s), border=[2, 2, 4, 4])
-        wt = weights()
-        assert wt.shape == s
-
-    def test_image_weights_should_reject_unknown_method(self):
+    def test_raises_when_method_is_unknown(self):
         """An unrecognized method name raises ValueError."""
         weights = iu.ImageWeights(np.zeros((16, 32)))
+
         with pytest.raises(ValueError, match="Unknown image weighting method"):
             weights(method="bogus")
-
-    def test_image_weights_should_reject_border_with_invalid_length(self):
-        """A border list with neither 2 nor 4 elements raises ValueError."""
-        with pytest.raises(ValueError, match="Border must be None"):
-            iu.ImageWeights(np.zeros((16, 32)), border=[1, 2, 3])

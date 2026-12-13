@@ -1,5 +1,6 @@
 """plotting."""
 
+from sidus.plotting._hvplots.hv_save import save_plot
 from sidus.plotting._spatial._show_plots import ShowImage, ShowShapes
 from sidus.plotting.hv_plot import (
     ensure_backend,
@@ -19,5 +20,6 @@ __all__ = (
     "metrics_plot",
     "pca_heatmap",
     "ranked_heatmap",
+    "save_plot",
     "scatter_plot",
 )

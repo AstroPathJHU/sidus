@@ -11,7 +11,7 @@ from sidus.plotting._hvplots.hv_utils import CategoryLabels, CategorySegments, D
 from sidus.shared._constants.plotconst import HeatmapWidgets, PCAHeatmapWidgets, PlotOptions
 from sidus.shared._docs import _docstring
 from sidus.tools.handlers._tables import _select_adata_elements_by_nunique
-from sidus.utils._utils import StratifiedSampler, _column_to_category
+from sidus.utils._utils import StratifiedSampler
 
 
 @_docstring.interpd
@@ -89,6 +89,10 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
     def _initialize_params(self) -> None:
         self._on_table_name_change()
 
+    def _has_var_names(self) -> bool:
+        """Whether ``var_names`` were given; ``None`` and the widget's ``"None"`` mean not."""
+        return self.var_names[0] not in (None, "None")
+
     def _on_var_column_change(self) -> None:
         self._update_param("var_names", ["None", *self._update_var_column_options()])
 
@@ -112,7 +116,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         return self.adata.var.index[idxs].tolist()
 
     def _select_var_indices(self) -> dict[str, list[str]] | list[str]:
-        if self.var_names[0] not in (None, "None"):
+        if self._has_var_names():
             return self._select_var_indices_var_name()
         if self.rank_var_by != "None":
             return self._select_var_indices_rank_var_by()
@@ -154,7 +158,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
         #
         if isinstance(indices[0], str):
             if adata_element == "var":
-                return indices, None, categories
+                return list(indices), None, categories
             return (indices, self.adata.obs.index.get_indexer(indices), categories)
         #
         if adata_element == "var":
@@ -205,7 +209,7 @@ class HeatmapBase(HVSDataPlotBase, HVRenderBase):
             obs_names = [f"{a}-{b}" for a, b in zip(obs_cats, obs_names, strict=True)]
         #
         # add vmin and vmax args
-        rng = tuple(np.percentile(_hmap_data[2], [1, 99]))
+        rng = tuple(np.percentile(_hmap_data, [1, 99]))
         #
         hmap_data = self._invert_options(obs_names, var_names, _hmap_data)
         #
@@ -316,7 +320,7 @@ class CompositeHeatmap(HeatmapBase):
         if (
             self.groupby_groups != ["All"]
             or self.var_groups != ["All"]
-            or self.var_names[0] is not None
+            or self._has_var_names()
             or self.rank_var_by != "None"
         ):
             dendrogram_key_error = (
@@ -344,7 +348,7 @@ class CompositeHeatmap(HeatmapBase):
         else:
             self.var_groups = var_groups
         #
-        if self.rank_var_by != "None" or self.var_names[0] is not None:
+        if self.rank_var_by != "None" or self._has_var_names():
             rank_key_error = (
                 "rank_key cannot be passed with rank_var_by or "
                 "var_names. Please set rank_var_by to "
@@ -356,7 +360,7 @@ class CompositeHeatmap(HeatmapBase):
         """Validates the rank_var_by input parameters."""
         if self.rank_var_by == "None":
             return
-        if self.var_names[0] is not None or self.var_groups != ["All"]:
+        if self._has_var_names() or self.var_groups != ["All"]:
             rank_key_error = "rank_var_by cannot be passed with var_names or var_groups."
             raise ValueError(rank_key_error)
 
@@ -364,13 +368,13 @@ class CompositeHeatmap(HeatmapBase):
         """Validates the var_names input parameters."""
         if (
             self.var_groups != ["All"]
-            and self.var_names[0] is not None
+            and self._has_var_names()
             and not isinstance(self.var_names[0], list)
         ):
             self.var_names = [self.var_names]
         #
         if (
-            self.var_names[0] is not None
+            self._has_var_names()
             and isinstance(self.var_names[0], list)
             and (self.var_groups == ["All"] or len(self.var_groups) != len(self.var_names))
         ):
@@ -383,7 +387,7 @@ class CompositeHeatmap(HeatmapBase):
         #
         if (
             self.var_groups != ["All"]
-            and (self.var_names[0] is None or not isinstance(self.var_names[0], list))
+            and (not self._has_var_names() or not isinstance(self.var_names[0], list))
             and self.groupby == "None"
             and self.rank_key == "None"
         ):
@@ -403,15 +407,11 @@ class CompositeHeatmap(HeatmapBase):
                 f" of the unique values in '{self.groupby}'"
             )
             raise ValueError(groupby_groups_error)
-        if (
-            self.var_names[0] is not None
-            or self.rank_var_by != "None"
-            or self.rank_key != "None"
-        ):
+        if self._has_var_names() or self.rank_var_by != "None" or self.rank_key != "None":
             return
         if self.var_groups == ["All"]:
             self.var_groups = self.groupby_groups
-        elif self.var_names[0] is None and not set(self.var_groups).issubset(group_options):
+        elif not self._has_var_names() and not set(self.var_groups).issubset(group_options):
             var_groups_error = (
                 f"var_groups '{self.var_groups}' must be a subset of "
                 f" of the unique values in '{self.groupby}'"
@@ -422,11 +422,11 @@ class CompositeHeatmap(HeatmapBase):
         """Update the n_var parameter based number of var_groups."""
         if self.var_groups == ["All"]:
             self.param.n_var.step = 1
-            if self.var_names[0] is not None:
+            if self._has_var_names():
                 self.n_var = len(self.var_names)
         else:
             self.param.n_var.step = len(self.var_groups)
-            if self.var_names[0] is not None:
+            if self._has_var_names():
                 self.n_var = sum(len(v) for v in self.var_names)
             else:
                 self.n_var = int(
@@ -490,7 +490,7 @@ class CompositeHeatmap(HeatmapBase):
         """Select variable indices based on the provided parameters."""
         if self.rank_key != "None":
             return self._select_var_indices_rank_key()
-        if self.var_names[0] not in (None, "None"):
+        if self._has_var_names():
             return self._select_var_indices_var_name()
         if self.rank_var_by != "None":
             return self._select_var_indices_rank_var_by()
@@ -516,8 +516,7 @@ class CompositeHeatmap(HeatmapBase):
     def _groupby_label(self, adata_element: str = "var") -> str:
         """Returns the groupby label for the heatmap."""
         if adata_element == "var" and (
-            (self.rank_key != "None" and self.dendrogram_key is None)
-            or self.var_names[0] is not None
+            (self.rank_key != "None" and self.dendrogram_key is None) or self._has_var_names()
         ):
             return "var groups"
         return self.groupby
@@ -561,10 +560,10 @@ class CompositeHeatmap(HeatmapBase):
         hmap = self._render_heatmap()
         #
         segments, labels = [], []
+        default_cmap = cmap = self._get_cmap(None, use_init=False)
         #
         if isinstance(self._indices["obs"], dict):
             #
-            _column_to_category(self.adata.obs, self.groupby)
             cmap = self._get_cmap(
                 self.adata.obs.loc[:, self.groupby],
                 use_init=False,
@@ -580,7 +579,7 @@ class CompositeHeatmap(HeatmapBase):
         #
         if isinstance(self._indices["var"], dict):
             if isinstance(cmap, str) or not set(self.var_groups).issubset(set(cmap.keys())):
-                cmap = "Set1"
+                cmap = default_cmap
             #
             sopts = self.segments_options.copy()
             sopts.setdefault("cmap", cmap)
@@ -653,7 +652,7 @@ class PCAHeatmap(HeatmapBase):
 
     dimension = param.Integer(default=0, bounds=(0, 49))
 
-    def __init__(self, *args, dimension: int | None = None, **params) -> None:
+    def __init__(self, *args, dimension: int | list[int] = 0, **params) -> None:
         self.dimensions = [None]
         super().__init__(
             *args,
@@ -714,6 +713,11 @@ class PCAHeatmap(HeatmapBase):
             title=f"Top and Bottom {self.var_type} in PC: {self.dimension}",
             ylabel=self.var_type,
         )
+
+    @param.depends("_nrenders", watch=False)
+    def render_graph(self) -> hv.HeatMap:
+        """Render the heatmap of the selected ``dimension``."""
+        return self.render_heatmap()
 
     def render_layout(self) -> hv.Layout:
         """Render a layout with multiple columns or groups."""

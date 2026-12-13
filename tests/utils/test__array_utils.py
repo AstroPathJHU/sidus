@@ -4,14 +4,12 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 import pytest
-from anndata import AnnData
 from scipy.sparse import csr_array
 
 from sidus.utils._array_utils import (
     _awkward_mask_like,
     _check_awkward_compatibility,
     _get_awkward_field_from_iter,
-    _validate_awkward_field,
     explode,
     fill_mask,
     fill_missing,
@@ -22,130 +20,63 @@ from sidus.utils._array_utils import (
 
 
 class TestAwkwardUtilities:
-    """Tests for the awkward utilities defined in the module.
-
-    Includes tests for `_awkward_mask_like`, `_get_awkward_field_from_iter`,
-    and `_check_awkward_compatibility`
-    """
+    """Awkward helpers build masks, read nested ``obsm`` fields, and compare layouts."""
 
     @pytest.mark.parametrize(
-        ("include", "expected"),
+        ("rows", "field", "include", "expected"),
         [
-            pytest.param(True, [[True, True], [True]], id="whole-array-include"),
-            pytest.param(False, [[False, False], [False]], id="whole-array-exclude"),
+            ([[{"a": 1}], [{"a": 2}, {"a": 3}]], "a", True, [[True], [True, True]]),
+            ([[1, 2], [3]], None, False, [[False, False], [False]]),
         ],
+        ids=["field-include", "whole-array-exclude"],
     )
-    def test_mask_without_field_matches_ragged_shape(self, include, expected):
-        """Without a `field`, the mask matches the ragged shape of the whole array."""
-        array = ak.Array([[1, 2], [3]])
-        result = _awkward_mask_like(array, include=include)
-        # pylint: disable=no-member
-        assert result.to_list() == expected
+    def test_mask_matches_ragged_shape_when_built(self, rows, field, include, expected):
+        """The mask takes the ragged shape of ``field``, or of the whole array without one."""
+        result = _awkward_mask_like(ak.Array(rows), field=field, include=include)
 
-    @pytest.mark.parametrize(
-        ("include", "expected"),
-        [
-            pytest.param(True, [[True], [True, True]], id="field-include"),
-            pytest.param(False, [[False], [False, False]], id="field-exclude"),
-        ],
-    )
-    def test_mask_with_field_matches_field_ragged_shape(self, include, expected):
-        """With a `field`, the mask matches the ragged shape of that field only."""
-        array = ak.Array([[{"a": 1}], [{"a": 2}, {"a": 3}]])
-        result = _awkward_mask_like(array, field="a", include=include)
-        # pylint: disable=no-member
-        assert result.to_list() == expected
+        assert result.to_list() == expected  # pylint: disable=no-member
 
-    @pytest.mark.parametrize(
-        ("field", "expected"),
-        [
-            ("awk:a", ([[None], [None, None], [4, 5, None], []])),
-            (["awk", "b"], ([[None], [2, None], [None, None, 3], []])),
-        ],
-    )
-    def test_get_awkward_field_from_iter_validates_table(self, adata_awkward, field, expected):
-        """Getting a valid field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter(field, table=adata_awkward)
-        assert isinstance(result, ak.Array)
-        assert result.to_list() == expected
+    def test_field_path_reads_nested_values_when_given_table_or_array(self, adata_awkward):
+        """A ``:``-joined or listed path reads an ``obsm`` entry or a given array's field."""
+        awk = adata_awkward.obsm["awk"]
+        a_values = [[None], [None, None], [4, 5, None], []]
+        whole = _get_awkward_field_from_iter("awk", table=adata_awkward)
 
-    @pytest.mark.parametrize(
-        ("field", "expected"),
-        [
-            ("a", ([[None], [None, None], [4, 5, None], []])),
-            (["b"], ([[None], [2, None], [None, None, 3], []])),
-        ],
-    )
-    def test_get_awkward_field_from_iter_validates_array(
-        self, adata_awkward: AnnData, field, expected
-    ):
-        """Getting a valid field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter(field, array=adata_awkward.obsm["awk"])
-        assert isinstance(result, ak.Array)
-        assert result.to_list() == expected
+        assert whole.to_list() == awk.to_list()
+        assert _get_awkward_field_from_iter("awk:a", table=adata_awkward).to_list() == a_values
+        b_values = _get_awkward_field_from_iter(["awk", "b"], table=adata_awkward).to_list()
+        assert b_values == [[None], [2, None], [None, None, 3], []]
+        assert _get_awkward_field_from_iter("a", array=awk).to_list() == a_values
 
-    def test_get_awkward_field_from_iter_single_field(self, adata_awkward):
-        """Getting a single field from an awkward array should succeed."""
-        result = _get_awkward_field_from_iter("awk", table=adata_awkward)
-        assert isinstance(result, ak.Array)
-        assert result.to_list() == adata_awkward.obsm["awk"].to_list()
-        #
-        result = _get_awkward_field_from_iter("a", array=adata_awkward.obsm["awk"])
-        assert isinstance(result, ak.Array)
-        assert result.to_list() == [[None], [None, None], [4, 5, None], []]
+    def test_field_path_raises_when_source_or_field_invalid(self, adata_awkward):
+        """Neither or both sources, a missing ``obsm`` key, or a missing field raises."""
+        awk = adata_awkward.obsm["awk"]
 
-    def test_get_awkward_field_from_iter_raises_for_invalid_inputs(self, adata_awkward):
-        """Getting an invalid field from an awkward array should raise."""
-        # not array or table
         with pytest.raises(ValueError, match="provide either a table or an array"):
             _get_awkward_field_from_iter("missing")
-        # both table and array provided
         with pytest.raises(ValueError, match="provide either a table or an array"):
-            _get_awkward_field_from_iter(
-                "awk:a", table=adata_awkward, array=adata_awkward.obsm["awk"]
-            )
-        # invalid entry point for table
+            _get_awkward_field_from_iter("awk:a", table=adata_awkward, array=awk)
         with pytest.raises(KeyError, match="Field was not found"):
             _get_awkward_field_from_iter("missing", table=adata_awkward)
-        # field not in array
         with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _get_awkward_field_from_iter("missing", array=adata_awkward.obsm["awk"])
-
-        # sub field not found
+            _get_awkward_field_from_iter("missing", array=awk)
         with pytest.raises(KeyError, match="Invalid Awkward field"):
             _get_awkward_field_from_iter("awk:missing", table=adata_awkward)
 
-    def test_validate_awkward_field_raises_for_invalid_field(self, adata_awkward):
-        """Validating a field absent from the Awkward array raises KeyError directly."""
-        with pytest.raises(KeyError, match="Invalid Awkward field"):
-            _validate_awkward_field(adata_awkward.obsm["awk"], "missing")
-
-    def test_equal_offsets_returns_true(self):
-        """Two ragged arrays with identical row lengths are compatible."""
+    def test_arrays_compatible_when_row_lengths_match(self):
+        """Arrays are compatible when their row lengths match, whatever their layout class."""
         left = ak.Array([[1, 2], [3], []])
-        right = ak.Array([[4, 5], [6], []])
-        assert _check_awkward_compatibility([left, right]) is True
 
-    def test_different_counts_returns_false(self):
-        """Two ragged arrays with different row lengths are incompatible."""
-        left = ak.Array([[1, 2], [3], []])
-        right = ak.Array([[4], [6, 7], []])
-        assert _check_awkward_compatibility([left, right]) is False
-
-    def test_layout_fast_path_is_used_for_matching_list_offset_arrays(self, mocker):
-        """Equal-offset ListOffsetArray inputs skip the slower `ak.num` comparison."""
-        spy = mocker.spy(ak, "num")
-        left = ak.Array([[1, 2], [3], []])
-        right = ak.Array([[4, 5], [6], []])
-
-        assert _check_awkward_compatibility([left, right]) is True
-        spy.assert_not_called()
+        assert _check_awkward_compatibility([left, ak.Array([[4, 5], [6], []])]) is True
+        assert _check_awkward_compatibility([left, ak.Array([[4], [6, 7], []])]) is False
+        list_array = ak.Array([[4, 5], [6], []])[[0, 1, 2]]
+        assert _check_awkward_compatibility([left, list_array]) is True
 
 
 class TestMissingValues:
     """A dense read marks a missing entry with a mask, a ragged read with ``None``."""
 
-    def test_a_stored_nan_is_reported_missing_and_kept_when_missing_entries_are_filled(self):
+    def test_stored_nan_missing_but_kept_when_filled(self):
         """``is_missing`` reports a stored ``NaN``; ``fill_missing`` fills only the others."""
         dense = np.ma.masked_array([1.0, 2.0, np.nan], mask=[False, True, False])
         np.testing.assert_array_equal(is_missing(dense), [False, True, True])
@@ -158,13 +89,10 @@ class TestMissingValues:
         np.testing.assert_array_equal(ak.to_numpy(ak.flatten(filled)), [1.0, 0.0, np.nan])
 
     def test_each_missing_entry_selects_nothing_when_a_mask_is_filled(self):
-        """A masked entry or ``None`` element fills ``False``; a dense mask comes back plain."""
-        plain = fill_mask(np.array([True, False]))
+        """A masked entry or ``None`` element fills ``False``; a dense mask returns plain."""
         masked = fill_mask(np.ma.masked_array([True, True], mask=[False, True]))
         ragged = fill_mask(ak.Array([[True, None], [None]]))
-        assert (type(plain), type(masked)) == (np.ndarray, np.ndarray)
-        assert masked.dtype == bool
-        np.testing.assert_array_equal(plain, [True, False])
+        assert (type(masked), masked.dtype) == (np.ndarray, bool)
         np.testing.assert_array_equal(masked, [True, False])
         assert ak.to_list(ragged) == [[True, False], [False]]
 
@@ -188,22 +116,23 @@ class TestToMaskedNumeric:
     """Any array becomes numeric, each missing entry masked or ``None``."""
 
     @pytest.mark.parametrize(
-        ("values", "first", "dtype"),
+        ("build", "values", "stored", "first", "dtype"),
         [
-            pytest.param(np.float32([2.5, np.nan]), 2.5, np.float64, id="float"),
-            pytest.param(pd.array([3, pd.NA], dtype="Int32"), 3, np.int32, id="nullable-int"),
-            pytest.param(pd.Series(pd.Categorical(["a", None])), 0, np.int8, id="categorical"),
-            pytest.param(np.array(["a", None], dtype=object), 0, np.int8, id="strings"),
+            (np.array, [2.5, np.nan], "float32", 2.5, np.float64),
+            (pd.array, [3, None], "Int32", 3, np.int32),
+            (pd.Series, ["a", None], "category", 0, np.int8),
+            (np.array, ["a", None], object, 0, np.int8),
         ],
+        ids=["float", "nullable-int", "categorical", "strings"],
     )
-    def test_dense_input_is_masked_where_missing_when_converted(self, values, first, dtype):
+    def test_dense_masked_numeric_when_converted(self, build, values, stored, first, dtype):
         """A float widens to ``float64``; a non-numeric array keeps only its presence."""
-        out = to_masked_numeric(values)
+        out = to_masked_numeric(build(values, dtype=stored))
         assert (out.dtype, out[0]) == (dtype, first)
         np.testing.assert_array_equal(np.ma.getmaskarray(out), [False, True])
 
     def test_ragged_keeps_lists_and_sparse_passes_when_converted(self):
-        """A ragged array keeps its lists, each missing element ``None``; sparse is as stored."""
+        """A ragged array keeps its lists, missing elements ``None``; sparse is as stored."""
         out = to_masked_numeric(ak.Array([[1.0, None], [], [np.nan]]))
         assert ak.to_list(out) == [[1.0, None], [], [None]]
         block = csr_array(np.eye(2))

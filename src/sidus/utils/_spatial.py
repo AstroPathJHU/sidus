@@ -188,9 +188,8 @@ def _validate_coordinate_system(
     it will still return a coordinate system vs throwing an error.
 
     If only one coordinate system exists, it will return that one. If multiple
-    coordinate systems exist, it will return the first one that has an
-    Identity transform, or the first one in the list if none have an Identity
-    transform.
+    coordinate systems exist, it will return the first one that has an Identity transform,
+    or the first one in the list if none have an Identity transform.
 
     May pass a warning in the future.
 
@@ -221,11 +220,8 @@ def _validate_coordinate_system(
             )
         return coordinate_system
     #
-    if len(coordinate_systems) == 0:
-        return None
-    #
-    if len(coordinate_systems) == 1:
-        return coordinate_systems[0]
+    if len(coordinate_systems) <= 1:
+        return None if len(coordinate_systems) == 0 else coordinate_systems[0]
     #
     if SpatialDataCONST.GLOBAL_CS in coordinate_systems:
         return SpatialDataCONST.GLOBAL_CS
@@ -245,38 +241,30 @@ def _validate_transforms(
 ) -> BaseTransformation:
     """Validates the transformation matrix.
 
-    See :func:`~._validate_coordinate_system` for coordinate system
-    validation behavior and deviations from
-    :func:`~spatialdata.transformations.get_transformation`.
+    See :func:`~._validate_coordinate_system` for coordinate system validation behavior and
+    deviations from :func:`~spatialdata.transformations.get_transformation`.
 
     Args:
         element: The element to validate the transformation for.
-        coordinate_system: The coordinate system to validate the transformation
-            for.
+        coordinate_system: The coordinate system to validate the transformation for.
         transforms: The transformation matrix to validate.
 
     Returns:
         The valid BaseTransformation.
 
     Raises:
-        ValueError: If ``coordinate_system`` is ``None`` and no explicit
-            ``transforms`` is given, or if no transformation could be found
-            for the resolved coordinate system. Unlike
-            :func:`_validate_transform_attrs` and
-            :func:`_validate_coordinate_system`, there is no "global"
-            fallback here.
-        TypeError: If the resolved `transforms` is not a `BaseTransformation`
-            instance.
+        ValueError: If ``coordinate_system`` is ``None`` and no explicit ``transforms`` is
+            given, or if no transformation could be found for the resolved coordinate system.
+            Unlike :func:`_validate_transform_attrs` and :func:`_validate_coordinate_system`,
+            there is no "global" fallback here.
+        TypeError: If the resolved `transforms` is not a `BaseTransformation` instance.
     """
     if transforms is None and coordinate_system is not None:
         coordinate_system = _validate_coordinate_system(element, coordinate_system)
         transforms = get_transformation(element, coordinate_system)
     #
     if transforms is None:
-        msg = (
-            "Could not find transformation for the given coordinate system. "
-            "Please provide a valid coordinate system."
-        )
+        msg = "The operation requires a transform or coordinate system."
         raise ValueError(msg)
     #
     if not isinstance(transforms, BaseTransformation):

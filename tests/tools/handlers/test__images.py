@@ -2,109 +2,59 @@
 
 import pytest
 
-from sidus.testing import SpatialDataConfig, create_sdata
 from sidus.tools.handlers._images import ImageHandler
 
 
 class TestImageHandler:
-    """Tests for `ImageHandler`."""
+    """``ImageHandler.query`` serves, crops, and channel-selects the resolved images."""
 
-    def test_query_should_return_dataarray_without_multiscale(self, multichannel_images_1_3_4):
-        """Non-multiscale images return directly when no scale is requested."""
-        data = create_sdata(SpatialDataConfig(image=multichannel_images_1_3_4))
-        image_handler = ImageHandler.from_inputs(data, "test", images="hires_image")
-
-        out = image_handler.query("test_hires_image")
-        assert out is data["test_hires_image"]
-
-    def test_query_without_element_id_returns_each_image_by_id(self, multichannel_images_3_4):
-        """No element id selects every resolved image; an unresolved id is refused."""
-        data = create_sdata(SpatialDataConfig(image=multichannel_images_3_4))
-        image_handler = ImageHandler.from_inputs(data, "test", images="hires_image")
+    def test_query_returns_source_images_when_unconfigured(self, sdata_image):
+        """Unconfigured, an id or no id serves the source; an unknown id is refused."""
+        image_handler = ImageHandler.from_inputs(sdata_image, "test", images="hires_image")
 
         out = image_handler.query()
 
+        assert image_handler.query("test_hires_image") is sdata_image["test_hires_image"]
         assert list(out) == ["test_hires_image"]
-        assert out["test_hires_image"] is data["test_hires_image"]
+        assert out["test_hires_image"] is sdata_image["test_hires_image"]
         with pytest.raises(ValueError, match="No elements found"):
             image_handler.query("absent_image")
 
+    def test_query_excludes_edge_pixel_when_bbox_edge_is_inside_it(self, sdata_image):
+        """A box edge inside a pixel leaves that pixel out of the crop."""
+        bbox = (10.5, 29, 5.5, 24)
+        image_handler = ImageHandler.from_inputs(
+            sdata_image, "test", images="hires_image", bbox=bbox
+        )
+
+        out = image_handler.query("test_hires_image")
+
+        assert out.dims == ("c", "y", "x")
+        assert out.shape == (3, 19, 19)
+
+    @pytest.mark.parametrize("channels", [[0, 2], ["DAPI", "CD8"]], ids=["index", "label"])
+    def test_query_crops_selected_channels_when_channels_given(self, sdata_image, channels):
+        """Channels selected by position or by label are kept, cropped to the box."""
+        image_handler = ImageHandler.from_inputs(
+            sdata_image, "test", images="hires_image", channels=channels, bbox=(10, 29, 5, 24)
+        )
+
+        out = image_handler.query("test_hires_image")
+
+        assert out.dims == ("c", "y", "x")
+        assert out.shape == (2, 20, 20)
+        assert list(out.c.values) == ["DAPI", "CD8"]
+
     @pytest.mark.parametrize(
-        ("bbox", "expected"),
-        [
-            pytest.param((10, 29, 5, 24), (20, 20), id="centered_bbox"),
-            pytest.param((10.5, 29, 5.5, 24), (19, 19), id="non-centered_bbox"),
-        ],
+        ("channels", "match"),
+        [([0, "CD8"], "integer\\(s\\) or string\\(s\\)"), ({0, 1}, "an int, string")],
+        ids=["mixed", "non-sequence"],
     )
-    def test_query_should_use_explicit_bounding_box(
-        self, multichannel_images_1_3_4, bbox, expected
-    ):
-        """Explicit bounding boxes crop channel-first image arrays."""
+    def test_query_raises_when_channels_are_invalid(self, sdata_image, channels, match):
+        """Mixed int and label selectors, or a non-sequence selector, are refused."""
         image_handler = ImageHandler.from_inputs(
-            create_sdata(SpatialDataConfig(image=multichannel_images_1_3_4)),
-            "test",
-            images="hires_image",
-            bbox=bbox,
-        )
-        n_channels = multichannel_images_1_3_4.shape[0]
-        out = image_handler.query("test_hires_image")
-
-        assert out.dims == ("c", "y", "x")
-        assert out.shape == (n_channels, *expected)
-
-    def test_query_should_use_explicit_channels(self, multichannel_images_3_4):
-        """Explicit bounding boxes crop channel-first image arrays."""
-        image_handler = ImageHandler.from_inputs(
-            create_sdata(SpatialDataConfig(image=multichannel_images_3_4)),
-            "test",
-            images="hires_image",
-            channels=[0, 2],
-            bbox=(10, 29, 5, 24),
+            sdata_image, "test", images="hires_image", channels=channels, bbox=(10, 29, 5, 24)
         )
 
-        out = image_handler.query("test_hires_image")
-
-        assert out.dims == ("c", "y", "x")
-        assert out.shape == (2, 20, 20)
-
-    def test_query_should_use_named_channels(self, multichannel_images_3_4):
-        """Named channels should resolve via xarray label-based selection."""
-        image_handler = ImageHandler.from_inputs(
-            create_sdata(SpatialDataConfig(image=multichannel_images_3_4)),
-            "test",
-            images="hires_image",
-            channels=["Channel_0", "Channel_2"],
-            bbox=(10, 29, 5, 24),
-        )
-
-        out = image_handler.query("test_hires_image")
-
-        assert out.dims == ("c", "y", "x")
-        assert out.shape == (2, 20, 20)
-        assert list(out.c.values) == ["Channel_0", "Channel_2"]
-
-    def test_query_should_raise_for_mixed_channel_types(self, multichannel_images_1_3_4):
-        """Mixed integer/string channel selectors are rejected."""
-        image_handler = ImageHandler.from_inputs(
-            create_sdata(SpatialDataConfig(image=multichannel_images_1_3_4)),
-            "test",
-            images="hires_image",
-            channels=[0, "Channel_2"],
-            bbox=(10, 29, 5, 24),
-        )
-
-        with pytest.raises(TypeError, match="Channels must be integer"):
-            image_handler.query("test_hires_image")
-
-    def test_query_should_raise_for_non_sequence_channels(self, multichannel_images_3_4):
-        """Channel selectors must be int/string or list/tuple of those."""
-        image_handler = ImageHandler.from_inputs(
-            create_sdata(SpatialDataConfig(image=multichannel_images_3_4)),
-            "test",
-            images="hires_image",
-            channels={0, 1},
-            bbox=(10, 29, 5, 24),
-        )
-
-        with pytest.raises(TypeError, match="Channels must be an int, string"):
+        with pytest.raises(TypeError, match=match):
             image_handler.query("test_hires_image")

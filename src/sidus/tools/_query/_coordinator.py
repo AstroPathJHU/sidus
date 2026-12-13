@@ -3,8 +3,8 @@
 Engines only ever see join-free sub-plans. The coordinator is the one layer holding both
 relations, so it splits a joined plan by side, runs each sub-plan on its own engine, and has
 the spatial frame engine merge the annotation relation onto the filtered frame.
-A join is accepted on its structure alone, whoever built it, and checked against the live
-relations at execution, where the grain rule holds.
+A joined plan arrives resolved; the grain rule is checked against the live relations at
+execution.
 """
 
 import dask.dataframe as dd
@@ -12,13 +12,11 @@ import pandas as pd
 from pandas.api.types import is_bool_dtype, is_integer_dtype
 
 from sidus.logging.exceptions import JoinQueryGrainError, QueryCoordinationError
-from sidus.shared._constants import QueryCONST
 from sidus.tools._query._dsl import agg
 from sidus.tools._query._expr import (
     Agg,
     Column,
     Expr,
-    Join,
     Logical,
     Select,
 )
@@ -36,7 +34,7 @@ class QueryCoordinator:
     the plan projects from the table; a frame-side projection is checked to exist and never
     narrows the frame, and a table label sharing a frame column's name replaces that column.
     A plan without a :class:`~.Join` runs on the frame engine alone, and when it groups
-    returns the frame engine's grouped relation instead. A joined plan must be
+    returns the frame engine's grouped relation instead. A joined plan arrives
     resolved, with ``left`` reading the frame and ``right`` a column pinned to the table by
     ``table_name``. Its filter is split on top-level ``and`` so each engine filters its own
     relation, the annotation side projects ``right_on`` ahead of its labels, and the frame
@@ -65,15 +63,6 @@ class QueryCoordinator:
     ) -> None:
         self.left_engine = left_engine
         self.right_engine = right_engine
-
-    @staticmethod
-    def _validate_join_is_resolved(join: Join) -> None:
-        """Check the join is complete with all slots."""
-        if not join.is_resolved or any(
-            True for _ in walk_filtered(join.left, Column, QueryCONST.TABLE_NAME)
-        ):
-            slots = (join.left, join.left_on, join.right, join.right_on)
-            raise QueryCoordinationError(QueryCoordinationError.UNRESOLVED_JOIN, *slots)
 
     @staticmethod
     def _is_right_side(expr: Expr) -> bool:
@@ -162,31 +151,6 @@ class QueryCoordinator:
         )
         return Select(column=columns, groupby=plan.groupby.model_copy(update={"keys": keys}))
 
-    def _validate_join(
-        self, plan: Select, columns: tuple[Expr, ...], where: tuple[Expr, ...]
-    ) -> None:
-        """Validate that the join can read successfully."""
-        present = [*self.left_engine.data.columns, self.left_engine.data.index.name]
-        if key := [k for k in _as_list(plan.join.left_on) if k not in present]:
-            raise QueryCoordinationError(
-                QueryCoordinationError.KEY_MISSING, key if len(key) > 1 else key[0], present
-            )
-        _keys = self._split(plan.groupby.keys)[1] if plan.groupby is not None else ()
-        _, region_key, instance_key = _get_table_keys(self.right_engine.data)
-        invalid_keys = [
-            column
-            for expr in (*columns, *where, *_keys, plan.join.right)
-            for column in walk_filtered(expr, Column, QueryCONST.INSTANCE_KEY)
-            if column.instance_key not in (instance_key, (region_key, instance_key))
-        ]
-        if invalid_keys:
-            fields = [c.field for c in invalid_keys]
-            instances = [c.instance_key for c in invalid_keys]
-            keys = [plan.join.right.base_column.table_name, instance_key, region_key]
-            raise QueryCoordinationError(
-                QueryCoordinationError.INSTANCE_KEY_MISMATCH, fields, instances, *keys
-            )
-
     def _execute_right_side(
         self,
         plan: Select,
@@ -205,11 +169,9 @@ class QueryCoordinator:
         #
         right_on = _as_list(plan.join.right_on)
         #
-        columns = self._ungrouped_right_side(
-            plan, plan.join.right.base_column.table_name, columns
-        )
+        columns = self._ungrouped_right_side(plan, plan.join.table_name, columns)
         bound = tuple(
-            Column(field=key, table_name=plan.join.right.base_column.table_name)
+            Column(field=key, table_name=plan.join.table_name)
             for key in [
                 key
                 for key in right_on
@@ -236,7 +198,7 @@ class QueryCoordinator:
         repeated = table.loc[table.duplicated(subset=right_on), right_on].drop_duplicates()
         if not repeated.empty:
             keys = _get_table_keys(self.right_engine.data)
-            base = (right_on, plan.join.right.base_column.table_name)
+            base = (right_on, plan.join.table_name)
             raise JoinQueryGrainError(*base, keys, sample, region, repeated)
         #
         if plan.groupby is not None and JoinType(plan.join.how) is JoinType.LEFT:
@@ -260,12 +222,8 @@ class QueryCoordinator:
         self, plan: Select, sampleid: str | None = None, region: str | None = None
     ) -> pd.DataFrame | dd.DataFrame:
         """Run a joined plan, returning the annotated frame or its grouped relation."""
-        self._validate_join_is_resolved(plan.join)
-        #
         lf_columns, right_columns = self._split(plan.column)
         lf_conjuncts, right_conjuncts = self._split(conjuncts(plan.where))
-        #
-        self._validate_join(plan, right_columns, right_conjuncts)
         #
         right_side = self._execute_right_side(
             plan, right_columns, right_conjuncts, sampleid, region

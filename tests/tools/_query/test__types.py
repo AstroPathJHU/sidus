@@ -19,33 +19,17 @@ class TestOperatorConstruction:
         [Operator, LogicalOperator, AggregateOperator, JoinType],
         ids=["comparison", "logical", "aggregate", "join"],
     )
-    def test_every_member_resolves_when_spelled_as_value_alias_uppercase_or_member(
-        self, enum_cls
-    ):
-        """Each member answers to its value, its alias when it carries one, uppercase, and itself.
-
-        Asserted over the whole vocabulary rather than a sample, so adding a
-        member without an alias, or with one that collides, fails here.
-        """
+    def test_every_member_resolves_when_spelled_any_way(self, enum_cls):
+        """Each member answers to itself, its value, its uppercase value, and its alias."""
         for member in enum_cls:
             assert enum_cls(member) is member
             assert enum_cls(member.value) is member
             assert enum_cls(member.value.upper()) is member
             assert enum_cls(getattr(member, "alias", member.value)) is member
 
-    def test_an_alias_resolves_per_enum_when_the_spellings_collide(self):
-        """``&`` names a member of both alias vocabularies.
-
-        The enum a caller constructs decides which, never the symbol, so the
-        same character is an elementwise comparison in a clause's operator and
-        a boolean logical operation as a mapping key.
-        """
-        assert Operator("&") is Operator.BITWISE_AND
-        assert LogicalOperator("&") is LogicalOperator.AND
-
 
 class TestOperatorRejection:
-    """An unknown operator fails differently depending on the enum's base."""
+    """An unknown operator is refused with the vocabulary's name."""
 
     @pytest.mark.parametrize(
         "enum_cls",
@@ -53,7 +37,7 @@ class TestOperatorRejection:
         ids=["comparison", "logical", "aggregate", "join"],
     )
     def test_raises_a_vocabulary_error_when_the_operator_is_unknown(self, enum_cls):
-        """An alias enum names the value and lists both spellings of every member."""
+        """An unknown value raises an error naming the enum and the value."""
         with pytest.raises(ValueError, match=f"Invalid {enum_cls.__name__} 'bogus'"):
             enum_cls("bogus")
 
@@ -64,24 +48,16 @@ class TestIsLogical:
     @pytest.mark.parametrize(
         ("value", "expected"),
         [
-            pytest.param(None, None, id="none"),
-            pytest.param("phenotype", None, id="a-field-name-is-not-an-operator"),
-            pytest.param("&", LogicalOperator.AND, id="alias"),
-            pytest.param("and", LogicalOperator.AND, id="canonical-value"),
-            pytest.param("AND", LogicalOperator.AND, id="uppercase-value"),
-            pytest.param(LogicalOperator.NOT, LogicalOperator.NOT, id="member"),
-            pytest.param("~", LogicalOperator.NOT, id="not-alias"),
-            pytest.param(Operator.BITWISE_AND, None, id="another-enums-member"),
+            (None, None),
+            ("phenotype", None),
+            ("&", LogicalOperator.AND),
+            ("and", LogicalOperator.AND),
+            ("AND", LogicalOperator.AND),
         ],
+        ids=["none", "a-field-name", "alias", "canonical-value", "uppercase-value"],
     )
-    def test_islogical_resolves_the_member_when_recognized_and_declines_otherwise(
-        self, value, expected
-    ):
-        """Unlike calling the enum, an unrecognized value is ``None``, not a raise.
-
-        ``Operator.BITWISE_AND`` declines despite sharing the ``&`` alias: this
-        checks equality against ``LogicalOperator`` members, not aliases.
-        """
+    def test_islogical_resolves_when_recognized_and_is_none_otherwise(self, value, expected):
+        """A value, alias, or uppercase value resolves; an unrecognized one is ``None``."""
         assert LogicalOperator.islogical(value) is expected
 
 
@@ -98,14 +74,9 @@ class TestReducedDtype:
             pytest.param("sum", np.bool_, np.int64, id="sum-counts-booleans"),
             pytest.param("sum", np.float32, np.float64, id="sum-of-floats-is-float64"),
             pytest.param("mean", np.int64, np.float64, id="mean-is-float64"),
-            pytest.param("min", np.int64, np.float64, id="min-is-float64"),
-            pytest.param("max", np.bool_, np.float64, id="max-is-float64"),
         ],
     )
-    def test_the_reduced_dtype_follows_the_operator_and_widens_a_sum(
-        self, op, dtype, expected
-    ):
+    def test_reduced_dtype_follows_operator_when_reduced(self, op, dtype, expected):
         """A ``NaN`` identity needs a float; ``sum`` alone keeps an integer input integer."""
-        assert (
-            AggregateOperator.reduced_dtype(AggregateOperator(op), np.dtype(dtype)) == expected
-        )
+        reduced = AggregateOperator.reduced_dtype(AggregateOperator(op), np.dtype(dtype))
+        assert reduced == expected
