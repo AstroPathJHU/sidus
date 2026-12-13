@@ -16,6 +16,12 @@ body:has(.sidus-hero) .sy-head {
   color: #dfe3e6;
 }
 
+/* The theme's focus ring is hard to see on Midnight. */
+body:has(.sidus-hero) .sy-head :is(a, button, input):focus-visible {
+  outline: 2px solid var(--sidus-champagne);
+  outline-offset: 2px;
+}
+
 /* The header is Midnight in both modes here, so it always shows the dark lockup. */
 html.light body:has(.sidus-hero) .sy-head-brand .light-logo {
   display: none;
