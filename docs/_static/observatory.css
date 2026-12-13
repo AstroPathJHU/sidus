@@ -1,0 +1,26 @@
+/* ==========================================================================
+   Observatory: a Midnight header over the home page's Midnight hero.
+   ========================================================================== */
+
+body:has(.sidus-hero) .sy-head {
+  --sy-c-text: #dfe3e6;
+  --sy-c-bold: var(--sidus-ivory);
+  --sy-c-light: #9fb1c0;
+  --sy-c-link-hover: var(--sidus-champagne);
+  --sy-c-border: #33455a;
+  --sy-c-divider: #33455a;
+  --sy-c-surface: #243345;
+  --sy-c-background-dropback: rgb(23 33 47 / 92%);
+
+  background-color: var(--sidus-midnight);
+  color: #dfe3e6;
+}
+
+/* The header is Midnight in both modes here, so it always shows the dark lockup. */
+html.light body:has(.sidus-hero) .sy-head-brand .light-logo {
+  display: none;
+}
+
+html.light body:has(.sidus-hero) .sy-head-brand .dark-logo {
+  display: inline;
+}
