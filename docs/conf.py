@@ -91,34 +91,49 @@ intersphinx_mapping = {
 #
 # -- Options for HTML output ---------------------------
 #
-html_theme = "pydata_sphinx_theme"
+html_theme = "shibuya"
 html_title = project
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
 #
 html_favicon = f"./_static/brand/{pkg_name}_favicon.svg"
 #
-html_context = {"default_mode": "auto"}
 html_last_updated_fmt = ""
 #
+# Shibuya builds its "Edit this page" and repository links out of these keys.
+html_context = {
+    "source_type": "github",
+    "source_user": "AstroPathJHU",
+    "source_repo": pkg_name,
+    "source_version": "main",
+    "source_docs_path": "/docs/",
+}
+#
+# The theme's default right sidebar also carries two advertisement slots.
+html_sidebars = {
+    "**": [
+        "sidebars/localtoc.html",
+        "sidebars/repo-stats.html",
+        "sidebars/edit-this-page.html",
+    ]
+}
+#
 html_theme_options = {
-    "logo": {
-        "alt_text": project,
-        "image_light": f"_static/brand/{pkg_name}_lockup_light.svg",
-        "image_dark": f"_static/brand/{pkg_name}_lockup_dark.svg",
-    },
-    "header_links_before_dropdown": 4,
-    "navigation_with_keys": False,
-    "navigation_depth": 5,
-    "footer_start": ["copyright"],
-    "footer_end": ["version", "last-updated"],
-    "icon_links": [
+    "light_logo": f"_static/brand/{pkg_name}_lockup_light.svg",
+    "dark_logo": f"_static/brand/{pkg_name}_lockup_dark.svg",
+    "accent_color": "blue",
+    "color_mode": "auto",
+    "github_url": github_url,
+    "globaltoc_expand_depth": 0,
+    "toctree_maxdepth": 5,
+    "nav_links": [
+        {"title": "Introduction", "url": "intro/introduction"},
+        {"title": "Library Design", "url": "design/library_design"},
         {
-            "name": "GitHub",
-            "url": github_url,
-            "icon": "fa-brands fa-github",
-            "type": "fontawesome",
+            "title": "Examples and Tutorials",
+            "url": "pkg_examples_tutorials/examples_and_tutorials",
         },
+        {"title": "API", "url": "_generated/index"},
     ],
 }
 #
