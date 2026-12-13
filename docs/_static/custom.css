@@ -160,8 +160,9 @@ h4 {
   border-left: 2px solid var(--sy-c-divider);
 }
 
+/* Champagne marks the active section: bronze on Ivory, where Champagne itself is too faint. */
 .localtoc > ul li.active > a {
-  border-left-color: var(--sy-c-link);
+  border-left-color: var(--sidus-secondary);
   font-weight: 600;
 }
 
