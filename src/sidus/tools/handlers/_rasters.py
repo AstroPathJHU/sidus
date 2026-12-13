@@ -47,16 +47,6 @@ class RasterHandler(DataHandlerBase):
         scale = _validate_image_scale(element, scale)
         return element if scale is None else element[scale][SpatialImageCONST.IMAGE_KEY]
 
-    def _get_raster_properties(self, element_id: str | None = None) -> ImageProperties:
-        """Get the raster properties of an element.
-
-        Args:
-            element_id: The element id to use. If None, the first element when only one is
-                available.
-        """
-        element = self.get_element(element_id)
-        return ImageProperties.from_spatial_image(element)
-
     def _infer_output_bbox(
         self,
         element_id: str | None = None,
@@ -72,7 +62,7 @@ class RasterHandler(DataHandlerBase):
             input pixel boundaries.
         """
         if properties is None:
-            properties = self._get_raster_properties(element_id)
+            properties = ImageProperties.from_spatial_image(self.get_element(element_id))
         #
         y_edges, x_edges = _get_bbox_edges(min_samples, max_samples, properties)
         transforms = self.get_transformation(element_id, coordinate_system)
@@ -149,54 +139,52 @@ class RasterHandler(DataHandlerBase):
             self._raster_at_scale(element_id, scale), element_id, **kwargs
         )
 
+    def _query_raster(
+        self,
+        element_id: str,
+        scale: str | int | None = None,
+        coordinate_system: str | None = None,
+        **kwargs,
+    ) -> DataArray:
+        """Return the transformed raster at ``scale``."""
+        element = self.get_element(element_id)
+        scale = self.get_scale(element_id, scale)
+        #
+        if not isinstance(element, DataTree) or scale is not None:
+            return self._transform_raster(
+                element_id, scale=scale, coordinate_system=coordinate_system, **kwargs
+            )
+        #
+        levels = {sc for sc in element.groups if sc != SpatialCONST.DATATREE_SEPARATOR}
+        out_levels = {
+            sc: self._transform_raster(
+                element_id, scale=sc, coordinate_system=coordinate_system, **kwargs
+            ).to_dataset(name=SpatialImageCONST.IMAGE_KEY, promote_attrs=True)
+            for sc in levels
+        }
+        #
+        return DataTree.from_dict(out_levels)
+
     def _query_rasters(
         self,
         element_id: str | None = None,
-        *,
         scale: str | int | None = None,
         coordinate_system: str | None = None,
-        bbox: BBox | BBoxInputType | None = None,
         **kwargs,
     ) -> DataArray | DataTree | dict[str, DataArray | DataTree]:
         """Return the transformed raster, multiscale tree, or dict keyed by element id."""
         if element_id is None:
             return {
                 eid: self._query_rasters(
-                    eid, scale=scale, coordinate_system=coordinate_system, bbox=bbox, **kwargs
+                    eid, scale=scale, coordinate_system=coordinate_system, **kwargs
                 )
                 for eid in self.element_ids()
             }
         #
-        element = self.get_element(element_id)
-        scale = self.get_scale(element_id, scale)
-        if isinstance(element, DataTree) and scale is None:
-            #
-            out_levels: dict[str, Any] = {}
-            for sc in element.groups:
-                if sc == SpatialCONST.DATATREE_SEPARATOR:
-                    continue
-                out_img = self._transform_raster(
-                    element_id,
-                    scale=sc,
-                    coordinate_system=coordinate_system,
-                    bbox=bbox,
-                    **kwargs,
-                )
-                out_levels[sc] = out_img.to_dataset(
-                    name=SpatialImageCONST.IMAGE_KEY, promote_attrs=True
-                )
-            #
-            out_img = DataTree.from_dict(out_levels)
-        else:
-            out_img = self._transform_raster(
-                element_id,
-                scale=scale,
-                coordinate_system=coordinate_system,
-                bbox=bbox,
-                **kwargs,
-            )
+        raster = self._query_raster(
+            element_id, scale=scale, coordinate_system=coordinate_system, **kwargs
+        )
+        coordinate_system = self.get_coordinate_system(raster, coordinate_system)
+        _set_transformations(raster, {coordinate_system: Identity()})
         #
-        coordinate_system = self.get_coordinate_system(element_id, coordinate_system)
-        _set_transformations(out_img, {coordinate_system: Identity()})
-        #
-        return out_img
+        return raster

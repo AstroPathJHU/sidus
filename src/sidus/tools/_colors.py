@@ -394,24 +394,6 @@ class ColorMapNormalizer:
             return self.cmap
         return None
 
-    def to_geopandas(self) -> mcolors.Colormap:
-        """Export a Matplotlib colormap for GeoPandas."""
-        return self._continuous_colormap() or mcolors.ListedColormap(self.to_normalized().rgb)
-
-    def to_datashader(
-        self,
-    ) -> (
-        Mapping[str | int | float, tuple[int, int, int]]
-        | list[tuple[int, int, int]]
-        | mcolors.Colormap
-    ):
-        """Export a color map for Datashader."""
-        return self._continuous_colormap() or self.to_normalized().wrapped_int_rgb
-
-    def to_bokeh(self) -> list[str | None]:
-        """Export a bokeh-compatible list of hex colors."""
-        return self.to_normalized().hex
-
     def to_normalized(self) -> NormalizedColorMap:
         """Export the backend-independent normalized color map."""
         #
@@ -430,6 +412,24 @@ class ColorMapNormalizer:
             return self._colormap_to_colormap(cmap)
         #
         return self._sequence_to_colormap(list(cmap))
+
+    def to_geopandas(self) -> mcolors.Colormap:
+        """Export a Matplotlib colormap for GeoPandas."""
+        return self._continuous_colormap() or mcolors.ListedColormap(self.to_normalized().rgb)
+
+    def to_datashader(
+        self,
+    ) -> (
+        Mapping[str | int | float, tuple[int, int, int]]
+        | list[tuple[int, int, int]]
+        | mcolors.Colormap
+    ):
+        """Export a color map for Datashader."""
+        return self._continuous_colormap() or self.to_normalized().wrapped_int_rgb
+
+    def to_bokeh(self) -> list[str | None]:
+        """Export a bokeh-compatible list of hex colors."""
+        return self.to_normalized().hex
 
     def to_image_matrix(self) -> np.ndarray:
         """Export an ``(n_colors, 3)`` float RGB matrix for image mixing."""

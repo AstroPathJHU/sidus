@@ -36,12 +36,10 @@ class SpatialLayer:
     @abstractmethod
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Helper method to resolve renderers for elements in the handler."""
-        raise NotImplementedError
 
     @abstractmethod
     def _show(self) -> None:
         """Display the layer on the plot axes."""
-        raise NotImplementedError
 
     def update_style(self, **kwargs) -> None:
         """Update the style of the layer."""
