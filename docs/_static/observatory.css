@@ -16,6 +16,18 @@
   color: #dfe3e6;
 }
 
+/* A Champagne hairline over the header's bottom border. */
+.sy-head::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1px;
+  background-color: var(--sidus-champagne);
+  content: "";
+  pointer-events: none;
+}
+
 /* The theme's focus ring is hard to see on Midnight. */
 .sy-head :is(a, button, input):focus-visible {
   outline: 2px solid var(--sidus-champagne);
