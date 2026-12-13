@@ -35,12 +35,22 @@ html.light .sy-head-brand .dark-logo {
    Title band above every content page
    -------------------------------------------------------------------------- */
 
+/* Midnight in dark mode; in light mode the Ivory surface, with the same point field. */
 .sidus-band {
+  --sidus-band-background: var(--sidus-midnight);
+  --sidus-band-border: #33455a;
+  --sidus-band-title: var(--sidus-ivory);
+
   position: relative;
   overflow: hidden;
-  border-bottom: 1px solid #33455a;
-  background-color: var(--sidus-midnight);
-  color: var(--sidus-ivory);
+  border-bottom: 1px solid var(--sidus-band-border);
+  background-color: var(--sidus-band-background);
+}
+
+html.light .sidus-band {
+  --sidus-band-background: #ece9e1;
+  --sidus-band-border: #d9dad5;
+  --sidus-band-title: var(--sidus-midnight);
 }
 
 /* A slice of the hero's point field, at the band's right edge. */
@@ -75,19 +85,27 @@ html.light .sy-head-brand .dark-logo {
   }
 }
 
+/* The label links to the parent page, in Champagne: its bronze on the light band. */
 .sidus-band-kicker {
+  display: inline-block;
   margin: 0 0 0.6rem;
-  color: var(--sidus-champagne);
+  color: var(--sidus-secondary);
   font-family: var(--sy-f-mono);
   font-size: 0.72rem;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.12em;
+  text-decoration: none;
   text-transform: uppercase;
+}
+
+.sidus-band-kicker:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
 }
 
 .sidus-band-title {
   margin: 0;
-  color: var(--sidus-ivory);
+  color: var(--sidus-band-title);
   font-family: var(--sy-f-heading);
   font-size: clamp(1.75rem, 3vw, 2.4rem);
   font-weight: 600;
@@ -105,9 +123,11 @@ html.light .sy-head-brand .dark-logo {
   white-space: nowrap;
 }
 
-/* With the title in the band, the copy-page button takes its own row above the text. */
-.sidus-band ~ .sy-page .copy-page-wrapper {
-  position: static;
-  display: flex;
-  justify-content: flex-end;
+/* On small screens the band already names the page: the breadcrumb row keeps only its menu buttons. */
+.sidus-band ~ .sy-page .sy-breadcrumbs ol {
+  display: none;
+}
+
+.sidus-band ~ .sy-page .sy-breadcrumbs-inner {
+  justify-content: space-between;
 }

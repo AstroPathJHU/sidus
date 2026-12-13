@@ -1,11 +1,15 @@
 {%- extends "!layout/default.html" -%}
 
-{#- A Midnight title band above every content page; the article's own h1 stays for readers and anchors. -#}
+{#- A title band above every content page. Its label links to the parent page; its title repeats the article's h1, which stays for readers and anchors. -#}
 {% block body %}
-<div class="sidus-band" aria-hidden="true">
+<div class="sidus-band">
   <div class="sidus-band-inner sy-container mx-auto">
-    <p class="sidus-band-kicker">{{ (parents[0].title if parents else project)|striptags|e }}</p>
-    <p class="sidus-band-title">{{ title|striptags|e }}</p>
+    {%- if parents %}
+    <a class="sidus-band-kicker" href="{{ parents[-1].link|e }}">{{ parents[-1].title|striptags|e }}</a>
+    {%- else %}
+    <a class="sidus-band-kicker" href="{{ pathto(root_doc) }}">{{ project|e }}</a>
+    {%- endif %}
+    <p class="sidus-band-title" aria-hidden="true">{{ title|striptags|e }}</p>
   </div>
 </div>
 {{ super() }}
