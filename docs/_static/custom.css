@@ -480,3 +480,97 @@ section:has(> .sidus-hero) > section > h2::before {
   --color-3: var(--note-3);
   --color-4: var(--note-4);
 }
+
+/* ==========================================================================
+   Instrument details: the brand sits in the edges of each page.
+   ========================================================================== */
+
+/* The brand's three slates, as one strip. */
+:root {
+  --sidus-strip: linear-gradient(
+    90deg,
+    #354758 0 40%,
+    #8399ab 0 75%,
+    #d6bf92 0
+  );
+}
+
+.sy-head::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--sidus-strip);
+  content: "";
+}
+
+/* The parent section names the page in a mono kicker above its title. */
+.sy-breadcrumbs {
+  display: block;
+}
+
+.sy-breadcrumbs-inner {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.sy-breadcrumbs ol {
+  font-family: var(--sy-f-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.sy-breadcrumbs ol li:first-child,
+.sy-breadcrumbs ol li:last-child,
+.sy-breadcrumbs ol li:nth-last-child(2) > span {
+  display: none;
+}
+
+.sy-breadcrumbs ol a {
+  color: var(--sy-c-link);
+}
+
+.sy-breadcrumbs + div > div {
+  padding-top: 0.75rem;
+}
+
+@media (width >= 1280px) {
+  .sy-breadcrumbs {
+    position: static;
+    padding: 1.5rem 3rem 0;
+  }
+}
+
+/* Viewfinder corners around code. */
+html.light {
+  --sidus-corner: #354758;
+}
+
+html.dark {
+  --sidus-corner: #d6bf92;
+}
+
+.yue div[class^="highlight-"] {
+  margin: 1.5rem 0;
+  padding: 9px;
+  background:
+    linear-gradient(var(--sidus-corner), var(--sidus-corner)) left top / 14px 2px no-repeat,
+    linear-gradient(var(--sidus-corner), var(--sidus-corner)) left top / 2px 14px no-repeat,
+    linear-gradient(var(--sidus-corner), var(--sidus-corner)) right top / 14px 2px no-repeat,
+    linear-gradient(var(--sidus-corner), var(--sidus-corner)) right top / 2px 14px no-repeat,
+    linear-gradient(var(--sidus-corner), var(--sidus-corner)) left bottom / 14px 2px no-repeat,
+    linear-gradient(var(--sidus-corner), var(--sidus-corner)) left bottom / 2px 14px no-repeat,
+    linear-gradient(var(--sidus-corner), var(--sidus-corner)) right bottom / 14px 2px no-repeat,
+    linear-gradient(var(--sidus-corner), var(--sidus-corner)) right bottom / 2px 14px no-repeat;
+}
+
+.yue thead th {
+  font-family: var(--sy-f-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sy-c-light);
+}
