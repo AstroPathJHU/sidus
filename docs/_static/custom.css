@@ -227,10 +227,6 @@ body:has(.sidus-hero) {
   color: var(--sidus-ivory);
 }
 
-html.dark .sidus-hero {
-  border-bottom: 1px solid var(--sidus-card-border);
-}
-
 .sidus-hero::before {
   position: absolute;
   top: 50%;
