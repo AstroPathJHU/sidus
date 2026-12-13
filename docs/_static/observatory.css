@@ -1,8 +1,8 @@
 /* ==========================================================================
-   Observatory: a Midnight header over the home page's Midnight hero.
+   Observatory: a Midnight header on every page, and a title band below it.
    ========================================================================== */
 
-body:has(.sidus-hero) .sy-head {
+.sy-head {
   --sy-c-text: #dfe3e6;
   --sy-c-bold: var(--sidus-ivory);
   --sy-c-light: #9fb1c0;
@@ -16,11 +16,92 @@ body:has(.sidus-hero) .sy-head {
   color: #dfe3e6;
 }
 
-/* The header is Midnight in both modes here, so it always shows the dark lockup. */
-html.light body:has(.sidus-hero) .sy-head-brand .light-logo {
+/* The header is Midnight in both modes, so it always shows the dark lockup. */
+html.light .sy-head-brand .light-logo {
   display: none;
 }
 
-html.light body:has(.sidus-hero) .sy-head-brand .dark-logo {
+html.light .sy-head-brand .dark-logo {
   display: inline;
+}
+
+/* --------------------------------------------------------------------------
+   Title band above every content page
+   -------------------------------------------------------------------------- */
+
+.sidus-band {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid #33455a;
+  background-color: var(--sidus-midnight);
+  color: var(--sidus-ivory);
+}
+
+/* A slice of the hero's point field, at the band's right edge. */
+.sidus-band::before {
+  position: absolute;
+  top: 50%;
+  right: -6rem;
+  width: 28rem;
+  height: 28rem;
+  background: url("brand/hero_field.svg") center / contain no-repeat;
+  content: "";
+  opacity: 0.55;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+/* The left edge follows the article: the 18rem sidebar, then the article's own padding. */
+.sidus-band-inner {
+  position: relative;
+  padding: 2.25rem 1.5rem;
+}
+
+@media (width >= 768px) {
+  .sidus-band-inner {
+    padding-left: calc(18rem + 1.5rem);
+  }
+}
+
+@media (width >= 1280px) {
+  .sidus-band-inner {
+    padding-left: calc(18rem + 3rem);
+  }
+}
+
+.sidus-band-kicker {
+  margin: 0 0 0.6rem;
+  color: var(--sidus-champagne);
+  font-family: var(--sy-f-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sidus-band-title {
+  margin: 0;
+  color: var(--sidus-ivory);
+  font-family: var(--sy-f-heading);
+  font-size: clamp(1.75rem, 3vw, 2.4rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+
+/* The band shows the title, so the article's h1 is kept only for screen readers and anchors. */
+.sidus-band ~ .sy-page .yue > section:first-of-type > h1:first-of-type {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* With the title in the band, the copy-page button takes its own row above the text. */
+.sidus-band ~ .sy-page .copy-page-wrapper {
+  position: static;
+  display: flex;
+  justify-content: flex-end;
 }
