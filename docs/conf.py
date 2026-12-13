@@ -94,7 +94,7 @@ intersphinx_mapping = {
 html_theme = "shibuya"
 html_title = project
 html_static_path = ["_static"]
-html_css_files = ["custom.css"]
+html_css_files = ["custom.css", "observatory.css"]
 #
 html_favicon = f"./_static/brand/{pkg_name}_favicon.svg"
 #
