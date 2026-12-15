@@ -13,7 +13,7 @@ from sidus.testing import (
     CellPolygonConfig,
     PointsConfig,
     SpatialDataConfig,
-    copy_and_update_anndata,
+    create_anndata,
     create_polygons,
     create_sdata,
     key_values,
@@ -130,7 +130,7 @@ class TestShapesAnnotatedFrame:
         base = sdata["test_rna"]
         ids = [f"test_cell_{i}" for i in (1, 2, 3, 4)]
         config = AnnDataConfig(count=4, instance_ids=ids, regions="other_shapes")
-        other = copy_and_update_anndata(base, config)
+        other = create_anndata(config)
         other.obs["total_counts"] = 999
         table = ad.concat({"own": base, "other": other}, index_unique="_", uns_merge="first")
         table.uns["spatialdata_attrs"]["region"] = ["test_shapes", "other_shapes"]

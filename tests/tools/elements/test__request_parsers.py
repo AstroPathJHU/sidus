@@ -14,7 +14,7 @@ from sidus.testing import (
     AnnDataConfig,
     LabelsConfig,
     SpatialDataConfig,
-    copy_and_update_anndata,
+    create_anndata,
     create_labels,
     create_sdata,
 )
@@ -274,8 +274,7 @@ class TestAnnotatedParserMisaligned:
         """Add sample ``test_2``, whose table annotates ``test_2_shapes`` by ``spot_id``."""
         sdata = create_sdata(SpatialDataConfig(count=50))
         #
-        test_2_table = copy_and_update_anndata(
-            sdata["test_rna"],
+        test_2_table = create_anndata(
             AnnDataConfig(
                 sampleid="test_2",
                 count=50,

@@ -157,27 +157,14 @@ class ImageConfig:
         """Determine dimension names based on ndim and transpose settings."""
         if self.dims is not None:
             return self.dims
-        if self.ndim == ConfigSettings.NDIM_2D:
-            if self.transpose:
-                return ["y", "x", "c"]
-            return ["c", "y", "x"]
-        if self.transpose:
-            return ["z", "y", "x", "c"]
-        return ["c", "z", "y", "x"]
+        dims = ["c", "y", "x"] if self.ndim == ConfigSettings.NDIM_2D else ["c", "z", "y", "x"]
+        return [*dims[1:], dims[0]] if self.transpose else dims
 
     def get_channel_names(self) -> list[str]:
         """Generate channel names if not provided."""
         if self.channel_names is not None:
             return self.channel_names
         return [f"Channel_{i}" for i in range(self.n_channels)]
-
-    def get_transform(self) -> dict | None:
-        """Return the transform dictionary, defaulting to identity if not set."""
-        if self.transform is None:  # set to None does not add transform
-            return None
-        if not self.transform:  # empty dict means it was not set (add identity)
-            return {"global": Identity()}
-        return self.transform  # return default
 
 
 def create_image(config: ImageConfig) -> DataArray | DataTree | SpatialData:
@@ -202,8 +189,8 @@ def create_image(config: ImageConfig) -> DataArray | DataTree | SpatialData:
     if config.multiscale:
         image = to_multiscale(image, scale_factors=ConfigSettings.MULTISCALE_FACTORS)
     #
-    if config.get_transform() is not None and not config.transpose:
-        _set_transformations(image, config.get_transform())
+    if config.transform is not None and not config.transpose:  # an empty dict is identity
+        _set_transformations(image, config.transform or {"global": Identity()})
     #
     if config.as_spatialdata:
         return SpatialData(images={"test_image": image})
@@ -344,34 +331,17 @@ def create_polygons(config: PolygonConfig) -> gpd.GeoDataFrame | SpatialData:
     """Create synthetic polygon geometries with cell metadata."""
     rng = np.random.default_rng(seed=config.seed)
     rng_config = (1 / len(config.sampleid)) + config.offset
+    # geometry i sits at column i % 5 and row i // 5 of a grid, jittered in x and y
+    grid = np.arange(config.count)
+    jitter = rng.uniform(rng_config, 2 * rng_config, size=(config.count, 2))
+    corners = np.column_stack([grid % 5, grid // 5]) + jitter
+    if config.shape_type == "polygon":  # a unit square from each corner
+        geoms = [Polygon([(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)]) for x, y in corners]
+    else:
+        geoms = [Point(x, y) for x, y in corners]
     #
-    records = []
-    for i in range(config.count):
-        # Generate random coordinates for polygon corners
-        x_offset = (i % 5) + rng.uniform(rng_config, 2 * rng_config)
-        y_offset = (i // 5) + rng.uniform(rng_config, 2 * rng_config)
-        #
-        if config.shape_type == "polygon":  # Create a simple square polygon
-            coords = [
-                (x_offset, y_offset),
-                (x_offset + 1, y_offset),
-                (x_offset + 1, y_offset + 1),
-                (x_offset, y_offset + 1),
-            ]
-            geom = Polygon(coords)
-        else:
-            geom = Point(x_offset, y_offset)
-        #
-        records.append(
-            {
-                config.label: f"{config.sampleid}_{config.poly_id}_{i + 1}",
-                "geometry": geom,
-            }
-        )
-    #
-    gdf = gpd.GeoDataFrame(records, geometry="geometry").set_index(config.label)
-    gdf.index.name = config.label
-    #
+    ids = [f"{config.sampleid}_{config.poly_id}_{i + 1}" for i in range(config.count)]
+    gdf = gpd.GeoDataFrame(geometry=geoms, index=pd.Index(ids, name=config.label))
     gdf["sampleid"] = config.sampleid
     #
     if config.radius is not None:
@@ -465,66 +435,42 @@ def create_points(config: PointsConfig) -> dd.DataFrame | SpatialData:
 class AwkArrayConfig:
     """Configuration for generating synthetic Awkward Arrays.
 
+    Each cell holds a list of records with integer fields ``a``, ``b``, and ``c`` (0 to 9)
+    and string fields ``x``, ``y``, and ``z`` (``"g"`` to ``"j"``). A record sets up to two
+    fields of each kind and leaves the rest ``None``.
+
     Args:
-        count: Number of observations to generate. Defaults to 100.
-        avg_records_per_cell: Average number of records per cell. Defaults to 10.
-        axis: defaults to 'obs' and is put in the 'obsm' field.
+        count: Number of cells; the last cell holds no records.
+        avg_records_per_cell: Mean of the Poisson distribution each cell's record count is
+            drawn from.
+        axis: The :class:`~anndata.AnnData` axis the array is built for;
+            :func:`~.create_anndata` stores it in ``obsm`` under ``"awk"``.
         seed: Random seed for reproducible data generation.
     """
 
     count: int = 100
-    avg_records_per_cell: int = 1
+    avg_records_per_cell: float = 1
     axis: str = "obs"
     seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
 
 
-def _normalize_ak_array(_var: Mapping[str, Any], variables: list[str]) -> dict[str, Any]:
-    """One record with every variable present, missing ones as ``None``."""
-    ak_data = dict.fromkeys(variables)
-    ak_data.update(_var)
-    return ak_data
+def _draw_awkward_record(rng: np.random.Generator) -> dict[str, Any]:
+    """Draw one record of :class:`~.AwkArrayConfig`, every field present."""
+    numeric, strings = ["a", "b", "c"], ["x", "y", "z"]
+    record = dict.fromkeys([*numeric, *strings])
+    for name in rng.choice(numeric, size=rng.integers(0, len(numeric)), replace=False):
+        record[name] = rng.integers(0, 10)
+    for name in rng.choice(strings, size=rng.integers(0, len(strings)), replace=False):
+        record[name] = rng.choice(["g", "h", "i", "j"], replace=False)
+    return record
 
 
 def create_awkward_array(config: AwkArrayConfig) -> ak.Array:
     """Create a synthetic Awkward Array with variable-length records per cell."""
     rng = np.random.default_rng(seed=config.seed)
-    # Generate random lengths for each cell based on a Poisson distribution
     lengths = rng.poisson(lam=config.avg_records_per_cell, size=config.count)
-
-    # random levels of variables in each record
-    variables = ["a", "b", "c"]
-    string_variables = ["x", "y", "z"]
-    string_options = ["g", "h", "i", "j"]
-
-    # Generate random data for each record
-    data = []
-    for length in lengths[:-1]:
-        cell = []
-        for _ in range(length):
-            record = {
-                v: rng.integers(0, 10)
-                for v in rng.choice(
-                    variables, size=rng.integers(0, len(variables)), replace=False
-                )
-            }
-            record2 = {
-                v: rng.choice(string_options, replace=False)
-                for v in rng.choice(
-                    string_variables,
-                    size=rng.integers(0, len(string_variables)),
-                    replace=False,
-                )
-            }
-            cell.append({**record, **record2})
-        data.append(cell)
-    data.append([])  # always include an empty cell for testing
-    #
-    return ak.Array(
-        [
-            [_normalize_ak_array(_var, [*variables, *string_variables]) for _var in cell_var]
-            for cell_var in data
-        ]
-    )
+    cells = [[_draw_awkward_record(rng) for _ in range(length)] for length in lengths[:-1]]
+    return ak.Array([*cells, []])  # always include an empty cell for testing
 
 
 @dataclass
@@ -638,12 +584,12 @@ class AnnDataConfig:
             return [f"var{i + 1}" for i in range(self.n_vars)]
         return self.var_names
 
-    @staticmethod
-    def _shape(
-        name: str, array: Any | None, new_shape: tuple
-    ) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
-        size = new_shape[0] * new_shape[1]
-        return {name: np.arange(size).reshape(new_shape)} if array is None else array
+    @property
+    def instance_ids_(self) -> list[str] | list[int]:
+        """Return the instance_ids, guard for None."""
+        if self.instance_ids is None:
+            return [f"{self.instance_prefix}{i + 1}" for i in range(self.count)]
+        return self.instance_ids
 
     @property
     def obsm_(self) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
@@ -670,45 +616,32 @@ class AnnDataConfig:
         """Return the uns, guard for None."""
         return self._shape("uns_data", self.uns, (2, 5))
 
-    def _get_col_values(
-        self, count: int, cols: str | tuple | list | dict[str, list]
-    ) -> dict[str, list]:
-        """Generate values for obs columns based on configuration."""
-        if isinstance(cols, str):
-            return {cols: [i * 5 for i in range(1, count + 1)]}
-        if isinstance(cols, (list, tuple)):
-            return {col: [i * 5 for i in range(1, count + 1)] for col in cols}
-        if isinstance(cols, dict):
-            return cols
+    @staticmethod
+    def _shape(
+        name: str, array: Any | None, new_shape: tuple
+    ) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
+        size = new_shape[0] * new_shape[1]
+        return {name: np.arange(size).reshape(new_shape)} if array is None else array
+
+
+def _set_columns(
+    frame: pd.DataFrame, cols: str | tuple | list | dict[str, list] | None, count: int
+) -> None:
+    """Add the columns ``obs_cols`` or ``var_cols`` of :class:`~.AnnDataConfig` describe."""
+    if cols is None:
+        return
+    if isinstance(cols, str):
+        cols = [cols]
+    if isinstance(cols, (list, tuple)):
+        cols = {col: [i * 5 for i in range(1, count + 1)] for col in cols}
+    if not isinstance(cols, dict):
         msg = (
             "Invalid type for column values; should be a string, list/tuple of column "
             f"name(s) or a dictionary of column names to values. Got {type(cols).__name__}."
         )
         raise TypeError(msg)
-
-    def get_col_values(self, table: AnnData, element: str) -> None:
-        """Generate values for obs or var columns based on configuration."""
-        cols = self.obs_cols if element == "obs" else self.var_cols
-        count = self.count if element == "obs" else self.n_vars
-        #
-        if cols is None:
-            return
-        #
-        col_values = self._get_col_values(count, cols)
-        for col, vals in col_values.items():
-            e = table.var if element == "var" else table.obs
-            e[col] = pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
-
-    def get_instance_keys(self, table: AnnData) -> None:
-        """Generate instance keys for obs based on configuration."""
-        if self.instance_key is None:
-            return
-        if self.instance_ids is not None:
-            table.obs[self.instance_key] = pd.Categorical(self.instance_ids)
-        else:
-            table.obs[self.instance_key] = pd.Categorical(
-                [f"{self.instance_prefix}{i + 1}" for i in range(self.count)]
-            )
+    for col, vals in cols.items():
+        frame[col] = pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
 
 
 def create_anndata(config: AnnDataConfig) -> AnnData | SpatialData:
@@ -731,15 +664,15 @@ def create_anndata(config: AnnDataConfig) -> AnnData | SpatialData:
         **fields,
     )
     #
-    config.get_col_values(table, "var")
-    config.get_col_values(table, "obs")
-    config.get_instance_keys(table)
+    _set_columns(table.var, config.var_cols, config.n_vars)
+    _set_columns(table.obs, config.obs_cols, config.count)
+    if config.instance_key is not None:
+        table.obs[config.instance_key] = pd.Categorical(config.instance_ids_)
     #
     if config.include_awkward:
         if config.awkward_config is None:
             config.awkward_config = AwkArrayConfig(seed=config.seed, count=config.count)
-        awk_array = create_awkward_array(config.awkward_config)
-        table.obsm["awk"] = awk_array
+        table.obsm["awk"] = create_awkward_array(config.awkward_config)
     #
     table.obs["regions"] = pd.Categorical([config.regions] * config.count)
     table.uns["spatialdata_attrs"] = {
@@ -760,97 +693,42 @@ def create_anndata(config: AnnDataConfig) -> AnnData | SpatialData:
     return table
 
 
-def copy_and_update_anndata(
-    original: AnnData, config: AnnDataConfig, *, drop_instance_key: bool = True
-) -> AnnData | SpatialData:
-    """Create a copy of an existing AnnData object with specified changes.
-
-    Args:
-        original: The original AnnData object to copy.
-        config: Configuration specifying the parameters for the new synthetic data.
-        drop_instance_key: Whether to drop the instance key from the new table.
-    """
-    new_table = original.copy()
-    #
-    if drop_instance_key:
-        old_instance_key = new_table.uns["spatialdata_attrs"]["instance_key"]
-        new_table.obs = new_table.obs.drop(columns=[old_instance_key])
-    instance_ids = (
-        config.instance_ids
-        if config.instance_ids is not None
-        else [f"{config.instance_prefix}_{i + 1}" for i in range(config.count)]
-    )
-    new_table.obs[config.instance_key] = pd.Categorical(instance_ids)
-    #
-    new_table.obs["regions"] = pd.Categorical([config.regions] * config.count)
-    new_table.uns["spatialdata_attrs"] = {
-        "instance_key": config.instance_key,
-        "region_key": "regions",
-        "region": [config.regions],
-    }
-    #
-    if config.with_attrs:
-        update_sidus_attrs(
-            new_table,
-            sampleid=config.sampleid,
-            datatype=config.dtype,
-            modality=MODALITYCONST.VISIUM_MODALITY_ID,
-            merged_key=MODALITYCONST.RNA_MERGED_KEY,
-            force=True,
-        )
-    if config.as_spatialdata:
-        return SpatialData(tables={f"{config.sampleid}_{config.dtype}": new_table})
-    return new_table
-
-
 @dataclass
 class SpatialDataConfig:
-    """A configuration to build a spatial data instance.
+    """A configuration to build a :class:`~spatialdata.SpatialData` instance.
 
-    Used by `create_sdata` to build a SpatialData instance with the following structure:
-        - Table with `count` rows. Default `obs` column is "total_counts".
-        - Second table reusing the config, but replacing the sampleid with 'dummy' and obs
-          columns with 'total_counts', 'regions', and 'another_column', and a copy of the
-          shapes named `dummy_shapes`; both are replaced by `other_samples` when it is set.
-        - Shape with `count` geometries. Default columns are "sampleid", "cell_id",
-          "phenotype", "immune", "region", "geometry".
-        - Points with `count` points. Default columns are "sampleid", "cell_id", "genes",
-          "genes_anno", "instance_id", "x", "y".
-        - Image data if provided, keyed as `{sampleid}_high_res` and `{sampleid}_low_res` or
-          `{sampleid}_image` depending on `use_high_low_res`.
-        - A table annotating the points element, when `points_table` is True.
-        - Additional shapes if `with_annotation` or `with_spots` is True.
-        - A merged multi-sample table named `merged_{dtype}`, when `merged_samples` is set.
+    :func:`~.create_sdata` builds the table ``{sampleid}_{dtype}``, the shapes
+    ``{sampleid}_shapes`` it annotates, and the points ``{sampleid}_points``. Unless
+    ``additional_samples`` is set, it adds a table ``dummy`` with obs columns
+    ``total_counts``, ``regions``, and ``another_column`` that annotates ``dummy_shapes``, a
+    copy of the shapes.
 
     Args:
-        sampleid: Sample identifier for the data.
-        count: The number of cells to include in the data.
-        points_table: If True, add one extra table named `{sampleid}_points_table` that
-            annotates the points element via its "instance_id" column (region
-            `{sampleid}_points`).
-        with_spots: If True, add an extra shapes element named `{sampleid}_spots` with point
-            geometries and "radius" and "spot_id" columns.
-        table_config: The table configuration for the primary table. The secondary table uses
-            the same config, but replaces the sampleid with 'dummy'; always uses 'total_counts',
-            'regions', and 'another_column' for the obs columns.
-        image: Image data to include in the SpatialData. Stored as `{sampleid}_high_res` and
-            `{sampleid}_low_res` if `use_highest_res` else stored as `{sampleid}_image`.
-        points_table: Include a separate table referencing the points element as its region
-            instead of the polygon.
-        with_annotation: If True, add an extra shapes element named `{sampleid}_annotations`
-            with polygon geometries and an "lname" column.
-        with_spots: Include a spots shape element; saved as `{sampleid}_spots`.
-        use_high_low_res: Copy image data to both `{sampleid}_high_res` and
-            `{sampleid}_low_res` keys or store one at `{sampleid}_image`.
+        sampleid: Sample identifier of every element built.
+        count: Number of shapes and of table rows.
+        table_config: The table's config, its ``sampleid``, ``count``, and ``regions``
+            replaced. The default table's instance ids are the shapes' ids.
+        polygon_config: The shapes' config, its ``sampleid`` and ``count`` replaced;
+            :class:`~.CellPolygonConfig` by default.
+        points_config: The points' config, its ``sampleid`` replaced; 100 points by default.
+        image: An image stored as ``{sampleid}_hires_image`` and ``{sampleid}_lowres_image``,
+            or as ``{sampleid}_image`` when ``use_high_low_res`` is False.
+        points_table: Add a table ``{sampleid}_points_table`` that annotates the points by
+            their ``instance_id`` column.
+        with_annotation: Add ``count`` annotation polygons ``{sampleid}_annotations`` with an
+            ``lname`` column.
+        with_spots: Add ``count`` spots ``{sampleid}_spots`` of radius 1, indexed by
+            ``spot_id``.
+        use_high_low_res: Store ``image`` under both resolution keys.
         merged_samples: The samples of one merged table named `merged_{dtype}`, built from
             the primary table's config: `count` rows per sample in the order given, each
             sample's cells `{sampleid}_cell_<n>`, every row annotating the primary
             sample's shapes, obs names suffixed `-<position>`, `X` numbered from 0 across
             the samples unless the config sets `x`, and the first sample's `uns`. No table
             when empty.
-        other_samples: Further samples, each built from its own config, whose elements take
-            the place of the dummy table and shapes; none of them adds dummy elements. An
-            empty list adds no further elements.
+        additional_samples: Further samples, each built from its own config, whose elements
+            take the place of the dummy table and shapes; none of them adds dummy elements.
+            An empty list adds no further elements.
     """
 
     sampleid: str = "test"
@@ -889,9 +767,7 @@ def _create_merged_table(config: AnnDataConfig, sampleids: tuple[str, ...]) -> A
         )
         samples.append(create_anndata(sample_config))
     #
-    merged = ad.concat(samples, index_unique="-")
-    merged.uns = samples[0].uns
-    return merged
+    return ad.concat(samples, index_unique="-", uns_merge="first")
 
 
 def _create_additional_samples(
@@ -924,36 +800,23 @@ def _create_additional_samples(
 
 def create_sdata(config: SpatialDataConfig) -> SpatialData:
     """Create a spatialdata instance from a config."""
-    polygon_config = (
-        CellPolygonConfig() if config.polygon_config is None else config.polygon_config
-    )
+    polygon_config = config.polygon_config or CellPolygonConfig()
     polygons = create_polygons(
         replace(polygon_config, sampleid=config.sampleid, count=config.count)
     )
-    #
-    instance_ids = polygons.query("sampleid == @config.sampleid").index
-    #
-    table_config = (
-        AnnDataConfig(instance_ids=instance_ids.array)
-        if config.table_config is None
-        else config.table_config
-    )
+    table_config = config.table_config or AnnDataConfig(instance_ids=polygons.index.array)
     adata_config = replace(
         table_config,
         sampleid=config.sampleid,
         count=config.count,
         regions=f"{config.sampleid}_shapes",
     )
-    first = create_anndata(adata_config)
-    #
-    points_config = (
-        PointsConfig(sampleid=config.sampleid, count=100)
-        if config.points_config is None
-        else replace(config.points_config, sampleid=config.sampleid)
+    points_config = replace(
+        config.points_config or PointsConfig(count=100), sampleid=config.sampleid
     )
     #
     elements = {
-        f"{config.sampleid}_{adata_config.dtype}": first,
+        f"{config.sampleid}_{adata_config.dtype}": create_anndata(adata_config),
         f"{config.sampleid}_shapes": polygons,
         f"{config.sampleid}_points": create_points(points_config),
         **_create_additional_samples(config, adata_config, polygons),
@@ -968,11 +831,9 @@ def create_sdata(config: SpatialDataConfig) -> SpatialData:
         )
         elements[f"{config.sampleid}_points_table"] = create_anndata(points_table_config)
     #
-    if config.image is not None and config.use_high_low_res:
-        elements[f"{config.sampleid}_hires_image"] = config.image
-        elements[f"{config.sampleid}_lowres_image"] = config.image
-    if config.image is not None and not config.use_high_low_res:
-        elements[f"{config.sampleid}_image"] = config.image
+    if config.image is not None:
+        suffixes = ("hires_image", "lowres_image") if config.use_high_low_res else ("image",)
+        elements.update({f"{config.sampleid}_{suffix}": config.image for suffix in suffixes})
     #
     if config.with_annotation:
         elements[f"{config.sampleid}_annotations"] = create_polygons(
