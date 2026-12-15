@@ -109,16 +109,6 @@ SUB_RASTER_RETURNS = """The transformed element for ``element_id``, or a dict of
     elements keyed by element id when no element is named. A multiscale element with no
     scale given or set on the handler is returned as a :class:`~xarray.DataTree` with every
     scale transformed."""
-# later entries carry the four-space indent of a Raises section body, their wraps eight
-SUB_LABELS_KWARGS_RAISES = """\
-:class:`~.SidusTypeError`: If the label image ``cmap`` is a DataFrame or another
-        unsupported form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not
-        a number.
-    :class:`~.ColorMapError`: If the label image ``cmap`` is an unknown colormap name,
-        holds no colors, holds a missing color (``None`` or NaN), or maps id ``0``.
-    :class:`~.AlphaRangeError`: If ``alpha`` lies outside ``[0, 1]``.
-    :class:`ValueError`: If the label image ``color`` or a color in its ``cmap`` is not a
-        valid color. With ``color`` given, ``cmap`` is ignored and not validated."""
 # fmt: off
 PARAM_SUBSTITUTIONS = {
     "on_project": (
@@ -312,26 +302,6 @@ PARAM_SUBSTITUTIONS = {
         "strict: If ``False``, return all elements of ``element_type`` when neither "
         "``sampleid`` nor an element identifier is provided."
     ),
-    #
-    "imshow_kwargs": (
-        "imshow_kwargs: Keyword arguments for the image layer style; see "
-        ":class:`~.ImageStyle`."
-    ),
-    "labels_kwargs": (
-        "labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``, "
-        "``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see "
-        ":class:`~.LabelsStyle`. The plot draws each label image as its own layer, in the "
-        "order the label images are selected; a sample-only selection draws them in the "
-        "order the SpatialData object holds them."
-    ),
-    "shapes_kwargs": (
-        "shapes_kwargs: Keyword arguments for the shapes layer style; see "
-        ":class:`~.ShapeStyle`."
-    ),
-    "points_kwargs": (
-        "points_kwargs: Keyword arguments for the points layer style; see "
-        ":class:`~.PointsStyle`."
-    ),
 }
 # fmt: on
 
@@ -422,7 +392,6 @@ SUBSTITUTION_REFS = {
     "element_config_note": SUB_ELEMENT_CONFIG_NOTE,
     "query_element_kinds": SUB_QUERY_ELEMENT_KINDS,
     "raster_returns": SUB_RASTER_RETURNS,
-    "labels_kwargs_raises": SUB_LABELS_KWARGS_RAISES,
     **PARAM_SUBSTITUTIONS,
     **PlotDocs.BASIC,
 }

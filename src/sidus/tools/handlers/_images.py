@@ -31,13 +31,10 @@ def add_image(sdata: SpatialData, image: DataArray | DataTree, label: str, **kwa
     This is useful for adding altered images to the object.
 
     Args:
-        sdata: A :class:`~spatialdata.SpatialData` object to
-            load data into.
+        sdata: A :class:`~spatialdata.SpatialData` object to load data into.
         image: The image to add.
-        label: The label to use for the image in the
-            :class:`~spatialdata.SpatialData`.
-        **kwargs: Keyword arguments passed to
-            :meth:`spatialdata.models.Image2DModel.parse`.
+        label: The label to use for the image in the :class:`~spatialdata.SpatialData`.
+        **kwargs: Keyword arguments passed to :meth:`spatialdata.models.Image2DModel.parse`.
     """
     #
     kwargs = dict(kwargs)

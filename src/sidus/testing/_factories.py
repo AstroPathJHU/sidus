@@ -1,5 +1,3 @@
-# pylint: disable=too-many-lines
-
 """Configurable factories for generating deterministic test data.
 
 This module provides dataclass configurations and factory functions for creating test
@@ -32,10 +30,9 @@ from spatialdata.transformations import Affine, BaseTransformation, Identity, Se
 from spatialdata.transformations._utils import _set_transformations
 from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import LabelBlockLayoutError
 from sidus.shared._constants.pkgconst import MODALITYCONST
 from sidus.shared._spatialdata_patch import Bijection, Displacements
-from sidus.testing._data import ConfigSettings, TransformsTestData
+from sidus.testing._data import ConfigSettings
 from sidus.utils._tables import update_sidus_attrs
 
 
@@ -123,64 +120,23 @@ def create_transforms(config: TransformConfig) -> dict[str, BaseTransformation]:
 
 
 @dataclass
-class OMETransformConfig:
-    """Configuration for generating synthetic coordinate transforms.
-
-    Args:
-        transform_type: Type of transform ("displacement", "affine",
-            "bijection"). Defaults to "affine".
-        seed: Random seed for reproducible data generation.
-    """
-
-    transform_type: str = "affine"
-    seed: int = ConfigSettings.DEFAULT_RANDOM_SEED
-
-
-def create_ome_transforms(config: OMETransformConfig) -> dict:
-    """Create synthetic coordinate transform metadata.
-
-    Args:
-        config: Configuration specifying transform type and seed.
-
-    Returns:
-        Dictionary with transform metadata following OME-ZARR format.
-    """
-    if config.transform_type == "affine":
-        return TransformsTestData.AFFINE
-
-    if config.transform_type == "displacement":
-        return TransformsTestData.DISPLACEMENTS
-
-    if config.transform_type == "bijection":
-        return TransformsTestData.BIJECTION
-
-    msg = f"Unknown transform type: {config.transform_type}"
-    raise ValueError(msg)
-
-
-@dataclass
 class ImageConfig:
     """Configuration for generating synthetic spatial images.
 
     Args:
         shape: Spatial dimensions (height, width) for 2D, or (height, width)
             for 3D with z dimension added separately. Defaults to (512, 512).
-        n_channels: Number of channels. Defaults to 3.
-        ndim: Number of dimensions. 3 means 2D image + channel, 4 means 3D
-            image + channel. Defaults to 3.
-        multiscale: If True, return DataTree with multiscale levels.
-            If False, return single DataArray. Defaults to False.
-        scale: Physical scale for spatial dimensions. Defaults to None.
-        dims: Dimension names. If None, defaults based on ndim. Defaults to
-            None.
+        n_channels: Number of channels.
+        ndim: Number of dimensions. 3 means 2D image + channel, 4 means 3D image + channel.
+        multiscale: If True, return DataTree with multiscale levels. If False, a DataArray.
+        scale: Physical scale for spatial dimensions.
+        dims: Dimension names. If None, defaults based on ndim.
         channel_names: Names for channels. If None, generates generic names.
-            Defaults to None.
         transpose: Transpose the channel dimension to the end.
         transform: Dictionary of transforms to apply to the image. If None, no transform
             is added. An empty dict adds an identity transform (default).
         image_data: Pass the image data to use in as a numpy array.
-        as_spatialdata: Return the DataArray or DataTree themselves or return as
-            a SpatialData instance (keyed as "test_image")
+        as_spatialdata: Return the xarray or return as a SpatialData instance.
         seed: Random seed for reproducible data generation.
     """
 
@@ -234,14 +190,11 @@ def create_image(config: ImageConfig) -> DataArray | DataTree | SpatialData:
     )
     #
     image_data = rng.random(shape) if config.image_data is None else config.image_data
-    #
     if config.transpose:
         image_data = np.moveaxis(image_data, 0, -1)
-    #
-    image_data = da.from_array(image_data.astype(np.float64), chunks="auto")
     # Create spatial image
     image = to_spatial_image(
-        image_data,
+        da.from_array(image_data.astype(np.float64), chunks="auto"),
         dims=config.get_config_dims(),
         scale=config.scale,
         c_coords=config.get_channel_names(),
@@ -261,9 +214,7 @@ def create_displacement_field(config: ImageConfig) -> DataArray:
     """Create a displacement field as a DataArray."""
     config.n_channels = 2
     config.dims = ["c", "y", "x"]
-    #
-    image = create_image(config)
-    return da.transpose(image, (1, 2, 0))
+    return da.transpose(create_image(config), (1, 2, 0))
 
 
 @dataclass
@@ -272,18 +223,13 @@ class LabelsConfig:
 
     Args:
         shape: Spatial dimensions (height, width).
-        label_ids: Distinct nonzero ids, each placed as a block in its own cell of a
-            near-square grid laid over the raster in row-major order. A block is its cell
-            inset on each side by a quarter of the cell's side, rounded down, so unlabeled
-            pixels surround it. Each cell needs at least 4 pixels a side, or 16 with
-            ``multiscale``, so that every level keeps that surround. With no ids the raster
-            is unlabeled. The raster is ``int32``.
+        label_ids: Distinct nonzero ids. Each cell needs at least 4 pixels a side, or 16
+            for ``multiscale`` images, so that every level keeps that surround.
         multiscale: If True, return a :class:`~xarray.DataTree` with multiscale levels.
             If False, return a single :class:`~xarray.DataArray`.
         transform: Transforms keyed by coordinate system. An empty dict maps the label image
             to ``"global"`` by identity (default). If None, no transform is added.
-        chunks: Dask chunks of the raster, in any form :func:`~dask.array.from_array`
-            accepts.
+        chunks: Dask chunks of the raster, in any form :func:`~dask.array.from_array` accepts.
         labels_data: The label image raster, in place of the blocks that ``shape`` and
             ``label_ids`` describe.
         as_spatialdata: Return the DataArray or DataTree themselves or return as
@@ -305,17 +251,10 @@ def _place_label_blocks(config: LabelsConfig) -> np.ndarray:
     raster = np.zeros(shape, dtype=np.int32)
     if not label_ids:
         return raster
-    if 0 in label_ids or len(set(label_ids)) < len(label_ids):
-        raise LabelBlockLayoutError(LabelBlockLayoutError.INVALID_IDS, label_ids)
     #
     n_cols = math.ceil(math.sqrt(len(label_ids)))
     n_rows = math.ceil(len(label_ids) / n_cols)
     cell_y, cell_x = shape[0] // n_rows, shape[1] // n_cols
-    # the coarsest level shrinks a cell by every factor and still needs a one-pixel inset
-    min_cell = 4 * math.prod(ConfigSettings.MULTISCALE_FACTORS) if config.multiscale else 4
-    if min(cell_y, cell_x) < min_cell:
-        msg = LabelBlockLayoutError.SHAPE_TOO_SMALL
-        raise LabelBlockLayoutError(msg, shape, len(label_ids), n_rows, n_cols, min_cell)
     #
     inset_y, inset_x = cell_y // 4, cell_x // 4
     for i, label_id in enumerate(label_ids):
@@ -327,22 +266,7 @@ def _place_label_blocks(config: LabelsConfig) -> np.ndarray:
 
 
 def create_labels(config: LabelsConfig) -> DataArray | DataTree | SpatialData:
-    """Create a synthetic 2D label image.
-
-    Its coordinates are pixel centers, the first half a pixel in from the raster's edge.
-
-    Args:
-        config: The label image's raster or blocks, scales, transform, and chunks.
-
-    Returns:
-        The label image as a :class:`~xarray.DataArray`, as a :class:`~xarray.DataTree`
-        when ``multiscale`` is set, or in a :class:`~spatialdata.SpatialData` instance when
-        ``as_spatialdata`` is set.
-
-    Raises:
-        :class:`~.LabelBlockLayoutError`: If ``label_ids`` holds ``0`` or a repeated id, or
-            ``shape`` is too small to hold its blocks.
-    """
+    """Create a synthetic 2D label image. Its coordinates are pixel centers."""
     raster = _place_label_blocks(config) if config.labels_data is None else config.labels_data
     labels = Labels2DModel.parse(
         da.from_array(raster, chunks=config.chunks),
@@ -463,9 +387,7 @@ def create_polygons(config: PolygonConfig) -> gpd.GeoDataFrame | SpatialData:
         gdf[name] = data
     #
     gdf.attrs = {"transform": {"global": Identity()}}
-    if config.as_spatialdata:
-        return SpatialData(shapes={"test_shapes": gdf})
-    return gdf
+    return SpatialData(shapes={"test_shapes": gdf}) if config.as_spatialdata else gdf
 
 
 @dataclass
@@ -703,9 +625,11 @@ class AnnDataConfig:
     @property
     def obs_names_(self) -> list[str]:
         """Return the obs_names, guard for None."""
-        if self.obs_names is None:
-            return [f"obs{i + 1}" for i in range(self.count)]
-        return self.obs_names
+        return (
+            [f"obs{i + 1}" for i in range(self.count)]
+            if self.obs_names is None
+            else self.obs_names
+        )
 
     @property
     def var_names_(self) -> list[str]:
@@ -714,40 +638,37 @@ class AnnDataConfig:
             return [f"var{i + 1}" for i in range(self.n_vars)]
         return self.var_names
 
+    @staticmethod
+    def _shape(
+        name: str, array: Any | None, new_shape: tuple
+    ) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
+        size = new_shape[0] * new_shape[1]
+        return {name: np.arange(size).reshape(new_shape)} if array is None else array
+
     @property
     def obsm_(self) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
         """Return the obsm, guard for None."""
-        if self.obsm is None:
-            return {"embedding": np.arange(2 * self.count).reshape(self.count, 2)}
-        return self.obsm
+        return self._shape("embedding", self.obsm, (self.count, 2))
 
     @property
-    def varm_(self) -> Mapping[str, np.ndarray | ak.Array]:
+    def varm_(self) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
         """Return the varm, guard for None."""
-        if self.varm is None:
-            return {"loadings": np.arange(2 * self.n_vars).reshape(self.n_vars, 2)}
-        return self.varm
+        return self._shape("loadings", self.varm, (self.n_vars, 2))
 
     @property
-    def obsp_(self) -> Mapping[str, np.ndarray | ak.Array]:
+    def obsp_(self) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
         """Return the obsp, guard for None."""
-        if self.obsp is None:
-            return {"obsp_matrix": np.arange(self.count**2).reshape(self.count, self.count)}
-        return self.obsp
+        return self._shape("obsp_matrix", self.obsp, (self.count, self.count))
 
     @property
-    def varp_(self) -> Mapping[str, np.ndarray | ak.Array]:
+    def varp_(self) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
         """Return the varp, guard for None."""
-        if self.varp is None:
-            return {"varp_matrix": np.arange(self.n_vars**2).reshape(self.n_vars, self.n_vars)}
-        return self.varp
+        return self._shape("varp_matrix", self.varp, (self.n_vars, self.n_vars))
 
     @property
-    def uns_(self) -> Mapping[str, np.ndarray | ak.Array]:
+    def uns_(self) -> Mapping[str, np.ndarray | ak.Array | pd.DataFrame]:
         """Return the uns, guard for None."""
-        if self.uns is None:
-            return {"uns_data": np.arange(10).reshape(2, 5)}
-        return self.uns
+        return self._shape("uns_data", self.uns, (2, 5))
 
     def _get_col_values(
         self, count: int, cols: str | tuple | list | dict[str, list]
@@ -760,9 +681,8 @@ class AnnDataConfig:
         if isinstance(cols, dict):
             return cols
         msg = (
-            "Invalid type for column values; should be a string, "
-            "list/tuple of column name(s) or a dictionary of column names to values. "
-            f"Got {type(cols).__name__}."
+            "Invalid type for column values; should be a string, list/tuple of column "
+            f"name(s) or a dictionary of column names to values. Got {type(cols).__name__}."
         )
         raise TypeError(msg)
 
@@ -776,14 +696,8 @@ class AnnDataConfig:
         #
         col_values = self._get_col_values(count, cols)
         for col, vals in col_values.items():
-            if element == "var":
-                table.var[col] = (
-                    pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
-                )
-            else:
-                table.obs[col] = (
-                    pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
-                )
+            e = table.var if element == "var" else table.obs
+            e[col] = pd.Categorical(vals) if all(isinstance(v, str) for v in vals) else vals
 
     def get_instance_keys(self, table: AnnData) -> None:
         """Generate instance keys for obs based on configuration."""
@@ -983,10 +897,7 @@ def _create_merged_table(config: AnnDataConfig, sampleids: tuple[str, ...]) -> A
 def _create_additional_samples(
     config: SpatialDataConfig, adata_config: AnnDataConfig, polygons: gpd.GeoDataFrame
 ) -> dict[str, AnnData | gpd.GeoDataFrame | dd.DataFrame | DataArray | DataTree]:
-    """Build the elements beside the primary sample's.
-
-    These are the elements of `config.additional_samples`, or the dummy table and shapes if unset.
-    """
+    """Build the elements beside the primary sample's."""
     if config.additional_samples is None:
         dummy = create_anndata(
             replace(

@@ -6,6 +6,12 @@ inputs from these rather than keeping a parallel copy. Runtime code never import
 subpackage, and ``import sidus`` does not load it; import it explicitly with
 ``from sidus.testing import ...``. On-disk sample-tree builders live in
 `sidus.testing.io`.
+
+This subpackage recieves no tests itself. A test using the fixture or the configuration is
+the test. It also should not raise errors, internal or otherwise. Errors indicate that a
+factory or configuration was setup wrong, so the setup should be appropriately fixed.
+Adding tests or error checking to this subpackage miscontrues it as a public surface to
+be applied rather than an internal interface for building test artifacts.
 """
 
 from sidus.testing._data import (

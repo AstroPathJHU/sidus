@@ -57,10 +57,14 @@ class SpatialPlot:
         elements_to_plot: Element types to plot, from ``"images"``, ``"labels"``,
             ``"shapes"``, and ``"points"``. If ``None``, the types are inferred from the
             element arguments.
-        %{imshow_kwargs}s
-        %{labels_kwargs}s
-        %{shapes_kwargs}s
-        %{points_kwargs}s
+        imshow_kwargs: Keyword arguments for the image layer style; see :class:`~.ImageStyle`.
+        labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``,
+            ``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see
+            :class:`~.LabelsStyle`. The plot draws each label image as its own layer, in the
+            order the label images are selected; a sample-only selection draws them in the
+            order the SpatialData object holds them.
+        shapes_kwargs: Keyword arguments for the shapes layer style; see :class:`~.ShapeStyle`.
+        points_kwargs: Keyword arguments for the points layer style; see :class:`~.PointsStyle`.
         fig_kwargs: A mapping of keyword arguments passed to
             :func:`~matplotlib.pyplot.figure`.
         legend_kwargs: A mapping of keyword arguments passed to the legend. They apply only
@@ -68,8 +72,15 @@ class SpatialPlot:
         **axes_kwargs: Keyword arguments passed to :class:`~matplotlib.axes.Axes`.
 
     Raises:
-        :class:`~.AxesInputError`: If ``ax`` and ``fig_kwargs`` are both given.
-        %{labels_kwargs_raises}s
+        AxesInputError: If ``ax`` and ``fig_kwargs`` are both given.
+        SidusTypeError: If the label image ``cmap`` is a DataFrame or another
+            unsupported form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not
+            a number.
+        ColorMapError: If the label image ``cmap`` is an unknown colormap name,
+            holds no colors, holds a missing color (``None`` or NaN), or maps id ``0``.
+        AlphaRangeError: If ``alpha`` lies outside ``[0, 1]``.
+        ValueError: If the label image ``color`` or a color in its ``cmap`` is not a
+            valid color. With ``color`` given, ``cmap`` is ignored and not validated.
 
     Examples:
         .. code-block:: python
@@ -308,10 +319,14 @@ class SpatialPlot:
                 be used.
             coordinate_system: A coordinate system to update to.
             bbox: A bbox to update to.
-            %{imshow_kwargs}s
-            %{labels_kwargs}s
-            %{shapes_kwargs}s
-            %{points_kwargs}s
+            imshow_kwargs: Keyword arguments for the image layer style; see :class:`~.ImageStyle`.
+            labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``,
+                ``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see
+                :class:`~.LabelsStyle`. The plot draws each label image as its own layer, in the
+                order the label images are selected; a sample-only selection draws them in the
+                order the SpatialData object holds them.
+            shapes_kwargs: Keyword arguments for the shapes layer style; see :class:`~.ShapeStyle`.
+            points_kwargs: Keyword arguments for the points layer style; see :class:`~.PointsStyle`.
             fig_kwargs: Keyword arguments for the figure style.
             legend_kwargs: Keyword arguments for the legend style.
             reset_context: Whether to reset the plot context.
@@ -385,31 +400,7 @@ class SpatialPlot:
 
     @_docstring.interpd
     def update_labels_style(self, **labels_kwargs) -> Self:
-        """Update the label image style by overriding or adding to pre-existing settings.
-
-        Args:
-            **labels_kwargs: Keyword arguments for the label image style, as for
-                ``labels_kwargs`` of :class:`~.SpatialPlot`.
-
-        Returns:
-            This plot, for chaining.
-
-        Raises:
-            %{labels_kwargs_raises}s
-
-        Examples:
-            .. code-block:: python
-
-                from sidus.plotting import SpatialPlot
-
-                plot = SpatialPlot(sdata, "pt15", labels="labels")
-                # a palette by name
-                plot.update_labels_style(cmap="tab20").show()
-                # only ids 12 and 40 draw; every other id stays transparent
-                plot.update_labels_style(cmap={12: "yellow", 40: "cyan"}).show()
-                # one color for every labeled pixel, at a lower opacity
-                plot.update_labels_style(color="red", alpha=0.3).show()
-        """
+        """Update the label image style by overriding or adding to pre-existing settings."""
         self._labels.update_style(**labels_kwargs)
         return self
 
@@ -466,10 +457,14 @@ class SpatialPlot:
                 be used.
             coordinate_system: A coordinate system to update to.
             bbox: A bbox to update to.
-            %{imshow_kwargs}s
-            %{labels_kwargs}s
-            %{shapes_kwargs}s
-            %{points_kwargs}s
+            imshow_kwargs: Keyword arguments for the image layer style; see :class:`~.ImageStyle`.
+            labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``,
+                ``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see
+                :class:`~.LabelsStyle`. The plot draws each label image as its own layer, in the
+                order the label images are selected; a sample-only selection draws them in the
+                order the SpatialData object holds them.
+            shapes_kwargs: Keyword arguments for the shapes layer style; see :class:`~.ShapeStyle`.
+            points_kwargs: Keyword arguments for the points layer style; see :class:`~.PointsStyle`.
             fig_kwargs: Keyword arguments for the figure style.
             legend_kwargs: Keyword arguments for the legend style.
             reset_context: Whether to reset the plot context.
@@ -477,10 +472,6 @@ class SpatialPlot:
 
         Returns:
             The figure and the axes the plot drew on.
-
-        Raises:
-            :class:`~.AxesInputError`: If ``ax`` and ``fig_kwargs`` are both given.
-            %{labels_kwargs_raises}s
 
         Examples:
             .. code-block:: python
