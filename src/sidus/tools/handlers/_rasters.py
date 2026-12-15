@@ -155,7 +155,7 @@ class RasterHandler(DataHandlerBase):
                 element_id, scale=scale, coordinate_system=coordinate_system, **kwargs
             )
         #
-        levels = {sc for sc in element.groups if sc != SpatialCONST.DATATREE_SEPARATOR}
+        levels = [sc for sc in element.groups if sc != SpatialCONST.DATATREE_SEPARATOR]
         out_levels = {
             sc: self._transform_raster(
                 element_id, scale=sc, coordinate_system=coordinate_system, **kwargs
