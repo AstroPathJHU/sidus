@@ -19,6 +19,7 @@ from sidus.tools._query import (
     alias,
     and_,
     col,
+    groupby,
     join,
     select,
     where,
@@ -137,6 +138,27 @@ class TestGroupedJoinedEntry:
         assert isinstance(out, pd.DataFrame)
         assert list(out.columns) == labels
         assert list(out.itertuples(index=False, name=None)) == expected
+
+    @pytest.mark.parametrize(
+        ("field", "groups", "match"),
+        [
+            ("f", None, "a grouping key is a column"),
+            ("cluster", [["zz"]], "outside a categorical key"),
+        ],
+        ids=["float", "foreign"],
+    )
+    def test_table_key_is_named_when_refused(self, gdf, cell_join, field, groups, match):
+        """A float table key, or a value outside its categories, names the table's field."""
+        cells = ["test_cell_1", "test_cell_2", "test_cell_3"]
+        obs_cols = {"f": [0.5, 1.5, 2.5], "cluster": ["a", "b", "c"]}
+        table = create_anndata(AnnDataConfig(count=3, instance_ids=cells, obs_cols=obs_cols))
+        key = col(field, table_name="t")
+        grouping = groupby(key, groups=groups)
+        plan = select(column=[key, agg("count", "sum")], groupby=grouping, join=cell_join)
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
+        with pytest.raises(CompileError, match=match) as raised:
+            coordinator.execute(plan)
+        assert f"'{field}'" in str(raised.value)
 
     @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
     @pytest.mark.parametrize(

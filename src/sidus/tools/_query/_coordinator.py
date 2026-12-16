@@ -74,15 +74,10 @@ class QueryCoordinator:
         return tuple(sides[0]), tuple(sides[1])
 
     @staticmethod
-    def _merged_label(kind: str, position: int) -> str:
-        """Return the reserved label a table-side read merges under, unique per position."""
-        return QueryCONST.MERGED_LABEL.format(kind, position)
-
-    @staticmethod
     def _right_side_keys(plan: Select) -> dict[Column, str]:
         """Return each table-side grouping key with the label it merges under."""
         return {
-            key: QueryCoordinator._merged_label("key", position)
+            key: QueryCONST.MERGED_LABEL.format("key", position)
             for position, key in enumerate(plan.groupby.keys)
             if QueryCoordinator._is_right_side(key)
         }
@@ -91,13 +86,15 @@ class QueryCoordinator:
     def _right_side_reductions(plan: Select) -> dict[str, Expr]:
         """Return each table-side reduction by the label its operand merges under, in order."""
         return {
-            QueryCoordinator._merged_label("reduction", position): source
+            QueryCONST.MERGED_LABEL.format("reduction", position): source
             for position, source in enumerate(plan.grouped_sources())
             if source not in plan.groupby.keys and QueryCoordinator._is_right_side(source)
         }
 
     @staticmethod
-    def _ungrouped_right_side(plan: Select, right_side_name: str) -> tuple[Expr, ...]:
+    def _ungrouped_right_side(
+        plan: Select, keys: dict[Column, str], reductions: dict[str, Expr]
+    ) -> tuple[Expr, ...]:
         """Return a joined grouped plan's table-side reads, ungrouped, binding key first.
 
         The binding key columns lead, then each table-side key and each table-side
@@ -105,20 +102,36 @@ class QueryCoordinator:
         the reduction's own filter applies once the relation is read. A plan reading neither
         from the table returns no reads, its relation the where-only one.
         """
+        if not (keys or reductions):
+            return ()
         bound = tuple(
-            Column(field=key, table_name=right_side_name)
+            Column(field=key, table_name=plan.join.table_name)
             for key in _as_list(plan.join.right_on)
         )
-        keys = [
-            key.alias(label) for key, label in QueryCoordinator._right_side_keys(plan).items()
-        ]
-        operands = [
-            c.bare.column.alias(label)
-            for label, c in QueryCoordinator._right_side_reductions(plan).items()
-        ]
-        if not (keys or operands):
-            return ()
-        return (*bound, *keys, *operands)
+        merged_keys = [key.alias(label) for key, label in keys.items()]
+        operands = [c.bare.column.alias(label) for label, c in reductions.items()]
+        return (*bound, *merged_keys, *operands)
+
+    def _compile_right_side_keys(self, groupby: GroupBy, keys: dict[Column, str]) -> None:
+        """Compile the table-side grouping keys on the table engine, which names a refused one.
+
+        Each key is checked against the table's own field, with the values the plan lists
+        for it, before it merges under its reserved label.
+        """
+        if not keys:
+            return
+        listed = (
+            None
+            if groupby.groups is None
+            else tuple(
+                values
+                for key, values in zip(groupby.keys, groupby.groups, strict=True)
+                if key in keys
+            )
+        )
+        self.right_engine.compile(
+            GroupBy(keys=tuple(keys), groups=listed, pairing=groupby.pairing)
+        )
 
     @staticmethod
     def _convert_nullable_kinds(relation: pd.DataFrame, join_keys: list[str]) -> pd.DataFrame:
@@ -135,22 +148,19 @@ class QueryCoordinator:
         return relation.astype(casts_map) if casts_map else relation
 
     @staticmethod
-    def _regroup(plan: Select) -> Select:
+    def _regroup(plan: Select, keys: dict[Column, str], reductions: dict[str, Expr]) -> Select:
         """Rebuild a joined grouped plan to group the annotated frame, without join or filter.
 
         The projection keeps its order and labels. Each table-side key becomes the merged
         column its reserved label names, and each table-side reduction reduces its merged
         operand, without the filter the annotation side already applied.
         """
-        keys = QueryCoordinator._right_side_keys(plan)
-        reductions = QueryCoordinator._right_side_reductions(plan)
+        operands = {reduction.output_label: label for label, reduction in reductions.items()}
         columns = []
-        for position, (entry, source) in enumerate(
-            zip(plan.column, plan.grouped_sources(), strict=True)
-        ):
-            merged = QueryCoordinator._merged_label("reduction", position)
-            if merged in reductions:
-                columns.append(agg(merged, source.bare.operator).alias(entry.output_label))
+        for entry, source in zip(plan.column, plan.grouped_sources(), strict=True):
+            if entry.output_label in operands:
+                merged = agg(operands[entry.output_label], source.bare.operator)
+                columns.append(merged.alias(entry.output_label))
             elif QueryCoordinator._is_right_side(source):
                 columns.append(Column(field=keys[source]).alias(entry.output_label))
             else:
@@ -177,7 +187,11 @@ class QueryCoordinator:
         return values.dropna(subset=right_on)
 
     def _kept_counts(
-        self, plan: Select, restricted: Select, right_on: list[str]
+        self,
+        restricted: Select,
+        right_on: list[str],
+        table_name: str,
+        reductions: dict[str, Expr],
     ) -> pd.DataFrame | None:
         """Return, per binding, how many entries each filtered table-side reduction keeps.
 
@@ -186,16 +200,14 @@ class QueryCoordinator:
         filter over the relation the plan's filter leaves. ``None`` when no grouped
         reduction carries a filter.
         """
-        if plan.groupby is None:
-            return None
         counts = [
             agg(c.bare.column, AggregateOperator.COUNT, where=c.bare.where).alias(label)
-            for label, c in self._right_side_reductions(plan).items()
+            for label, c in reductions.items()
             if c.bare.where is not None
         ]
         if not counts:
             return None
-        bound = tuple(Column(field=key, table_name=plan.join.table_name) for key in right_on)
+        bound = tuple(Column(field=key, table_name=table_name) for key in right_on)
         grouped = Select(
             column=(*bound, *counts), where=restricted.where, groupby=GroupBy(keys=bound)
         )
@@ -247,8 +259,9 @@ class QueryCoordinator:
     def _execute_right_side(
         self,
         plan: Select,
-        columns: tuple[Expr, ...],
+        reads: tuple[Expr, ...],
         where: tuple[Expr, ...],
+        reductions: dict[str, Expr],
         sampleid: str | None,
         region: str | None,
     ) -> pd.DataFrame:
@@ -259,11 +272,6 @@ class QueryCoordinator:
         reduction's operand comes back already filtered.
         """
         right_on = _as_list(plan.join.right_on)
-        reads = (
-            columns
-            if plan.groupby is None
-            else self._ungrouped_right_side(plan, plan.join.table_name)
-        )
         labels = [read.output_label for read in reads]
         bound = tuple(
             Column(field=key, table_name=plan.join.table_name)
@@ -274,7 +282,7 @@ class QueryCoordinator:
         #
         sampled = self.right_engine.on_sampleid(subplan, sampleid)
         restricted = self.right_engine.on_region(sampled, region)
-        kept = self._kept_counts(plan, restricted, right_on)
+        kept = self._kept_counts(restricted, right_on, plan.join.table_name, reductions)
         table = self._relation(restricted, right_on)
         if not reads:
             return table.drop_duplicates(subset=right_on)
@@ -287,7 +295,6 @@ class QueryCoordinator:
             region if restricted != sampled else None,
         )
         if kept is not None:
-            reductions = self._right_side_reductions(plan)
             table = self._hide_rejected(table, kept, right_on, reductions)
         if plan.groupby is not None and JoinType(plan.join.how) is JoinType.LEFT:
             return self._convert_nullable_kinds(table, right_on)
@@ -312,9 +319,14 @@ class QueryCoordinator:
         """Run a joined plan, returning the annotated frame or its grouped relation."""
         lf_columns, right_columns = self._split(plan.column)
         lf_conjuncts, right_conjuncts = self._split(conjuncts(plan.where))
+        keys, reductions = {}, {}
+        if plan.groupby is not None:
+            keys, reductions = self._right_side_keys(plan), self._right_side_reductions(plan)
+            self._compile_right_side_keys(plan.groupby, keys)
+            right_columns = self._ungrouped_right_side(plan, keys, reductions)
         #
         right_side = self._execute_right_side(
-            plan, right_columns, right_conjuncts, sampleid, region
+            plan, right_columns, right_conjuncts, reductions, sampleid, region
         )
         lf_side = self._execute_left_side(
             (*lf_columns, plan.join.left), Logical.safe_join(lf_conjuncts), sampleid, region
@@ -325,7 +337,7 @@ class QueryCoordinator:
         )
         if plan.groupby is None:
             return anno
-        return type(self.left_engine)(anno).select_data(self._regroup(plan))
+        return type(self.left_engine)(anno).select_data(self._regroup(plan, keys, reductions))
 
     def execute(
         self, plan: Select, sampleid: str | None = None, region: str | None = None
