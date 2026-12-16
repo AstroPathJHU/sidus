@@ -10,6 +10,7 @@ reduction routes.
 """
 
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from enum import Enum
 from itertools import product, zip_longest
 from typing import Any
 
@@ -22,36 +23,49 @@ from sidus.tools._query._expr import Column, GroupBy, Projection, Select
 from sidus.tools._query._types import AggregateOperator, GroupOrder, GroupPairing
 
 
+class KeyRefusal(Enum):
+    """A condition refusing a grouping key, valued by its :class:`~.CompileError` format.
+
+    Members are declared in the order :func:`~.compile_keys` raises them.
+    """
+
+    SHAPE = CompileError.KEY_SHAPE
+    GEOMETRY = CompileError.GEOMETRY_VALUE
+    FOREIGN = CompileError.FOREIGN_GROUP
+
+
 def refuse_key(
     name: str | None, dtype: Any, listed: Sequence[Any], *, shaped: bool = True
-) -> dict[str, Any]:
+) -> dict[KeyRefusal, Any]:
     """Return each condition refusing a key, read as ``dtype``, with the offender it names.
 
     A key is accepted when it is ``shaped``, a column of the plan's axis holding one value or
     one list of values per row, and is not floating-point. The values among ``listed``, those
     the explicit sequence lists for this key, outside a categorical key's categories are
-    refused too. A condition is its :class:`~.CompileError` message format.
+    refused too.
     """
     refusals = {}
     if not shaped or pd.api.types.is_float_dtype(dtype):
-        refusals[CompileError.KEY_SHAPE] = name
+        refusals[KeyRefusal.SHAPE] = name
     if isinstance(dtype, pd.CategoricalDtype):
         foreign = [value for value in listed if value not in dtype.categories]
         if foreign:
-            refusals[CompileError.FOREIGN_GROUP] = (name, foreign, list(dtype.categories))
+            refusals[KeyRefusal.FOREIGN] = (name, foreign, list(dtype.categories))
     return refusals
 
 
 def compile_keys(
     expr: GroupBy,
-    compile_key: Callable[[Column, list[Any]], tuple[CompiledExpr | None, dict[str, Any]]],
+    compile_key: Callable[
+        [Column, list[Any]], tuple[CompiledExpr | None, Mapping[KeyRefusal, Any]]
+    ],
 ) -> dict[Column, CompiledExpr]:
     """Return each key of ``expr`` compiled by ``compile_key``, by key node, in key order.
 
     ``compile_key`` is given the key and the values the explicit group sequence lists for it,
     and returns its read, ``None`` for a key refused before it compiles, with its refusals
-    as :func:`~.refuse_key` gives them. Every key is compiled first, then the first condition
-    refused raises once, naming each of its offenders.
+    as :func:`~.refuse_key` gives them. Every key is compiled first, then the first
+    :class:`~.KeyRefusal` any key meets raises once, naming each of its offenders.
     """
     reads, offenders = {}, {}
     for key, listed in zip_longest(expr.keys, expr.groups or (), fillvalue=()):
@@ -60,10 +74,31 @@ def compile_keys(
             offenders.setdefault(condition, []).append(offender)
         if read is not None:
             reads[key] = read
-    if offenders:
-        condition, named = next(iter(offenders.items()))
-        raise CompileError(condition, named)
+    refused = next((condition for condition in KeyRefusal if condition in offenders), None)
+    if refused is not None:
+        raise CompileError(refused.value, offenders[refused])
     return reads
+
+
+def compile_projection(
+    expr: Select,
+    compile_entry: Callable[[Projection], CompiledExpr],
+    compile_operand: Callable[[Projection], tuple[CompiledExpr, Sequence[Hashable]]],
+) -> tuple[tuple[CompiledExpr, ...], tuple[Sequence[Hashable], ...]]:
+    """Return the reductions of ``expr`` compiled, in projection order, and each entry's names.
+
+    A key entry is named by its read from ``compile_entry``; ``compile_operand`` returns a
+    reduction's operand read with its output column names.
+    """
+    operands, names = [], []
+    for entry, source in zip(expr.column, expr.grouped_sources(), strict=True):
+        if source in expr.groupby.keys:
+            names.append([compile_entry(entry).output_label])
+            continue
+        read, labels = compile_operand(source)
+        operands.append(read)
+        names.append(labels)
+    return tuple(operands), tuple(names)
 
 
 def finish_groups(
@@ -120,7 +155,7 @@ def finish_groups(
 def refuse_unprojected(plan: Select) -> None:
     """Refuse a grouped plan that projects nothing."""
     if not plan.column:
-        fields = [key.base_column.field for key in plan.groupby.keys]
+        fields = [key.field for key in plan.groupby.keys]
         raise CompileError(CompileError.UNPROJECTED_GROUPING, fields)
 
 

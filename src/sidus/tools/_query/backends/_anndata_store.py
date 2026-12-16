@@ -85,8 +85,6 @@ class _AnnDataExpr(CompiledExpr):
         shape: The shape of the read; see :class:`~.ReadShape` for each member.
         sparse: Whether the read returns a sparse store as stored; every other read is
             dense.
-        column_names: A grouped plan's block operand's column names in store order,
-            ``None`` on every other read.
         keeps: A grouped plan's filters over its sparse block operand, the plan's and the
             reduction's own, as one mask over the block's stored values, ``True`` at each
             value they keep. ``None`` unless they compare that block's own values with
@@ -101,7 +99,6 @@ class _AnnDataExpr(CompiledExpr):
     index: int | None = None
     shape: ReadShape = ReadShape.FLAT
     sparse: bool = False
-    column_names: list[Any] | None = None
     keeps: Callable[[np.ndarray], np.ndarray] | None = None
     index_keys: tuple[str, ...] | None = None
     row_filter: Self | None = None

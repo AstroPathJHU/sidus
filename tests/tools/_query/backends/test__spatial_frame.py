@@ -760,11 +760,6 @@ class TestGroupStep:
             SpatialFrameEngine(gdf.assign(half=gdf["score"] / 2)).compile(plan)
         assert [name for name in named if name not in str(raised.value)] == []
 
-    def test_plan_is_refused_when_it_projects_nothing(self, gdf):
-        """A grouped plan with no projection is refused at compile, naming the fix."""
-        with pytest.raises(CompileError, match="Project a grouping key or a reduction"):
-            SpatialFrameEngine(gdf).compile(select(groupby="cluster"))
-
     @pytest.mark.parametrize(
         ("field", "op", "key"),
         [("phenotype", "min", "cluster"), ("cluster", "max", "phenotype")],

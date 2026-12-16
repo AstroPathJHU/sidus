@@ -57,7 +57,9 @@ from sidus.tools._query.backends._anndata_store import (
 )
 from sidus.tools._query.backends._base import QueryEngine
 from sidus.tools._query.backends._groupby_utils import (
+    KeyRefusal,
     compile_keys,
+    compile_projection,
     refuse_key,
     refuse_unprojected,
 )
@@ -264,7 +266,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
 
     def _compile_key(
         self, key: Column, listed: Sequence[Any]
-    ) -> tuple[_AnnDataExpr | None, dict[str, Any]]:
+    ) -> tuple[_AnnDataExpr | None, dict[KeyRefusal, Any]]:
         """Compile a grouping key with its refusals; an opposite-axis key is not compiled."""
         other = self._opposite_axis
         if (
@@ -360,21 +362,21 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
 
     def _block_rows(
         self, expr: Predicate | None, read: _AnnDataExpr, mask: _AnnDataExpr | None
-    ) -> _AnnDataExpr:
-        """Return the operand ``read`` as the group step reduces it."""
+    ) -> tuple[_AnnDataExpr, list[Any]]:
+        """Return the operand ``read`` as the group step reduces it, with its column names.
+
+        A block's columns are named in store order.
+        """
         if not read.shape.is_block:
-            return read
-        read = replace(
-            read,
-            column_names=_AnnDataSelector.block_names(
-                self.table, read.column_key, shape=read.shape, query_axis=self.axis
-            ),
+            return read, [read.output_label]
+        names = _AnnDataSelector.block_names(
+            self.table, read.column_key, shape=read.shape, query_axis=self.axis
         )
         if mask is not None and mask.shape.is_block:
             read = self._hide_rejected(expr, read, mask)
         if read.shape is ReadShape.SPANNING and self.axis == AnnDataCONST.VAR:
-            return replace(read, fn=lambda data: read(data).T)
-        return read
+            return replace(read, fn=lambda data: read(data).T), names
+        return read, names
 
     def _compile_grouped(
         self, expr: Select, *, mask: _AnnDataExpr | None = None
@@ -387,19 +389,14 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         keys = self.compile(expr.groupby)
         if mask is None and expr.where is not None:
             mask = self.compile(expr.where)
-        sources = expr.grouped_sources()
-        operands, names = [], []
-        for entry, source in zip(expr.column, sources, strict=True):
-            if source in expr.groupby.keys:
-                names.append([self.compile(entry).output_label])
-                continue
-            read = self._block_rows(expr.where, self._compile_operand(source), mask)
-            operands.append(read)
-            names.append(
-                [read.output_label] if read.column_names is None else read.column_names
-            )
+        operands, names = compile_projection(
+            expr,
+            self.compile,
+            lambda source: self._block_rows(expr.where, self._compile_operand(source), mask),
+        )
         #
-        evaluator = _GroupByEvaluator(expr, keys, mask, tuple(operands), sources, tuple(names))
+        sources = expr.grouped_sources()
+        evaluator = _GroupByEvaluator(expr, keys, mask, operands, sources, names)
         evaluator.validate(self.axis)
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
 

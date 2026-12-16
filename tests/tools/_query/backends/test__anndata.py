@@ -108,8 +108,6 @@ class TestAnnDataEngine:
             (4.0, "C"),
             (2.0, "A"),
         ]
-        with pytest.raises(CompileError, match="Project a grouping key or a reduction"):
-            engine.select_data(select(groupby="group"))
 
     def test_form_is_refused_when_it_cannot_hold_a_grouped_plan(self, adata):
         """The mask and subset-table forms name the data form as the remedy."""

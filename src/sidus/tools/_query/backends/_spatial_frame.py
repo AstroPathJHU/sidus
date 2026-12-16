@@ -53,7 +53,9 @@ from sidus.tools._query._types import (
 )
 from sidus.tools._query.backends._base import MergableEngine, QueryEngine
 from sidus.tools._query.backends._groupby_utils import (
+    KeyRefusal,
     compile_keys,
+    compile_projection,
     finish_groups,
     project_groups,
     refuse_key,
@@ -242,33 +244,31 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     ) -> pd.DataFrame:
         """Reduce each operand per group into a computed relation, its keys leading.
 
-        ``reducers`` holds each operator by its column's position, and ``grouped`` names that
-        column by the position as a string. Every reducer
-        :attr:`~.SpatialFrameCompiler.GROUPED_AGGS` names lowers onto one ``agg``. A
-        ``nunique`` reducer is its own grouped reduction, computed with the ``agg`` and joined
-        onto its groups by key; its memory follows the number of distinct group and value
-        pairs.
+        ``grouped`` names every column by its position, and ``reducers`` holds each operator
+        by its column's position. Every reducer :attr:`~.SpatialFrameCompiler.GROUPED_AGGS`
+        names lowers onto one ``agg``. A ``nunique`` reducer is its own grouped reduction,
+        computed with the ``agg`` and joined onto its groups by key; its memory follows the
+        number of distinct group and value pairs.
         """
-        labelled = {str(at): op for at, op in reducers.items()}
         spec = {
-            label: list(cls.GROUPED_AGGS[op])
-            for label, op in labelled.items()
+            at: list(cls.GROUPED_AGGS[op])
+            for at, op in reducers.items()
             if op in cls.GROUPED_AGGS
         }
-        distinct = {label: grouped[label].nunique() for label in labelled if label not in spec}
+        distinct = {at: grouped[at].nunique() for at in reducers if at not in spec}
         out, distinct = dask.compute(grouped.agg(spec) if spec else grouped.count(), distinct)
         #
         relation = out.index.to_frame(index=False)
-        for label, op in labelled.items():
-            if label in distinct:
-                column = distinct[label].reindex(out.index)
+        for at, op in reducers.items():
+            if at in distinct:
+                column = distinct[at].reindex(out.index)
             elif op in (AggregateOperator.ANY, AggregateOperator.ALL):
-                trues, present = out[(label, "sum")], out[(label, "count")]
+                trues, present = out[(at, "sum")], out[(at, "count")]
                 value = trues > 0 if op is AggregateOperator.ANY else trues == present
                 column = (value & (present > 0)).astype(bool)
             else:
-                column = out[(label, cls.GROUPED_AGGS[op][0])]
-            relation[label] = column.reset_index(drop=True)
+                column = out[(at, cls.GROUPED_AGGS[op][0])]
+            relation[at] = column.reset_index(drop=True)
         return relation
 
     def compile_column(self, expr: Column) -> _SpatialFrameExpr:
@@ -466,7 +466,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
     def _compile_key(
         self, key: Column, listed: Sequence[Any]
-    ) -> tuple[_SpatialFrameExpr, dict[str, Any]]:
+    ) -> tuple[_SpatialFrameExpr, dict[KeyRefusal, Any]]:
         """Compile a grouping key with its refusals, the geometry column's among them.
 
         ``listed`` are the values the plan's explicit group sequence lists for this key.
@@ -474,7 +474,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         read = self.compile(key)
         dtype = self._dtype_of(read)
         if isinstance(dtype, GeometryDtype):
-            return read, {CompileError.GEOMETRY_VALUE: read.output_label}
+            return read, {KeyRefusal.GEOMETRY: read.output_label}
         return read, refuse_key(read.output_label, dtype, listed)
 
     def compile_groupby(self, expr: GroupBy) -> _SpatialFrameExpr:
@@ -490,11 +490,12 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             reads=reads,
         )
 
-    def _compile_operand(self, reduction: Alias | Agg) -> _SpatialFrameExpr:
+    def _compile_operand(self, reduction: Alias | Agg) -> tuple[_SpatialFrameExpr, list[str]]:
         """Compile a grouped reduction's operand, carrying its operator and any alias.
 
-        An entry the reduction's own filter does not keep is missing, so its group stays and
-        reduces only the rows kept. ``any`` and ``all`` read the operand's truth.
+        The operand is returned with its output column name. An entry the reduction's own
+        filter does not keep is missing, so its group stays and reduces only the rows kept.
+        ``any`` and ``all`` read the operand's truth.
         """
         bare = reduction.bare
         read, keep = self._compile_reduced(bare, grouped=True)
@@ -506,14 +507,14 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         if keep is not None:
             read = self._kept_entries(read, keep)
         if bare.operator not in (AggregateOperator.ANY, AggregateOperator.ALL):
-            return read
+            return read, [read.output_label]
 
         def _truth(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
             """Read whether each entry is nonzero, missing where the operand is missing."""
             values = read(data)
             return (values != 0).astype("boolean").mask(values.isna())
 
-        return replace(read, fn=_truth)
+        return replace(read, fn=_truth), [read.output_label]
 
     def _compile_grouped(self, expr: Select) -> _SpatialFrameExpr:
         """Lower a grouped plan into one ``groupby`` over the rows the plan's filter keeps.
@@ -524,27 +525,24 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         """
         refuse_unprojected(expr)
         keys = self.compile(expr.groupby)
-        groupby, sources = expr.groupby, expr.grouped_sources()
-        reads, names = [], []
-        for entry, source in zip(expr.column, sources, strict=True):
-            if source in groupby.keys:
-                names.append([self.compile(entry).output_label])
-                continue
-            reads.append(self._compile_operand(source))
-            names.append([reads[-1].output_label])
+        reads, names = compile_projection(expr, self.compile, self._compile_operand)
         mask = None if expr.where is None else self.compile_filter(expr.where)
         #
-        positional = [str(at) for at in range(len(keys.reads) + len(reads))]
-        labels = positional[: len(keys.reads)]
+        groupby, sources = expr.groupby, expr.grouped_sources()
+        labels = list(range(len(keys.reads)))
         reducers = dict(enumerate((read.operator for read in reads), len(labels)))
 
         def _group_step(data: pd.DataFrame | dd.DataFrame) -> pd.DataFrame:
             """Group the rows the filter keeps and reduce each operand per group."""
             kept = data if mask is None else data[mask(data)]
             values = (*keys(kept).values(), *(read(kept) for read in reads))
-            columns = dict(zip(positional, values, strict=True))
+            # a dask frame assigns only string column names, so each is cast to its position
+            columns = {str(at): value for at, value in enumerate(values)}
             participants = (
-                kept.assign(**columns)[positional].reset_index(drop=True).dropna(subset=labels)
+                kept.assign(**columns)[list(columns)]
+                .rename(columns=int)
+                .reset_index(drop=True)
+                .dropna(subset=labels)
             )
             grouped = participants.groupby(labels, observed=True, sort=False)
             relation = finish_groups(self._reduce_groups(grouped, reducers), groupby, reducers)
