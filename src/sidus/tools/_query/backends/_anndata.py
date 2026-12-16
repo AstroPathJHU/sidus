@@ -391,12 +391,10 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             mask = self.compile(expr.where)
         operands, names = compile_projection(
             expr,
-            self.compile,
             lambda source: self._block_rows(expr.where, self._compile_operand(source), mask),
         )
         #
-        sources = expr.grouped_sources()
-        evaluator = _GroupByEvaluator(expr, keys, mask, operands, sources, names)
+        evaluator = _GroupByEvaluator(expr, keys, mask, operands, names)
         evaluator.validate(self.axis)
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
 

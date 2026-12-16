@@ -87,7 +87,7 @@ class CompileError(SidusValueError):
     BLOCK_SHAPE: ClassVar[str] = (
         "Cannot reduce %r, a %s read, in this grouped plan: a block is the plan's one block, "
         "reduced without an alias under flat keys on the plan's axis, and its column names "
-        "repeat no key or reduced label (repeated: %s). Run one plan per block, keyed on "
+        "repeat no key or reduced label%s. Run one plan per block, keyed on "
         "flat columns of the plan's axis, and alias any other projection its columns' names "
         "collide with."
     )

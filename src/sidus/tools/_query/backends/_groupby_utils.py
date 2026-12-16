@@ -82,18 +82,17 @@ def compile_keys(
 
 def compile_projection(
     expr: Select,
-    compile_entry: Callable[[Projection], CompiledExpr],
     compile_operand: Callable[[Projection], tuple[CompiledExpr, Sequence[Hashable]]],
 ) -> tuple[tuple[CompiledExpr, ...], tuple[Sequence[Hashable], ...]]:
     """Return the reductions of ``expr`` compiled, in projection order, and each entry's names.
 
-    A key entry is named by its read from ``compile_entry``; ``compile_operand`` returns a
-    reduction's operand read with its output column names.
+    A key entry is named by its output label; ``compile_operand`` returns a reduction's
+    operand read with its output column names.
     """
     operands, names = [], []
     for entry, source in zip(expr.column, expr.grouped_sources(), strict=True):
         if source in expr.groupby.keys:
-            names.append([compile_entry(entry).output_label])
+            names.append([entry.output_label])
             continue
         read, labels = compile_operand(source)
         operands.append(read)
@@ -155,14 +154,14 @@ def finish_groups(
 def refuse_unprojected(plan: Select) -> None:
     """Refuse a grouped plan that projects nothing."""
     if not plan.column:
-        fields = [key.field for key in plan.groupby.keys]
-        raise CompileError(CompileError.UNPROJECTED_GROUPING, fields)
+        labels = [key.output_label for key in plan.groupby.keys]
+        raise CompileError(CompileError.UNPROJECTED_GROUPING, labels)
 
 
 def project_groups(
     relation: pd.DataFrame,
     groupby: GroupBy,
-    sources: Sequence[Projection],
+    sources: Sequence[Column | Projection],
     names: Sequence[Sequence[Hashable]],
 ) -> pd.DataFrame:
     """Return the grouped relation's projected columns, in projection order, under their names.

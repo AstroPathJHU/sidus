@@ -525,7 +525,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         """
         refuse_unprojected(expr)
         keys = self.compile(expr.groupby)
-        reads, names = compile_projection(expr, self.compile, self._compile_operand)
+        reads, names = compile_projection(expr, self._compile_operand)
         mask = None if expr.where is None else self.compile_filter(expr.where)
         #
         groupby, sources = expr.groupby, expr.grouped_sources()

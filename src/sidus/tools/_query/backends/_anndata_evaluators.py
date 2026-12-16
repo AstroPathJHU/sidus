@@ -13,7 +13,7 @@ of spreading across the layers that reach it. A rule two compile layers both app
 
 import operator
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from dataclasses import replace
 from functools import reduce
 from numbers import Number
@@ -31,7 +31,7 @@ from sidus.logging.exceptions import (
     CompileKindMismatchError,
 )
 from sidus.shared._constants import AnnDataCONST, QueryCONST
-from sidus.tools._query._expr import Agg, Alias, Column, Expr, Projection, Select, Where
+from sidus.tools._query._expr import Agg, Alias, Column, Expr, Select, Where
 from sidus.tools._query._types import AggregateOperator, LogicalOperator, Operator, ReadShape
 from sidus.tools._query._utils import conjuncts
 from sidus.tools._query.backends._anndata_store import (
@@ -499,12 +499,16 @@ class _SelectEvaluator:
         mask: _AnnDataExpr,
         *,
         applying: bool = False,
+        paired: tuple[_AnnDataExpr, ...] | None = None,
     ) -> None:
-        """Refuse a filter that is no mask or, when ``applying``, misses or mispairs a read."""
+        """Refuse a filter that is no mask or, when ``applying``, misses or mispairs a read.
+
+        The filter is paired with ``paired`` when given, else with ``columns``.
+        """
         if mask.return_type != QueryCONST.VALUES:
             raise CompileError(CompileError.NOT_A_MASK, plan.where.kind, mask.return_type)
         if applying:
-            _refuse_unpaired_index((mask, *columns))
+            _refuse_unpaired_index((mask, *(columns if paired is None else paired)))
             _SelectEvaluator.check_reach(plan, columns, mask)
 
     @staticmethod
@@ -606,14 +610,12 @@ class _GroupByEvaluator:
         keys: tuple[_AnnDataExpr, ...],
         mask: _AnnDataExpr | None,
         operands: tuple[_AnnDataExpr, ...],
-        sources: tuple[Projection, ...],
-        names: tuple[list[Any], ...],
+        names: tuple[Sequence[Hashable], ...],
     ) -> None:
         self.expr = expr
         self.keys = keys
         self.mask = mask
         self.operands = operands
-        self.sources = sources
         self.names = names
         #
         self.block_at = next(
@@ -628,15 +630,23 @@ class _GroupByEvaluator:
     def validate(self, axis: Literal["obs", "var"]) -> None:
         """Refuse the plan by the first rule its compiled reads break."""
         reads = (*self.keys.reads.values(), *self.operands)
-        _refuse_unpaired_index(reads if self.mask is None else (self.mask, *reads))
+        if self.mask is None:
+            _refuse_unpaired_index(reads)
+        else:
+            # a spanning or wide filter hides entries of its own block and drops no row
+            columns = self.operands if self.mask.shape.is_block and self.operands else reads
+            _SelectEvaluator.validate_mask_query(
+                self.expr, columns, self.mask, applying=True, paired=reads
+            )
         if self.block is not None:
             #
             # a block's columns may shadow no projected label and no omitted key
+            sources = self.expr.grouped_sources()
             labels = Counter(label for names in self.names for label in names)
             labels.update(
                 read.output_label
                 for key, read in self.keys.reads.items()
-                if key not in self.sources
+                if key not in sources
             )
             repeated = [label for label, count in labels.items() if count > 1]
             #
@@ -650,14 +660,8 @@ class _GroupByEvaluator:
                     CompileError.BLOCK_SHAPE,
                     self.block.output_label,
                     self.block.shape,
-                    repeated,
+                    f" (repeated: {repeated})" if repeated else "",
                 )
-        #
-        if self.mask is not None:
-            # a spanning or wide filter hides entries of its own block and drops no row
-            columns = self.operands if self.mask.shape.is_block and self.operands else reads
-            _SelectEvaluator.validate_mask_query(self.expr, columns, self.mask)
-            _SelectEvaluator.check_reach(self.expr, columns, self.mask)
 
     def check_ragged_structures(self, values: Sequence[Any]) -> None:
         """Refuse ragged reads whose ``values``, keys then operands, differ in structure."""
@@ -715,13 +719,22 @@ class _GroupByEvaluator:
     def _join_reduced(
         self, relation: pd.DataFrame, reduced: list[np.ndarray]
     ) -> tuple[pd.DataFrame, dict[int, AggregateOperator]]:
-        """Join the ``reduced`` columns after the keys, their operators keyed by position."""
+        """Join the ``reduced`` columns after the keys, their operators keyed by position.
+
+        Each operand reduces to as many columns as it has names.
+        """
         first = len(relation.columns)
+        keys = self.expr.groupby.keys
+        named = (
+            names
+            for source, names in zip(self.expr.grouped_sources(), self.names, strict=True)
+            if source not in keys
+        )
         # a flat reduction is one column; a block's are the rows of its transpose
         operated = [
             (column, read.operator)
-            for read, out in zip(self.operands, reduced, strict=True)
-            for column in np.atleast_2d(out.T)
+            for read, out, names in zip(self.operands, reduced, named, strict=True)
+            for column, _ in zip(np.atleast_2d(out.T), names, strict=True)
         ]
         columns = {at: column for at, (column, _) in enumerate(operated, first)}
         joined = relation.join(pd.DataFrame(columns, index=relation.index))
@@ -743,4 +756,5 @@ class _GroupByEvaluator:
         ]
         relation, reducers = self._join_reduced(relation, reduced)
         finished = finish_groups(relation, self.expr.groupby, reducers)
-        return project_groups(finished, self.expr.groupby, self.sources, self.names)
+        sources = self.expr.grouped_sources()
+        return project_groups(finished, self.expr.groupby, sources, self.names)
