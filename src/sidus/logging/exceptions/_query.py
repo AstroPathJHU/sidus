@@ -24,8 +24,8 @@ class CompileError(SidusValueError):
     )
     NOT_A_MASK: ClassVar[str] = "A %r expression produced %r, not a boolean mask."
     UNREACHED_PROJECTION: ClassVar[str] = (
-        "A filter on the %r query axis does not reach the projection %r, which is bound to "
-        "the %r axis; query along the %r axis, or project a read the filter reaches."
+        "A filter on the %r query axis does not reach the projection(s) %s, bound to the %r "
+        "axis; query along the %r axis, or project only reads the filter reaches."
     )
     NON_FLAT_BESIDE: ClassVar[str] = (
         "Cannot read %r, a %s read, beside %r in one relation: every column of a frame "
@@ -76,17 +76,19 @@ class CompileError(SidusValueError):
         "categories %s. List only values of the key's categories."
     )
     RAGGED_STRUCTURE: ClassVar[str] = (
-        "Cannot pair the ragged fields %r and %r, whose list structures differ: a filter, a "
-        "comparison, and a grouped plan pair ragged fields record by record, and a field "
-        "read through index fields holds its records in their order, not its store's. Pair "
-        "fields of one list structure, each read through the same index fields or none, or "
-        "reduce one to a per-row value first, as in mean(mean(col))."
+        "Cannot pair the ragged field %r with the ragged field(s) %s, whose list structures "
+        "differ from its own: a filter, a comparison, and a grouped plan pair ragged fields "
+        "record by record, and a field read through index fields holds its records in their "
+        "order, not its store's. Pair fields of one list structure, each read through the "
+        "same index fields or none, or reduce one to a per-row value first, as in "
+        "mean(mean(col))."
     )
     BLOCK_SHAPE: ClassVar[str] = (
         "Cannot reduce %r, a %s read, in this grouped plan: a block is the plan's one block, "
         "reduced without an alias under flat keys on the plan's axis, and its column names "
-        "repeat no key or reduced label. Run one plan per block, keyed on flat columns of "
-        "the plan's axis, and alias any other projection its columns' names collide with."
+        "repeat no key or reduced label (repeated: %s). Run one plan per block, keyed on "
+        "flat columns of the plan's axis, and alias any other projection its columns' names "
+        "collide with."
     )
     SPARSE_BLOCK_FILTER: ClassVar[str] = (
         "Cannot filter the sparse block %r by a predicate that reads anything other than "

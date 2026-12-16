@@ -12,6 +12,7 @@ of spreading across the layers that reach it. A rule two compile layers both app
 """
 
 import operator
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import reduce
@@ -63,11 +64,9 @@ def _refuse_unpaired_index(reads: Sequence[_AnnDataExpr]) -> None:
     Their records are in different orders, so equal list lengths would pair them wrongly.
     """
     ragged = [read for read in reads if read.shape is ReadShape.RAGGED]
-    for read in ragged[1:]:
-        if read.index_keys != ragged[0].index_keys:
-            raise CompileError(
-                CompileError.RAGGED_STRUCTURE, ragged[0].output_label, read.output_label
-            )
+    unpaired = [r.output_label for r in ragged[1:] if r.index_keys != ragged[0].index_keys]
+    if unpaired:
+        raise CompileError(CompileError.RAGGED_STRUCTURE, ragged[0].output_label, unpaired)
 
 
 class _OperatorEvaluator:
@@ -457,25 +456,16 @@ class _SelectEvaluator:
     """Validates a plan's filter against its projections; builds and masks the projection."""
 
     @staticmethod
-    def validate_mask_query(
-        plan: Select,
-        columns: tuple[_AnnDataExpr, ...],
-        mask: _AnnDataExpr,
-        *,
-        applying: bool = False,
+    def check_reach(
+        plan: Select, columns: tuple[_AnnDataExpr, ...], mask: _AnnDataExpr
     ) -> None:
-        """Refuse a filter that is no mask or, when ``applying``, misses a column."""
-        if mask.return_type != QueryCONST.VALUES:
-            raise CompileError(CompileError.NOT_A_MASK, plan.where.kind, mask.return_type)
-        if not applying:
-            return
-        #
+        """Refuse the applied filter ``mask`` when it misses any of ``columns``."""
         filters = not all(
             isinstance(conjunct, Where) and conjunct.is_noop()
             for conjunct in conjuncts(plan.where)
         )
+        unreached = []
         for column in columns:
-            _refuse_unpaired_index((mask, column))
             if mask.shape is not ReadShape.FLAT and not (
                 column.shape is mask.shape
                 and (mask.shape is not ReadShape.WIDE or column.column_key == mask.column_key)
@@ -493,13 +483,29 @@ class _SelectEvaluator:
                 and column.index is None
                 and column.axis not in (None, mask.query_axis)
             ):
-                raise CompileError(
-                    CompileError.UNREACHED_PROJECTION,
-                    mask.query_axis,
-                    column.output_label,
-                    column.axis,
-                    column.axis,
-                )
+                unreached.append(column)
+        if unreached:
+            # each is bound to the one axis opposite the filter's
+            bound = unreached[0].axis
+            labels = [column.output_label for column in unreached]
+            raise CompileError(
+                CompileError.UNREACHED_PROJECTION, mask.query_axis, labels, bound, bound
+            )
+
+    @staticmethod
+    def validate_mask_query(
+        plan: Select,
+        columns: tuple[_AnnDataExpr, ...],
+        mask: _AnnDataExpr,
+        *,
+        applying: bool = False,
+    ) -> None:
+        """Refuse a filter that is no mask or, when ``applying``, misses or mispairs a read."""
+        if mask.return_type != QueryCONST.VALUES:
+            raise CompileError(CompileError.NOT_A_MASK, plan.where.kind, mask.return_type)
+        if applying:
+            _refuse_unpaired_index((mask, *columns))
+            _SelectEvaluator.check_reach(plan, columns, mask)
 
     @staticmethod
     def _project_single_column(column: _AnnDataExpr) -> _AnnDataExpr:
@@ -584,7 +590,7 @@ class _SelectEvaluator:
                 )
             if isinstance(kept, ak.Array) and not _check_awkward_compatibility([values, kept]):
                 raise CompileError(
-                    CompileError.RAGGED_STRUCTURE, read.output_label, mask.output_label
+                    CompileError.RAGGED_STRUCTURE, read.output_label, [mask.output_label]
                 )
             return ak.mask(values, kept)
 
@@ -621,35 +627,37 @@ class _GroupByEvaluator:
 
     def validate(self, axis: Literal["obs", "var"]) -> None:
         """Refuse the plan by the first rule its compiled reads break."""
-        _refuse_unpaired_index((*self.keys.reads.values(), *self.operands))
+        reads = (*self.keys.reads.values(), *self.operands)
+        _refuse_unpaired_index(reads if self.mask is None else (self.mask, *reads))
         if self.block is not None:
             #
             # a block's columns may shadow no projected label and no omitted key
-            labels = [label for names in self.names for label in names] + [
+            labels = Counter(label for names in self.names for label in names)
+            labels.update(
                 read.output_label
                 for key, read in self.keys.reads.items()
                 if key not in self.sources
-            ]
+            )
+            repeated = [label for label, count in labels.items() if count > 1]
             #
-            if not (
+            if repeated or not (
                 sum(read.shape.is_block for read in self.operands) == 1
                 and all(key.shape is ReadShape.FLAT for key in self.keys.reads.values())
                 and self.block.output_label == self.block.column_label
                 and (self.block.shape is not ReadShape.WIDE or self.block.axis == axis)
-                and len(set(labels)) == len(labels)
             ):
                 raise CompileError(
-                    CompileError.BLOCK_SHAPE, self.block.output_label, self.block.shape
+                    CompileError.BLOCK_SHAPE,
+                    self.block.output_label,
+                    self.block.shape,
+                    repeated,
                 )
         #
         if self.mask is not None:
             # a spanning or wide filter hides entries of its own block and drops no row
-            columns = (
-                self.operands
-                if self.mask.shape.is_block and self.operands
-                else (*self.keys.reads.values(), *self.operands)
-            )
-            _SelectEvaluator.validate_mask_query(self.expr, columns, self.mask, applying=True)
+            columns = self.operands if self.mask.shape.is_block and self.operands else reads
+            _SelectEvaluator.validate_mask_query(self.expr, columns, self.mask)
+            _SelectEvaluator.check_reach(self.expr, columns, self.mask)
 
     def check_ragged_structures(self, values: Sequence[Any]) -> None:
         """Refuse ragged reads whose ``values``, keys then operands, differ in structure."""
@@ -657,11 +665,15 @@ class _GroupByEvaluator:
         ragged = [
             (r, v) for r, v in zip(reads, values, strict=True) if r.shape is ReadShape.RAGGED
         ]
-        for read, value in ragged[1:]:
-            if not _check_awkward_compatibility([ragged[0][1], value]):
-                raise CompileError(
-                    CompileError.RAGGED_STRUCTURE, ragged[0][0].output_label, read.output_label
-                )
+        differ = [
+            read.output_label
+            for read, value in ragged[1:]
+            if not _check_awkward_compatibility([ragged[0][1], value])
+        ]
+        if differ:
+            raise CompileError(
+                CompileError.RAGGED_STRUCTURE, ragged[0][0].output_label, differ
+            )
 
     def _read(
         self, data: AnnData

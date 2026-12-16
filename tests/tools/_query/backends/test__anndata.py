@@ -338,20 +338,28 @@ class TestIndexedRead:
                 engine.compile(plan)
 
     def test_pairing_is_refused_when_index_order_meets_store_order(self, chain_table):
-        """A read in index order never pairs with one in store order, even at equal lengths."""
+        """A read in index order never pairs with one in store order, even at equal lengths.
+
+        The error names every unpaired read.
+        """
         chain_table.obsm["ix"] = ak.zip({"i": [[1, 0], [0, 1], [1, 0], []]}, depth_limit=1)
         umi, tra = col("airr:umi_count", indexed_by="ix:i"), where("airr:locus", "TRA")
-        trb = where("airr:locus", "TRB")
-        plans = (
-            agg(umi, "sum", tra),
-            select(column=umi, where=tra),
-            select(column=agg(umi, "sum"), groupby="airr:locus"),
-            and_(where(col("airr:locus", indexed_by="ix:i"), "TRA"), trb),
-            where(umi, col("airr:umi_count"), ">"),
+        locus, trb = col("airr:locus", indexed_by="ix:i"), where("airr:locus", "TRB")
+        cases = (
+            (agg(umi, "sum", tra), ["airr:umi_count"]),
+            (select(column=umi, where=tra), ["airr:umi_count"]),
+            (select(column=agg(umi, "sum"), groupby="airr:locus"), ["airr:umi_count"]),
+            (and_(where(locus, "TRA"), trb), ["airr:locus"]),
+            (where(umi, col("airr:umi_count"), ">"), ["airr:umi_count"]),
+            (
+                select(column=[umi, locus.alias("chain")], where=tra),
+                ["airr:umi_count", "chain"],
+            ),
         )
-        for plan in plans:
-            with pytest.raises(CompileError, match="list structures differ"):
+        for plan, unpaired in cases:
+            with pytest.raises(CompileError, match="list structures differ") as err:
                 AnnDataEngine(chain_table).compile(plan)
+            assert all(name in str(err.value) for name in unpaired)
 
 
 class TestIndexedBy:

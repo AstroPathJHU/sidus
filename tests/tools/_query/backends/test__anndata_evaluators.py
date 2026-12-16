@@ -529,10 +529,15 @@ class TestSelectEvaluation:
         assert subset.obs["group"].tolist() == ["A", "B", "A", "C"]
 
     def test_filter_cuts_a_store_only_when_bound_to_its_axis(self, both_axes):
-        """A filter reaches only its own axis's stores; a no-op or restriction reads others."""
+        """A filter reaches only its own axis's stores, naming each it misses.
+
+        A no-op or restriction reads the others.
+        """
         engine = AnnDataEngine(both_axes, axis="var")
-        with pytest.raises(CompileError, match="does not reach the projection"):
-            engine.select_data(select(column="awk:a", where={"gene_id": "ENSG1"}))
+        unreached = select(column=["awk:a", "X_pca"], where={"gene_id": "ENSG1"})
+        with pytest.raises(CompileError, match="does not reach the projection") as err:
+            engine.select_data(unreached)
+        assert all(name in str(err.value) for name in ("awk:a", "X_pca"))
         noop = select(column="awk:a", where={"gene_id": None})
         assert ak.to_list(engine.select_data(noop)) == [[None], [None, None], [4, 5, None], []]
         cut = engine.on_sampleid(select(column="X_pca"), "test")
@@ -802,7 +807,7 @@ class TestGroupStepBlocks:
         """A block that cannot take its columns under its keys is refused at compile.
 
         Aliased, beside a second block, on the other axis, named as a key, or under a ragged
-        key.
+        key. Every label its columns repeat is named.
         """
         block, layer = agg(col(), "sum"), agg(col(layer_name="normalized"), "mean")
         refused = [
@@ -815,6 +820,10 @@ class TestGroupStepBlocks:
         for column, key in refused:
             with pytest.raises(CompileError, match="in this grouped plan"):
                 AnnDataEngine(both_axes).compile(select(column=column, groupby=key))
+        repeats = select(column=[block, agg("score", "sum").alias("var2")], groupby="var1")
+        with pytest.raises(CompileError, match="in this grouped plan") as err:
+            AnnDataEngine(both_axes).compile(repeats)
+        assert all(name in str(err.value) for name in ("var1", "var2"))
 
     @pytest.mark.parametrize("adata", [True], ids=["sparse"], indirect=True)
     @pytest.mark.parametrize(
@@ -948,7 +957,8 @@ class TestGroupStepRagged:
         assert out.to_numpy().tolist() == expected
 
     def test_ragged_reads_are_refused_when_structures_differ(self, adata_awkward):
-        """A ragged key and a ragged operand of another list structure are refused."""
-        plan = select(column=agg("regular:a", "sum"), groupby="awk:y")
-        with pytest.raises(CompileError, match="list structures differ"):
+        """Every ragged operand of another list structure than the ragged key is named."""
+        plan = select(column=[agg("awk:c", "sum"), agg("full:a", "sum")], groupby="regular:a")
+        with pytest.raises(CompileError, match="list structures differ") as err:
             AnnDataEngine(adata_awkward).select_data(plan)
+        assert all(name in str(err.value) for name in ("awk:c", "full:a"))
