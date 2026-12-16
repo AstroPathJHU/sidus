@@ -50,7 +50,7 @@ class TestJoinFreeEntry:
         assert out["score"].tolist() == [0.1, 0.9, 0.2]
         with pytest.raises(CompileLookUpError, match="could not be found"):
             coordinator.execute(select(column=col("missing")))
-        plan = select(column=agg("count", "sum"), where=cd8, groupby="cluster")
+        plan = select(column=["cluster", agg("count", "sum")], where=cd8, groupby="cluster")
         out = coordinator.execute(plan, sampleid="test", region="test_shapes")
         assert isinstance(out, pd.DataFrame)
         assert list(out.itertuples(index=False, name=None)) == [("c", 9), ("b", 1)]

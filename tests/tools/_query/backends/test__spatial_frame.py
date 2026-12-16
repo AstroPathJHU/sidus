@@ -240,7 +240,7 @@ class TestReductionFilter:
         """``CD8`` keeps ``count`` ``[3, 6]`` of ``c``, ``[1]`` of ``b``, nothing of ``a``."""
         engine, operand = SpatialFrameEngine(frame), build("count", **fields)
         reduction = agg(operand, op, where=where("phenotype", "CD8"))
-        out = engine.select_data(select(column=reduction, groupby="cluster"))
+        out = engine.select_data(select(column=["cluster", reduction], groupby="cluster"))
         #
         assert out["cluster"].tolist() == ["c", "b", "a"]
         np.testing.assert_array_equal(out["count"], expected)
@@ -260,7 +260,7 @@ class TestReductionFilter:
         """``not nullable_int > 1`` keeps row 0 alone; row 1's parity group ``0`` stays."""
         engine = SpatialFrameEngine(missing_frame.assign(parity=missing_frame["full"] % 2))
         total = agg("full", "sum", where=not_(where("nullable_int", 1, ">")))
-        out = engine.select_data(select(column=total, groupby="parity"))
+        out = engine.select_data(select(column=["parity", total], groupby="parity"))
         #
         assert computed_values(engine.execute(total)) == 1
         assert (out["parity"].tolist(), out["full"].tolist()) == ([0, 1], [0, 1])
@@ -286,7 +286,7 @@ class TestReductionFilter:
         cd8 = agg("count", "sum", where=where("phenotype", "CD8")).alias("cd8")
         tumor = agg("count", "sum", where=where("phenotype", "Tumor")).alias("tumor")
         totals = computed_values(engine.select_data(select(column=[cd8, tumor])))
-        grouped = engine.select_data(select(column=[cd8, tumor], groupby="cluster"))
+        grouped = engine.select_data(select(column=["cluster", cd8, tumor], groupby="cluster"))
         expected = {"cluster": ["c", "b", "a"], "cd8": [9, 1, 0], "tumor": [0, 0, 7]}
         #
         assert totals.to_dict("list") == {"cd8": [10], "tumor": [7]}
@@ -377,7 +377,7 @@ class TestSelectEvaluation:
         with pytest.raises(CompileError, match="Cannot reduce the geometry"):
             engine.compile(select(column=agg("geometry", "count"), groupby="cluster"))
         with pytest.raises(CompileError, match="Cannot group by the geometry"):
-            engine.compile(select(groupby="geometry"))
+            engine.compile(select(column="geometry", groupby="geometry"))
 
 
 class TestEngineConstruction:
@@ -619,7 +619,8 @@ class TestGroupStep:
         """Keys lead a positional index with every source category, in the plan's order."""
         engine = SpatialFrameEngine(frame)
         grouping = groupby("cluster", order="first_seen")
-        out = engine.select_data(select(column=agg("score", "mean"), groupby=grouping))
+        plan = select(column=["cluster", agg("score", "mean")], groupby=grouping)
+        out = engine.select_data(plan)
         #
         assert isinstance(out, pd.DataFrame)
         assert list(out.columns) == ["cluster", "score"]
@@ -628,8 +629,20 @@ class TestGroupStep:
         assert out["cluster"].tolist() == ["b", "a", "c"]
         assert list(out["cluster"].cat.categories) == ["c", "b", "d", "a"]
         np.testing.assert_allclose(out["score"], [0.2, 0.6, 0.55])
-        keys = engine.select_data(select(groupby="cluster"))
-        assert list(keys.itertuples(index=False, name=None)) == [("c",), ("b",), ("a",)]
+
+    def test_grouped_plan_returns_its_projection_when_entries_are_aliased(self, frame):
+        """Entries return in projection order under their aliases; ``cluster`` still groups."""
+        engine, total = SpatialFrameEngine(frame), agg("count", "sum")
+        columns = [total.alias("total"), col("phenotype").alias("kind")]
+        out = engine.select_data(select(column=columns, groupby=["cluster", "phenotype"]))
+        #
+        assert list(out.columns) == ["total", "kind"]
+        assert list(out.itertuples(index=False, name=None)) == [
+            (9, "CD8"),
+            (1, "CD8"),
+            (4, "Treg"),
+            (7, "Tumor"),
+        ]
 
     def test_each_reducer_takes_its_identity_when_group_has_no_present_value(self, frame):
         """``c`` is observed with every value missing and ``d`` is listed but unseen."""
@@ -639,7 +652,7 @@ class TestGroupStep:
         any_ = agg(where("masked", 0.2, ">"), "any").alias("any")
         all_ = agg(where("masked", 0.05, ">"), "all").alias("all")
         grouping = groupby("cluster", groups=["b", "c", "d"])
-        plan = select(column=[*reduced, any_, all_], groupby=grouping)
+        plan = select(column=["cluster", *reduced, any_, all_], groupby=grouping)
         out = SpatialFrameEngine(masked).select_data(plan)
         #
         assert out["cluster"].tolist() == ["b", "c", "d"]
@@ -655,12 +668,13 @@ class TestGroupStep:
     def test_distinct_count_joins_by_key_when_alone_beside_others_or_filtered(self, frame):
         """Beside ``sum`` every ``score`` differs; ``immune`` rows keep 1, 2, 0 phenotypes."""
         engine = SpatialFrameEngine(frame)
-        columns = [agg("score", "nunique"), agg("count", "sum")]
-        out = engine.select_data(select(column=columns, groupby=["cluster", "phenotype"]))
-        plan = select(column=agg("phenotype", "nunique"), groupby="cluster")
+        pair = ["cluster", "phenotype"]
+        columns = [*pair, agg("score", "nunique"), agg("count", "sum")]
+        out = engine.select_data(select(column=columns, groupby=pair))
+        plan = select(column=["cluster", agg("phenotype", "nunique")], groupby="cluster")
         alone = engine.select_data(plan)
         immune = agg("phenotype", "nunique", where=where("immune", value=True))
-        filtered = engine.select_data(select(column=immune, groupby="cluster"))
+        filtered = engine.select_data(select(column=["cluster", immune], groupby="cluster"))
         keys = [("c", "CD8"), ("b", "CD8"), ("b", "Treg"), ("a", "Tumor")]
         #
         assert [row[:2] for row in out.itertuples(index=False, name=None)] == keys
@@ -700,8 +714,8 @@ class TestGroupStep:
     def test_missing_key_drops_row_when_grouped(self, missing_frame, key, low, high):
         """The middle row's missing key drops it alone, and as a component the composite."""
         engine = SpatialFrameEngine(missing_frame)
-        single = engine.select_data(select(column=agg("full", "sum"), groupby=key))
-        plan = select(column=agg("float_nan", "count"), groupby=[key, "full"])
+        single = engine.select_data(select(column=[key, agg("full", "sum")], groupby=key))
+        plan = select(column=[key, "full", agg("float_nan", "count")], groupby=[key, "full"])
         composite = engine.select_data(plan)
         #
         assert list(single.itertuples(index=False, name=None)) == [(low, 1), (high, 3)]
@@ -728,8 +742,14 @@ class TestGroupStep:
     )
     def test_key_is_refused_when_it_cannot_group(self, gdf, key, groups, match):
         """A float key, or a listed value outside its categories, is refused at compile."""
+        plan = select(column=key, groupby=groupby(key, groups=groups))
         with pytest.raises(CompileError, match=match):
-            SpatialFrameEngine(gdf).compile(select(groupby=groupby(key, groups=groups)))
+            SpatialFrameEngine(gdf).compile(plan)
+
+    def test_plan_is_refused_when_it_projects_nothing(self, gdf):
+        """A grouped plan with no projection is refused at compile, naming the fix."""
+        with pytest.raises(CompileError, match="Project a grouping key or a reduction"):
+            SpatialFrameEngine(gdf).compile(select(groupby="cluster"))
 
     @pytest.mark.parametrize(
         ("field", "op", "key"),

@@ -2,9 +2,9 @@
 
 One engine spans both frame types through their shared pandas API, so every compiled
 closure is single-path and stays lazy on dask input; materializing is the caller's
-choice, except for a grouped plan, whose small grouped relation is computed. The
-geometry column passes through a projection as data, and a filter on it is refused
-because bounding-box filtering is handler-side.
+choice, except for a grouped plan, whose small grouped relation, holding the plan's
+projection, is computed. The geometry column passes through a projection as data, and a
+filter on it is refused because bounding-box filtering is handler-side.
 
 The engine is a :class:`~.MergableEngine`. The annotation relation is merged
 column-to-column, in memory for a GeoDataFrame and per partition for a dask frame with
@@ -57,6 +57,7 @@ from sidus.tools._query.backends._groupby_utils import (
     finish_groups,
     project_groups,
     refuse_key,
+    refuse_unprojected,
 )
 from sidus.utils._array_utils import mask_nullable
 from sidus.utils._utils import _as_list
@@ -518,17 +519,21 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         The keys and operand reads are assigned as columns named by position and reduced per
         group, lazy on dask; the result is computed at the group boundary, before the finishing
-        step imposes the plan's order and the projection names its columns.
+        step imposes the plan's order and the plan's projection is selected under its labels.
         """
+        refuse_unprojected(expr)
         keys = self.compile(expr.groupby)
-        reductions = tuple(column for column in expr.column if isinstance(column.bare, Agg))
-        reads = tuple(self._compile_operand(reduction) for reduction in reductions)
+        groupby, sources = expr.groupby, expr.grouped_sources()
+        reads, names = [], []
+        for entry, source in zip(expr.column, sources, strict=True):
+            if source in groupby.keys:
+                names.append([self.compile(entry).output_label])
+                continue
+            reads.append(self._compile_operand(source))
+            names.append([reads[-1].output_label])
         mask = None if expr.where is None else self.compile_filter(expr.where)
         #
-        groupby = expr.groupby
-        sources = (*groupby.keys, *reductions)
-        names = [[read.output_label] for read in (*keys.reads.values(), *reads)]
-        positional = [str(at) for at in range(len(names))]
+        positional = [str(at) for at in range(len(keys.reads) + len(reads))]
         labels = positional[: len(keys.reads)]
         reducers = dict(enumerate((read.operator for read in reads), len(labels)))
 
@@ -551,7 +556,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         The filter applies to the frame first, so a projected reduction summarizes the
         selected rows; nothing projected returns the whole filtered frame. A grouped plan
-        returns its computed grouped relation.
+        returns its computed grouped relation, which holds the plan's projection.
         """
         if expr.groupby is not None:
             return self._compile_grouped(expr)
@@ -668,7 +673,8 @@ class SpatialFrameEngine(
 
         One projection returns its read; several return a frame of the reads; nothing
         projected returns the filtered frame. The result is lazy for a dask frame, except
-        that a grouped plan returns its computed grouped relation, one row per group.
+        that a grouped plan returns its computed grouped relation, which holds the plan's
+        projection, one row per group.
         """
         return self.compile(self._as_select(expr))(self.data)
 

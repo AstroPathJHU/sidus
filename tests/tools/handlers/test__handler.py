@@ -251,7 +251,9 @@ class TestElementHandlerQuery:
     def test_relations_concatenate_in_plan_order_when_grouped(self, sdata, order, element_ids):
         """Shapes and table relations concatenate outer; a named element's stands bare."""
         region, sample = groupby("region", order=order), groupby("sampleid", order=order)
-        shapes = {"shapes": {"groupby": region, "column": agg("phenotype", "count")}}
+        shapes = {
+            "shapes": {"groupby": region, "column": ["region", agg("phenotype", "count")]}
+        }
         tables = {"rna": {"groupby": sample, "column": ["sampleid", agg("var1", "sum")]}}
         handler = ElementHandler.from_inputs(
             sdata, "test", element_type=["shapes", "tables"], shapes=shapes, tables=tables
