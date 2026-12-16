@@ -550,8 +550,8 @@ def _names_axis_index(
     """
     if key not in (acc.A.obs, acc.A.var):
         return False
-    index = table[key].index
-    return column_key in index or (index.name is not None and column_key == index.name)
+    ix = table[key].index
+    return (ix.name is not None and column_key == ix.name) or bool((ix == column_key).any())
 
 
 def _verify_table_key(
@@ -575,15 +575,15 @@ def _verify_table_key(
     if column_key is None and resolved_key in (None, acc.A.layers):
         return acc.A.layers
     if resolved_key is not None:
-        # the whole key first, then a colon path's prefix, as the bare route below
+        #
         if (
-            _names_axis_index(table, resolved_key, column_key)
-            or resolved_key[column_key] in table
+            resolved_key[column_key] in table
             or (
                 column_key is not None
                 and ":" in column_key
                 and resolved_key[column_key.split(":", 1)[0]] in table
             )
+            or _names_axis_index(table, resolved_key, column_key)
         ):
             return resolved_key
         return _fullfill_required_table_key(resolved_key, column_key, required=required)
@@ -748,21 +748,32 @@ def concat_tables(
     return None if inplace else table
 
 
-def _get_table_keys(table: AnnData) -> tuple[list[str] | None, str | None, str | None]:
+def _get_table_keys(
+    table: AnnData,
+    region_key: str | None = None,
+    instance_key: str | tuple[str, str] | None = None,
+) -> tuple[list[str], str | None, str | tuple[str, str] | None]:
     """Get the spatialdata attrs from a table without raising an error if not present.
 
-    Convience function to model spatialdata's own without raising.
+    Convience function to model spatialdata's own without raising. A given key takes the
+    place of the table's declared one; with a given ``region_key`` the regions are the
+    values of that ``obs`` column.
 
     Returns:
-        A tuple of the region, region_key, and instance_key from the table's uns attributes.
+        A tuple of the regions, region_key, and instance_key.
     """
     attrs = table.uns.get(TableModel.ATTRS_KEY) or {}
-    regions = attrs.get(TableModel.REGION_KEY)
+    if region_key is None:
+        regions = attrs.get(TableModel.REGION_KEY)
+        regions = [regions] if isinstance(regions, str) else list(regions or [])
+    else:
+        obs = table.obs
+        regions = list(pd.unique(obs[region_key])) if region_key in obs else []
     #
     return (
-        [regions] if isinstance(regions, str) else list(regions or []),
-        attrs.get(TableModel.REGION_KEY_KEY),
-        attrs.get(TableModel.INSTANCE_KEY),
+        regions,
+        region_key or attrs.get(TableModel.REGION_KEY_KEY),
+        instance_key or attrs.get(TableModel.INSTANCE_KEY),
     )
 
 

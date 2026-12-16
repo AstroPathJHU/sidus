@@ -241,6 +241,7 @@ class QueryCONST:
     """The size of a compound join binding; a join binds on one name or a pair of names."""
     TABLE_NAME: ClassVar[str] = "table_name"
     INSTANCE_KEY: ClassVar[str] = "instance_key"
+    REGION_KEY: ClassVar[str] = "region_key"
 
 
 @dataclass(frozen=True)

@@ -133,7 +133,7 @@ class AnnotatedHandler(DataHandlerBase):
 
         Raises:
             ValueError: If ``element_id`` is not one of the handler's elements.
-            QueryCoordinationError: If the table holds several rows per binding value.
+            JoinQueryGrainError: If the table holds several rows per binding value.
             CompileError: If the frame or its table cannot serve a grouping key or a
                 reduced field, such as a floating-point or geometry key, or a spanning,
                 multi-column, or ragged read on the table side; the Grouped plans section

@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 from anndata import AnnData
 
-from sidus.tools._query import agg, col, groupby
+from sidus.tools._query import agg, col, groupby, indexed_by
 from sidus.tools._query import where as dsl_where
 from sidus.tools._query._expr import Alias, Column, Join, Logical, Select, Where
 from sidus.tools._query._query import Query, QueryNormalizer
@@ -112,12 +112,16 @@ class TestQueryIntrospection:
         assert not q.get_labels("where")
 
     def test_where_labels_flatten_in_order_and_skip_the_right_side_when_read(self):
-        """Where labels flatten in order and follow an alias; a right side contributes none."""
+        """Where labels flatten in order; an alias or index mark labels by its own column.
+
+        A right-hand column contributes none.
+        """
         aliased = Where(column=Alias(expression=Column(field="score"), label="s"), value=1)
         compared = Where(column=Column(field="a"), value=Column(field="b"), operator="gt")
         assert Query(where={"and": [{"a": 1}, {"b": 2}]}).get_labels("where") == ("a", "b")
         assert Query(where=aliased).get_labels("where") == ("s",)
         assert Query(where=compared).get_labels("where") == ("a",)
+        assert Query(where=indexed_by("umi", "ci:VJ")).get_labels("where") == ("umi",)
 
     def test_walk_query_reaches_every_data_clause_and_the_join_only_when_named(self):
         """Columns in every data clause are referenced; the join's keys only on request.

@@ -1,14 +1,13 @@
 """Behavior tests for the query coordinator: how a resolved plan becomes an annotated frame."""
 
-import re
-
 import dask
 import dask.dataframe as dd
+import numpy as np
 import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from sidus.logging.exceptions import CompileLookUpError, QueryCoordinationError
+from sidus.logging.exceptions import CompileError, CompileLookUpError, JoinQueryGrainError
 from sidus.testing import (
     AnnDataConfig,
     create_anndata,
@@ -22,13 +21,20 @@ from sidus.tools._query import (
     and_,
     col,
     join,
-    or_,
     select,
     where,
 )
 from sidus.tools._query._coordinator import QueryCoordinator
 from sidus.tools._query.backends._anndata import AnnDataEngine
 from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
+
+
+class _DaskTableEngine(AnnDataEngine):
+    """A table engine returning its relation as a two-partition dask frame."""
+
+    def select_data(self, expr):
+        """The relation as a dask frame, which the coordinator must materialize itself."""
+        return dd.from_pandas(super().select_data(expr), npartitions=2)
 
 
 class TestJoinFreeEntry:
@@ -71,6 +77,26 @@ class TestJoinedEntry:
         assert out["score"].tolist() == scores
         assert label_values(out["cluster"]) == clusters
 
+    @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
+    def test_indexed_read_attaches_one_value_when_joined(self, gdf, chain_table, cell_join):
+        """A ``slots=0`` table-side read crosses as one column, an unmatched cell missing."""
+        read = col("airr:locus", table_name="t", indexed_by="chain_indices:VJ", slots=0)
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(chain_table))
+        out = coordinator.execute(select(column=read, join=cell_join))
+        assert list(out.columns) == [*gdf.columns, "airr:locus"]
+        assert label_values(out["airr:locus"]) == ["TRA", None, "IGK", None, None, None]
+
+    def test_filtered_reduction_crosses_whole_when_joined(self, gdf, chain_table, cell_join):
+        """A ragged sum under a ragged filter is one value per cell; a flat one, one scalar."""
+        tra = where(col("airr:locus", table_name="t"), "TRA")
+        group = col("grp", table_name="t")
+        per_cell = agg(col("airr:umi_count", table_name="t"), "sum", where=tra)
+        in_a = agg(group, "count", where=where(group, "a")).alias("in_a")
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(chain_table))
+        out = coordinator.execute(select(column=[per_cell, in_a], join=cell_join))
+        assert out["airr:umi_count"].tolist() == [1, 4, 0, 0]
+        assert out["in_a"].tolist() == [2, 2, 2, 2]
+
     def test_dask_frame_stays_lazy_when_joined(self, ddf, table, cell_join):
         """The joined plan stays lazy: no compute on the frame side until the caller asks."""
         plan = select(
@@ -100,19 +126,24 @@ class TestGroupedJoinedEntry:
         assert list(out.itertuples(index=False, name=None)) == [("a", 1), ("b", 2), ("c", 3)]
 
     @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
-    def test_integer_key_stays_exact_when_left_join_misses(self, gdf, cell_join):
-        """Cells 4-6 drop; ``2**53 + 1`` has no float64 and survives only if never promoted."""
+    @pytest.mark.parametrize(
+        ("big", "stored", "nullable"),
+        [
+            pytest.param(2**53 + 1, np.int64, "Int64", id="int64"),
+            pytest.param(2**63, np.uint64, "UInt64", id="uint64"),
+        ],
+    )
+    def test_int_key_stays_exact_when_left_misses(self, gdf, cell_join, big, stored, nullable):
+        """Cells 4-6 drop; ``big`` has no float64, nor ``2**63`` an int64, so neither cast."""
         cells = ["test_cell_1", "test_cell_2", "test_cell_3"]
-        large = 2**53 + 1
-        graded = create_anndata(
-            AnnDataConfig(count=3, instance_ids=cells, obs_cols={"grade": [1, large, large]})
-        )
-        plan = select(
-            column=agg("count", "sum"), groupby=col("grade", table_name="t"), join=cell_join
-        )
+        grade = np.array([1, big, big], dtype=stored)
+        config = AnnDataConfig(count=3, instance_ids=cells, obs_cols={"grade": grade})
+        graded = create_anndata(config)
+        key = col("grade", table_name="t")
+        plan = select(column=agg("count", "sum"), groupby=key, join=cell_join)
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(graded)).execute(plan)
-        assert out["grade"].dtype == pd.Int64Dtype()
-        assert list(out.itertuples(index=False, name=None)) == [(1, 1), (large, 5)]
+        assert out["grade"].dtype == nullable
+        assert list(out.itertuples(index=False, name=None)) == [(1, 1), (big, 5)]
 
     @pytest.mark.parametrize(
         ("cell_join", "expected"),
@@ -130,6 +161,91 @@ class TestGroupedJoinedEntry:
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
         assert list(out.columns) == ["pheno", "cluster"]
         assert list(out.itertuples(index=False, name=None)) == expected
+
+    @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
+    def test_nested_filtered_sum_crosses_when_grouped(self, gdf, chain_table, cell_join):
+        """Each cell's filtered total crosses, then sums by phenotype, beside other filters.
+
+        A ``TRA`` total leaves cells 5 and 6 adding nothing; a plan keeping cells 2-3 and a
+        filter keeping cells 1-2 sum only cell 2's total of 4.
+        """
+        umi, group = col("airr:umi_count", table_name="t"), col("grp", table_name="t")
+        tra_igh = where(col("airr:locus", table_name="t"), ["TRA", "IGH"])
+        per_cell = agg(umi, "sum", where=tra_igh)
+        reduction = agg(per_cell, "sum", where=where(group, "a"))
+        plan_filter = agg(where(umi, 3, ">="), "any")
+        plan = select(column=reduction, where=plan_filter, groupby="phenotype", join=cell_join)
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(chain_table))
+        out = coordinator.execute(plan)
+        expected = [("CD8", 0), ("Treg", 0), ("Tumor", 4)]
+        assert list(out.itertuples(index=False, name=None)) == expected
+        tra = where(col("airr:locus", table_name="t"), "TRA")
+        nested = agg(agg(umi, "sum", where=tra), "sum")
+        out = coordinator.execute(select(column=nested, groupby="phenotype", join=cell_join))
+        expected = [("CD8", 1), ("Treg", 0), ("Tumor", 4)]
+        assert list(out.itertuples(index=False, name=None)) == expected
+
+    @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
+    def test_flat_operand_crosses_or_is_refused_when_grouped_and_filtered(
+        self, gdf, cell_join
+    ):
+        """An int sum stays exact above ``2**53``; an unsigned 64-bit operand is refused."""
+        cells = ["test_cell_1", "test_cell_2", "test_cell_3"]
+        obs_cols = {
+            "grp": ["a", "b", "a"],
+            "n": [2, 5, 2**53 + 1],
+            "u": np.array([2, 5, 2**63], dtype=np.uint64),
+        }
+        graded = create_anndata(AnnDataConfig(count=3, instance_ids=cells, obs_cols=obs_cols))
+        n, in_a = col("n", table_name="t"), where(col("grp", table_name="t"), "a")
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(graded))
+        columns = [agg(n, "sum", where=in_a), agg(n, "count", where=in_a).alias("kept")]
+        plan = select(column=columns, groupby="phenotype", join=cell_join)
+        expected = [("CD8", 2**53 + 3, 2), ("Treg", 0, 0), ("Tumor", 0, 0)]
+        assert list(coordinator.execute(plan).itertuples(index=False, name=None)) == expected
+        u = col("u", table_name="t")
+        plan = select(column=agg(u, "sum", where=in_a), groupby="phenotype", join=cell_join)
+        with pytest.raises(CompileError, match="takes no unsigned 64-bit operand"):
+            coordinator.execute(plan)
+
+    @pytest.mark.parametrize(
+        ("on", "key", "expected"),
+        [
+            ("t", "grp", [("a", 0), ("b", 8)]),
+            (None, "phenotype", [("CD8", 0), ("Treg", 8), ("Tumor", 0)]),
+        ],
+        ids=["table-key", "frame-key"],
+    )
+    def test_scalar_sees_plan_filter_when_grouped(self, gdf, cell_join, on, key, expected):
+        """``n > 10`` keeps cells 2-4, so ``mean(n)`` is 30; only cell 4 (``v`` 8) is kept."""
+        obs_cols = {"n": [10, 20, 30, 40], "v": [1, 2, 4, 8], "grp": ["a", "a", "b", "b"]}
+        cells = ["test_cell_1", "test_cell_2", "test_cell_3", "test_cell_4"]
+        table = create_anndata(AnnDataConfig(count=4, instance_ids=cells, obs_cols=obs_cols))
+        n, by = col("n", table_name="t"), col(key, table_name=on)
+        reduction = agg(col("v", table_name="t"), "sum", where=where(n, agg(n, "mean"), ">"))
+        plan = select(column=reduction, where=where(n, 10, ">"), groupby=by, join=cell_join)
+        out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
+        assert list(out.itertuples(index=False, name=None)) == expected
+
+    def test_filter_hides_by_tuple_when_binding_is_compound(self, gdf):
+        """The ``(cell 1, CD8)`` row is rejected; ``(cell 1, Tumor)`` binds no frame row."""
+        cells = ["test_cell_1", "test_cell_1", "test_cell_2"]
+        obs_cols = {"phenotype": ["CD8", "Tumor", "Tumor"], "n": [1, 2, 4]}
+        table = create_anndata(AnnDataConfig(count=3, instance_ids=cells, obs_cols=obs_cols))
+        n, pair = col("n", table_name="t"), ("cell_id", "phenotype")
+        binding = join(col("cell_id"), pair, col("cell_id", table_name="t"), pair)
+        reduction = agg(n, "sum", where=where(n, 1, ">"))
+        plan = select(column=reduction, groupby="phenotype", join=binding)
+        out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
+        assert list(out.itertuples(index=False, name=None)) == [("CD8", 0), ("Tumor", 4)]
+
+    def test_frame_side_reduction_stays_whole_when_filtered(self, gdf, table, cell_join):
+        """Of cells 1-3, only cell 3 scores above 0.5, so only cluster ``c`` sums its count."""
+        frame_side = agg("count", "sum", where=where(col("score"), 0.5, ">"))
+        cluster = col("cluster", table_name="t")
+        plan = select(column=frame_side, groupby=cluster, join=cell_join)
+        out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
+        assert list(out.itertuples(index=False, name=None)) == [("a", 0), ("b", 0), ("c", 3)]
 
     def test_label_reusing_binding_is_refused_when_grouped(self, gdf, table, cell_join):
         """The binding is read beside the table side, so a label reusing its name collides."""
@@ -210,22 +326,6 @@ class TestWhereSplitting:
         assert out["score"].tolist() == [0.1, 0.5]
         assert not {*out.columns} - {*gdf.columns, "cell_id"}
 
-    def test_predicate_is_refused_when_it_reads_both_sides(self, gdf, table, cell_join):
-        """An ``or`` spanning the frame and the table cannot split."""
-        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
-        label = col("cluster", table_name="t")
-        spanning = or_(where(col("phenotype"), "CD8"), where(label, "a"))
-        with pytest.raises(QueryCoordinationError, match="reads both the spatial frame"):
-            coordinator.execute(select(column=label, where=spanning, join=cell_join))
-
-
-class _DaskTableEngine(AnnDataEngine):
-    """A table engine returning its relation as a two-partition dask frame."""
-
-    def select_data(self, expr):
-        """The relation as a dask frame, which the coordinator must materialize itself."""
-        return dd.from_pandas(super().select_data(expr), npartitions=2)
-
 
 class TestGrainRule:
     """A labeled annotation relation is unique on its binding, checked before the merge."""
@@ -236,7 +336,7 @@ class TestGrainRule:
         coordinator = QueryCoordinator(SpatialFrameEngine(ddf), AnnDataEngine(spot_table))
         with (
             dask.config.set(scheduler=refuse_compute),
-            pytest.raises(QueryCoordinationError, match="with no filtering applied"),
+            pytest.raises(JoinQueryGrainError, match="with no filtering applied"),
         ):
             coordinator.execute(plan)
 
@@ -248,7 +348,7 @@ class TestGrainRule:
         )
         plan = select(column=col("cluster", table_name="t"), join=cell_join)
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
-        with pytest.raises(QueryCoordinationError, match="repeat"):
+        with pytest.raises(JoinQueryGrainError, match="repeat"):
             coordinator.execute(plan)
 
     @pytest.mark.parametrize(
@@ -268,7 +368,7 @@ class TestGrainRule:
         )
         plan = select(column=col("cluster", table_name="t"), join=cell_join)
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
-        with pytest.raises(QueryCoordinationError, match=match):
+        with pytest.raises(JoinQueryGrainError, match=match):
             coordinator.execute(plan, sampleid=sample, region=region)
 
     def test_reuse_across_regions_passes_when_restricted_to_one(self, gdf, cell_join):
@@ -281,32 +381,30 @@ class TestGrainRule:
         table.uns["spatialdata_attrs"]["region"] = ["test_shapes", "other_shapes"]
         plan = select(column=col("cluster", table_name="t"), join=cell_join)
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
-        with pytest.raises(QueryCoordinationError, match="repeat"):
+        with pytest.raises(JoinQueryGrainError, match="repeat"):
             coordinator.execute(plan)
         out = coordinator.execute(plan, region="test_shapes")
         assert key_values(out, "cell_id") == ["test_cell_1", "test_cell_2"]
         assert label_values(out["cluster"]) == ["a", "b"]
 
-    def test_declared_grain_is_violated_when_binding_is_the_pair(self, gdf):
-        """A binding equal to ``(region_key, instance_key)`` is the declared grain itself."""
-        right = col("cell_id", table_name="t")
-        pair = join(col("cell_id"), ("region", "cell_id"), right, ("regions", "cell_id"))
-        plan = select(column=col("cluster", table_name="t"), join=pair)
-        coordinator = QueryCoordinator(
-            SpatialFrameEngine(gdf),
-            AnnDataEngine(
-                create_anndata(
-                    AnnDataConfig(
-                        count=3,
-                        instance_ids=["test_cell_1", "test_cell_1", "test_cell_2"],
-                        obs_cols={"cluster": ["a", "b", "c"]},
-                    )
-                )
-            ),
+    def test_column_region_key_restricts_the_relation_when_it_names_another_column(
+        self, gdf, cell_join
+    ):
+        """A table column's ``region_key`` restricts the table in place of its declared one."""
+        cells = ["test_cell_1", "test_cell_2"] * 2
+        table = create_anndata(
+            AnnDataConfig(count=4, instance_ids=cells, obs_cols={"cluster": list("abxy")})
         )
-        expected = re.escape("but carries repeated ['regions', 'cell_id']")
-        with pytest.raises(QueryCoordinationError, match=expected):
-            coordinator.execute(plan)
+        table.obs["zone"] = pd.Categorical(["test_shapes"] * 2 + ["other_shapes"] * 2)
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
+        zoned = select(
+            column=col("cluster", table_name="t", region_key="zone"), join=cell_join
+        )
+        with pytest.raises(JoinQueryGrainError, match="repeat"):
+            coordinator.execute(zoned)
+        out = coordinator.execute(zoned, region="test_shapes")
+        assert key_values(out, "cell_id") == ["test_cell_1", "test_cell_2"]
+        assert label_values(out["cluster"]) == ["a", "b"]
 
     def test_grain_reads_the_tuple_when_binding_is_compound(self, gdf):
         """A component repeating alone passes; the whole tuple repeating is refused."""
@@ -324,7 +422,7 @@ class TestGrainRule:
         #
         repeated = ("cell_id", "count")
         plan = select(column=label, join=join(col("cell_id"), repeated, right, repeated))
-        with pytest.raises(QueryCoordinationError, match="repeat"):
+        with pytest.raises(JoinQueryGrainError, match="repeat"):
             coordinator.execute(plan)
 
     def test_grain_passes_when_where_selects_one_row(self, gdf, spot_table, cell_join):

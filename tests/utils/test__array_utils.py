@@ -111,6 +111,64 @@ class TestExplode:
         flat = np.array(["a", "b", "c", "d"])
         np.testing.assert_array_equal(explode(flat, counts), ["a", "a", "d"])
 
+    @pytest.mark.parametrize(
+        ("rows", "stored", "elements", "dtype"),
+        [
+            ([[], [-2, 2**31 - 1]], np.int32, [-2, 2**31 - 1], "Int32"),
+            ([[200], [None, 7]], np.uint8, [200, pd.NA, 7], "UInt8"),
+            ([[1.5, np.nan], [None]], np.float64, [1.5, pd.NA, pd.NA], "Float64"),
+            ([[True, None], [False]], np.bool_, [True, pd.NA, False], "boolean"),
+        ],
+        ids=["int32", "uint8", "float-nan", "bool"],
+    )
+    def test_ragged_numbers_keep_dtype_when_exploded(self, rows, stored, elements, dtype):
+        """Numbers keep their dtype as nullable; a ``None`` or a float ``NaN`` is ``NA``."""
+        values = ak.values_astype(ak.Array(rows), stored)
+        out = explode(values, list_lengths(values))
+        pd.testing.assert_extension_array_equal(out, pd.array(elements, dtype=dtype))
+
+    def test_ragged_numbers_view_store_read_only_when_exploded(self):
+        """Exploded numbers share the store's buffer, and a write through them raises."""
+        store = ak.to_packed(ak.Array([[1, 2], [3]]))
+        out = explode(store, list_lengths(store))
+        #
+        assert np.shares_memory(out.to_numpy(), ak.to_numpy(ak.flatten(store, axis=1)))
+        with pytest.raises(ValueError, match="read-only"):
+            out[0] = 9
+
+    @pytest.mark.parametrize("sliced", [False, True], ids=["whole", "sliced"])
+    @pytest.mark.parametrize(
+        ("rows", "elements"),
+        [
+            ([["a", "a\x00"], None, [], ["", "é"]], ["a", "a\x00", "", "é"]),
+            ([["b\x00", None], ["x\x00y", "b"]], ["b\x00", pd.NA, "x\x00y", "b"]),
+        ],
+        ids=["strings", "strings-with-missing-records"],
+    )
+    def test_ragged_strings_keep_each_value_when_exploded(self, rows, elements, sliced):
+        """Strings keep every NUL, read from a store's start or past a sliced-off row.
+
+        A ``None`` element is ``NA``; a ``None`` list adds none.
+        """
+        values = ak.Array([["lead"], *rows])[1:] if sliced else ak.Array(rows)
+        expected = pd.array(elements, dtype="string[pyarrow]")
+        out = explode(values, list_lengths(values))
+        pd.testing.assert_extension_array_equal(out, expected)
+
+    def test_gathered_strings_match_packed_when_exploded_across_chunks(self):
+        """Strings gathered by a ragged index explode as their packed copy, ``None`` ``NA``."""
+        vocabulary = ["", "a", "a\x00", "é☃", "\x00b"]
+        n_gathered = 40_000  # more than one chunk of ``_STRINGS_PER_GATHER`` (1 << 15)
+        positions = [None if i % 7 == 0 else i % 5 for i in range(n_gathered)]
+        gathered = ak.Array([vocabulary])[ak.Array([positions])]
+        kept = [None if p is None else vocabulary[p] for p in positions]
+        expected = pd.array(kept, dtype="string[pyarrow]")
+        #
+        counts = list_lengths(gathered)
+        packed = explode(ak.to_packed(gathered), counts)
+        pd.testing.assert_extension_array_equal(explode(gathered, counts), expected)
+        pd.testing.assert_extension_array_equal(packed, expected)
+
 
 class TestToMaskedNumeric:
     """Any array becomes numeric, each missing entry masked or ``None``."""

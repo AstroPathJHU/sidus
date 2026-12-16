@@ -14,7 +14,17 @@ from sidus.logging.exceptions import (
     SidusValueError,
 )
 from sidus.testing import SpatialFrameTestData, computed_values, label_values, refuse_compute
-from sidus.tools._query import agg, alias, and_, col, groupby, not_, or_, select, where
+from sidus.tools._query import (
+    agg,
+    alias,
+    and_,
+    col,
+    groupby,
+    not_,
+    or_,
+    select,
+    where,
+)
 from sidus.tools._query._expr import GroupBy
 from sidus.tools._query._types import JoinType
 from sidus.tools._query.backends._spatial_frame import SpatialFrameEngine
@@ -50,6 +60,8 @@ class TestColumnSelection:
             pytest.param("score", {"layer_name": "raw"}, "layer_name", id="layer-name"),
             pytest.param("score", {"id_column": "gene"}, "id_column", id="id-column"),
             pytest.param("score", {"table_key": "obsm"}, "table_key", id="table-key"),
+            pytest.param("score", {"indexed_by": "ci:VJ"}, "indexed_by", id="indexed-by"),
+            pytest.param("score", {"indexed_by": "ci:VJ", "slots": 0}, "slots", id="slots"),
             pytest.param("missing", {}, "could not be found", id="unknown-field"),
         ],
     )
@@ -151,13 +163,16 @@ class TestAggEvaluation:
         assert computed_values(out) == expected
 
     def test_missing_entries_are_skipped_or_false_when_reduced(self, missing_frame):
-        """A stored ``NaN`` is skipped; ``any`` and ``all`` read a missing entry as False."""
+        """Missing entries are skipped by every reducer; ``any`` and ``all`` read them False."""
         engine = SpatialFrameEngine(missing_frame)
         predicate = where("nullable_int", 0, ">")
         assert computed_values(engine.execute(agg("float_nan", "mean"))) == pytest.approx(1.5)
         assert computed_values(engine.execute(agg("float_nan", "count"))) == 2
         assert bool(computed_values(engine.execute(agg(predicate, "any")))) is True
         assert bool(computed_values(engine.execute(agg(predicate, "all")))) is False
+        for field in ("nullable_int", "nullable_str", "categorical", "float_nan"):
+            distinct = computed_values(engine.execute(agg(field, "nunique")))
+            assert (distinct, np.asarray(distinct).dtype) == (2, np.int64)
 
     def test_reductions_broadcast_or_form_one_row_when_projected(self, frame):
         """Beside a column a reduction fills every row; reductions alone project one row."""
@@ -182,6 +197,142 @@ class TestAggEvaluation:
             engine.compile(select(column="score", where=predicate))
         with pytest.raises(CompileError, match="not a boolean mask"):
             engine.select_masks(select(where=and_(predicate, predicate)))
+
+
+class TestReductionFilter:
+    """A reduction reads only the rows its filter keeps; the plan's rows and groups stay."""
+
+    @pytest.mark.parametrize(
+        ("build", "args", "op", "kept", "empty", "dtype"),
+        [
+            (col, {}, "sum", 8, 0, "int64"),
+            (col, {}, "count", 2, 0, "int64"),
+            (col, {}, "nunique", 2, 0, "int64"),
+            (col, {}, "mean", 4.0, np.nan, "float64"),
+            (col, {}, "min", 3, np.nan, "float64"),
+            (col, {}, "max", 5, np.nan, "float64"),
+            (where, {"value": 5, "operator": ">"}, "any", False, False, "bool"),
+            (where, {"value": 2, "operator": ">"}, "all", True, False, "bool"),
+        ],
+        ids=["sum", "count", "nunique", "mean", "min", "max", "any", "all"],
+    )
+    def test_kept_rows_reduce_when_ungrouped(self, frame, build, args, op, kept, empty, dtype):
+        """``score > 0.5`` keeps ``count`` ``[3, 5]``, ``score > 1`` none; dask stays lazy."""
+        engine, operand = SpatialFrameEngine(frame), build("count", **args)
+        with dask.config.set(scheduler=refuse_compute):
+            out = engine.execute(agg(operand, op, where=where("score", 0.5, ">")))
+            none = engine.execute(agg(operand, op, where=where("score", 1, ">")))
+        #
+        assert computed_values(out) == pytest.approx(kept)
+        np.testing.assert_array_equal(np.reshape(computed_values(none), -1), [empty])
+        assert np.asarray(computed_values(none)).dtype == dtype
+
+    @pytest.mark.parametrize(
+        ("build", "fields", "op", "expected", "dtype"),
+        [
+            (col, {}, "sum", [9, 1, 0], np.int64),
+            (col, {}, "nunique", [2, 1, 0], np.int64),
+            (where, {"value": 4, "operator": ">"}, "any", [True, False, False], np.bool_),
+        ],
+        ids=["sum", "nunique", "any"],
+    )
+    def test_kept_rows_reduce_when_grouped(self, frame, build, fields, op, expected, dtype):
+        """``CD8`` keeps ``count`` ``[3, 6]`` of ``c``, ``[1]`` of ``b``, nothing of ``a``."""
+        engine, operand = SpatialFrameEngine(frame), build("count", **fields)
+        reduction = agg(operand, op, where=where("phenotype", "CD8"))
+        out = engine.select_data(select(column=reduction, groupby="cluster"))
+        #
+        assert out["cluster"].tolist() == ["c", "b", "a"]
+        np.testing.assert_array_equal(out["count"], expected)
+        assert out["count"].dtype == dtype
+
+    def test_integer_sum_stays_exact_when_filter_leaves_rows_out(self, frame):
+        """``big`` is ``count + 2**53``; ``count == 1`` keeps row 0 of ``b``, ``2**53 + 1``."""
+        engine = SpatialFrameEngine(frame.assign(big=frame["count"].astype("int64") + 2**53))
+        total = agg("big", "sum", where=where("count", 1))
+        out = engine.select_data(select(column=total, groupby="cluster"))
+        #
+        assert computed_values(engine.execute(total)) == 2**53 + 1
+        assert out["big"].tolist() == [0, 2**53 + 1, 0]
+        assert out["big"].dtype == np.int64
+
+    def test_missing_filter_value_keeps_nothing_when_reduced(self, missing_frame):
+        """``not nullable_int > 1`` keeps row 0 alone; row 1's parity group ``0`` stays."""
+        engine = SpatialFrameEngine(missing_frame.assign(parity=missing_frame["full"] % 2))
+        total = agg("full", "sum", where=not_(where("nullable_int", 1, ">")))
+        out = engine.select_data(select(column=total, groupby="parity"))
+        #
+        assert computed_values(engine.execute(total)) == 1
+        assert (out["parity"].tolist(), out["full"].tolist()) == ([0, 1], [0, 1])
+
+    @pytest.mark.parametrize("op", ["mean", "min", "max"])
+    @pytest.mark.parametrize("kept", [(3, ">"), (2, "eq")], ids=["none-kept", "kept-missing"])
+    def test_nullable_read_is_nan_when_no_kept_value_present(self, missing_frame, op, kept):
+        """``full > 3`` keeps no row, ``full == 2`` row 1, whose ``nullable_int`` is NA."""
+        engine, absent = SpatialFrameEngine(missing_frame), where("full", *kept)
+        out = computed_values(engine.execute(agg("nullable_int", op, where=absent)))
+        by_plan = engine.select_data(select(column=agg("nullable_int", op), where=absent))
+        by_plan = computed_values(by_plan)
+        present = agg("nullable_int", op, where=where("full", 2, ">="))
+        #
+        for nan in (out, by_plan):
+            assert np.isnan(nan)
+            assert np.asarray(nan).dtype == np.float64
+        assert computed_values(engine.execute(present)) == 2
+
+    def test_reductions_keep_own_filters_when_side_by_side(self, frame):
+        """``CD8`` rows hold ``count`` 1, 3, and 6 and ``Tumor`` rows 2 and 5."""
+        engine = SpatialFrameEngine(frame)
+        cd8 = agg("count", "sum", where=where("phenotype", "CD8")).alias("cd8")
+        tumor = agg("count", "sum", where=where("phenotype", "Tumor")).alias("tumor")
+        totals = computed_values(engine.select_data(select(column=[cd8, tumor])))
+        grouped = engine.select_data(select(column=[cd8, tumor], groupby="cluster"))
+        expected = {"cluster": ["c", "b", "a"], "cd8": [9, 1, 0], "tumor": [0, 0, 7]}
+        #
+        assert totals.to_dict("list") == {"cd8": [10], "tumor": [7]}
+        assert grouped.to_dict("list") == expected
+
+    def test_scalar_in_filter_ranges_over_rows_when_plan_filters(self, frame):
+        """The mean ``count`` is 3.5 over every row, 2.0 over the rows ``count <= 3`` keeps."""
+        engine, cut = SpatialFrameEngine(frame), where("count", 3, "<=")
+        total = agg("count", "sum", where=where("count", agg("count", "mean"), ">"))
+        grouped = engine.select_data(select(column=total, groupby="cluster", where=cut))
+        #
+        assert computed_values(engine.execute(total)) == 15
+        assert computed_values(engine.select_data(select(column=total, where=cut))) == 3
+        assert grouped["count"].tolist() == [3, 0, 0]
+
+    @pytest.mark.parametrize("keys", [None, "cluster"], ids=["ungrouped", "grouped"])
+    def test_filter_is_refused_when_it_reduces_to_a_scalar(self, gdf, keys):
+        """A reduction's filter is a row mask, as the plan's is."""
+        reduction = agg("count", "sum", where=agg(where("count", 2, ">"), "any"))
+        with pytest.raises(CompileError, match="not a boolean mask"):
+            SpatialFrameEngine(gdf).compile(select(column=reduction, groupby=keys))
+
+    @pytest.mark.parametrize("keys", [None, "cluster"], ids=["ungrouped", "grouped"])
+    def test_filter_is_refused_when_operand_is_scalar(self, gdf, keys):
+        """A scalar operand has no rows for the filter to keep."""
+        reduction = agg(agg("count", "sum"), "sum", where=where("phenotype", "CD8"))
+        with pytest.raises(CompileError, match="incompatible shape"):
+            SpatialFrameEngine(gdf).compile(select(column=reduction, groupby=keys))
+
+    @pytest.mark.parametrize("keys", [None, "cluster"], ids=["ungrouped", "grouped"])
+    @pytest.mark.parametrize("dtype", ["uint64", "UInt64"], ids=["numpy", "nullable"])
+    def test_filter_is_refused_when_operand_is_uint64(self, gdf, keys, dtype):
+        """A filtered reduction takes no unsigned 64-bit operand, aliased or not."""
+        engine = SpatialFrameEngine(gdf.assign(u=gdf["count"].astype(dtype)))
+        reduction = agg(col("u").alias("total"), "sum", where=where("phenotype", "CD8"))
+        with pytest.raises(CompileError, match="no unsigned 64-bit operand"):
+            engine.compile(select(column=reduction, groupby=keys))
+
+    def test_predicate_over_uint64_reduces_when_filtered(self, frame):
+        """``u > 2`` reads booleans; ``CD8`` keeps ``u`` 1 of ``b`` and 3 and 6 of ``c``."""
+        engine = SpatialFrameEngine(frame.assign(u=frame["count"].astype("uint64")))
+        reduction = agg(where("u", 2, ">"), "any", where=where("phenotype", "CD8"))
+        out = engine.select_data(select(column=reduction, groupby="cluster"))
+        #
+        assert bool(computed_values(engine.execute(reduction))) is True
+        assert out["u"].tolist() == [True, False, False]
 
 
 class TestSelectEvaluation:
@@ -441,7 +592,7 @@ class TestDaskExecution:
         assert out.dtypes["label"] == expected
         assert out.compute()["label"].dtype == expected
 
-    def test_masks_projections_and_reductions_stay_lazy_when_the_frame_is_dask(self, ddf):
+    def test_reads_stay_lazy_when_the_frame_is_dask(self, ddf):
         """Every read comes back as a dask collection without triggering a compute."""
         engine = SpatialFrameEngine(ddf)
         plan = select(column=["score", "phenotype"], where=where("phenotype", "CD8"))
@@ -450,12 +601,15 @@ class TestDaskExecution:
             projected = engine.select_data(plan)
             filtered = engine.select_data(select(where=where("phenotype", "CD8")))
             reduced = engine.execute(agg("score", "mean"))
+            distinct = engine.execute(agg("phenotype", "nunique"))
         assert isinstance(mask, dd.Series)
         assert isinstance(projected, dd.DataFrame)
         assert isinstance(filtered, dd.DataFrame)
         assert isinstance(reduced, dd.Scalar)
+        assert isinstance(distinct, dd.Scalar)
         assert mask.compute().tolist() == [True, False, True, False, False, True]
         assert projected.compute()["score"].tolist() == [0.1, 0.9, 0.2]
+        assert distinct.compute() == 3
 
 
 class TestGroupStep:
@@ -480,7 +634,8 @@ class TestGroupStep:
     def test_each_reducer_takes_its_identity_when_group_has_no_present_value(self, frame):
         """``c`` is observed with every value missing and ``d`` is listed but unseen."""
         masked = frame.assign(masked=frame["score"].mask(frame["cluster"] == "c"))
-        reduced = [agg("masked", op).alias(op) for op in ("sum", "count", "min", "max")]
+        ops = ("sum", "count", "nunique", "min", "max")
+        reduced = [agg("masked", op).alias(op) for op in ops]
         any_ = agg(where("masked", 0.2, ">"), "any").alias("any")
         all_ = agg(where("masked", 0.05, ">"), "all").alias("all")
         grouping = groupby("cluster", groups=["b", "c", "d"])
@@ -490,10 +645,31 @@ class TestGroupStep:
         assert out["cluster"].tolist() == ["b", "c", "d"]
         np.testing.assert_allclose(out["sum"], [0.4, 0.0, 0.0])
         assert out["count"].tolist() == [2, 0, 0]
+        assert out["nunique"].tolist() == [2, 0, 0]
+        assert out["nunique"].dtype == np.int64
         np.testing.assert_allclose(out["min"], [0.1, np.nan, np.nan])
         np.testing.assert_allclose(out["max"], [0.3, np.nan, np.nan])
         assert out["any"].tolist() == [True, False, False]
         assert out["all"].tolist() == [True, False, False]
+
+    def test_distinct_count_joins_by_key_when_alone_beside_others_or_filtered(self, frame):
+        """Beside ``sum`` every ``score`` differs; ``immune`` rows keep 1, 2, 0 phenotypes."""
+        engine = SpatialFrameEngine(frame)
+        columns = [agg("score", "nunique"), agg("count", "sum")]
+        out = engine.select_data(select(column=columns, groupby=["cluster", "phenotype"]))
+        plan = select(column=agg("phenotype", "nunique"), groupby="cluster")
+        alone = engine.select_data(plan)
+        immune = agg("phenotype", "nunique", where=where("immune", value=True))
+        filtered = engine.select_data(select(column=immune, groupby="cluster"))
+        keys = [("c", "CD8"), ("b", "CD8"), ("b", "Treg"), ("a", "Tumor")]
+        #
+        assert [row[:2] for row in out.itertuples(index=False, name=None)] == keys
+        assert out["score"].tolist() == [2, 1, 1, 2]
+        assert out["count"].tolist() == [9, 1, 4, 7]
+        assert out["score"].dtype == np.int64
+        assert alone.to_dict("list") == {"cluster": ["c", "b", "a"], "phenotype": [1, 2, 1]}
+        assert filtered.to_dict("list") == {"cluster": ["c", "b", "a"], "phenotype": [1, 2, 0]}
+        assert filtered["phenotype"].dtype == np.int64
 
     def test_reduced_column_takes_reducers_dtype_when_input_is_nullable(self, missing_frame):
         """A nullable integer sums to ``int64`` and averages to ``float64``."""
@@ -506,6 +682,15 @@ class TestGroupStep:
         np.testing.assert_array_equal(out["mean"], [1.0, 2.0])
         assert out["total"].dtype == np.int64
         assert out["mean"].dtype == np.float64
+
+    def test_unsigned_sum_stays_int64_when_narrower_than_64_bits(self, frame):
+        """Each cluster's two uint32 maxima sum past uint32 to ``2**33 - 2`` in ``int64``."""
+        maxima = frame["count"].astype("uint32") * 0 + (2**32 - 1)
+        engine = SpatialFrameEngine(frame.assign(u=maxima))
+        out = engine.select_data(select(column=agg("u", "sum"), groupby="cluster"))
+        #
+        assert out["u"].tolist() == [2**33 - 2] * 3
+        assert out["u"].dtype == np.int64
 
     @pytest.mark.parametrize(
         ("key", "low", "high"),
@@ -545,6 +730,16 @@ class TestGroupStep:
         """A float key, or a listed value outside its categories, is refused at compile."""
         with pytest.raises(CompileError, match=match):
             SpatialFrameEngine(gdf).compile(select(groupby=groupby(key, groups=groups)))
+
+    @pytest.mark.parametrize(
+        ("field", "op", "key"),
+        [("phenotype", "min", "cluster"), ("cluster", "max", "phenotype")],
+        ids=["string-min", "categorical-max"],
+    )
+    def test_non_numeric_operand_is_refused_when_grouped(self, frame, field, op, key):
+        """A grouped ``min`` or ``max`` of a non-numeric column is refused at compile."""
+        with pytest.raises(CompileError, match="not numeric"):
+            SpatialFrameEngine(frame).compile(select(column=agg(field, op), groupby=key))
 
     def test_mask_form_is_refused_when_plan_groups(self, gdf):
         """The mask form names the data form as the remedy."""

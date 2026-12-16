@@ -68,6 +68,7 @@ class TestReducedDtype:
         ("op", "dtype", "expected"),
         [
             pytest.param("count", np.float64, np.int64, id="count-is-integer"),
+            pytest.param("nunique", np.float64, np.int64, id="nunique-is-integer"),
             pytest.param("any", np.int64, np.bool_, id="any-is-boolean"),
             pytest.param("all", np.float64, np.bool_, id="all-is-boolean"),
             pytest.param("sum", np.int32, np.int64, id="sum-keeps-integers-integer"),
@@ -77,6 +78,9 @@ class TestReducedDtype:
         ],
     )
     def test_reduced_dtype_follows_operator_when_reduced(self, op, dtype, expected):
-        """A ``NaN`` identity needs a float; ``sum`` alone keeps an integer input integer."""
+        """``count`` and ``nunique`` give integers, ``any`` and ``all`` booleans.
+
+        ``mean`` is a float; a ``NaN`` identity needs one, so ``sum`` alone keeps integers.
+        """
         reduced = AggregateOperator.reduced_dtype(AggregateOperator(op), np.dtype(dtype))
         assert reduced == expected

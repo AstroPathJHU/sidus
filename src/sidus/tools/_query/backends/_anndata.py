@@ -21,7 +21,9 @@ from anndata import AnnData, settings
 from anndata import acc as ad
 from scipy.sparse import issparse
 
-from sidus.shared._constants import AnnDataCONST
+from sidus.logging.exceptions import CompileError
+from sidus.logging.exceptions._query import CompileIncompatibleFilterError
+from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools._query._compiler import BaseQueryCompiler
 from sidus.tools._query._expr import (
     Agg,
@@ -29,6 +31,7 @@ from sidus.tools._query._expr import (
     Column,
     Expr,
     GroupBy,
+    IndexedBy,
     Logical,
     Predicate,
     Select,
@@ -41,6 +44,7 @@ from sidus.tools._query.backends._anndata_evaluators import (
     _GroupByEvaluator,
     _LogicalEvaluator,
     _OperatorEvaluator,
+    _refuse_unpaired_index,
     _SelectEvaluator,
 )
 from sidus.tools._query.backends._anndata_store import (
@@ -53,7 +57,7 @@ from sidus.tools._query.backends._anndata_store import (
 )
 from sidus.tools._query.backends._base import QueryEngine
 from sidus.tools._query.backends._groupby_utils import compile_keys, refuse_key
-from sidus.utils._array_utils import fill_mask
+from sidus.utils._array_utils import fill_mask, mark_through, read_through
 from sidus.utils._tables import _get_table_keys, get_sampleid, get_sidus_keys
 
 
@@ -72,14 +76,90 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         self.table = table
         self.axis = axis
 
+    @property
+    def _opposite_axis(self) -> ad.MetaAcc:
+        """The accessor of the axis opposite the query axis; its ``dim`` names that axis."""
+        return ad.A.var if self.axis == AnnDataCONST.OBS else ad.A.obs
+
+    def _indexed_reads(
+        self, column: Column, indexed_by: tuple[str, ...]
+    ) -> list[_AnnDataExpr]:
+        """Compile ``column`` and each index field, refusing a read that is not ragged."""
+        fields = (column, *(column.model_copy(update={"field": key}) for key in indexed_by))
+        reads = []
+        for field in fields:
+            compiled = self.compile_column(field)
+            if compiled.shape is not ReadShape.RAGGED:
+                labels = (column.output_label, indexed_by, field.output_label)
+                raise CompileError(CompileError.INDEXED_READ, *labels, compiled.shape)
+            reads.append(compiled)
+        return reads
+
+    def _indexed_read(self, expr: Column) -> _AnnDataExpr:
+        """Lower a ragged field read through its ragged index fields, in index order."""
+        bare = expr.model_copy(update={"indexed_by": None, "slots": None})
+        read, *indices = self._indexed_reads(bare, expr.indexed_by)
+        slots = expr.slots
+        flat = isinstance(slots, int)
+        return replace(
+            read,
+            fn=lambda data: read_through(read(data), [i(data) for i in indices], slots),
+            shape=ReadShape.FLAT if flat else ReadShape.RAGGED,
+            index_keys=None if flat else expr.indexed_by,
+        )
+
+    def _query_axis_mask(self, predicate: Predicate) -> _AnnDataExpr | None:
+        """Return ``predicate`` compiled, or ``None`` when it aligns to the opposite axis."""
+        other = self._opposite_axis
+        columns = list(walk_filtered(predicate, Column))
+        if columns and all(
+            column.id_column is None
+            and column.field in self.table[other].columns
+            and get_query_keys(column, self.table) == other
+            for column in columns
+        ):
+            return None
+        mask = self.compile(predicate)
+        return None if mask.shape is ReadShape.FLAT and mask.query_axis == other.dim else mask
+
+    def _reduction_mask(self, expr: Agg, operand: _AnnDataExpr) -> _AnnDataExpr:
+        """Compile the reduction's own filter, refusing one that cannot reach ``operand``."""
+        mask = self._query_axis_mask(expr.where)
+        if mask is None:
+            raise CompileError(
+                CompileError.OPPOSITE_AXIS_FILTER,
+                operand.output_label,
+                self._opposite_axis.dim,
+                self.axis,
+            )
+        _SelectEvaluator.validate_mask_query(expr, (operand,), mask, applying=True)
+        if operand.return_type == QueryCONST.SCALAR:
+            raise CompileIncompatibleFilterError(
+                operand.output_label,
+                QueryCONST.SCALAR,
+                operand.column_key,
+                mask.shape,
+                mask.column_key,
+            )
+        return mask
+
+    def _kept_read(self, expr: Agg, operand: _AnnDataExpr) -> _AnnDataExpr:
+        """Return ``operand`` read at the entries the reduction's own filter keeps."""
+        mask = self._reduction_mask(expr, operand)
+        if operand.shape is ReadShape.FLAT:
+            return _SelectEvaluator.keep_rows(operand, mask)
+        return _SelectEvaluator.hide_entries(operand, mask)
+
     def compile_column(self, expr: Column) -> _AnnDataExpr:
         """Lower a column to a callable reading the data it addresses from a table."""
+        if expr.indexed_by is not None:
+            return self._indexed_read(expr)
         ad_expr = _AnnDataExpr.from_table(table=self.table, expr=expr, query_axis=self.axis)
         args = (ad_expr.column_key, ad_expr.axis, ad_expr.index)
         return replace(
             ad_expr,
             fn=lambda data: _AnnDataSelector.data_from_table(
-                data, *args, shape=ad_expr.shape, query_axis=ad_expr.query_axis
+                data, *args, query_axis=ad_expr.query_axis
             ),
         )
 
@@ -95,6 +175,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         operands = (column, right) if isinstance(right, _AnnDataExpr) else (column,)
         #
         CompiledValidator.check_mixed_axis(operands)
+        _refuse_unpaired_index(operands)
         _OperatorEvaluator.check_kind(self.table, expr, column)
         #
         broadest = max(operands, key=lambda operand: operand.shape)
@@ -106,6 +187,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             shape=broadest.shape,
             axis=broadest.axis,
             column_key=broadest.column_key,
+            index_keys=broadest.index_keys,
         )
 
     def compile_logical(self, expr: Logical) -> _AnnDataExpr:
@@ -121,23 +203,39 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             return_type=CompiledValidator.compiled_return_type(operands),
             query_axis=operands[0].query_axis if shape is ReadShape.FLAT else self.axis,
             shape=shape,
+            index_keys=next((o.index_keys for o in operands if o.index_keys), None),
+        )
+
+    def compile_indexed_by(self, expr: IndexedBy) -> _AnnDataExpr:
+        """Mark the records of a ragged store that its ragged index fields name."""
+        store, *indices = self._indexed_reads(expr.column, expr.indexed_by)
+        slots = expr.slots
+        return replace(
+            store,
+            fn=lambda data: mark_through(store(data), [i(data) for i in indices], slots),
         )
 
     def compile_agg(self, expr: Agg) -> _AnnDataExpr:
         """Reduce an expression by one dimension to a :attr:`~.ReadShape.FLAT` result."""
         subexpr = self.compile(expr.column)
+        _AggEvaluator.check_operand(self.table, expr, subexpr)
+        read = subexpr if expr.where is None else self._kept_read(expr, subexpr)
+        if subexpr.return_type == QueryCONST.SCALAR:
+            # a nested reduction's one value is a read of one entry
+            read = replace(read, fn=lambda data, inner=read: np.atleast_1d(inner(data)))
         args = subexpr.shape, subexpr.return_type, subexpr.query_axis
         return_type, return_axis = _AggEvaluator.return_type(expr.operator, subexpr)
         op = expr.operator
         #
         return replace(
             subexpr,
-            fn=lambda data: _AggEvaluator.evaluate(subexpr(data), op, *args),
+            fn=lambda data: _AggEvaluator.evaluate(read(data), op, *args),
             shape=ReadShape.FLAT,
             axis=return_axis,
             query_axis=return_axis or subexpr.query_axis,
             return_type=return_type,
             instance_key=subexpr.instance_key if subexpr.shape is ReadShape.RAGGED else None,
+            index_keys=None,
         )
 
     def compile_clauses(
@@ -154,7 +252,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
 
     def _compile_key(self, key: Column | Alias, listed: Sequence[Any]) -> _AnnDataExpr:
         """Compile a grouping key, refusing one that cannot name a group."""
-        other = ad.A.var if self.axis == AnnDataCONST.OBS else ad.A.obs
+        other = self._opposite_axis
         if (
             key.base_column.id_column is None
             and key.base_column.field in self.table[other].columns
@@ -165,9 +263,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         dtype = (
             None
             if compiled.shape.is_block
-            else _AnnDataSelector.dtype_from_table(
-                self.table, compiled.column_key, shape=compiled.shape
-            )
+            else _AnnDataSelector.dtype_from_table(self.table, compiled.column_key)
         )
         refuse_key(compiled.output_label, dtype, listed, shaped=not compiled.shape.is_block)
         return compiled
@@ -180,25 +276,6 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             axis=self.axis,
             query_axis=self.axis,
             reads=reads,
-        )
-
-    def _compile_operand(self, reduction: Alias | Agg) -> _AnnDataExpr:
-        """Compile a reduction's operand, carrying its operator and any alias."""
-        compiled = self.compile(reduction.bare.column)
-        compiled = replace(
-            compiled,
-            label=reduction.label if isinstance(reduction, Alias) else compiled.label,
-            operator=reduction.bare.operator,
-        )
-        if not compiled.shape.is_block or not isinstance(reduction.bare.column.bare, Column):
-            return compiled
-        column_key, shape, axis = compiled.column_key, compiled.shape, self.axis
-        return replace(
-            compiled,
-            fn=lambda data: _AnnDataSelector.block_from_table(
-                data, column_key, shape=shape, query_axis=axis
-            ),
-            sparse=issparse(self.table[column_key]),
         )
 
     def _stored_value_mask(
@@ -225,26 +302,62 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             values, expr.operator, expr.value, is_noop=expr.is_noop()
         )
 
+    def _hide_rejected(
+        self, predicate: Predicate, read: _AnnDataExpr, mask: _AnnDataExpr
+    ) -> _AnnDataExpr:
+        """Return the grouped ``read`` missing at each entry ``mask`` rejects.
+
+        A sparse block is refused unless ``predicate``, which ``mask`` compiles, compares the
+        block's own values with literals.
+        """
+        keep = self._stored_value_mask(predicate, read) if read.sparse else None
+        if read.sparse and keep is None:
+            raise CompileError(CompileError.SPARSE_BLOCK_FILTER, read.output_label)
+        return _SelectEvaluator.hide_entries(read, mask, keep)
+
+    def _compile_operand(self, reduction: Alias | Agg) -> _AnnDataExpr:
+        """Compile a reduction's operand, carrying its operator, any alias, and its filter.
+
+        A ``min`` or ``max`` of a non-numeric column is refused.
+        """
+        compiled = self.compile(reduction.bare.column)
+        _AggEvaluator.check_operand(self.table, reduction.bare, compiled, grouped=True)
+        compiled = replace(
+            compiled,
+            label=reduction.label if isinstance(reduction, Alias) else compiled.label,
+            operator=reduction.bare.operator,
+        )
+        if compiled.shape.is_block and isinstance(reduction.bare.column.bare, Column):
+            column_key, shape, axis = compiled.column_key, compiled.shape, self.axis
+            compiled = replace(
+                compiled,
+                fn=lambda data: _AnnDataSelector.block_from_table(
+                    data, column_key, shape=shape, query_axis=axis
+                ),
+                sparse=issparse(self.table[column_key]),
+            )
+        if reduction.bare.where is None:
+            return compiled
+        #
+        mask = self._reduction_mask(reduction.bare, compiled)
+        if mask.shape is ReadShape.FLAT:
+            return replace(compiled, row_filter=mask)
+        return self._hide_rejected(reduction.bare.where, compiled, mask)
+
     def _block_rows(
-        self, expr: Where, read: _AnnDataExpr, mask: _AnnDataExpr | None
+        self, expr: Predicate | None, read: _AnnDataExpr, mask: _AnnDataExpr | None
     ) -> _AnnDataExpr:
         """Return the operand ``read`` as the group step reduces it."""
         if not read.shape.is_block:
             return read
-        keep = (
-            self._stored_value_mask(expr, read)
-            if mask is not None and mask.shape.is_block and read.sparse
-            else None
-        )
         read = replace(
             read,
             column_names=_AnnDataSelector.block_names(
                 self.table, read.column_key, shape=read.shape, query_axis=self.axis
             ),
-            keeps=None if keep is None else lambda values: fill_mask(keep(values)),
         )
-        if mask is not None and mask.shape.is_block and not read.sparse:
-            read = _SelectEvaluator.hide_entries(read, mask)
+        if mask is not None and mask.shape.is_block:
+            read = self._hide_rejected(expr, read, mask)
         if read.shape is ReadShape.SPANNING and self.axis == AnnDataCONST.VAR:
             return replace(read, fn=lambda data: read(data).T)
         return read
@@ -313,21 +426,6 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         filters = _filter if selectable.where is None else selectable.where & _filter
         return selectable.model_copy(update={"where": filters})
 
-    def _is_restriction(self, conjunct: Predicate) -> bool:
-        """Return whether ``conjunct`` aligns to the axis opposite the plan's."""
-        other = ad.A.var if self.axis == AnnDataCONST.OBS else ad.A.obs
-        frame = self.data[other]
-        columns = list(walk_filtered(conjunct, Column))
-        if columns and all(
-            column.id_column is None
-            and column.field in frame.columns
-            and get_query_keys(column, self.data) == other
-            for column in columns
-        ):
-            return True
-        mask = self._compiler.compile(conjunct)
-        return mask.shape is ReadShape.FLAT and mask.query_axis == other.dim
-
     def _prepare(
         self, selectable: Select, *, remove_unused_categories: bool = False
     ) -> tuple[AnnDataCompiler, Select]:
@@ -337,7 +435,9 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         """
         restriction, remaining = [], []
         for conjunct in conjuncts(selectable.where):
-            (restriction if self._is_restriction(conjunct) else remaining).append(conjunct)
+            # pylint: disable-next=protected-access
+            opposite = self._compiler._query_axis_mask(conjunct) is None  # noqa: SLF001
+            (restriction if opposite else remaining).append(conjunct)
         if not restriction:
             return self._compiler, selectable
         #
@@ -365,7 +465,11 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def on_region(self, expr: Select, region: str | None = None) -> Select:
         """Return ``expr`` constrained to the element ``region`` through the region key."""
         selectable = self._as_select(expr)
-        regions, region_key, _ = _get_table_keys(self.data)
+        named = walk_filtered(
+            selectable, Column, QueryCONST.REGION_KEY, reduction_filters=True
+        )
+        region_key = next((column.region_key for column in named), None)
+        regions, region_key, _ = _get_table_keys(self.data, region_key)
         #
         return self._append_filter(selectable, region_key, region, regions)
 

@@ -1,15 +1,20 @@
 """Math helpers for binning, grid sizing, clustering, error metrics, and grouped reductions.
 
-The sparse grouped reducers, :func:`~.sparse_group_count` and its siblings, reduce a
-sparse block per group and column without densifying it; :func:`~.nest_by_group` nests any
-other read by group for a list reduction.
+:func:`~.reduce_groups` reduces a flat, ragged, dense, or sparse read per group and column from
+its rows' group codes, never densifying a sparse block.
 """
 
 from collections.abc import Callable
+from math import prod
+from typing import Literal, Self
 
 import awkward as ak
 import numpy as np
-from scipy.sparse import csr_array, sparray, spmatrix
+import pandas as pd
+from scipy.sparse import csr_array, issparse, sparray, spmatrix
+
+from sidus.logging.exceptions import GroupedReductionError
+from sidus.utils._array_utils import is_missing, list_lengths
 
 
 def _scotts_step_size(data: np.ndarray) -> float:
@@ -254,17 +259,143 @@ def cluster_means(z: np.ndarray, labels: np.ndarray) -> np.ndarray:
     return sums / counts[:, None]
 
 
-class _GroupedEntries:
+# values cast to the accumulator's dtype per scatter step, bounding the cast copy
+_SCATTER_CHUNK = 2**20
+
+
+class _GroupedValues:
+    """A read's present values, scattered by ``index`` into a grid of groups by columns.
+
+    Args:
+        index: Where each row of ``values`` lands, as :meth:`~numpy.ufunc.at` takes it over the
+            grid, given as a tuple of group codes alone or of group codes and columns. A group
+            code ``-1`` reaches no cell.
+        values: The values, each missing one masked, ``None``, or ``NaN``.
+        shape: The number of groups and of columns.
+        present: Whether each value of a 1-D array of values is kept; without it, every one
+            that is not missing is.
+    """
+
+    def __init__(
+        self,
+        index: tuple[np.ndarray, ...],
+        values: np.ndarray,
+        shape: tuple[int, int],
+        present: Callable[[np.ndarray], np.ndarray] | None = None,
+    ) -> None:
+        self.index = index
+        # a subclass such as an AnnData view would intercept the scatter's ufunc calls
+        self.values = np.asarray(np.ma.getdata(values))
+        self.live = ~is_missing(values)
+        if present is not None:
+            kept = present(self.values.ravel())
+            self.live &= np.asarray(kept, dtype=bool).reshape(self.values.shape)
+        self.shape = shape
+
+    @classmethod
+    def from_members(
+        cls,
+        members: np.ma.MaskedArray | ak.Array,
+        codes: np.ndarray,
+        n_groups: int,
+        present: Callable[[np.ndarray], np.ndarray] | None = None,
+    ) -> Self:
+        """Return the grid over a flat, ragged, or dense read's members.
+
+        Each row's members land at its group code. A ragged read pools each row's records, and
+        a 1-D read is one column.
+        """
+        if isinstance(members, ak.Array):
+            codes = np.repeat(codes, list_lengths(members))
+            members = ak.to_numpy(ak.flatten(members, axis=1), allow_missing=True)
+        columns = members if members.ndim > 1 else members[:, None]
+        return cls((codes,), columns, (n_groups, columns.shape[1]), present)
+
+    def _cell_counts(self, cells: np.ndarray) -> np.ndarray:
+        """Return how many of ``cells``, each ``group * n_cols + col``, fall in each cell."""
+        counts = np.bincount(cells, minlength=prod(self.shape))
+        return counts.reshape(self.shape).astype(np.int64)
+
+    def _scatter(self, ufunc: np.ufunc, data: np.ndarray, identity: np.generic) -> np.ndarray:
+        """Return ``data`` combined under ``ufunc`` in each cell from ``identity``.
+
+        ``data`` is shaped like the values, and each value that is not present is left out.
+        """
+        # one spare group row takes every value whose group code is -1
+        grid = np.full((self.shape[0] + 1, self.shape[1]), identity)
+        step = max(1, _SCATTER_CHUNK // max(1, data[:1].size))
+        for start in range(0, len(data), step):
+            rows = slice(start, start + step)
+            # a chunk in the grid's own dtype keeps ufunc.at on its fast path
+            chunk = np.where(self.live[rows], data[rows], identity)
+            index = tuple(axis[rows] for axis in self.index)
+            ufunc.at(grid, index, chunk.astype(grid.dtype, copy=False))
+        return grid[:-1]
+
+    def _accumulate(self, dtype: type) -> np.ndarray:
+        """Return each cell's sum, accumulated in ``dtype``."""
+        return self._scatter(np.add, self.values, dtype(0))
+
+    def counts(self) -> np.ndarray:
+        """Return how many present values each cell holds."""
+        return self._scatter(np.add, self.live, np.int64(0))
+
+    def distinct(self) -> np.ndarray:
+        """Return how many distinct present values, given as integer codes, each cell holds."""
+        n_cells = prod(self.shape)
+        # each value's cell number, a value in the spare group row numbered past n_cells
+        numbers = np.arange(n_cells + self.shape[1]).reshape(self.shape[0] + 1, self.shape[1])
+        cells = numbers[self.index]
+        kept = self.live & (cells < n_cells)
+        cells, values = cells[kept], self.values[kept]
+        n_codes = int(values.max(initial=0)) + 1
+        if n_cells * n_codes > np.iinfo(np.int64).max:
+            # renumber the codes densely so each pairs with its cell without overflow
+            values, uniques = pd.factorize(values)
+            n_codes = len(uniques)
+        pairs = pd.unique(cells * n_codes + values)
+        return self._cell_counts(pairs // n_codes)
+
+    def sums(self) -> np.ndarray:
+        """Return each cell's sum by the dtype rules :func:`~.reduce_groups` states."""
+        if self.values.dtype in (np.dtype(np.uint64), pd.UInt64Dtype()):
+            return self._accumulate(np.uint64).astype(np.float64)
+        return self._accumulate(np.float64 if self.values.dtype.kind == "f" else np.int64)
+
+    def means(self) -> np.ndarray:
+        """Return each cell's mean, ``NaN`` for a cell with no present value."""
+        sums, counts = self._accumulate(np.float64), self.counts()
+        return np.divide(sums, counts, out=np.full(sums.shape, np.nan), where=counts > 0)
+
+    def trues(self) -> np.ndarray:
+        """Return how many present values in each cell are true."""
+        return self._scatter(np.add, self.values.astype(bool), np.int64(0))
+
+    def any_true(self) -> np.ndarray:
+        """Return whether any present value in each cell is true."""
+        return self.trues() > 0
+
+    def all_true(self) -> np.ndarray:
+        """Return whether each cell holds a present value and every one is true."""
+        counts = self.counts()
+        return (self.trues() == counts) & (counts > 0)
+
+    def extremes(self, ufunc: np.ufunc) -> np.ndarray:
+        """Return each cell's extreme under ``ufunc``, ``fmin`` or ``fmax``."""
+        return self._scatter(ufunc, self.values, np.float64(np.nan))
+
+
+class _GroupedEntries(_GroupedValues):
     """A sparse block's stored entries over the rows naming a group, read through a predicate.
 
-    Each entry is held by its group, column, and value; ``kept`` holds the entries whose
-    value ``present`` keeps, every entry with no ``present``.
+    The present values are the stored values neither missing nor rejected by ``present``; a
+    cell's implicit zeros are counted apart.
 
     Args:
         block: The block as stored, one row per record.
         codes: Each row's group code, ``-1`` for a row naming no group.
         n_groups: The number of groups.
-        present: Whether each value of a 1-D array of stored values is present.
+        present: Whether each value of a 1-D array of stored values is kept.
     """
 
     def __init__(
@@ -276,199 +407,86 @@ class _GroupedEntries:
     ) -> None:
         self.codes = codes
         self.present = present
-        self.dtype = block.dtype
-        self.shape = (n_groups, block.shape[1])
-        #
         triplets = csr_array(block).tocoo()
-        groups = codes[triplets.row]
-        named = groups >= 0
-        self.stored = groups[named], triplets.col[named], triplets.data[named]
-        self.kept = self.stored
-        if present is not None:
-            keep = np.asarray(present(self.stored[2]), dtype=bool)
-            self.kept = tuple(part[keep] for part in self.stored)
-
-    def _cell_counts(self, groups: np.ndarray, cols: np.ndarray) -> np.ndarray:
-        """Return how many of the entries at ``groups`` and ``cols`` fall in each cell."""
-        n_groups, n_cols = self.shape
-        flat = np.bincount(groups * n_cols + cols, minlength=n_groups * n_cols)
-        return flat.reshape(self.shape).astype(np.int64)
+        index = (codes[triplets.row], triplets.col)
+        super().__init__(index, triplets.data, (n_groups, block.shape[1]), present)
 
     def implicit_zeros(self) -> np.ndarray:
         """Return each cell's present implicit zeros, its group's rows storing nothing there.
 
         Every count is ``0`` when ``present`` rejects zero.
         """
-        if self.present is not None and not self.present(np.zeros(1, dtype=self.dtype))[0]:
+        zero = np.zeros(1, dtype=self.values.dtype)
+        if self.present is not None and not self.present(zero)[0]:
             return np.zeros(self.shape, dtype=np.int64)
+        groups, cols = self.index
+        named = groups >= 0
+        stored = self._cell_counts(groups[named] * self.shape[1] + cols[named])
         rows = np.bincount(self.codes[self.codes >= 0], minlength=self.shape[0])
-        return rows[:, None] - self._cell_counts(*self.stored[:2])
+        return rows[:, None] - stored
 
     def counts(self) -> np.ndarray:
         """Return each cell's present entries, its kept stored values and implicit zeros."""
-        return self._cell_counts(*self.kept[:2]) + self.implicit_zeros()
-
-    def sums(self) -> np.ndarray:
-        """Return each cell's sum of kept values, in ``float64`` for a floating block."""
-        dtype = np.float64 if np.issubdtype(self.dtype, np.floating) else np.int64
-        groups, cols, data = self.kept
-        sums = np.zeros(self.shape, dtype=dtype)
-        np.add.at(sums, (groups, cols), data.astype(dtype))
-        return sums
-
-    def trues(self) -> np.ndarray:
-        """Return how many kept values in each cell are true."""
-        groups, cols, data = self.kept
-        truths = data.astype(bool)
-        return self._cell_counts(groups[truths], cols[truths])
+        return super().counts() + self.implicit_zeros()
 
     def extremes(self, ufunc: np.ufunc) -> np.ndarray:
-        """Return each cell's extreme under ``ufunc``, ``np.fmin`` or ``np.fmax``."""
-        groups, cols, data = self.kept
-        out = np.full(self.shape, np.nan)
-        ufunc.at(out, (groups, cols), data.astype(float))
+        """Return each cell's extreme under ``ufunc``, a present implicit zero among them."""
+        out = super().extremes(ufunc)
         return np.where(self.implicit_zeros() > 0, ufunc(out, 0.0), out)
 
 
-def sparse_group_count(
-    block: spmatrix | sparray,
+_GROUP_REDUCTIONS: dict[str, Callable[[_GroupedValues], np.ndarray]] = {
+    "count": lambda grouped: grouped.counts(),
+    "nunique": lambda grouped: grouped.distinct(),
+    "sum": lambda grouped: grouped.sums(),
+    "mean": lambda grouped: grouped.means(),
+    "any": lambda grouped: grouped.any_true(),
+    "all": lambda grouped: grouped.all_true(),
+    "min": lambda grouped: grouped.extremes(np.fmin),
+    "max": lambda grouped: grouped.extremes(np.fmax),
+}
+
+
+def reduce_groups(
+    op: Literal["count", "nunique", "sum", "mean", "any", "all", "min", "max"],
+    members: np.ma.MaskedArray | ak.Array | spmatrix | sparray,
     codes: np.ndarray,
     n_groups: int,
+    *,
     present: Callable[[np.ndarray], np.ndarray] | None = None,
 ) -> np.ndarray:
-    """Count each group's present entries in each column of a sparse block.
+    """Reduce each group's present members per column with ``op``.
 
-    The sparse grouped reducers share this signature and never densify ``block``. An entry
-    is present when ``present`` keeps its stored value, or keeps zero for an implicit zero;
-    with no ``present``, every entry is. A stored value ``present`` rejects is neither a
-    value nor a zero.
+    A member is present unless it is masked, ``None``, or ``NaN``, or ``present`` rejects it.
+    A sparse block's unstored entries are implicit zeros, present when ``present`` keeps zero.
+
+    ``count`` and ``nunique`` return ``int64``. ``sum`` accumulates floating members in
+    ``float64``, ``uint64`` ones in ``uint64`` returned as ``float64``, and any other in
+    ``int64``. ``mean`` accumulates in ``float64``, ``min`` and ``max`` return ``float64``,
+    and ``any`` and ``all`` return booleans. A cell with no present member takes the
+    reduction's identity, ``0``, ``NaN``, or ``False``. ``nunique`` needs dense or ragged
+    members given as non-negative integer codes, as :func:`~.to_codes` gives them.
 
     Args:
-        block: The block as stored, one row per record.
-        codes: Each row's group code, ``-1`` for a row naming no group.
-        n_groups: The number of groups.
-        present: Whether each value of a 1-D array of stored values is present.
+        op: The reduction's name.
+        members: The read, one row per record, as a masked array of one or two dimensions, a
+            ragged array of one list per row, or a sparse block.
+        codes: As for :class:`~._GroupedEntries`.
+        n_groups: As for :class:`~._GroupedEntries`.
+        present: As for :class:`~._GroupedEntries`, over member values.
 
     Returns:
-        An ``int64`` array with one row per group and one column per block column.
+        An array with one row per group and one column per column of the read.
     """
-    return _GroupedEntries(block, codes, n_groups, present).counts()
-
-
-def sparse_group_sum(
-    block: spmatrix | sparray,
-    codes: np.ndarray,
-    n_groups: int,
-    present: Callable[[np.ndarray], np.ndarray] | None = None,
-) -> np.ndarray:
-    """Sum each group's present entries per column, read as :func:`~.sparse_group_count` does.
-
-    A floating block sums in ``float64`` and any other in ``int64``. A cell with no present
-    entry is ``0``.
-    """
-    return _GroupedEntries(block, codes, n_groups, present).sums()
-
-
-def sparse_group_mean(
-    block: spmatrix | sparray,
-    codes: np.ndarray,
-    n_groups: int,
-    present: Callable[[np.ndarray], np.ndarray] | None = None,
-) -> np.ndarray:
-    """Average each group's present entries per column.
-
-    Entries are read as :func:`~.sparse_group_count` does. The sum accumulates in
-    ``float64``, and a cell with no present entry is ``NaN``.
-    """
-    entries = _GroupedEntries(block, codes, n_groups, present)
-    sums, counts = entries.sums(), entries.counts()
-    return np.divide(sums, counts, out=np.full(sums.shape, np.nan), where=counts > 0)
-
-
-def sparse_group_any(
-    block: spmatrix | sparray,
-    codes: np.ndarray,
-    n_groups: int,
-    present: Callable[[np.ndarray], np.ndarray] | None = None,
-) -> np.ndarray:
-    """Return whether any present entry is true, read as :func:`~.sparse_group_count` does.
-
-    An implicit zero is false, and a cell with no present entry is ``False``.
-    """
-    return _GroupedEntries(block, codes, n_groups, present).trues() > 0
-
-
-def sparse_group_all(
-    block: spmatrix | sparray,
-    codes: np.ndarray,
-    n_groups: int,
-    present: Callable[[np.ndarray], np.ndarray] | None = None,
-) -> np.ndarray:
-    """Return whether every present entry is true, read as :func:`~.sparse_group_count` does.
-
-    An implicit zero is false, and a cell with no present entry is ``False``.
-    """
-    entries = _GroupedEntries(block, codes, n_groups, present)
-    counts = entries.counts()
-    return (entries.trues() == counts) & (counts > 0)
-
-
-def sparse_group_min(
-    block: spmatrix | sparray,
-    codes: np.ndarray,
-    n_groups: int,
-    present: Callable[[np.ndarray], np.ndarray] | None = None,
-) -> np.ndarray:
-    """Return each group's least present entry per column.
-
-    Entries are read as :func:`~.sparse_group_count` does. A present implicit zero is
-    among the values, and a cell with no present entry is ``NaN``.
-    """
-    return _GroupedEntries(block, codes, n_groups, present).extremes(np.fmin)
-
-
-def sparse_group_max(
-    block: spmatrix | sparray,
-    codes: np.ndarray,
-    n_groups: int,
-    present: Callable[[np.ndarray], np.ndarray] | None = None,
-) -> np.ndarray:
-    """Return each group's greatest present entry per column.
-
-    Entries are read as :func:`~.sparse_group_count` does. A present implicit zero is
-    among the values, and a cell with no present entry is ``NaN``.
-    """
-    return _GroupedEntries(block, codes, n_groups, present).extremes(np.fmax)
-
-
-def nest_by_group(
-    members: np.ma.MaskedArray | ak.Array, codes: np.ndarray, n_groups: int
-) -> ak.Array:
-    """Nest a read's members so axis 0 is the group and axis 1 its members, in code order.
-
-    A row naming no group is dropped, and a group with no member is an empty list. A ragged
-    read pools its records as members; any other read contributes one member per row, a
-    block's member being its row of columns.
-
-    Args:
-        members: The read as members: a masked array of one or two dimensions, masked
-            where missing, or a ragged array whose missing records are ``None``.
-        codes: Each row's group code, ``-1`` for a row naming no group.
-        n_groups: The number of groups.
-
-    Returns:
-        A ragged array with one list per group, a missing member ``None``.
-    """
-    rows = np.flatnonzero(codes >= 0)
-    rows = rows[np.argsort(codes[rows], kind="stable")]
-    members, weights = members[rows], None
-    if isinstance(members, ak.Array):
-        weights = ak.to_numpy(ak.num(members, axis=1))
-        members = ak.flatten(members, axis=1)
-    else:
-        members = ak.from_numpy(members)
-    counts = np.bincount(codes[rows], weights=weights, minlength=n_groups)
-    return ak.unflatten(members, counts.astype(np.int64), axis=0)
+    sparse = issparse(members)
+    if sparse and op == "nunique":
+        raise GroupedReductionError
+    grouped = (
+        _GroupedEntries(members, codes, n_groups, present)
+        if sparse
+        else _GroupedValues.from_members(members, codes, n_groups, present)
+    )
+    return _GROUP_REDUCTIONS[op](grouped)
 
 
 def _estimate_points_per_bin(

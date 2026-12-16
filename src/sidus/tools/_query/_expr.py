@@ -29,10 +29,14 @@ from numbers import Number
 from typing import Annotated, Any, ClassVar, Literal, Self
 
 from pydantic import (
+    AfterValidator,
     AliasChoices,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
+    InstanceOf,
+    PlainSerializer,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -197,6 +201,55 @@ class Alias(ValueExpression):
         return self.expression.base_column
 
 
+_SLICE_BOUNDS = ("start", "stop", "step")
+
+
+def _slice_from_bounds(value: Any) -> Any:
+    """Rebuild a slice serialized as a mapping of its three bounds; pass other values on."""
+    if not isinstance(value, Mapping):
+        return value
+    if set(value) != set(_SLICE_BOUNDS):
+        raise SidusValueError(Column.SLICE_MAPPING, value)
+    return slice(*(value[bound] for bound in _SLICE_BOUNDS))
+
+
+def _counts_forward(slots: int | slice | tuple[int, ...]) -> int | slice | tuple[int, ...]:
+    """Refuse slots that do not count forward from the start of the index lists."""
+    if isinstance(slots, slice):
+        ends, steps = (slots.start, slots.stop), (slots.step,)
+    else:
+        ends, steps = ((slots,) if isinstance(slots, int) else slots), ()
+    if not (
+        all(end is None or (isinstance(end, int) and end >= 0) for end in ends)
+        and all(step is None or (isinstance(step, int) and step > 0) for step in steps)
+    ):
+        raise SidusValueError(Column.SLOTS_SHAPE, slots)
+    return slots
+
+
+IndexFields = Annotated[
+    tuple[str, ...],
+    BeforeValidator(lambda fields: (fields,) if isinstance(fields, str) else fields),
+    Field(min_length=1),
+]
+"""The ragged index fields a read goes through, in order; one field is a tuple of one."""
+
+Slots = Annotated[
+    int
+    | Annotated[
+        InstanceOf[slice],
+        BeforeValidator(_slice_from_bounds),
+        PlainSerializer(
+            lambda value: {bound: getattr(value, bound) for bound in _SLICE_BOUNDS}
+        ),
+    ]
+    | tuple[int, ...],
+    AfterValidator(_counts_forward),
+]
+"""Positions of joined index lists, counted from their start, as an int, a slice, or a
+sequence. A slice serializes as its ``start``, ``stop``, and ``step``."""
+
+
 class Column(ValueExpression):
     """A reference to a column of data.
 
@@ -218,13 +271,24 @@ class Column(ValueExpression):
         dtype: The table's :term:`datatype_key` to require, matched via
             :func:`~.get_sidus_keys`; used to determine whether the column applies to
             a table if given.
-        instance_key: The column, or pair of columns, naming the table's instance
-            grain -- one row per annotated instance. A grain assertion the caller
-            makes, verified against the table's declared keys.
+        instance_key: The table column, or pair of columns, naming the instance each
+            table row annotates. On a join's ``right`` column it takes the place of the
+            table's declared instance key in binding the table, a pair binding as a
+            compound key.
         namespace: A backend-specific namespace for the column to resolve against.
-        region_key: The annotating table's region-key field, used with the spatial
-            element id to identify and restrict the relation. ``None`` for a column
-            the element holds itself.
+        region_key: The table column naming the element each table row annotates. On a
+            join's ``right`` column it takes the place of the table's declared region
+            key, both to find the annotating table and to keep only its rows for the
+            element.
+        indexed_by: The ragged integer field, or fields, that ``field`` is read through.
+            Each index value is a position in its row's list of ``field``, a negative one
+            counting from that row's end. Several index fields join in the order given, each
+            row's lists end to end.
+        slots: The positions of the joined index lists to read, counted from their start.
+            An int reads one value per row; ``None`` (every position), a slice, or a
+            sequence of ints keeps one list per row, in index order. A missing index value
+            and an int or sequence slot past a row's end read as missing; a slice stops at
+            a row's end.
         kind: The node discriminator, ``"column"``.
     """
 
@@ -239,6 +303,22 @@ class Column(ValueExpression):
         "raw data representation, which should be specified as a 'layers' table_key."
     )
 
+    UNINDEXED_SLOTS: ClassVar[str] = (
+        "Received slots=%r without indexed_by. Slots pick positions of the index fields a "
+        "column is read through; name those fields with indexed_by."
+    )
+
+    SLOTS_SHAPE: ClassVar[str] = (
+        "Received slots=%r. Slots count from the start of the joined index lists: give a "
+        "non-negative int, a sequence of non-negative ints, or a slice with non-negative "
+        "bounds and a positive step."
+    )
+
+    SLICE_MAPPING: ClassVar[str] = (
+        "Received slots=%r. Give a slice as a slice, or as a mapping of start, stop, and "
+        "step that names no other key."
+    )
+
     field: str | None = Field(default=None, validation_alias=QueryCONST.NAME)
     id_column: str | None = Field(
         default=None,
@@ -251,6 +331,8 @@ class Column(ValueExpression):
     instance_key: str | tuple[str, str] | None = None
     namespace: str | None = None
     region_key: str | None = None
+    indexed_by: IndexFields | None = None
+    slots: Slots | None = None
 
     kind: Literal[_ClauseT.COLUMN] = _ClauseT.COLUMN
 
@@ -302,6 +384,13 @@ class Column(ValueExpression):
         cls._validate_aliases(merged, QueryCONST.ID_COLUMN, QueryCONST.OBS_COLUMN)
         #
         return merged
+
+    @model_validator(mode="after")
+    def _validate_indexed_slots(self) -> Self:
+        """Refuse slots on a column read through no index field."""
+        if self.slots is not None and self.indexed_by is None:
+            raise SidusValueError(self.UNINDEXED_SLOTS, self.slots)
+        return self
 
     @property
     def column_key(self) -> str | None:
@@ -371,13 +460,13 @@ class PredicateExpression(Expr):
 class _ColumnClause(Expr):
     """A clause that owns a column, and the flat configuration that builds one.
 
-    :class:`~.Where` and :class:`~.Agg` both take a column beside their own
-    fields, and both accept that column nested (``{"column": {...}}``) or
-    flattened alongside them (``{"field": "gene", "table_key": "var"}``).
-    Folding the flat form into a nested :class:`~.Column` happens once, here, so
-    both clauses read it the same way. A nested ``column`` mapping is the
-    serialized IR and must carry its ``kind`` discriminator; flattened field
-    inputs are the raw form and carry none.
+    :class:`~.Where`, :class:`~.Agg`, and :class:`~.IndexedBy` each take a column beside
+    their own fields, and each accepts that column as a field name, nested
+    (``{"column": {...}}``), or flattened alongside them
+    (``{"field": "gene", "table_key": "var"}``). Folding the flat form into a nested
+    :class:`~.Column` happens once, here, so every clause reads it the same way. A nested
+    ``column`` mapping is the serialized IR and must carry its ``kind`` discriminator;
+    flattened field inputs are the raw form and carry none.
     """
 
     column: Expression | None = None
@@ -392,9 +481,17 @@ class _ColumnClause(Expr):
         """The column the owned expression reads, ``None`` without one."""
         return None if self.column is None else self.column.base_column
 
+    @model_validator(mode="before")
     @classmethod
-    def _resolve_column(cls, out: dict[str, Any]) -> dict[str, Any]:
-        """Resolve the column from the output dictionary."""
+    def _fold_column(cls, data: Any) -> Any:
+        """Fold a field name or a flattened column configuration into ``column``."""
+        if (
+            not isinstance(data, Mapping)
+            or QueryCONST.KIND in data
+            or isinstance(data.get(QueryCONST.COLUMN), Expr | Mapping)
+        ):
+            return data
+        out = dict(data)
         column = out.pop(QueryCONST.COLUMN, None)
         column_fields = {k: out.pop(k) for k in list(out) if k not in list(cls.model_fields)}
         out.update(column=ValueExpression.as_projection(column, **column_fields))
@@ -477,10 +574,7 @@ class Where(_ColumnClause, PredicateExpression):
         out = dict(data)
         operator, value = cls._resolve_operator(out)
         out.update(operator=operator, value=value)
-        #
-        if isinstance(out.get(QueryCONST.COLUMN), Expr | Mapping):
-            return out
-        return cls._resolve_column(out)
+        return out
 
     def _is_operator_value_valid(self) -> bool:
         """Return whether the value is valid for the operator."""
@@ -516,34 +610,21 @@ class Where(_ColumnClause, PredicateExpression):
 class Agg(ValueExpression, PredicateExpression, _ColumnClause):
     """A reduction over an expression.
 
-    ``ANY`` and ``ALL`` are the predicate reductions: over a ragged predicate they
-    are the explicit ragged-to-flat boundary and yield a mask, which is why this
-    inherits :class:`~.PredicateExpression`. ``SUM``, ``COUNT``, ``MEAN``, ``MIN``,
-    and ``MAX`` are the value reductions and yield values, which is why it also
-    inherits :class:`~.ValueExpression`. A backend decides which of those a given
-    operand produces.
+    The predicate reductions yield a mask, the value reductions yield values.
+    :class:`~.AggregateOperator` names the split, and a backend decides which a
+    given operand produces.
 
     Args:
         column: The expression being reduced. May be given nested or flat beside its fields.
         operator: The reduction to apply.
+        where: The reduction's own filter, or ``None`` to reduce every entry of ``column``.
         kind: The node discriminator, ``"agg"``.
     """
 
     column: Expression | None = None
     operator: AggregateOperator
+    where: Predicate | None = None
     kind: Literal[_ClauseT.AGG] = _ClauseT.AGG
-
-    @model_validator(mode="before")
-    @classmethod
-    def _canonicalize_agg(cls, data: Any) -> Any:
-        """Fold a flattened column configuration into ``column``."""
-        if (
-            not isinstance(data, Mapping)
-            or QueryCONST.KIND in data
-            or isinstance(data.get(QueryCONST.COLUMN), Expr | Mapping)
-        ):
-            return data
-        return cls._resolve_column(dict(data))
 
 
 class Logical(PredicateExpression):
@@ -619,6 +700,39 @@ class Logical(PredicateExpression):
         return cls(operator=operator, operands=operands)
 
 
+class IndexedBy(_ColumnClause, PredicateExpression):
+    """A mask over a ragged store's records, true at each record its index fields name.
+
+    The marked records are those ``column`` read through ``indexed_by`` and ``slots`` returns.
+
+    Args:
+        column: A ragged field of the store whose records are marked, read only for its
+            list structure. May be given nested or flat beside its fields. A column read
+            through index fields is refused.
+        indexed_by: The ragged integer fields naming the records, as for :class:`~.Column`.
+        slots: The positions of the joined index lists that mark, as for :class:`~.Column`.
+        kind: The node discriminator, ``"indexed_by"``.
+    """
+
+    INDEXED_COLUMN: ClassVar[str] = (
+        "Received column %r read through %r. IndexedBy marks the records of the column's "
+        "own store; give the column without indexed_by or slots."
+    )
+
+    column: Column
+    indexed_by: IndexFields
+    slots: Slots | None = None
+    kind: Literal[_ClauseT.INDEXED_BY] = _ClauseT.INDEXED_BY
+
+    @field_validator(QueryCONST.COLUMN)
+    @classmethod
+    def _refuse_indexed_column(cls, column: Column) -> Column:
+        """Refuse a column read through index fields, which names no store's records."""
+        if column.indexed_by is not None:
+            raise SidusValueError(cls.INDEXED_COLUMN, column.output_label, column.indexed_by)
+        return column
+
+
 class Join(Expr):
     """One relational equijoin between the spatial relation and an annotation relation.
 
@@ -627,7 +741,8 @@ class Join(Expr):
     :class:`~.Column` carries the ``table_name`` that pins the annotating table.
     ``left_on`` and ``right_on`` are the binding: the column, or pair of columns, each
     side aligns on. ``how`` is the relation-level policy. Table identity, region key, and
-    instance key live on the :class:`~.Column` nodes.
+    instance key live on the :class:`~.Column` nodes; the ``right`` column's region and
+    instance keys take the place of the table's declared ones.
 
     A partial join is valid and the resolver completes it: ``Join(how=...)`` alone states
     the policy, and any subset of the four slots may be given. Present parts must agree:
@@ -732,8 +847,7 @@ class GroupBy(Expr):
         groups: The values listed for each key, one tuple per key in key order, or ``None``
             for the observed groups. A lone value or a flat sequence is a single key's
             values, or one value per key for several keys.
-        order: How the groups are ordered when no values are listed, ``sorted`` or
-            ``first_seen``.
+        order: How the groups are ordered without values, ``sorted`` or ``first_seen``.
         pairing: How the listed values combine into groups, ``grid`` for every combination
             or ``zip`` for the values paired by position.
         kind: The node discriminator, ``"groupby"``.
@@ -816,14 +930,12 @@ class GroupBy(Expr):
 class Select(Expr):
     """The relational root; a projection, an optional filter, grouping, and an optional join.
 
-    These four clauses are the whole of a plan, and everything a query touches
-    is reachable from here.
+    Everything a query touches is reachable from here.
 
     :class:`~._ParseQueryInput` normalizes raw grammar into these clauses, and
-    :mod:`~sidus.tools._query._dsl` builds them programmatically. The normalization this node owns
-    is the column split: an entry may both name a column and constrain it, and
-    validation moves the constraint into the filter so the projection holds
-    columns.
+    :mod:`~sidus.tools._query._dsl` builds them programmatically. The normalization this node
+    owns is the column split: an entry may both name a column and constrain it, and
+    validation moves the constraint into the filter so the projection holds columns.
 
     A plan revalidates instances it is handed and may be built from an object's
     attributes, so a plan coming back from another layer is re-checked.
@@ -832,8 +944,7 @@ class Select(Expr):
         column: The projected expressions, in order.
         where: The filter, or ``None`` for an unfiltered plan.
         groupby: The plan's grouping, or ``None`` for an ungrouped plan.
-        join: The relational join binding this plan's table-side columns to the
-            spatial relation, or ``None``.
+        join: The relational join binding the table-side to the spatial, or ``None``.
         kind: The node discriminator, ``"select"``.
     """
 
@@ -916,16 +1027,20 @@ class Select(Expr):
         """
         if groupby is None:
             return None
+        #
         keys = list(groupby.keys)
         bare_keys = [key.bare for key in keys]
+        #
         for proj in info.data.get(_SelectClauseT.COLUMN, ()):
             if proj.bare not in bare_keys:
                 continue
             at = bare_keys.index(proj.bare)
+            #
             if isinstance(keys[at], Alias) and proj.output_label != keys[at].label:
                 base = (proj.bare.output_label, keys[at].label, proj.output_label)
                 raise QueryPlanShapeError(QueryPlanShapeError.KEY_LABEL_CONFLICT, *base)
             keys[at] = proj.bare.alias(proj.label) if isinstance(proj, Alias) else proj.bare
+        #
         if keys == list(groupby.keys):
             return groupby
         return groupby.model_copy(update={"keys": tuple(keys)})
@@ -938,7 +1053,9 @@ class Select(Expr):
             if invalid:
                 base = (invalid[0], [key.output_label for key in self.groupby.keys])
                 raise QueryPlanShapeError(QueryPlanShapeError.GROUPED_PROJECTION, *base)
+        #
         labels = [proj.output_label for proj in self.column if proj.output_label is not None]
+        #
         if self.groupby is not None:
             projected = tuple(proj.bare for proj in self.column)
             labels += [
@@ -950,7 +1067,7 @@ class Select(Expr):
         return self
 
 
-Predicate = Annotated[Where | Logical | Agg, Field(discriminator=QueryCONST.KIND)]
+Predicate = Annotated[Where | Logical | Agg | IndexedBy, Field(discriminator=QueryCONST.KIND)]
 """Evaluates to a bool mask, can be used as a filter or the left side of a comparison."""
 
 Projection = Annotated[Column | Agg | Alias, Field(discriminator=QueryCONST.KIND)]

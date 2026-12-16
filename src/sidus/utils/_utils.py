@@ -19,6 +19,7 @@ from pandas.api.types import is_string_dtype
 from xarray import DataTree
 
 from sidus.shared._constants import DCONST
+from sidus.utils._array_utils import nullable_dtype
 
 
 def _get_std_label(label_id: str, label_exten: str) -> str:
@@ -370,6 +371,54 @@ def _unique_categories(
     return SeriesUtils(series, col, dropna=dropna).unique_categories(limit)
 
 
+def _relation_values(values: Any, rows: np.ndarray) -> Any:
+    """Return one key's values at ``rows``, in a dtype holding a missing value when masked."""
+    if isinstance(values, pd.Series):
+        return values.array[rows]
+    if not (np.ma.isMaskedArray(values) and np.ma.is_masked(values)):
+        return values[rows]
+    taken = np.ma.getdata(values)[rows]
+    nullable = nullable_dtype(taken.dtype)
+    return taken if nullable is None else pd.array(taken, dtype=nullable)
+
+
+def _pack_key_codes(keys: Sequence[Any]) -> tuple[np.ndarray, np.ndarray]:
+    """Return each row's packed code over ``keys`` and whether its every key is present.
+
+    Two present rows share a packed code exactly when they hold the same value of each key.
+    """
+    n_rows = len(keys[0])
+    packed, size = np.zeros(n_rows, dtype=np.int64), 1
+    present = np.ones(n_rows, dtype=bool)
+    for values in keys:
+        masked = np.ma.isMaskedArray(values)
+        # a masked key factorizes as stored, so no widening merges its distinct integers
+        key_codes, uniques = pd.factorize(np.ma.getdata(values) if masked else values)
+        if masked:
+            key_codes[np.ma.getmaskarray(values)] = -1
+        if size * len(uniques) > np.iinfo(np.int64).max:
+            # renumber the running code densely so the next key packs without overflow
+            packed, seen = pd.factorize(packed)
+            size = len(seen)
+        present &= key_codes >= 0
+        # a missing key packs as code 0 on a row that is not present
+        np.maximum(key_codes, 0, out=key_codes)
+        packed *= len(uniques)
+        packed += key_codes
+        # free this key's codes before the next key is factorized
+        del key_codes
+        size *= len(uniques)
+    return packed, present
+
+
+def _first_rows(numbered: np.ndarray) -> np.ndarray:
+    """Return the position of each group's first row in the first-seen codes ``numbered``.
+
+    First-seen codes rise by one exactly at each group's first row.
+    """
+    return np.flatnonzero(np.diff(np.maximum.accumulate(numbered), prepend=-1) > 0)
+
+
 def number_groups(keys: Mapping[Hashable, Any]) -> tuple[np.ndarray, pd.DataFrame]:
     """Number the groups the key values form, in first-seen order over observed categories.
 
@@ -379,19 +428,19 @@ def number_groups(keys: Mapping[Hashable, Any]) -> tuple[np.ndarray, pd.DataFram
         keys: Each key's values by output label, one value per row.
 
     Returns:
-        Each row's group code, ``-1`` for a row with any key missing, and the key relation,
-        one row per group in code order, each key column in its source dtype and categories.
+        Each row's group code, ``-1`` for a row with any key missing, and the key relation, one
+        row per group in code order, each key column in its source dtype and categories. A
+        boolean or integer key with a masked entry takes its :func:`~.nullable_dtype`.
     """
-    frame = pd.DataFrame(
-        {
-            label: values.array if isinstance(values, pd.Series) else values
-            for label, values in keys.items()
-        }
-    )
-    grouped = frame.groupby(list(frame.columns), observed=True, sort=False, dropna=True)
-    # a row with a missing key numbers NaN
-    codes = grouped.ngroup().fillna(-1).to_numpy(dtype=np.intp)
-    return codes, grouped.head(1).reset_index(drop=True)
+    packed, present = _pack_key_codes(list(keys.values()))
+    # every row is numbered when every key is present, so the packed codes need no cut
+    numbered, _ = pd.factorize(packed if present.all() else packed[present])
+    del packed
+    first = np.flatnonzero(present)[_first_rows(numbered)]
+    codes = np.full(len(present), -1, dtype=np.intp)
+    codes[present] = numbered
+    relation = {label: _relation_values(values, first) for label, values in keys.items()}
+    return codes, pd.DataFrame(relation)
 
 
 def _get_index_name(data: pd.DataFrame | dd.DataFrame | GeoDataFrame) -> list[str]:

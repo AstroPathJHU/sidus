@@ -72,6 +72,12 @@ class TestQuery:
         assert list(grouped.itertuples(index=False, name=None)) == rows
         assert isinstance(whole, SpatialData)
 
+    def test_repeated_value_counts_once_when_raw_grammar_spells_nunique(self, sdata_image):
+        """``leiden`` holds ``1`` and ``0`` twice each over four rows, so it counts 2."""
+        sdata_image["test_rna"].obs["leiden"] = pd.Categorical(["1", "0", "1", "0"])
+        out = query(sdata_image, "test", tables="rna", column={"leiden": {"agg": "nunique"}})
+        assert out == 2
+
 
 class TestQueryMask:
     """`query_mask` returns the boolean mask of each table it resolves."""

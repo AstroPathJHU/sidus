@@ -8,22 +8,23 @@ execution.
 """
 
 import dask.dataframe as dd
+import numpy as np
 import pandas as pd
-from pandas.api.types import is_bool_dtype, is_integer_dtype
 
-from sidus.logging.exceptions import JoinQueryGrainError, QueryCoordinationError
+from sidus.logging.exceptions import CompileError, JoinQueryGrainError
 from sidus.tools._query._dsl import agg
 from sidus.tools._query._expr import (
     Agg,
     Column,
     Expr,
+    GroupBy,
     Logical,
     Select,
 )
-from sidus.tools._query._types import JoinType
+from sidus.tools._query._types import AggregateOperator, JoinType
 from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._base import QueryEngine
-from sidus.utils._tables import _get_table_keys
+from sidus.utils._array_utils import mask_nullable, nullable_dtype
 from sidus.utils._utils import _as_list
 
 
@@ -31,25 +32,14 @@ class QueryCoordinator:
     """Execute a resolved plan against a spatial frame, annotated from a table when joined.
 
     The frame side is filter-only. The output is the whole filtered frame plus the labels
-    the plan projects from the table; a frame-side projection is checked to exist and never
-    narrows the frame, and a table label sharing a frame column's name replaces that column.
-    A plan without a :class:`~.Join` runs on the frame engine alone, and when it groups
-    returns the frame engine's grouped relation instead. A joined plan arrives
-    resolved, with ``left`` reading the frame and ``right`` a column pinned to the table by
-    ``table_name``. Its filter is split on top-level ``and`` so each engine filters its own
-    relation, the annotation side projects ``right_on`` ahead of its labels, and the frame
-    engine merges the two under the join's ``how``.
+    the plan projects from the table; a table label sharing a frame column's name replaces
+    that column. A plan without a :class:`~.Join` runs on the frame engine alone. In a
+    joined plan ``left`` reads the frame and ``right`` a column pinned to the table by
+    ``table_name``; each engine filters its own relation and the frame engine merges the
+    two under the join's ``how``. A dask frame stays lazy throughout.
 
-    The grain is checked on the annotation relation alone. After the sample and region
-    restrictions and the table-side filter, a labeled relation carries one row
-    per binding, or the plan is refused before the merge. A where-only relation is
-    deduplicated instead, since a semi-join attaches no labels. A dask frame stays lazy
-    throughout; a dask annotation relation is computed once, so the merge receives pandas.
-
-    A joined plan that groups is split the same way, its keys too. The annotation side
-    projects the table-side keys and reduced fields ungrouped, each under its output label,
-    and after the merge the frame engine groups the annotated frame, where each of them is a
-    plain column. The output is the grouped relation.
+    A joined plan that groups is split the same way, its keys too: the frame engine groups
+    the annotated frame after the merge, and the output is the grouped relation.
 
     Args:
         left_engine: The engine owning the spatial frame. A joined plan needs one that
@@ -66,15 +56,13 @@ class QueryCoordinator:
 
     @staticmethod
     def _is_right_side(expr: Expr) -> bool:
-        """Whether ``expr`` reads the annotation table, refusing one that reads both sides."""
-        columns = tuple(walk_filtered(expr, Column))
-        table = [column.field for column in columns if column.table_name is not None]
-        frame = [column.field for column in columns if column.table_name is None]
-        if table and frame:
-            raise QueryCoordinationError(
-                QueryCoordinationError.CROSS_RELATION_PREDICATE, expr.kind, frame, table
-            )
-        return bool(table)
+        """Whether ``expr`` reads the annotation table.
+
+        The resolver binds each expression to one side, a reduction's own filter included,
+        so one pinned column places the whole expression on the table side.
+        """
+        columns = walk_filtered(expr, Column, reduction_filters=True)
+        return any(column.table_name is not None for column in columns)
 
     @staticmethod
     def _split(exprs: tuple[Expr, ...]) -> tuple[tuple[Expr, ...], tuple[Expr, ...]]:
@@ -92,8 +80,9 @@ class QueryCoordinator:
 
         The binding key columns lead, then each table-side key under its output label, then
         each table-side reduction's operand under the reduction's label, so a key or
-        reduction labeled like a binding component is a duplicate label. A plan reading
-        neither from the table returns no reads, its relation the where-only one.
+        reduction labeled like a binding component is a duplicate label. An operand read
+        here is unfiltered; the reduction's own filter applies once the relation is read. A
+        plan reading neither from the table returns no reads, its relation the where-only one.
         """
         if plan.groupby is None:
             return right_side_columns
@@ -112,23 +101,14 @@ class QueryCoordinator:
         return (*bound, *(key for key in keys if key not in bound), *operands)
 
     @staticmethod
-    def _nullable_kind(
-        relation: pd.DataFrame, label: str
-    ) -> pd.BooleanDtype | pd.Int64Dtype | None:
-        """Return a nullable dtype for ``relation[label]``."""
-        if is_bool_dtype(relation[label].dtype):
-            return pd.BooleanDtype()
-        return pd.Int64Dtype() if is_integer_dtype(relation[label].dtype) else None
-
-    @staticmethod
     def _convert_nullable_kinds(relation: pd.DataFrame, join_keys: list[str]) -> pd.DataFrame:
-        """Return ``relation`` with each integer or boolean ``labels`` column made nullable.
+        """Return ``relation`` with each integer or boolean non-key column made nullable.
 
         A ``left`` merge fills an unmatched row with a missing value, which would promote an
         integer column to float, rounding a value above 2**53, and a boolean one to object.
         """
         labels = [label for label in relation.columns if label not in join_keys]
-        casts = [QueryCoordinator._nullable_kind(relation, label) for label in labels]
+        casts = [nullable_dtype(relation[label].dtype) for label in labels]
         casts_map = {
             label: cast for label, cast in zip(labels, casts, strict=True) if cast is not None
         }
@@ -139,7 +119,8 @@ class QueryCoordinator:
         """Rebuild a joined grouped plan to group the annotated frame, without join or filter.
 
         A table-side key or reduction is rewritten over the merged column named by its
-        label; a frame-side one is kept, a key under its alias.
+        label. The rewritten reduction carries no filter, since the annotation side already
+        filtered its operand. A frame-side one is kept whole, a key under its alias.
         """
         columns = [
             (agg(c.output_label, c.bare.operator) if c in right_side_columns else c)
@@ -151,6 +132,91 @@ class QueryCoordinator:
         )
         return Select(column=columns, groupby=plan.groupby.model_copy(update={"keys": keys}))
 
+    def _relation(self, subplan: Select, right_on: list[str]) -> pd.DataFrame:
+        """Run ``subplan`` on the table engine and return its relation as one pandas frame.
+
+        A dask relation is computed once here, so the grain check and the frame engine's
+        merge read pandas. Rows with a null in any binding component are dropped, since a
+        null names no instance.
+        """
+        values = self.right_engine.select_data(subplan)
+        if isinstance(values, dd.DataFrame | dd.Series):
+            values = values.compute()
+        if not isinstance(values, pd.DataFrame):
+            values = pd.DataFrame({right_on[0]: values})
+        return values.dropna(subset=right_on)
+
+    def _kept_counts(
+        self,
+        plan: Select,
+        right_side_columns: tuple[Expr, ...],
+        restricted: Select,
+        right_on: list[str],
+    ) -> pd.DataFrame | None:
+        """Return, per binding, how many entries each filtered table-side reduction keeps.
+
+        One grouped pass on the table engine groups ``restricted``'s relation by the binding
+        and counts each reduction's operand under its own filter, so the engine evaluates the
+        filter over the relation the plan's filter leaves. ``None`` when no grouped
+        reduction carries a filter.
+        """
+        reductions = [
+            column
+            for column in right_side_columns
+            if isinstance(column.bare, Agg) and column.bare.where is not None
+        ]
+        if plan.groupby is None or not reductions:
+            return None
+        bound = tuple(Column(field=key, table_name=plan.join.table_name) for key in right_on)
+        counts = [
+            agg(c.bare.column, AggregateOperator.COUNT, where=c.bare.where).alias(
+                c.output_label
+            )
+            for c in reductions
+        ]
+        grouped = Select(
+            column=(*bound, *counts), where=restricted.where, groupby=GroupBy(keys=bound)
+        )
+        return self._relation(grouped, right_on)
+
+    @staticmethod
+    def _hide_rejected(
+        table: pd.DataFrame, kept: pd.DataFrame, right_on: list[str]
+    ) -> pd.DataFrame:
+        """Return ``table`` with each ``kept`` operand's entries hidden at rejected bindings.
+
+        A binding is rejected when its kept count is not above zero. An integer or
+        boolean operand becomes nullable, so a rejected entry is missing without promoting
+        the column to float. An unsigned 64-bit operand is refused, since the frame engine's
+        group step reduces it in a signed or floating-point dtype.
+        """
+        labels = [label for label in kept.columns if label not in right_on]
+        unsigned_types = (np.dtype(np.uint64), pd.UInt64Dtype())
+        unsigned = next((lbl for lbl in labels if table[lbl].dtype in unsigned_types), None)
+        if unsigned is not None:
+            raise CompileError(
+                CompileError.UNSIGNED_REDUCTION_FILTER, unsigned, table[unsigned].dtype
+            )
+        counts = table[right_on].merge(kept, on=right_on, how="left")
+        hidden = {
+            label: mask_nullable(table[label], ~(counts[label] > 0).to_numpy())
+            for label in labels
+        }
+        return table.assign(**hidden)
+
+    def _check_grain(
+        self,
+        table: pd.DataFrame,
+        right_on: list[str],
+        table_name: str,
+        sample: str | None,
+        region: str | None,
+    ) -> None:
+        """Refuse a labeled relation carrying more than one row for a binding."""
+        repeated = table.loc[table.duplicated(subset=right_on), right_on].drop_duplicates()
+        if not repeated.empty:
+            raise JoinQueryGrainError(right_on, table_name, sample, region, repeated)
+
     def _execute_right_side(
         self,
         plan: Select,
@@ -161,46 +227,36 @@ class QueryCoordinator:
     ) -> pd.DataFrame:
         """Run the annotation sub-plan, binding key first, and return a relation unique on it.
 
-        A dask relation is computed once here so the check and the frame engine's merge read
-        pandas. Rows with a null in any binding component are dropped, since a null names no
-        instance. A where-only relation is deduplicated, since a semi-join attaches no
-        labels; a labeled one is checked for one row per binding.
+        A where-only relation is deduplicated, since a semi-join attaches no labels; a
+        labeled one is checked for one row per binding. In a grouped plan, each filtered
+        reduction's operand comes back already filtered.
         """
-        #
         right_on = _as_list(plan.join.right_on)
-        #
-        columns = self._ungrouped_right_side(plan, plan.join.table_name, columns)
+        reads = self._ungrouped_right_side(plan, plan.join.table_name, columns)
+        labels = [read.output_label for read in reads]
         bound = tuple(
             Column(field=key, table_name=plan.join.table_name)
-            for key in [
-                key
-                for key in right_on
-                if key not in [column.output_label for column in columns]
-            ]
+            for key in right_on
+            if key not in labels
         )
-        subplan = Select(column=(*bound, *columns), where=Logical.safe_join(where))
+        subplan = Select(column=(*bound, *reads), where=Logical.safe_join(where))
         #
         sampled = self.right_engine.on_sampleid(subplan, sampleid)
         restricted = self.right_engine.on_region(sampled, region)
-        values = self.right_engine.select_data(restricted)
-        #
-        if isinstance(values, dd.DataFrame | dd.Series):
-            values = values.compute()
-        if not isinstance(values, pd.DataFrame):
-            values = pd.DataFrame({plan.join.right_on: values})
-        #
-        table = values.dropna(subset=right_on)
-        if not columns:
+        kept = self._kept_counts(plan, columns, restricted, right_on)
+        table = self._relation(restricted, right_on)
+        if not reads:
             return table.drop_duplicates(subset=right_on)
         #
-        sample = sampleid if sampled != subplan else None
-        region = region if restricted != sampled else None
-        repeated = table.loc[table.duplicated(subset=right_on), right_on].drop_duplicates()
-        if not repeated.empty:
-            keys = _get_table_keys(self.right_engine.data)
-            base = (right_on, plan.join.table_name)
-            raise JoinQueryGrainError(*base, keys, sample, region, repeated)
-        #
+        self._check_grain(
+            table,
+            right_on,
+            plan.join.table_name,
+            sampleid if sampled != subplan else None,
+            region if restricted != sampled else None,
+        )
+        if kept is not None:
+            table = self._hide_rejected(table, kept, right_on)
         if plan.groupby is not None and JoinType(plan.join.how) is JoinType.LEFT:
             return self._convert_nullable_kinds(table, right_on)
         return table

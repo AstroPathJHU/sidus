@@ -31,6 +31,7 @@ from sidus.logging.exceptions import (
     MergeKeyTypeError,
     SidusValueError,
 )
+from sidus.logging.exceptions._query import CompileIncompatibleFilterError
 from sidus.shared._constants import AnnDataCONST, QueryCONST
 from sidus.tools._query._compiler import BaseQueryCompiler, CompiledExpr
 from sidus.tools._query._expr import (
@@ -43,14 +44,21 @@ from sidus.tools._query._expr import (
     Select,
     Where,
 )
-from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
+from sidus.tools._query._types import (
+    AggregateOperator,
+    JoinType,
+    LogicalOperator,
+    Operator,
+    ReadShape,
+)
 from sidus.tools._query.backends._base import MergableEngine, QueryEngine
 from sidus.tools._query.backends._groupby_utils import (
     compile_keys,
     finish_groups,
     refuse_key,
 )
-from sidus.utils._utils import _as_list, _safe_compute
+from sidus.utils._array_utils import mask_nullable
+from sidus.utils._utils import _as_list
 
 
 @dataclass(frozen=True)
@@ -145,12 +153,15 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         AggregateOperator.MEAN: lambda column: column.mean(),
         AggregateOperator.SUM: lambda column: column.sum(),
         AggregateOperator.COUNT: lambda column: column.count(),
+        AggregateOperator.NUNIQUE: lambda column: column.nunique(),
         AggregateOperator.MIN: lambda column: column.min(),
         AggregateOperator.MAX: lambda column: column.max(),
     }
     """Reductions over the row axis; each yields a scalar, lazy on dask.
 
-    ``any`` and ``all`` read a missing entry as ``False``, as the AnnData engine does.
+    ``any`` and ``all`` read a missing entry as ``False``, as :class:`~.AnnDataEngine` does.
+    ``nunique`` counts the distinct present values exactly, its memory following their
+    number.
     """
 
     GROUPED_AGGS: ClassVar[dict[AggregateOperator, tuple[str, ...]]] = {
@@ -162,11 +173,11 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         AggregateOperator.MIN: ("min",),
         AggregateOperator.MAX: ("max",),
     }
-    """The library aggregations each reducer lowers onto in the group step.
+    """The library aggregations each reducer lowers onto in the group step's ``agg``.
 
     Neither dask nor a missing-skipping pandas ``all`` gives the identity of a group with no
-    present value, so ``any`` and ``all`` are finished from the counts of true and of
-    present entries.
+    present value, so ``any`` and ``all`` are finished from the counts of true and of present
+    entries. ``nunique``, which dask's ``agg`` refuses, has no entry.
     """
 
     def __init__(self, frame: pd.DataFrame | dd.DataFrame) -> None:
@@ -184,6 +195,20 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         first, *rest = values
         base = first.to_series() if isinstance(first, dd.Scalar) else pd.Series([first])
         return base.to_frame(names[0]).assign(**dict(zip(names[1:], rest, strict=True)))
+
+    @staticmethod
+    def _kept_entries(read: _SpatialFrameExpr, keep: _SpatialFrameExpr) -> _SpatialFrameExpr:
+        """Return ``read`` missing at each entry ``keep`` leaves out, lazy on dask.
+
+        An integer or boolean read is made nullable first, so an integer stays exact and a dask
+        frame's meta matches its values.
+        """
+
+        def _masked(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
+            """Read ``read`` on ``data``, missing where ``keep`` is False."""
+            return mask_nullable(read(data), ~keep(data))
+
+        return replace(read, fn=_masked)
 
     @classmethod
     def _project(cls, columns: tuple[_SpatialFrameExpr, ...]) -> Callable[[Any], Any]:
@@ -209,12 +234,46 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             names
         ]
 
+    @classmethod
+    def _reduce_groups(
+        cls, grouped: Any, reducers: dict[str, AggregateOperator]
+    ) -> pd.DataFrame:
+        """Reduce each operand per group into a computed relation, its keys leading.
+
+        Every reducer :attr:`~.SpatialFrameCompiler.GROUPED_AGGS` names lowers onto one
+        ``agg``. A ``nunique`` reducer is its own grouped reduction, computed with the ``agg``
+        and joined onto its groups by key; its memory follows the number of distinct group
+        and value pairs.
+        """
+        spec = {
+            label: list(cls.GROUPED_AGGS[op])
+            for label, op in reducers.items()
+            if op in cls.GROUPED_AGGS
+        }
+        distinct = {label: grouped[label].nunique() for label in reducers if label not in spec}
+        out, distinct = dask.compute(grouped.agg(spec) if spec else grouped.count(), distinct)
+        #
+        relation = out.index.to_frame(index=False)
+        for label, op in reducers.items():
+            if label in distinct:
+                column = distinct[label].reindex(out.index)
+            elif op in (AggregateOperator.ANY, AggregateOperator.ALL):
+                trues, present = out[(label, "sum")], out[(label, "count")]
+                value = trues > 0 if op is AggregateOperator.ANY else trues == present
+                column = (value & (present > 0)).astype(bool)
+            else:
+                column = out[(label, cls.GROUPED_AGGS[op][0])]
+            relation[label] = column.reset_index(drop=True)
+        return relation
+
     def compile_column(self, expr: Column) -> _SpatialFrameExpr:
         """Read a frame column, or the index when ``field`` names it and no column does."""
         facets = {
             "layer_name": expr.layer_name,
             "id_column": expr.id_column,
             "table_key": None if expr.table_key == self.axis else expr.table_key,
+            "slots": expr.slots,
+            "indexed_by": expr.indexed_by,
         }
         for facet, value in facets.items():
             if value is not None:
@@ -226,6 +285,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             raise CompileLookUpError(key, expr.table_key, self.axis, self.axis, exists=False)
 
         def read(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
+            """Read the column, or the index, from a frame chunk."""
             return data.index.to_series() if from_index else data[key]
 
         return _SpatialFrameExpr(
@@ -303,34 +363,83 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             ),
         )
 
-    def _compile_reduced(self, operand: Expr) -> _SpatialFrameExpr:
-        """Compile a reduction's operand, refusing the geometry column, grouped or not."""
+    def _compile_reduced(
+        self, reduction: Agg, *, grouped: bool = False
+    ) -> tuple[_SpatialFrameExpr, _SpatialFrameExpr | None]:
+        """Compile a reduction's operand and its own filter, ``None`` when it carries none.
+
+        The geometry column is refused, and when ``grouped`` so is a ``min`` or ``max`` of a
+        non-numeric column. Under a filter, so are a scalar operand, which has no rows to keep,
+        and an unsigned 64-bit column.
+        """
+        operand = reduction.column
         read = self.compile(operand)
-        if isinstance(operand, Column) and isinstance(self._dtype_of(read), GeometryDtype):
+        dtype = self._dtype_of(read) if isinstance(operand.bare, Column) else None
+        if isinstance(operand, Column) and isinstance(dtype, GeometryDtype):
             raise CompileError(CompileError.GEOMETRY_VALUE, "reduce", read.output_label)
-        return read
+        if grouped and not AggregateOperator.takes_dtype_per_list(reduction.operator, dtype):
+            raise CompileError(
+                CompileError.NON_NUMERIC_EXTREME, reduction.operator.value, read.output_label
+            )
+        if reduction.where is None:
+            return read, None
+        #
+        keep = self.compile_filter(reduction.where)
+        if read.return_type == QueryCONST.SCALAR:
+            raise CompileIncompatibleFilterError(
+                read.output_label,
+                QueryCONST.SCALAR,
+                read.column_key,
+                ReadShape.FLAT,
+                keep.column_key,
+            )
+        if dtype in (np.dtype(np.uint64), pd.UInt64Dtype()):
+            raise CompileError(
+                CompileError.UNSIGNED_REDUCTION_FILTER, read.output_label, dtype
+            )
+        return read, keep
 
     def compile_agg(self, expr: Agg) -> _SpatialFrameExpr:
         """Reduce a column over the row axis to a scalar.
 
         The result is a scalar, lazy on dask, that broadcasts in comparisons and mixed
-        projections. The reduction clears the operand's ``instance_key``.
+        projections; a missing result is ``NaN``. A reduction carrying its own filter reduces
+        only the rows the filter keeps, and gives its identity when it keeps none. The
+        reduction clears the operand's ``instance_key``.
         """
-        operand = self._compile_reduced(expr.column)
-        reduce_ = self.REDUCERS[expr.operator]
+        operand, keep = self._compile_reduced(expr)
+        op = expr.operator
+        reduce_ = self.REDUCERS[op]
+
+        def _reduce_kept(data: pd.DataFrame | dd.DataFrame) -> Any:
+            """Reduce the rows ``keep`` keeps, or every row; none kept gives the identity."""
+            values = operand(data)
+            if keep is None:
+                out = reduce_(values)
+            else:
+                kept = keep(data)
+                out = reduce_(values[kept])
+                if op is AggregateOperator.ALL:
+                    # `all` of no row is True; a reduction keeping no row is its identity
+                    return out & kept.any()
+            # in memory a nullable read with no present value reduces to `NA`, where a dask
+            # frame gives the identity `NaN`
+            return np.nan if out is pd.NA else out
+
+        #
         return replace(
             operand,
-            fn=lambda data: reduce_(operand(data)),
+            fn=_reduce_kept,
             axis=None,
             return_type=QueryCONST.SCALAR,
             instance_key=None,
         )
 
     def compile_filter(self, expr: Expr) -> _SpatialFrameExpr:
-        """Compile a plan's filter, refusing one that reduces to a scalar.
+        """Compile a plan's or a reduction's filter, refusing one that reduces to a scalar.
 
-        The filter is a plain boolean mask, lazy on dask; missing entries are ``False``
-        so they are never selected.
+        The filter is a plain boolean mask, lazy on dask; missing entries are ``False`` so they
+        are never selected.
         """
         mask = self.compile(expr)
         if mask.return_type != QueryCONST.VALUES:
@@ -378,27 +487,34 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     def _compile_operand(self, reduction: Alias | Agg) -> _SpatialFrameExpr:
         """Compile a grouped reduction's operand, carrying its operator and any alias.
 
-        ``any`` and ``all`` read the operand's truth.
+        An entry the reduction's own filter does not keep is missing, so its group stays and
+        reduces only the rows kept. ``any`` and ``all`` read the operand's truth.
         """
-        op = reduction.bare.operator
-        read = self._compile_reduced(reduction.bare.column)
+        bare = reduction.bare
+        read, keep = self._compile_reduced(bare, grouped=True)
         read = replace(
             read,
             label=reduction.label if isinstance(reduction, Alias) else read.label,
-            operator=op,
+            operator=bare.operator,
         )
-        if op not in (AggregateOperator.ANY, AggregateOperator.ALL):
+        if keep is not None:
+            read = self._kept_entries(read, keep)
+        if bare.operator not in (AggregateOperator.ANY, AggregateOperator.ALL):
             return read
-        return replace(
-            read, fn=lambda data: (read(data) != 0).astype("boolean").mask(read(data).isna())
-        )
+
+        def _truth(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
+            """Read whether each entry is nonzero, missing where the operand is missing."""
+            values = read(data)
+            return (values != 0).astype("boolean").mask(values.isna())
+
+        return replace(read, fn=_truth)
 
     def _compile_grouped(self, expr: Select) -> _SpatialFrameExpr:
-        """Lower a grouped plan into one ``groupby`` over the rows the filter keeps.
+        """Lower a grouped plan into one ``groupby`` over the rows the plan's filter keeps.
 
-        The keys and operand reads are assigned as columns and reduced by one ``agg``, lazy
-        on dask; the result is computed at the group boundary, before the finishing step
-        imposes the plan's order.
+        The keys and operand reads are assigned as columns and reduced per group, lazy on dask;
+        the result is computed at the group boundary, before the finishing step imposes the
+        plan's order.
         """
         keys = self.compile(expr.groupby)
         reads = tuple(
@@ -410,7 +526,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         #
         labels = [read.output_label for read in keys.reads.values()]
         reducers = {read.output_label: read.operator for read in reads}
-        spec = {label: list(self.GROUPED_AGGS[op]) for label, op in reducers.items()}
         groupby = expr.groupby
 
         def _group_step(data: pd.DataFrame | dd.DataFrame) -> pd.DataFrame:
@@ -426,17 +541,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
                 .dropna(subset=labels)
             )
             grouped = participants.groupby(labels, observed=True, sort=False)
-            out = _safe_compute(grouped.agg(spec) if spec else grouped.count())
-            relation = out.index.to_frame(index=False)
-            for label, op in reducers.items():
-                if op in (AggregateOperator.ANY, AggregateOperator.ALL):
-                    trues, present = out[(label, "sum")], out[(label, "count")]
-                    value = trues > 0 if op is AggregateOperator.ANY else trues == present
-                    column = (value & (present > 0)).astype(bool)
-                else:
-                    column = out[(label, self.GROUPED_AGGS[op][0])]
-                relation[label] = column.reset_index(drop=True)
-            return finish_groups(relation, groupby, reducers)
+            return finish_groups(self._reduce_groups(grouped, reducers), groupby, reducers)
 
         return _SpatialFrameExpr(fn=_group_step, axis=self.axis, query_axis=self.axis)
 

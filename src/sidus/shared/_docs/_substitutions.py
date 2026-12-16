@@ -202,7 +202,8 @@ PARAM_SUBSTITUTIONS = {
         "mapping of fields to the values they must match, a mapping keyed by ``and``, "
         "``or``, or ``not`` that combines its contents, a list of those forms (a row is "
         "kept when any item matches), or a built predicate such as "
-        ":func:`~.where` or :func:`~.and_`."
+        ":func:`~.where` or :func:`~.and_`. A reduction takes a filter of its own through "
+        "the ``where`` argument of :func:`~.agg`."
     ),
     "groupby": (
         "groupby: The keys that group the rows left after restriction and filter; every "

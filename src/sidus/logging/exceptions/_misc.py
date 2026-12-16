@@ -100,6 +100,18 @@ class LabelDtypeRangeError(SidusValueError):
         super().__init__(self.LABEL_OUT_OF_RANGE, low, high, info.dtype, info.min, info.max)
 
 
+class GroupedReductionError(SidusValueError):
+    """Raised when a grouped reduction cannot reduce the members it is given."""
+
+    DISTINCT_SPARSE = (
+        "Cannot count the distinct members of a sparse block, whose implicit zeros carry "
+        "no code."
+    )
+
+    def __init__(self) -> None:
+        super().__init__(self.DISTINCT_SPARSE)
+
+
 class RasterShapeUndefinedError(SidusValueError):
     """Raised when a raster shape must be inferred from geometries that have no extent."""
 

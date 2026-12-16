@@ -73,18 +73,21 @@ class DirectElementAssignmentError(SidusValueError):
 
 
 class InvalidTableNameConsistencyError(SidusValueError):
-    """Raised when requested columns resolve against more than one table.
+    """Raised when a query's columns do not resolve against one table.
 
-    All columns in a query must resolve against the same ``table_name``.
+    A query reads the element and at most one table, and each predicate or reduction
+    reads one of them alone.
     """
 
     INVALID_TABLE_NAME_CONSISTENCY = (
-        "All requested columns must resolve against the same table, got "
-        "multiple table names: '%s' for columns '%s'."
+        "All requested columns must resolve against one table: a query reads the element "
+        "and at most one table, and each predicate or reduction, its own filter included, "
+        "reads the element or that table alone. Combine conditions on the element and the "
+        "table with a top-level 'and'. Got the tables '%s' in '%s'."
     )
 
-    def __init__(self, table_names: list[str], queries: list[str]) -> None:
-        base = (", ".join(table_names), ", ".join(list(queries)))
+    def __init__(self, table_names: list[str], expressions: list[str]) -> None:
+        base = (", ".join(table_names), "; ".join(expressions))
         super().__init__(self.INVALID_TABLE_NAME_CONSISTENCY, *base)
 
 
@@ -149,8 +152,8 @@ class JoinResolutionError(SidusValueError):
     """Raised when the resolver cannot complete the join binding an element to a table.
 
     The message formats are owned here, one per failure case. Every message names the
-    element, the annotating table, the spatial frame's index and column names, and the
-    table's declared instance key, and closes with the remedy spelled as join grammar.
+    element, the annotating table, and the spatial frame's index and column names, and
+    closes with the remedy spelled as join grammar.
     """
 
     REMEDY: ClassVar[str] = (
@@ -160,8 +163,7 @@ class JoinResolutionError(SidusValueError):
     """The join-grammar remedy closing every message."""
 
     CONTEXT: ClassVar[str] = (
-        "Element %r annotated by table %r (instance key %r); the element's index is %s "
-        "and its columns are %s. "
+        "Element %r annotated by table %r; the element's index is %s and its columns are %s. "
     )
     """The element, table and frame description opening every message."""
 
@@ -190,23 +192,14 @@ class JoinResolutionError(SidusValueError):
     )
     """Message raised when an annotation binding key names nothing on the table's obs."""
 
-    INSTANCE_KEY_MISMATCH: ClassVar[str] = (
-        CONTEXT + "A column asserts the instance key %r, which is neither the table's "
-        "instance key nor its (region key, instance key) pair. Assert the table's "
-        "declared grain, or drop the assertion and bind with "
-        "`join={'left_on': ..., 'right_on': ...}`."
-    )
-    """Message raised when a table-side column asserts a grain the table does not declare."""
-
     def __init__(
         self,
         message: str,
         element_id: str,
         table_name: str,
-        instance_key: str,
         frame_names: tuple[list[str], list[str]],
         detail: Any,
     ) -> None:
         index_names, column_names = frame_names
-        base = (element_id, table_name, instance_key, index_names, column_names, detail)
+        base = (element_id, table_name, index_names, column_names, detail)
         super().__init__(message, *base)

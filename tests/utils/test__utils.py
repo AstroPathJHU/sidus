@@ -24,6 +24,7 @@ from sidus.utils._utils import (
     _parse_dataclass_fields,
     _series_to_category,
     _unique_categories,
+    number_groups,
     zero_padded_dataframe,
 )
 
@@ -247,6 +248,75 @@ class TestUniqueCategories:
 
         assert _unique_categories(ddf, "g", limit=4) == [0, 1, 2, 3]
         assert _unique_categories(ddf, "g") == [0, 1, 2, 3, 4, 5]
+
+
+class TestNumberGroups:
+    """`number_groups` numbers each row's key tuple and reads the key relation."""
+
+    def test_codes_follow_first_sight_when_keys_compose(self):
+        """Codes follow first sight; keys keep dtype and categories, unobserved ``NK`` too."""
+        categories = ["NK", "B", "T"]
+        cells = pd.Categorical(["T", "B", "T", "B", "T"], categories=categories)
+        cell = pd.Series(cells, index=[9, 8, 7, 6, 5])
+        locus = pd.array(["TRB", "TRA", "TRA", "TRA", "TRB"], dtype="string[pyarrow]")
+        keys = {"cell": cell, "locus": locus, "n": np.array([1, 1, 1, 2, 1])}
+        codes, relation = number_groups(keys)
+        cell_kept = pd.Categorical(["T", "B", "T", "B"], categories=categories)
+        locus_kept = pd.array(["TRB", "TRA", "TRA", "TRA"], dtype="string[pyarrow]")
+        expected = pd.DataFrame({"cell": cell_kept, "locus": locus_kept, "n": [1, 1, 1, 2]})
+
+        np.testing.assert_array_equal(codes, [0, 1, 2, 3, 0])
+        pd.testing.assert_frame_equal(relation, expected)
+
+    @pytest.mark.parametrize(
+        ("values", "dtype", "codes", "group_kept", "m_kept"),
+        [
+            ([None, 1, 2, 1], "Int64", [-1, 0, 1, 0], [1, 2], [1, 2]),
+            ([None, "x", "y", "x"], "category", [-1, 0, 1, 0], [1, 2], ["x", "y"]),
+            ([None, "x", "y", "x"], "string[pyarrow]", [-1, 0, 1, 0], [1, 2], ["x", "y"]),
+            ([None, None, None, None], "Int64", [-1, -1, -1, -1], [], []),
+        ],
+        ids=["nullable-na", "category-without-code", "exploded-none", "every-row-missing"],
+    )
+    def test_row_has_no_group_when_key_missing(self, values, dtype, codes, group_kept, m_kept):
+        """Row 0, whose ``m`` is missing, numbers ``-1`` and leaves ``0`` to the next row."""
+        m = pd.array(values, dtype=dtype)
+        out, relation = number_groups({"m": m, "group": np.array([2, 1, 2, 1])})
+        group = np.array(group_kept, dtype=np.int64)
+        expected = pd.DataFrame({"m": pd.array(m_kept, dtype=m.dtype), "group": group})
+
+        np.testing.assert_array_equal(out, codes)
+        pd.testing.assert_frame_equal(relation, expected)
+
+    @pytest.mark.parametrize(
+        ("values", "codes", "kept", "dtype"),
+        [
+            ([0, 0, 6, 9], [0, -1, 1, 2], [0, 6, 9], "Int64"),
+            ([True, True, False, True], [0, -1, 1, 0], [True, False], "boolean"),
+            # 2**53 + 1 is not a float64, so the keys stay apart and exact only unwidened
+            ([2**53, 2**53, 2**53 + 1, 2**53], [0, -1, 1, 0], [2**53, 2**53 + 1], "Int64"),
+            ([2**63, 2**63, 2**63 + 1, 2**63], [0, -1, 1, 0], [2**63, 2**63 + 1], "UInt64"),
+        ],
+        ids=["integer", "boolean", "integer-past-2-to-the-53", "uint64-past-2-to-the-63"],
+    )
+    def test_masked_entry_takes_no_group_when_value_is_seen(self, values, codes, kept, dtype):
+        """Row 1's masked entry numbers ``-1`` though row 0 holds it; the key is nullable."""
+        var1 = np.ma.masked_array(values, mask=[False, True, False, False])
+        out, relation = number_groups({"var1": var1})
+        expected = pd.DataFrame({"var1": pd.array(kept, dtype=dtype)})
+
+        np.testing.assert_array_equal(out, codes)
+        pd.testing.assert_frame_equal(relation, expected)
+
+    def test_codes_stay_distinct_when_packing_would_overflow(self):
+        """65 keys multiply past ``2**63``; rows 0 and 1 differ in ``k0``, missing in row 4."""
+        rest = {f"k{at}": np.array([5, 5, 6, 5, 5]) for at in range(1, 65)}
+        codes, relation = number_groups({"k0": np.array([0, 1, 0, 1, np.nan]), **rest})
+        kept = {f"k{at}": [5, 5, 6] for at in range(1, 65)}
+        expected = pd.DataFrame({"k0": [0.0, 1.0, 0.0], **kept})
+
+        np.testing.assert_array_equal(codes, [0, 1, 2, 1, -1])
+        pd.testing.assert_frame_equal(relation, expected)
 
 
 class TestGetIndexName:

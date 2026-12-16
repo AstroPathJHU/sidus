@@ -7,7 +7,6 @@ from enum import IntEnum
 from typing import Any, ClassVar
 
 from spatialdata import SpatialData
-from spatialdata.models import get_table_keys
 
 from sidus.logging.exceptions import (
     AnnotationTableLookupError,
@@ -22,7 +21,7 @@ from sidus.shared._constants.pkgconst import SIDUSCONST
 from sidus.shared._types import ElementType
 from sidus.tools._query._expr import Column, Expr, Join
 from sidus.tools._query._query import Query
-from sidus.tools._query._utils import walk_filtered
+from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools.elements._elements import (
     BaseElement,
     ElementObjectType,
@@ -33,34 +32,52 @@ from sidus.tools.elements._elements import (
 )
 from sidus.tools.elements._request_set import ElementCandidate
 from sidus.tools.elements._types import DataElementType
-from sidus.utils._tables import get_sidus_keys, is_table_dtype, update_sidus_attrs
+from sidus.utils._tables import (
+    _get_table_keys,
+    get_sidus_keys,
+    is_table_dtype,
+    update_sidus_attrs,
+)
 from sidus.utils._utils import _as_list, _get_index_name
 from sidus.utils.sdata_utils import lookup_element
 
 
 def _validate_table_name_consistency(queries: Query) -> str | None:
-    """Validate that all requested targets point to a single table name.
+    """Return the one table a query's columns resolve against, refusing any other shape.
+
+    A query reads the element and at most one table, and each projection, filter
+    conjunct, and grouping key reads one of them alone, its reductions' own filters
+    included. A column without a ``table_name`` reads the element, so the rule is
+    checked once the query is bound to one.
 
     Args:
         queries: The query whose columns, and whose join's columns, may carry a
             ``table_name``.
 
     Returns:
-        Resolved table name if provided by any target config, else ``None``.
-
-    Raises:
-        ValueError: If requested targets reference multiple table names.
+        The table name the query's columns carry, or ``None`` when none carries one.
     """
-    columns = (
-        *queries.walk_query(expr_type=Column),
-        *queries.walk_query("join", expr_type=Column),
-    )
-    table_names = sorted(
-        {column.table_name for column in columns if column.table_name is not None}
-    )
-    if len(table_names) > 1:
-        raise InvalidTableNameConsistencyError(table_names, queries.as_string())
-    return next(iter(table_names), None)
+    plan = queries.map
+    keys = () if plan.groupby is None else plan.groupby.keys
+    reads = [
+        (expr, {c.table_name for c in walk_filtered(expr, Column, reduction_filters=True)})
+        for expr in (*plan.column, *conjuncts(plan.where), *keys)
+    ]
+    reads += [(c, {c.table_name}) for c in queries.walk_query("join", expr_type=Column)]
+    #
+    tables = sorted({name for _, names in reads for name in names} - {None})
+    invalid = [
+        expr
+        for expr, names in reads
+        if len(names) > 1 or (len(tables) > 1 and any(name is not None for name in names))
+    ]
+    if invalid:
+        dumps = (
+            str(expr.model_dump(mode="json", exclude_none=True, exclude_defaults=True))
+            for expr in invalid
+        )
+        raise InvalidTableNameConsistencyError(tables, list(dict.fromkeys(dumps)))
+    return next(iter(tables), None)
 
 
 class _ElementSelector:
@@ -306,10 +323,11 @@ class AnnotationMatch:
 
     Args:
         order: The precedence class the table matched at.
-        keys: The key names the match found, which both sides share. The table's
-            instance key for the instance-key classes, the element's index names the
-            table's obs also holds for the table-keys classes, and empty for
-            ``EXPLICIT``, whose keys come from the user's join.
+        keys: The key names the match found, which both sides share. The instance key's
+            one name or compound pair for the instance-key classes, the join's right
+            ``instance_key`` taking the place of the table's declared one; the element's
+            index names the table's obs also holds for the table-keys classes; and empty
+            for ``EXPLICIT``, whose keys come from the user's join.
     """
 
     order: RegionTableMatchOrder
@@ -353,35 +371,48 @@ class _AnnotationParser:
             element: A :class:`~.ShapesElement` or :class:`~.PointsElement` to match
                 against the table.
             table: The table element to check for matches.
-            join: The user's join, if any. A ``right_on`` held by the table's obs
-                qualifies it at the lowest-precedence ``EXPLICIT`` class.
+            join: The user's join, if any. A ``region_key`` or ``instance_key`` on its
+                ``right`` column takes the place of the table's declared one, and a
+                ``right_on`` held by the table's obs qualifies it at the
+                lowest-precedence ``EXPLICIT`` class.
 
         Returns:
             The precedence class with the key names it found. The class is determined
             in the order of region, instance keys (should be the index of the data
             but all columns are checked), then the element data index in the obs
-            columns, then the explicit join. Tables with no valid relationship
+            columns, then the explicit join. An instance key applies only when the
+            table's obs holds each of its names. Tables with no valid relationship
             return ``None``.
         """
         adata = self.sdata[table.element_id]
-        regions, _, instance_key = get_table_keys(adata)
+        if join is not None and join.right is not None:
+            overrides = (
+                join.right.base_column.region_key,
+                join.right.base_column.instance_key,
+            )
+        else:
+            overrides = ()
+        #
+        regions, _, instance_key = _get_table_keys(adata, *overrides)
         data_index = _get_index_name(self.sdata[element.element_id])
         data_keys = [*data_index, *self.sdata[element.element_id].columns]
         table_keys = [*_get_index_name(adata.obs), *adata.obs.columns]
+        #
         shared = tuple(name for name in data_index if name in table_keys)
-        instance = (instance_key,)
+        instance = _as_list(instance_key)
+        instance = tuple(instance) if instance and set(instance) <= set(table_keys) else ()
         #
         if element.element_id in regions:
-            if instance_key in data_index:
+            if bool(instance) and set(instance) <= set(data_index):
                 return AnnotationMatch(RegionTableMatchOrder.REGION, instance)
-            if instance_key in data_keys:
+            if bool(instance) and set(instance) <= set(data_keys):
                 return AnnotationMatch(RegionTableMatchOrder.REGION_DATA_INDEX, instance)
             if shared:
                 return AnnotationMatch(RegionTableMatchOrder.REGION_TABLE_KEYS, shared)
-        if instance_key in data_index:
+        if bool(instance) and set(instance) <= set(data_index):
             return AnnotationMatch(RegionTableMatchOrder.INSTANCE, instance)
         #
-        if instance_key in data_keys:
+        if bool(instance) and set(instance) <= set(data_keys):
             return AnnotationMatch(RegionTableMatchOrder.INSTANCE_DATA_INDEX, instance)
         #
         if shared:
@@ -458,13 +489,10 @@ class _AnnotationParser:
         message: str,
         detail: Any,
     ) -> JoinResolutionError:
-        """Build a ``JoinResolutionError`` naming the element, table, frame, and grain."""
+        """Build a ``JoinResolutionError`` naming the element, table, and frame."""
         frame = self.sdata[element.element_id]
         names = (_get_index_name(frame), list(frame.columns))
-        _, _, instance_key = get_table_keys(self.sdata[table_name])
-        return JoinResolutionError(
-            message, element.element_id, table_name, instance_key, names, detail
-        )
+        return JoinResolutionError(message, element.element_id, table_name, names, detail)
 
     def _check_left_side(
         self,
@@ -480,29 +508,6 @@ class _AnnotationParser:
                 element, table_name, JoinResolutionError.LEFT_ON_TABLE, column.table_name
             )
 
-    def _check_grain_assertions(
-        self,
-        element: ShapesElement | PointsElement,
-        table_name: str,
-        exprs: tuple[Expr, ...],
-    ) -> None:
-        """Verify every ``instance_key`` assertion in ``exprs`` against the table's grain.
-
-        Raises:
-            JoinResolutionError: If an assertion is neither the table's declared
-                ``instance_key`` nor its ``(region_key, instance_key)`` pair.
-        """
-        _, region_key, instance_key = get_table_keys(self.sdata[table_name])
-        for expr in exprs:
-            for column in walk_filtered(expr, Column, "instance_key"):
-                if column.instance_key not in (instance_key, (region_key, instance_key)):
-                    raise self._join_error(
-                        element,
-                        table_name,
-                        JoinResolutionError.INSTANCE_KEY_MISMATCH,
-                        column.instance_key,
-                    )
-
     def _derive_join_keys(
         self,
         element: ShapesElement | PointsElement,
@@ -513,7 +518,9 @@ class _AnnotationParser:
         """Return the binding keys, each the user's when given and the match's otherwise.
 
         A key given on one side only is filled on the other from the match; an
-        ``EXPLICIT`` match found no keys, so its one given side is mirrored.
+        ``EXPLICIT`` match found no keys, so its one given side is mirrored. An
+        instance-key match binds as its key, a pair as a compound key; a table-keys
+        match binds as :meth:`~._AnnotationParser._shared_binding` reads its names.
 
         Raises:
             JoinResolutionError: If the match's shared keys are ambiguous.
@@ -521,11 +528,17 @@ class _AnnotationParser:
         left_on, right_on = join.left_on, join.right_on
         if left_on is not None and right_on is not None:
             return left_on, right_on
+        shared = (
+            RegionTableMatchOrder.REGION_TABLE_KEYS,
+            RegionTableMatchOrder.INSTANCE_TABLE_KEYS,
+        )
         if not match.keys:
             derived = left_on or right_on
-        else:
+        elif match.order in shared:
             index_names = _get_index_name(self.sdata[element.element_id])
             derived = self._shared_binding(match.keys, index_names)
+        else:
+            derived = match.keys[0] if len(match.keys) == 1 else match.keys
         if derived is None:
             raise self._join_error(
                 element, table_name, JoinResolutionError.AMBIGUOUS_KEYS, ", ".join(match.keys)
@@ -564,14 +577,14 @@ class _AnnotationParser:
         element: ShapesElement | PointsElement,
         table_name: str,
         match: AnnotationMatch,
-        columns: tuple[Column, ...],
         join: Join | None,
     ) -> Join:
         """Complete the user's join (or none) from the winning table's match.
 
         The join is a proposal: keys are checked by name only, and execution verifies
         row compatibility and grain against the live table. Only ``table_name`` is
-        stamped on columns; the table's declared keys are never copied onto the plan.
+        stamped on columns; the table's declared keys are never copied onto the plan,
+        and a ``region_key`` or ``instance_key`` the user put on ``right`` is kept.
         A user value always wins over a derived one, and a binding key the user gave on
         one side only is filled on the other from the match; an ``EXPLICIT`` match
         found no keys, so its one given side is mirrored.
@@ -580,22 +593,13 @@ class _AnnotationParser:
             element: The element the table annotates.
             table_name: The winning table.
             match: The winning table's match.
-            columns: The table-side columns of the query.
             join: The user's join, or ``None``.
 
         Returns:
             A join with all four slots, the right side pinned to ``table_name``.
-
-        Raises:
-            JoinResolutionError: If the user's ``left`` addresses a table, the shared
-                keys are ambiguous, a user key is not on the frame or the table's obs,
-                or a column's ``instance_key`` assertion disagrees with the table.
         """
         join = join or Join()
         self._check_left_side(element, table_name, join.left)
-        self._check_grain_assertions(
-            element, table_name, tuple(filter(None, (*columns, join.right)))
-        )
         left_on, right_on = self._derive_join_keys(element, table_name, match, join)
         self._check_key_names(element, table_name, left_on, right_on)
         #
@@ -611,9 +615,9 @@ class _AnnotationParser:
         """Return the query's table-side columns, once each.
 
         A column is table-side when the element does not hold its field, or when it is
-        pinned to a table by ``table_name``. Walks every column the query references, not
-        only its projection, so a field reached through ``where`` is resolved the same way
-        as one named by ``column``.
+        pinned to a table by ``table_name``. Walks every column the query references, its
+        reductions' own filters included, so a field reached through ``where`` is resolved
+        the same way as one named by ``column``.
         """
         element_columns = {
             *_get_index_name(self.sdata[element.element_id]),
@@ -622,7 +626,7 @@ class _AnnotationParser:
         return tuple(
             dict.fromkeys(
                 column
-                for column in query.walk_query(expr_type=Column)
+                for column in query.walk_query(expr_type=Column, reduction_filters=True)
                 if column.field is not None
                 and (column.table_name is not None or column.field not in element_columns)
             )
@@ -636,7 +640,9 @@ class _AnnotationParser:
         Columns the element holds stay as they are unless pinned to a table; the
         rest are bound to the table that annotates it, and the plan carries the join
         completed from that table's match. Both live in one plan, since ``table_name``
-        is addressed per column rather than per query.
+        is addressed per column rather than per query. A ``region_key`` on the join's
+        right is set on every bound column too, so each names the column holding its
+        rows' region.
         """
         resolved = candidate.get_query_config_with_source()
         if resolved is None:
@@ -656,8 +662,12 @@ class _AnnotationParser:
             element, Query(column=list(table_side)).with_join(query.join)
         ):
             table_name, match = found
-            join = self._synthesize_join(element, table_name, match, table_side, query.join)
-            bound = query.with_columns(table_side, table_name=table_name)
+            join = self._synthesize_join(element, table_name, match, query.join)
+            region_key = join.right.base_column.region_key
+            keys = {"table_name": table_name} | (
+                {"region_key": region_key} if region_key else {}
+            )
+            bound = query.with_columns(table_side, **keys)
             element.query = bound.with_join(join)
         else:
             return element

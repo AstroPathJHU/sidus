@@ -1,5 +1,7 @@
 """Query-level fixtures: the frames, tables, and join the backend and coordinator tests share."""
 
+import awkward as ak
+import numpy as np
 import pytest
 
 from sidus.testing import (
@@ -61,6 +63,30 @@ def spot_table():
                 "cell_id": [cells[0], cells[0], cells[1], cells[1], cells[2]],
                 "cluster": ["b", "b", "a", "b", "a"],
             },
+        )
+    )
+
+
+@pytest.fixture
+def chain_table():
+    """Cells 1-4 grouped ``grp`` a, a, b, b, with receptor records and their chain indices."""
+    airr = {
+        "umi_count": [[1, 2], [3, 4], [5, 6], []],
+        "locus": [["TRA", "TRB"], ["TRB", "TRA"], ["IGH", "IGK"], []],
+    }
+    arms = {
+        "VJ": [[0, None], [None, None], [1, None], [None, None]],
+        "VDJ": [[1, None], [0, None], [0, None], [None, None]],
+    }
+    chain_indices = {
+        arm: ak.values_astype(ak.Array(rows), np.int64) for arm, rows in arms.items()
+    }
+    return create_anndata(
+        AnnDataConfig(
+            count=4,
+            instance_ids=SpatialFrameTestData.CELL_IDS[:4],
+            obs_cols={"grp": ["a", "a", "b", "b"]},
+            obsm={"airr": ak.zip(airr), "chain_indices": ak.zip(chain_indices, depth_limit=1)},
         )
     )
 

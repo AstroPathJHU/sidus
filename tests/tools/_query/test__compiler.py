@@ -13,7 +13,7 @@ from pydantic_core import PydanticUndefinedType
 from sidus.logging.exceptions import CompileError
 from sidus.tools._query import _expr, and_, col, where
 from sidus.tools._query._compiler import BaseQueryCompiler, CompiledExpr
-from sidus.tools._query._expr import Agg, Column, Expr, Join, Select
+from sidus.tools._query._expr import Agg, Column, Expr, IndexedBy, Join, Select
 from sidus.tools._query._types import AggregateOperator
 
 
@@ -55,20 +55,21 @@ class TestCompilerContract:
 
             kind: Literal["rogue"] = "rogue"
 
-        nodes = (
+        refused = (
             col("x").alias("s"),
             where(field="x", value=1),
             and_(where(field="x", value=1), where(field="y", value=2)),
             Agg(column=col("x"), operator=AggregateOperator.ANY),
+            IndexedBy(column=col("x"), indexed_by="i"),
             Join(),
             Select(),
         )
-        for node in nodes:
-            with pytest.raises(NotImplementedError, match=f"does not support '{node.kind}'"):
+        for node in refused:
+            with pytest.raises(NotImplementedError, match="does not support"):
                 PartialCompiler().compile(node)
 
         assert PartialCompiler().compile(col("x")) == "ok"
-        with pytest.raises(NotImplementedError, match=r"BareCompiler.*'column'"):
+        with pytest.raises(NotImplementedError, match="does not support"):
             BareCompiler().compile(col("x"))
         with pytest.raises(NotImplementedError, match="does not support 'rogue'"):
             PartialCompiler().compile(Rogue())

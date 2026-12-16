@@ -19,6 +19,7 @@ from sidus.tools._query._expr import (
     Alias,
     Column,
     GroupBy,
+    IndexedBy,
     Join,
     Logical,
     Select,
@@ -108,6 +109,38 @@ class TestColumnConstruction:
         column = Column(id_column=None, table_key="A.obs")
         with pytest.raises(SidusValueError, match="Malformed lookup"):
             _ = column.column_key
+
+    def test_index_fields_and_slots_are_held_when_they_count_forward(self):
+        """One index field becomes a tuple of one; an int, slice, or sequence slot is kept."""
+        assert Column(field="a:b", indexed_by="c:d").indexed_by == ("c:d",)
+        assert Column(field="a:b", indexed_by=["c:d", "c:e"]).indexed_by == ("c:d", "c:e")
+        assert Column(field="a:b", indexed_by="c:d", slots=0).slots == 0
+        stepped = Column(field="a:b", indexed_by="c:d", slots=slice(0, 4, 2))
+        assert stepped.slots == slice(0, 4, 2)
+        assert Column(field="a:b", indexed_by="c:d", slots=[2, 0]).slots == (2, 0)
+
+    @pytest.mark.parametrize(
+        ("slots", "match"),
+        [
+            (-1, "count from"),
+            ((0, -1), "count from"),
+            ({"start": -1, "stop": None, "step": None}, "count from"),
+            ({"start": None, "stop": -1, "step": None}, "count from"),
+            ({"start": 0, "stop": None, "step": -1}, "count from"),
+            ({"start": 0, "stop": None, "step": 0}, "count from"),
+            ({"start": 0, "end": 2}, "mapping of start"),
+        ],
+        ids=["int", "sequence-entry", "start", "stop", "step", "zero-step", "keys"],
+    )
+    def test_slots_are_refused_when_malformed(self, slots, match):
+        """Slots must count forward and be a start-stop-step mapping."""
+        with pytest.raises(ValidationError, match=match):
+            Column(field="a:b", indexed_by="c:d", slots=slots)
+
+    def test_slots_are_refused_when_unanchored(self):
+        """Slots need ``indexed_by``."""
+        with pytest.raises(ValidationError, match="without indexed_by"):
+            Column(field="a:b", slots=0)
 
 
 class TestPredicateExpression:
@@ -236,6 +269,15 @@ class TestAggConstruction:
         expected = Logical(operator="and", operands=(reduction, comparison))
         assert reduction & comparison == expected
 
+    def test_reduction_keeps_filter_when_predicate_and_refuses_column(self):
+        """A reduction's filter is its own field, a predicate, and never a column input."""
+        kept = Where(field="locus", value="TRB")
+        filtered = Agg(field="umi", table_key="obsm", operator="sum", where=kept)
+        umi = Column(field="umi", table_key="obsm")
+        assert (filtered.column, filtered.where) == (umi, kept)
+        with pytest.raises(ValidationError, match="expected tags"):
+            Agg(field="umi", operator="sum", where=Column(field="locus"))
+
 
 class TestLogicalConstruction:
     """Predicates combine into logical nodes, whose arity the operator decides."""
@@ -280,6 +322,24 @@ class TestSafeJoin:
         expected = Logical(operator="or", operands=(only, other))
         assert Logical.safe_join((only, None, other), "or") == expected
         assert Logical.safe_join((only,), "not") == Logical(operator="not", operands=(only,))
+
+
+class TestIndexedByConstruction:
+    """An index mark names its store by an unindexed column and takes a column's slots."""
+
+    def test_mark_holds_index_fields_when_its_slots_count_forward(self):
+        """A name, flat fields, or a column build one mark holding its fields and slots."""
+        store = Column(field="a:b")
+        mark = IndexedBy(column=store, indexed_by="c:d", slots=0)
+        assert (mark.indexed_by, mark.slots, mark.base_column) == (("c:d",), 0, store)
+        assert IndexedBy(column="a:b", indexed_by="c:d", slots=0) == mark
+        assert IndexedBy(field="a:b", indexed_by="c:d", slots=0) == mark
+
+    def test_mark_is_refused_when_its_column_is_indexed(self):
+        """A column read through index fields names no store's records."""
+        indexed = Column(field="a:b", indexed_by="c:d")
+        with pytest.raises(ValidationError, match="marks the records of"):
+            IndexedBy(column=indexed, indexed_by="c:d")
 
 
 class TestJoinConstruction:
@@ -505,17 +565,38 @@ class TestNodeSerialization:
         side = Alias(expression=Column(field="cell_id", table_name="t"), label="cell_id")
         reduced, compound = Agg(field="cell_id", operator="any"), ("regions", "cell_id")
         join = Join(left=reduced, left_on=compound, right=side, right_on=compound, how="left")
-        keys = (Column(field="a"), Column(field="b"))
+        keys, either = (Column(field="a"), Column(field="b")), left | right
+        mark = IndexedBy(column=Column(field="a:b"), indexed_by=("c:d", "c:e"), slots=(1, 0))
         nodes = [
             Column(field="a", table_key="obs", region_key="regions"),
             Alias(expression=Column(field="a"), label="s"),
             left,
             Agg(column=Column(field="a"), operator=AggregateOperator.MEAN),
+            Agg(field="a", operator="sum", where=either),
             Logical(operator="or", operands=(left, right)),
+            mark,
             join,
             GroupBy(keys=keys, groups=[["0"], [1]], order="first_seen", pairing="zip"),
-            Select(column=(Column(field="a"),), where=left, join=join),
+            Select(column=(Column(field="a"),), where=left & mark, join=join),
         ]
-        kinds = ["column", "alias", "where", "agg", "logical", "join", "groupby", "select"]
-        assert [node.model_dump()["kind"] for node in nodes] == kinds
+        kinds = ["column", "alias", "where", "agg", "agg", "logical", "indexed_by", "join"]
+        assert [node.model_dump()["kind"] for node in nodes] == [*kinds, "groupby", "select"]
         assert [type(n).model_validate_json(n.model_dump_json()) for n in nodes] == nodes
+
+    def test_plan_validates_as_unfiltered_when_dump_omits_reduction_filter(self):
+        """A reduction dumped without a ``where`` field validates as an unfiltered one."""
+        plan = Select(column=(Agg(field="a", operator="sum"),))
+        dumped = plan.model_dump()
+        del dumped["column"][0]["where"]
+        assert Select.model_validate(dumped) == plan
+
+    @pytest.mark.parametrize(
+        "slots",
+        [None, 0, {"start": 1, "stop": None, "step": 2}, (2, 0)],
+        ids=["none", "int", "slice", "sequence"],
+    )
+    def test_indexed_column_survives_when_round_tripped_as_json(self, slots):
+        """Index fields and slots rebuild equal, a slice and a sequence included."""
+        column = Column(field="a:b", indexed_by=("c:d", "c:e"), slots=slots)
+        assert Column.model_validate_json(column.model_dump_json()) == column
+        assert Column.model_validate(column.model_dump()) == column
