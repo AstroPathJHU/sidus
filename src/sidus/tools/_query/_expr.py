@@ -765,14 +765,15 @@ class Join(Expr):
 class GroupBy(Expr):
     """A plan's grouping: the keys, the values listed for each key, and how they order.
 
-    The keys are columns, in order, each under its alias when it has one; the alias names
-    the key's column in the grouped relation. A no-op comparison keeps its column; a key
-    carrying a condition is refused, since grouping never filters. ``groups`` lists the
+    The keys are plain columns, in order; a key's label belongs to the plan's projection.
+    Raw keys reach the node through :meth:`~._ParseQueryInput.parse_keys`, which the parser
+    and :func:`~.groupby` call, so a key that filters or carries a label is refused there
+    by name; built here directly, such a key fails the field's type. ``groups`` lists the
     values of each key, which ``pairing`` combines into the groups a plan returns, in that
     order; without it ``order`` orders the observed groups.
 
     Args:
-        keys: The grouping keys, in order, each a column or an aliased column.
+        keys: The grouping keys, in order, each a plain column.
         groups: The values listed for each key, one tuple per key in key order, or ``None``
             for the observed groups. A lone value or a flat sequence is a single key's
             values, or one value per key for several keys.
@@ -782,38 +783,11 @@ class GroupBy(Expr):
         kind: The node discriminator, ``"groupby"``.
     """
 
-    CONSTRAINED_KEY: ClassVar[str] = (
-        "A '%s' expression cannot be used as a '%s' type clause. Got %s."
-    )
-
-    keys: tuple[Column | Alias, ...] = Field(min_length=1)
+    keys: tuple[Column, ...] = Field(min_length=1)
     groups: tuple[tuple[Any, ...], ...] | None = None
     order: GroupOrder = GroupOrder.SORTED
     pairing: GroupPairing = GroupPairing.GRID
     kind: Literal[_ClauseT.GROUPBY] = _ClauseT.GROUPBY
-
-    @staticmethod
-    def _bare_key(key: Any) -> Any:
-        """Fold a no-op comparison to its column, under the key's alias when it has one."""
-        if not isinstance(key, Expr):
-            return key
-        column = key.bare.column if isinstance(key.bare, Where) else key.bare
-        return column.alias(key.label) if isinstance(key, Alias) else column
-
-    @field_validator("keys", mode="before")
-    @classmethod
-    def _bare_keys(cls, keys: Any) -> Any:
-        """Fold no-op comparisons to columns, keeping aliases and refusing a constrained key."""
-        keys = () if keys is None else tuple(keys) if _is_seq(keys) else (keys,)
-        constrained = tuple(
-            key.bare
-            for key in keys
-            if isinstance(key, Expr) and isinstance(key.bare, Where) and not key.bare.is_noop()
-        )
-        if constrained:
-            base = (_ClauseT.WHERE, _SelectClauseT.GROUPBY, constrained)
-            raise SidusValueError(cls.CONSTRAINED_KEY, *base)
-        return tuple(cls._bare_key(key) for key in keys)
 
     @field_validator("groups", mode="before")
     @classmethod
@@ -930,34 +904,10 @@ class Select(Expr):
 
     def _is_valid_groupby(self, proj: Projection) -> bool:
         """Whether ``proj`` names a grouping key or aggregates a column that is not one."""
-        keys = tuple(key.bare for key in self.groupby.keys)
+        keys = self.groupby.keys
         if isinstance(proj.bare, Agg):
             return proj.base_column not in keys
         return isinstance(proj.bare, Column) and proj.bare in keys
-
-    @field_validator("groupby", mode="after")
-    @classmethod
-    def _bind_key_labels(cls, groupby: GroupBy | None, info: ValidationInfo) -> GroupBy | None:
-        """Return the grouping with each projected key under its projection's label."""
-        if groupby is None:
-            return None
-        #
-        keys = list(groupby.keys)
-        bare_keys = [key.bare for key in keys]
-        #
-        for proj in info.data.get(_SelectClauseT.COLUMN, ()):
-            if proj.bare not in bare_keys:
-                continue
-            at = bare_keys.index(proj.bare)
-            #
-            if isinstance(keys[at], Alias) and proj.output_label != keys[at].label:
-                base = (proj.bare.output_label, keys[at].label, proj.output_label)
-                raise QueryPlanShapeError(QueryPlanShapeError.KEY_LABEL_CONFLICT, *base)
-            keys[at] = proj.bare.alias(proj.label) if isinstance(proj, Alias) else proj.bare
-        #
-        if keys == list(groupby.keys):
-            return groupby
-        return groupby.model_copy(update={"keys": tuple(keys)})
 
     @model_validator(mode="after")
     def _validate_shape(self) -> Self:
@@ -972,24 +922,19 @@ class Select(Expr):
         #
         if self.groupby is not None:
             projected = tuple(proj.bare for proj in self.column)
-            labels += [
-                key.output_label for key in self.groupby.keys if key.bare not in projected
-            ]
+            labels += [key.output_label for key in self.groupby.keys if key not in projected]
         counts = Counter(labels)
         if duplicate := next((label for label, n in counts.items() if n > 1), None):
             raise QueryPlanShapeError(QueryPlanShapeError.DUPLICATE_LABEL, duplicate)
         return self
 
-    def grouped_sources(self) -> tuple[Column | Alias | Projection, ...]:
+    def grouped_sources(self) -> tuple[Column | Projection, ...]:
         """Return the grouping key each projection entry reads, or the entry if it reduces.
 
-        A key comes back as the grouping holds it; entries match keys with aliases stripped.
+        An entry matches its key with its aliases stripped.
         """
-        keys = [key.bare for key in self.groupby.keys]
-        return tuple(
-            self.groupby.keys[keys.index(proj.bare)] if proj.bare in keys else proj
-            for proj in self.column
-        )
+        keys = self.groupby.keys
+        return tuple(proj.bare if proj.bare in keys else proj for proj in self.column)
 
 
 Predicate = Annotated[Where | Logical | Agg | IndexedBy, Field(discriminator=QueryCONST.KIND)]

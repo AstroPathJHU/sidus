@@ -464,7 +464,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             else self.frame.index.dtype
         )
 
-    def _compile_key(self, key: Column | Alias, listed: Sequence[Any]) -> _SpatialFrameExpr:
+    def _compile_key(self, key: Column, listed: Sequence[Any]) -> _SpatialFrameExpr:
         """Compile a grouping key, refusing one that cannot name a group.
 
         ``listed`` are the values the plan's explicit group sequence lists for this key.

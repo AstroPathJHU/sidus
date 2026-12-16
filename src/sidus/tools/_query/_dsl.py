@@ -389,7 +389,8 @@ def groupby(
     Args:
         *keys: The grouping keys, in order, as field names, mappings that locate a field,
             or built columns. A key never filters, so a mapping pairing a field with values
-            is refused.
+            is refused. A key is labeled where it is projected, as
+            ``col("leiden").alias("cluster")``.
         groups: The values of each key to return, in order. Give one value or a sequence of
             values for a single key, and one sequence of values per key, in key order, for
             several keys. A group the selection lacks takes each reduction's identity, and
@@ -406,9 +407,9 @@ def groupby(
         The :class:`~.GroupBy`.
 
     Raises:
-        ValueError: If a key pairs a field with values, ``groups`` does not list one
-            sequence of values per key, or it holds ``None``, since a missing key value
-            names no group.
+        ValueError: If a key pairs a field with values or carries a label, ``groups`` does
+            not list one sequence of values per key, or it holds ``None``, since a missing
+            key value names no group.
 
     Examples:
         >>> groupby("leiden", groups=["0", "1"], order="first_seen").groups
@@ -419,9 +420,9 @@ def groupby(
         >>> groupby("leiden").order
         <GroupOrder.SORTED: 'sorted'>
     """
-    plan = _ParseQueryInput.parse_inputs(groupby=list(keys))
-    parsed = () if plan.groupby is None else plan.groupby.keys
-    return GroupBy(keys=parsed, groups=groups, order=order, pairing=pairing)
+    return GroupBy(
+        keys=_ParseQueryInput.parse_keys(keys), groups=groups, order=order, pairing=pairing
+    )
 
 
 def select(

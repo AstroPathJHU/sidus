@@ -264,16 +264,20 @@ class TestGroupedJoinedEntry:
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
         assert list(out.itertuples(index=False, name=None)) == [("a", 0), ("b", 0), ("c", 3)]
 
-    def test_label_reusing_binding_is_refused_when_grouped(self, gdf, table, cell_join):
-        """The binding is read beside the table side, so a label reusing its name collides."""
+    def test_binding_name_labels_a_key_but_collides_with_a_reduction_when_grouped(
+        self, gdf, table, cell_join
+    ):
+        """A key labeled like the binding returns under it; the reduced binding collides."""
         cluster = col("cluster", table_name="t")
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
         aliased_key = [alias(cluster, "cell_id"), agg("count", "sum")]
+        out = coordinator.execute(select(column=aliased_key, groupby=cluster, join=cell_join))
+        assert list(out.columns) == ["cell_id", "count"]
+        assert list(out.itertuples(index=False, name=None)) == [("a", 1), ("b", 2), ("c", 3)]
         reduced_binding = agg(col("cell_id", table_name="t"), "count")
-        for columns in (aliased_key, reduced_binding):
-            plan = select(column=columns, groupby=cluster, join=cell_join)
-            with pytest.raises(ValidationError, match="is projected more than once"):
-                coordinator.execute(plan)
+        plan = select(column=reduced_binding, groupby=cluster, join=cell_join)
+        with pytest.raises(ValidationError, match="is projected more than once"):
+            coordinator.execute(plan)
 
     def test_spot_filter_counts_once_when_grouped(self, gdf, spot_table, cell_join):
         """Cell 1 matches two ``b`` spots and still counts once, under no grain check."""

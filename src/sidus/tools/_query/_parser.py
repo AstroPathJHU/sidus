@@ -17,15 +17,16 @@ it. :mod:`~sidus.tools._query._dsl` builds the same nodes programmatically, for 
 that already have a tree to construct rather than grammar to read.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 from pydantic_core import PydanticUndefinedType
 
-from sidus.logging.exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions import QueryPlanShapeError, SidusTypeError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.tools._query._expr import (
     Agg,
+    Alias,
     Column,
     Expr,
     GroupBy,
@@ -37,7 +38,13 @@ from sidus.tools._query._expr import (
     ValueExpression,
     Where,
 )
-from sidus.tools._query._types import GroupOrder, JoinType, LogicalOperator, _SelectClauseT
+from sidus.tools._query._types import (
+    GroupOrder,
+    JoinType,
+    LogicalOperator,
+    _ClauseT,
+    _SelectClauseT,
+)
 from sidus.utils._utils import _is_seq
 
 
@@ -124,19 +131,21 @@ class _ParseQueryInput:
 
     @classmethod
     def _parse_groupby(
-        cls, groupby: str | Projection | GroupBy | Mapping[str, Any] | list | tuple | None
+        cls,
+        groupby: str | Projection | GroupBy | Select | Mapping[str, Any] | list | tuple | None,
     ) -> GroupBy | None:
         """Normalize the grouping inputs into one :class:`~.GroupBy`, or ``None``.
 
-        A built grouping passes through whole, its sequence and order intact. Raw keys -- a
-        name, a locator mapping, a built key, or a list of those -- are walked into their
-        nodes and become the keys of a grouping taking the defaults; the node keeps a key's
-        alias, reduces a no-op comparison to its column, and refuses a constrained key.
+        A built grouping, or a plan's, passes through whole, its sequence and order intact.
+        Raw keys become, by :meth:`~._ParseQueryInput.parse_keys`, the keys of a grouping
+        taking the defaults; no keys is no grouping.
         """
-        keys = cls._walk(_SelectClauseT.GROUPBY, groupby)
-        if keys is None or isinstance(keys, GroupBy):
-            return keys
-        return GroupBy(keys=keys)
+        if isinstance(groupby, Expr):
+            groupby = cls._clause_from_expr(_SelectClauseT.GROUPBY, groupby)
+        if groupby is None or isinstance(groupby, GroupBy):
+            return groupby
+        keys = cls.parse_keys(groupby)
+        return GroupBy(keys=keys) if keys else None
 
     @classmethod
     def _parse_join(
@@ -315,6 +324,44 @@ class _ParseQueryInput:
         if _is_seq(obj):
             return cls._walk_sequence(clause, obj)
         return cls._parse_mapping(clause, obj)
+
+    @classmethod
+    def parse_keys(
+        cls,
+        keys: str | Column | Mapping[str, Any] | Sequence[str | Column | Mapping[str, Any]],
+    ) -> tuple[Column, ...]:
+        """Parse grouping keys into plain columns, refusing a constrained or labeled key.
+
+        Args:
+            keys: The grouping key(s), each a field name, a locator mapping, or a built
+                column; a no-op comparison is its column.
+
+        Returns:
+            The keys as plain columns, in order; empty for no keys.
+
+        Raises:
+            QueryPlanShapeError: If a key carries a condition, or else a label; each
+                refusal names every such key.
+        """
+        walked = cls._walk(_SelectClauseT.GROUPBY, keys)
+        walked = () if walked is None else walked if isinstance(walked, tuple) else (walked,)
+        #
+        constrained = tuple(
+            key.bare
+            for key in walked
+            if isinstance(key, Expr) and isinstance(key.bare, Where) and not key.bare.is_noop()
+        )
+        if constrained:
+            base = (_ClauseT.WHERE, _SelectClauseT.GROUPBY, constrained)
+            raise QueryPlanShapeError(QueryPlanShapeError.CONSTRAINED_KEY, *base)
+        labeled = [
+            f"{key.bare.output_label!r} as {key.label!r}"
+            for key in walked
+            if isinstance(key, Alias)
+        ]
+        if labeled:
+            raise QueryPlanShapeError(QueryPlanShapeError.LABELED_KEY, ", ".join(labeled))
+        return tuple(key.column if isinstance(key, Where) else key for key in walked)
 
     @classmethod
     def parse_inputs(

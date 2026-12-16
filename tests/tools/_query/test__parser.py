@@ -16,7 +16,7 @@ Test classes follow the source order of ``_parser.py``, ending with
 import pytest
 from pydantic import ValidationError
 
-from sidus.logging.exceptions import SidusTypeError, SidusValueError
+from sidus.logging.exceptions import QueryPlanShapeError, SidusTypeError, SidusValueError
 from sidus.tools._query import agg, and_, col, groupby, select, where
 from sidus.tools._query._expr import Column, GroupBy, Join, Logical, Select, Where
 from sidus.tools._query._parser import _ParseQueryInput
@@ -140,7 +140,7 @@ class TestParseAggMapping:
 
 
 class TestParseGroupby:
-    """The groupby position reads keys only, and a built grouping passes through whole."""
+    """The groupby position reads plain keys only, and a built grouping passes through whole."""
 
     def test_groupby_wraps_raw_keys_when_given_and_passes_a_built_one_otherwise(self):
         """Raw keys become a grouping with the defaults; a built grouping passes whole."""
@@ -149,6 +149,40 @@ class TestParseGroupby:
         built = groupby("leiden", groups=["0", "1"], order="first_seen")
         assert select(groupby=raw).groupby == GroupBy(keys=keys, groups=None, order="sorted")
         assert select(groupby=built).groupby == built
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("g", (col("g"),)),
+            ({"g": {"table_key": "obs"}}, (col("g", table_key="obs"),)),
+            (col("g"), (col("g"),)),
+            (where(field="g"), (col("g"),)),
+            (["g", where(field="h"), col("i")], (col("g"), col("h"), col("i"))),
+        ],
+        ids=["name", "mapping", "built-column", "noop-where", "sequence"],
+    )
+    def test_keys_become_plain_columns_when_raw(self, raw, expected):
+        """A name, a locator mapping, a built column, or a no-op comparison is its column."""
+        assert _ParseQueryInput.parse_keys(raw) == expected
+
+    @pytest.mark.parametrize(
+        ("raw", "match"),
+        [
+            (
+                [{"a": 1}, "b", where(field="c", value=2).alias("k")],
+                r"'groupby' type clause\. Got .*'a'.*'c'",
+            ),
+            (
+                ["b", col("a").alias("x"), where(field="c").alias("y")],
+                "keys 'a' as 'x', 'c' as 'y' in",
+            ),
+        ],
+        ids=["constrained", "aliased"],
+    )
+    def test_keys_are_refused_naming_each_when_constrained_or_labeled(self, raw, match):
+        """Every key carrying a condition, or else a label, is named in one refusal."""
+        with pytest.raises(QueryPlanShapeError, match=match):
+            _ParseQueryInput.parse_keys(raw)
 
 
 class TestParseJoin:

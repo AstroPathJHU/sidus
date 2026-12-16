@@ -407,14 +407,18 @@ class TestJoinConstruction:
 class TestGroupByKeys:
     """The grouping holds columns as keys, never filters, and lists values per key."""
 
-    def test_keys_reduce_to_columns_when_unconstrained_and_are_refused_otherwise(self):
-        """A bare or no-op key is its column, an alias keeps it, and a filter is refused."""
-        key = Column(field="g")
-        assert GroupBy(keys=key).keys == (key,)
-        assert GroupBy(keys=[Where(column=key), key.alias("k")]).keys == (key, key.alias("k"))
-        assert GroupBy(keys=Where(column=key).alias("k")).keys == (key.alias("k"),)
-        with pytest.raises(ValidationError, match="cannot be used as a 'groupby'"):
-            GroupBy(keys=(Where(column=key, value=1).alias("k"),))
+    @pytest.mark.parametrize(
+        "key",
+        [Column(field="g").alias("k"), Where(column=Column(field="g"))],
+        ids=["alias", "where"],
+    )
+    def test_keys_are_refused_when_not_plain_columns(self, key):
+        """A key is a plain column; a label or a comparison is refused."""
+        with pytest.raises(ValidationError) as raised:
+            GroupBy(keys=(Column(field="h"), key))
+        assert [(e["type"], e["loc"]) for e in raised.value.errors()] == [
+            ("model_type", ("keys", 1))
+        ]
 
     @pytest.mark.parametrize(
         ("fields", "groups", "expected"),
@@ -458,7 +462,7 @@ class TestGroupByKeys:
     def test_groups_are_refused_when_given_as_a_mapping(self):
         """A mapping of keys to values is refused as the listed values."""
         with pytest.raises(ValidationError, match="valid tuple"):
-            GroupBy(keys=Column(field="g"), groups={"g": ["a"]})
+            GroupBy(keys=(Column(field="g"),), groups={"g": ["a"]})
 
 
 class TestSelectProjection:
@@ -502,7 +506,7 @@ class TestSelectGrouping:
     def test_plan_is_refused_when_its_shape_has_no_output(self):
         """Projecting a non-key or a reduced key, or one label twice, is a plan-shape error."""
         key, score = Column(field="g"), Column(field="score")
-        mean, by_key = Agg(column=score, operator="mean"), GroupBy(keys=key)
+        mean, by_key = Agg(column=score, operator="mean"), GroupBy(keys=(key,))
         hit = (~Where(field="s", value=1)).alias("hit")
         with pytest.raises(ValidationError, match="projections score must") as raised:
             Select(column=(score,), groupby=by_key)
@@ -523,35 +527,14 @@ class TestSelectGrouping:
             Select(column=(score, mean))
         assert isinstance(raised.value.errors()[0]["ctx"]["error"], QueryPlanShapeError)
 
-    def test_projected_key_labels_the_grouping_when_aliased_or_is_refused(self):
-        """A projected key's alias labels the grouping and frees its field; a clash raises."""
-        key, score = Column(field="g"), Column(field="score")
-        mean, top = Agg(column=score, operator="mean"), Agg(column=score, operator="max")
-        aliased = GroupBy(keys=(key.alias("grp"),))
-        columns = (key.alias("grp"), mean, top.alias("g"))
-        bound = Select(column=columns, groupby=GroupBy(keys=(key,)))
-        assert bound.groupby == aliased
-        assert Select(column=(key.alias("grp"), mean), groupby=aliased).groupby == aliased
-        assert Select(column=(mean,), groupby=aliased).groupby == aliased
-        assert Select.model_validate_json(bound.model_dump_json()) == bound
-        for projected in (key, key.alias("other")):
-            with pytest.raises(ValidationError, match="is labeled 'grp' in the grouping"):
-                Select(column=(projected, mean), groupby=aliased)
-
     def test_sources_are_the_key_or_reduction_each_entry_reads_when_grouped(self):
-        """A key entry, plain or aliased, reads its grouping key; a reduction reads itself."""
+        """A key entry, under any label or none, reads its key; a reduction reads itself."""
         g, h, mean = Column(field="g"), Column(field="h"), Agg(field="score", operator="mean")
         top = Agg(field="score", operator="max")
-        columns = (h, mean.alias("m"), g.alias("grp"), top)
+        columns = (h, mean.alias("m"), g.alias("grp"), top, g.alias("again"))
         plan = Select(column=columns, groupby=GroupBy(keys=(g, h)))
         #
-        assert plan.grouped_sources() == (
-            plan.groupby.keys[1],
-            mean.alias("m"),
-            plan.groupby.keys[0],
-            top,
-        )
-        assert [source.bare for source in plan.grouped_sources()] == [h, mean, g, top]
+        assert plan.grouped_sources() == (h, mean.alias("m"), g, top, g)
 
     def test_grouping_is_refused_when_given_as_keys_instead_of_a_node(self):
         """A bare key is raw grammar for the parser, not a grouping."""

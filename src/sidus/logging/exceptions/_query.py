@@ -194,9 +194,10 @@ class QueryPlanTypeError(SidusError, TypeError):
 
 
 class QueryPlanShapeError(SidusValueError):
-    """Raised when a plan's shape gives it no well-defined output, checked as it is built.
+    """Raised when a plan's shape gives it no well-defined output, as it is parsed or built.
 
-    Each message names the offending column by its output label and ends with its remedies.
+    Each message names the offending columns, and all but the constrained-key message end
+    with their remedies.
     """
 
     GROUPED_PROJECTION: ClassVar[str] = (
@@ -208,9 +209,15 @@ class QueryPlanShapeError(SidusValueError):
         "The output label %r is projected more than once. Alias one of the projections."
     )
 
-    KEY_LABEL_CONFLICT: ClassVar[str] = (
-        "The grouping key %r is labeled %r in the grouping and %r in the projection. Give "
-        "the key one label."
+    CONSTRAINED_KEY: ClassVar[str] = (
+        "A '%s' expression cannot be used as a '%s' type clause. Got %s."
+    )
+
+    LABELED_KEY: ClassVar[str] = (
+        "Cannot label the grouping keys %s in the grouping: a grouped plan names its output "
+        "columns in its projection. Group by the bare column and label it where it is "
+        "projected, as in select(column=[col('leiden').alias('cluster'), agg('score', "
+        "'mean')], groupby=['leiden'])."
     )
 
     MISSING_GROUP: ClassVar[str] = (
