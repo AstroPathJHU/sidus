@@ -370,7 +370,8 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         mask = None if expr.where is None else self.compile(expr.where)
         operands = tuple(self._block_rows(expr.where, read, mask) for read in reads)
         #
-        evaluator = _GroupByEvaluator(expr, keys, mask, operands)
+        sources = (*expr.groupby.keys, *reductions)
+        evaluator = _GroupByEvaluator(expr, keys, mask, operands, sources)
         evaluator.validate(self.axis)
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
 

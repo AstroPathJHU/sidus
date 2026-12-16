@@ -12,7 +12,7 @@ of spreading across the layers that reach it. A rule two compile layers both app
 """
 
 import operator
-from collections.abc import Callable, Hashable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import reduce
 from numbers import Number
@@ -30,7 +30,7 @@ from sidus.logging.exceptions import (
     CompileKindMismatchError,
 )
 from sidus.shared._constants import AnnDataCONST, QueryCONST
-from sidus.tools._query._expr import Agg, Alias, Column, Expr, Select, Where
+from sidus.tools._query._expr import Agg, Alias, Column, Expr, Projection, Select, Where
 from sidus.tools._query._types import AggregateOperator, LogicalOperator, Operator, ReadShape
 from sidus.tools._query._utils import conjuncts
 from sidus.tools._query.backends._anndata_store import (
@@ -40,7 +40,7 @@ from sidus.tools._query.backends._anndata_store import (
     _KeptRows,
     broadcast_operands,
 )
-from sidus.tools._query.backends._groupby_utils import finish_groups
+from sidus.tools._query.backends._groupby_utils import finish_groups, project_groups
 from sidus.utils._array_utils import (
     _check_awkward_compatibility,
     _operands_align,
@@ -600,11 +600,13 @@ class _GroupByEvaluator:
         keys: tuple[_AnnDataExpr, ...],
         mask: _AnnDataExpr | None,
         operands: tuple[_AnnDataExpr, ...],
+        sources: tuple[Projection, ...],
     ) -> None:
         self.expr = expr
         self.keys = keys
         self.mask = mask
         self.operands = operands
+        self.sources = sources
         #
         self.block_at = next(
             (at for at, read in enumerate(self.operands) if read.shape.is_block), None
@@ -615,22 +617,21 @@ class _GroupByEvaluator:
         """The block operand, ``None`` when every operand is flat or ragged."""
         return None if self.block_at is None else self.operands[self.block_at]
 
-    def _output_names(self, at: int) -> list[Any]:
-        """Return the output column names of the operand at ``at``."""
-        return (
-            self.operands[at].column_names
-            if at == self.block_at
-            else [self.operands[at].output_label]
-        )
+    @property
+    def names(self) -> list[list[Any]]:
+        """The output column names of each key, then of each operand."""
+        keys = [[read.output_label] for read in self.keys.reads.values()]
+        return keys + [
+            read.column_names if at == self.block_at else [read.output_label]
+            for at, read in enumerate(self.operands)
+        ]
 
     def validate(self, axis: Literal["obs", "var"]) -> None:
         """Refuse the plan by the first rule its compiled reads break."""
         _refuse_unpaired_index((*self.keys.reads.values(), *self.operands))
         if self.block is not None:
             #
-            labels = [read.output_label for read in self.keys.reads.values()]
-            for at in range(len(self.operands)):
-                labels.extend(self._output_names(at))
+            labels = [label for names in self.names for label in names]
             #
             if not (
                 sum(read.shape.is_block for read in self.operands) == 1
@@ -666,14 +667,11 @@ class _GroupByEvaluator:
 
     def _read(
         self, data: AnnData
-    ) -> tuple[dict[Hashable, Any], list[tuple[Any, np.ndarray | None]]]:
-        """Return the key values by output label and each operand's members over ``data``."""
+    ) -> tuple[dict[int, Any], list[tuple[Any, np.ndarray | None]]]:
+        """Return the key values by key position and each operand's members over ``data``."""
         drops_rows = self.mask is not None and self.mask.shape is ReadShape.FLAT
         kept = _KeptRows.from_mask(data, self.mask) if drops_rows else data
-        keys = {
-            self.keys.reads[key].output_label: values
-            for key, values in self.keys(kept).items()
-        }
+        keys = dict(enumerate(self.keys(kept).values()))
         values = [read(kept) for read in self.operands]
         rows = [
             None if read.row_filter is None else fill_mask(read.row_filter(kept))
@@ -683,19 +681,19 @@ class _GroupByEvaluator:
         #
         if self.mask is not None and self.mask.shape is ReadShape.RAGGED:
             selection = fill_mask(self.mask(data))
-            keys = {label: read[selection] for label, read in keys.items()}
+            keys = {at: column[selection] for at, column in keys.items()}
             values = [read[selection] for read in values]
         grain = next(
             (
-                read.output_label
-                for read in self.keys.reads.values()
+                at
+                for at, read in enumerate(self.keys.reads.values())
                 if read.shape is ReadShape.RAGGED
             ),
             None,
         )
         if grain is not None:
             counts = list_lengths(keys[grain])
-            keys = {label: explode(read, counts) for label, read in keys.items()}
+            keys = {at: explode(column, counts) for at, column in keys.items()}
             values = [explode(read, counts) for read in values]
             rows = [None if row is None else explode(row, counts) for row in rows]
         members = [
@@ -703,6 +701,27 @@ class _GroupByEvaluator:
             for read, value in zip(self.operands, values, strict=True)
         ]
         return keys, list(zip(members, rows, strict=True))
+
+    def _join_reduced(
+        self, relation: pd.DataFrame, reduced: list[np.ndarray]
+    ) -> tuple[pd.DataFrame, dict[int, AggregateOperator]]:
+        """Join the ``reduced`` columns after the keys, their operators keyed by position."""
+        first = len(relation.columns)
+        widths = [len(names) for names in self.names[first:]]
+        columns = [
+            column
+            for out, width in zip(reduced, widths, strict=True)
+            for column in out.reshape(len(relation), width).T
+        ]
+        operators = [
+            read.operator
+            for read, width in zip(self.operands, widths, strict=True)
+            for _ in range(width)
+        ]
+        joined = relation.join(
+            pd.DataFrame(dict(enumerate(columns, first)), index=relation.index)
+        )
+        return joined, dict(enumerate(operators, first))
 
     def evaluate(self, data: AnnData) -> pd.DataFrame:
         """Return the plan's grouped relation over the table ``data``, in its group order."""
@@ -718,15 +737,6 @@ class _GroupByEvaluator:
             )
             for read, (m, kept) in zip(self.operands, members, strict=True)
         ]
-        n_groups = len(relation)
-        columns = {}
-        for at, out in enumerate(reduced):
-            names = self._output_names(at)
-            columns.update(zip(names, out.reshape(n_groups, len(names)).T, strict=True))
-        assembled = relation.join(pd.DataFrame(columns, index=relation.index))
-        reducers = {
-            name: read.operator
-            for at, read in enumerate(self.operands)
-            for name in self._output_names(at)
-        }
-        return finish_groups(assembled, self.expr.groupby, reducers)
+        relation, reducers = self._join_reduced(relation, reduced)
+        finished = finish_groups(relation, self.expr.groupby, reducers)
+        return project_groups(finished, self.expr.groupby, self.sources, self.names)

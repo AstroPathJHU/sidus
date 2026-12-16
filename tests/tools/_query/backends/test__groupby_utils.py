@@ -4,9 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sidus.tools import groupby
+from sidus.tools import agg, groupby
 from sidus.tools._query._types import AggregateOperator
-from sidus.tools._query.backends._groupby_utils import finish_groups
+from sidus.tools._query.backends._groupby_utils import finish_groups, project_groups
 
 
 class TestFinishGroups:
@@ -17,7 +17,7 @@ class TestFinishGroups:
         key = pd.Categorical(["a", "b"], categories=["z", "b", "a"])
         relation = pd.DataFrame({"g": key, "x": [1.0, 2.0], "n": [1, 3], "f": [False, True]})
         operators = map(AggregateOperator, ["mean", "count", "any"])
-        reducers = dict(zip("xnf", operators, strict=True))
+        reducers = dict(zip([1, 2, 3], operators, strict=True))
         by_category = finish_groups(relation, groupby("g", order="sorted"), reducers)
         first_seen = finish_groups(relation, groupby("g", order="first_seen"), reducers)
         listed = finish_groups(relation, groupby("g", groups=["z", "a"]), reducers)
@@ -44,7 +44,7 @@ class TestFinishGroups:
         """``grid`` lists every combination, ``zip`` pairs by position; ``i, f`` is absent."""
         relation = pd.DataFrame({"r": ["t", "t", "i"], "p": ["c", "f", "c"], "n": [2, 1, 1]})
         listed = groupby("r", "p", groups=[["t", "i"], ["c", "f"]], pairing=pairing)
-        out = finish_groups(relation, listed, {"n": AggregateOperator.COUNT})
+        out = finish_groups(relation, listed, {2: AggregateOperator.COUNT})
         #
         assert list(out.itertuples(index=False, name=None)) == expected
 
@@ -53,10 +53,53 @@ class TestFinishGroups:
         labels = [f"c{j}" for j in range(150)]
         key = pd.DataFrame({"g": pd.Categorical(["a"], categories=["z", "a"])})
         relation = pd.concat([key, pd.DataFrame([np.arange(150)], columns=labels)], axis=1)
-        reducers = dict.fromkeys(labels, AggregateOperator.SUM)
+        reducers = dict.fromkeys(range(1, 151), AggregateOperator.SUM)
         out = finish_groups(relation, groupby("g", groups=["z", "a"]), reducers)
         #
         assert list(out.columns) == ["g", *labels]
         assert out["g"].tolist() == ["z", "a"]
         np.testing.assert_array_equal(out[labels].to_numpy(), [[0] * 150, list(range(150))])
         assert (out[labels].dtypes == np.int64).all()
+
+
+class TestProjectGroups:
+    """The projected columns come back in source order, under their names."""
+
+    @pytest.mark.parametrize(
+        ("picks", "names", "expected"),
+        [
+            ("vpmr", [["v0", "v1"], ["p"], ["m"], ["r"]], (1, 3, "c", 0.5, "t")),
+            ("pvm", [["p"], ["v0", "v1"], ["m"]], ("c", 1, 3, 0.5)),
+            ("rrvm", [["a"], ["b"], ["v0", "v1"], ["m"]], ("t", "t", 1, 3, 0.5)),
+        ],
+        ids=["projection-order", "omitted-key", "key-twice"],
+    )
+    def test_sources_select_by_position_when_projected(self, picks, names, expected):
+        """Keys read their position; ``v``, a block, spans two columns before ``m``."""
+        by = groupby("r", "p")
+        nodes = dict(zip("rpvm", (*by.keys, agg("v", "sum"), agg("m", "mean")), strict=True))
+        relation = pd.DataFrame([["t", "c", 1, 3, 0.5]])
+        out = project_groups(relation, by, [nodes[pick] for pick in picks], names)
+        #
+        assert list(out.columns) == [name for group in names for name in group]
+        assert list(out.itertuples(index=False, name=None)) == [expected]
+
+    @pytest.mark.parametrize(
+        ("grouping", "expected"),
+        [
+            ({"order": "sorted"}, [("c", 1), ("c", 2), ("f", 1)]),
+            ({"order": "first_seen"}, [("c", 2), ("f", 1), ("c", 1)]),
+            ({"groups": [["t", "i"], ["c", "f"]]}, [("c", 2), ("f", 1), ("c", 1), ("f", 0)]),
+            ({"groups": [["t", "i"], ["c", "f"]], "pairing": "zip"}, [("c", 2), ("f", 0)]),
+        ],
+        ids=["sorted", "first-seen", "grid", "zip"],
+    )
+    def test_omitted_key_still_groups_when_finished(self, grouping, expected):
+        """Order, listed groups, and pairing apply over ``r``, which the sources omit."""
+        relation = pd.DataFrame({0: ["t", "t", "i"], 1: ["c", "f", "c"], 2: [2, 1, 1]})
+        by = groupby("r", "p", **grouping)
+        finished = finish_groups(relation, by, {2: AggregateOperator.COUNT})
+        out = project_groups(finished, by, [by.keys[1], agg("n", "count")], [["p"], ["n"]])
+        #
+        assert list(out.columns) == ["p", "n"]
+        assert list(out.itertuples(index=False, name=None)) == expected

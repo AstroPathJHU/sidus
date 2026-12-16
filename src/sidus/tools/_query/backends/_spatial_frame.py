@@ -55,6 +55,7 @@ from sidus.tools._query.backends._base import MergableEngine, QueryEngine
 from sidus.tools._query.backends._groupby_utils import (
     compile_keys,
     finish_groups,
+    project_groups,
     refuse_key,
 )
 from sidus.utils._array_utils import mask_nullable
@@ -236,25 +237,28 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
     @classmethod
     def _reduce_groups(
-        cls, grouped: Any, reducers: dict[str, AggregateOperator]
+        cls, grouped: Any, reducers: dict[int, AggregateOperator]
     ) -> pd.DataFrame:
         """Reduce each operand per group into a computed relation, its keys leading.
 
-        Every reducer :attr:`~.SpatialFrameCompiler.GROUPED_AGGS` names lowers onto one
-        ``agg``. A ``nunique`` reducer is its own grouped reduction, computed with the ``agg``
-        and joined onto its groups by key; its memory follows the number of distinct group
-        and value pairs.
+        ``reducers`` holds each operator by its column's position, and ``grouped`` names that
+        column by the position as a string. Every reducer
+        :attr:`~.SpatialFrameCompiler.GROUPED_AGGS` names lowers onto one ``agg``. A
+        ``nunique`` reducer is its own grouped reduction, computed with the ``agg`` and joined
+        onto its groups by key; its memory follows the number of distinct group and value
+        pairs.
         """
+        labelled = {str(at): op for at, op in reducers.items()}
         spec = {
             label: list(cls.GROUPED_AGGS[op])
-            for label, op in reducers.items()
+            for label, op in labelled.items()
             if op in cls.GROUPED_AGGS
         }
-        distinct = {label: grouped[label].nunique() for label in reducers if label not in spec}
+        distinct = {label: grouped[label].nunique() for label in labelled if label not in spec}
         out, distinct = dask.compute(grouped.agg(spec) if spec else grouped.count(), distinct)
         #
         relation = out.index.to_frame(index=False)
-        for label, op in reducers.items():
+        for label, op in labelled.items():
             if label in distinct:
                 column = distinct[label].reindex(out.index)
             elif op in (AggregateOperator.ANY, AggregateOperator.ALL):
@@ -512,36 +516,33 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     def _compile_grouped(self, expr: Select) -> _SpatialFrameExpr:
         """Lower a grouped plan into one ``groupby`` over the rows the plan's filter keeps.
 
-        The keys and operand reads are assigned as columns and reduced per group, lazy on dask;
-        the result is computed at the group boundary, before the finishing step imposes the
-        plan's order.
+        The keys and operand reads are assigned as columns named by position and reduced per
+        group, lazy on dask; the result is computed at the group boundary, before the finishing
+        step imposes the plan's order and the projection names its columns.
         """
         keys = self.compile(expr.groupby)
-        reads = tuple(
-            self._compile_operand(column)
-            for column in expr.column
-            if isinstance(column.bare, Agg)
-        )
+        reductions = tuple(column for column in expr.column if isinstance(column.bare, Agg))
+        reads = tuple(self._compile_operand(reduction) for reduction in reductions)
         mask = None if expr.where is None else self.compile_filter(expr.where)
         #
-        labels = [read.output_label for read in keys.reads.values()]
-        reducers = {read.output_label: read.operator for read in reads}
         groupby = expr.groupby
+        sources = (*groupby.keys, *reductions)
+        names = [[read.output_label] for read in (*keys.reads.values(), *reads)]
+        positional = [str(at) for at in range(len(names))]
+        labels = positional[: len(keys.reads)]
+        reducers = dict(enumerate((read.operator for read in reads), len(labels)))
 
         def _group_step(data: pd.DataFrame | dd.DataFrame) -> pd.DataFrame:
             """Group the rows the filter keeps and reduce each operand per group."""
             kept = data if mask is None else data[mask(data)]
-            columns = {
-                keys.reads[key].output_label: values for key, values in keys(kept).items()
-            }
-            columns.update({read.output_label: read(kept) for read in reads})
+            values = (*keys(kept).values(), *(read(kept) for read in reads))
+            columns = dict(zip(positional, values, strict=True))
             participants = (
-                kept.assign(**columns)[list(columns)]
-                .reset_index(drop=True)
-                .dropna(subset=labels)
+                kept.assign(**columns)[positional].reset_index(drop=True).dropna(subset=labels)
             )
             grouped = participants.groupby(labels, observed=True, sort=False)
-            return finish_groups(self._reduce_groups(grouped, reducers), groupby, reducers)
+            relation = finish_groups(self._reduce_groups(grouped, reducers), groupby, reducers)
+            return project_groups(relation, groupby, sources, names)
 
         return _SpatialFrameExpr(fn=_group_step, axis=self.axis, query_axis=self.axis)
 
