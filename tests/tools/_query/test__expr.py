@@ -538,6 +538,21 @@ class TestSelectGrouping:
             with pytest.raises(ValidationError, match="is labeled 'grp' in the grouping"):
                 Select(column=(projected, mean), groupby=aliased)
 
+    def test_sources_are_the_key_or_reduction_each_entry_reads_when_grouped(self):
+        """A key entry, plain or aliased, reads its grouping key; a reduction reads itself."""
+        g, h, mean = Column(field="g"), Column(field="h"), Agg(field="score", operator="mean")
+        top = Agg(field="score", operator="max")
+        columns = (h, mean.alias("m"), g.alias("grp"), top)
+        plan = Select(column=columns, groupby=GroupBy(keys=(g, h)))
+        #
+        assert plan.grouped_sources() == (
+            plan.groupby.keys[1],
+            mean.alias("m"),
+            plan.groupby.keys[0],
+            top,
+        )
+        assert [source.bare for source in plan.grouped_sources()] == [h, mean, g, top]
+
     def test_grouping_is_refused_when_given_as_keys_instead_of_a_node(self):
         """A bare key is raw grammar for the parser, not a grouping."""
         with pytest.raises(ValidationError, match="instance of GroupBy"):

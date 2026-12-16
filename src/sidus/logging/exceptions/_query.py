@@ -62,6 +62,11 @@ class CompileError(SidusValueError):
         "a group by equality. Key on such a column, casting a floating-point one to an "
         "integer or binning it, for example with pandas.cut, first."
     )
+    UNPROJECTED_GROUPING: ClassVar[str] = (
+        "Cannot run a plan grouped by %r that projects nothing: a grouped plan returns its "
+        "projection. Project a grouping key or a reduction, as in "
+        "select(column=['leiden', agg('score', 'mean')], groupby=['leiden'])."
+    )
     GEOMETRY_VALUE: ClassVar[str] = (
         "Cannot %s the geometry column %r: a grouping key and a reduction take plain "
         "values only. Use a non-geometry column, and count another column for group sizes."

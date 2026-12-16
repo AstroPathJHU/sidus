@@ -4,9 +4,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sidus.tools import agg, groupby
+from sidus.logging.exceptions import CompileError
+from sidus.tools import agg, groupby, select
 from sidus.tools._query._types import AggregateOperator
-from sidus.tools._query.backends._groupby_utils import finish_groups, project_groups
+from sidus.tools._query.backends._groupby_utils import (
+    finish_groups,
+    project_groups,
+    refuse_unprojected,
+)
 
 
 class TestFinishGroups:
@@ -103,3 +108,13 @@ class TestProjectGroups:
         #
         assert list(out.columns) == ["p", "n"]
         assert list(out.itertuples(index=False, name=None)) == expected
+
+
+class TestRefuseUnprojected:
+    """A grouped plan must project a key or a reduction."""
+
+    def test_plan_is_refused_when_it_projects_nothing(self):
+        """A grouping with no projection is refused, naming the fix; a projected key passes."""
+        refuse_unprojected(select(column="g", groupby=["g"]))
+        with pytest.raises(CompileError, match="Project a grouping key or a reduction"):
+            refuse_unprojected(select(groupby=["g", "h"]))

@@ -56,7 +56,11 @@ from sidus.tools._query.backends._anndata_store import (
     get_query_keys,
 )
 from sidus.tools._query.backends._base import QueryEngine
-from sidus.tools._query.backends._groupby_utils import compile_keys, refuse_key
+from sidus.tools._query.backends._groupby_utils import (
+    compile_keys,
+    refuse_key,
+    refuse_unprojected,
+)
 from sidus.utils._array_utils import fill_mask, mark_through, read_through
 from sidus.utils._tables import _get_table_keys, get_sampleid, get_sidus_keys
 
@@ -363,15 +367,23 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         return read
 
     def _compile_grouped(self, expr: Select) -> _AnnDataExpr:
-        """Lower a grouped plan to its evaluator's group step."""
+        """Lower a grouped plan to its evaluator's group step, which returns its projection."""
+        refuse_unprojected(expr)
         keys = self.compile(expr.groupby)
-        reductions = tuple(c for c in expr.column if isinstance(c.bare, Agg))
-        reads = tuple(self._compile_operand(reduction) for reduction in reductions)
         mask = None if expr.where is None else self.compile(expr.where)
-        operands = tuple(self._block_rows(expr.where, read, mask) for read in reads)
+        sources = expr.grouped_sources()
+        operands, names = [], []
+        for entry, source in zip(expr.column, sources, strict=True):
+            if source in expr.groupby.keys:
+                names.append([self.compile(entry).output_label])
+                continue
+            read = self._block_rows(expr.where, self._compile_operand(source), mask)
+            operands.append(read)
+            names.append(
+                [read.output_label] if read.column_names is None else read.column_names
+            )
         #
-        sources = (*expr.groupby.keys, *reductions)
-        evaluator = _GroupByEvaluator(expr, keys, mask, operands, sources)
+        evaluator = _GroupByEvaluator(expr, keys, mask, tuple(operands), sources, tuple(names))
         evaluator.validate(self.axis)
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
 

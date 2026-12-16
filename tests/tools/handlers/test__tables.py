@@ -159,7 +159,7 @@ class TestTablesHandlerGroupedRelation:
 
     def test_query_leads_with_element_id_when_no_table_is_named(self, sdata_merged):
         """Every table's groups concatenate in the plan's order; a named table's stand bare."""
-        kwargs = {"column": agg("var1", "sum"), "strict": False}
+        kwargs = {"column": ["sampleid", agg("var1", "sum")], "strict": False}
         seen = groupby("sampleid", order="first_seen")
         first_seen = TablesHandler.from_inputs(sdata_merged, groupby=seen, **kwargs)
         by_id = groupby("sampleid", order="sorted")

@@ -601,12 +601,14 @@ class _GroupByEvaluator:
         mask: _AnnDataExpr | None,
         operands: tuple[_AnnDataExpr, ...],
         sources: tuple[Projection, ...],
+        names: tuple[list[Any], ...],
     ) -> None:
         self.expr = expr
         self.keys = keys
         self.mask = mask
         self.operands = operands
         self.sources = sources
+        self.names = names
         #
         self.block_at = next(
             (at for at, read in enumerate(self.operands) if read.shape.is_block), None
@@ -617,21 +619,17 @@ class _GroupByEvaluator:
         """The block operand, ``None`` when every operand is flat or ragged."""
         return None if self.block_at is None else self.operands[self.block_at]
 
-    @property
-    def names(self) -> list[list[Any]]:
-        """The output column names of each key, then of each operand."""
-        keys = [[read.output_label] for read in self.keys.reads.values()]
-        return keys + [
-            read.column_names if at == self.block_at else [read.output_label]
-            for at, read in enumerate(self.operands)
-        ]
-
     def validate(self, axis: Literal["obs", "var"]) -> None:
         """Refuse the plan by the first rule its compiled reads break."""
         _refuse_unpaired_index((*self.keys.reads.values(), *self.operands))
         if self.block is not None:
             #
-            labels = [label for names in self.names for label in names]
+            # a block's columns may shadow no projected label and no omitted key
+            labels = [label for names in self.names for label in names] + [
+                read.output_label
+                for key, read in self.keys.reads.items()
+                if key not in self.sources
+            ]
             #
             if not (
                 sum(read.shape.is_block for read in self.operands) == 1
@@ -707,24 +705,18 @@ class _GroupByEvaluator:
     ) -> tuple[pd.DataFrame, dict[int, AggregateOperator]]:
         """Join the ``reduced`` columns after the keys, their operators keyed by position."""
         first = len(relation.columns)
-        widths = [len(names) for names in self.names[first:]]
-        columns = [
-            column
-            for out, width in zip(reduced, widths, strict=True)
-            for column in out.reshape(len(relation), width).T
+        # a flat reduction is one column; a block's are the rows of its transpose
+        operated = [
+            (column, read.operator)
+            for read, out in zip(self.operands, reduced, strict=True)
+            for column in np.atleast_2d(out.T)
         ]
-        operators = [
-            read.operator
-            for read, width in zip(self.operands, widths, strict=True)
-            for _ in range(width)
-        ]
-        joined = relation.join(
-            pd.DataFrame(dict(enumerate(columns, first)), index=relation.index)
-        )
-        return joined, dict(enumerate(operators, first))
+        columns = {at: column for at, (column, _) in enumerate(operated, first)}
+        joined = relation.join(pd.DataFrame(columns, index=relation.index))
+        return joined, {at: op for at, (_, op) in enumerate(operated, first)}
 
     def evaluate(self, data: AnnData) -> pd.DataFrame:
-        """Return the plan's grouped relation over the table ``data``, in its group order."""
+        """Return the plan's projection of its groups over the table ``data``."""
         keys, members = self._read(data)
         codes, relation = number_groups(keys)
         reduced = [

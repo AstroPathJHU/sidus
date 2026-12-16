@@ -56,7 +56,7 @@ class TestQuery:
         """``select``, ``axis``, a layer, ``groupby``, ``as_sdata`` each reach the handler."""
         sdata_image["test_rna"].obs["leiden"] = pd.Categorical(["1", "0", "1", "0"])
         clauses = {"column": "total_counts", "where": {"total_counts": [10, 15]}}
-        reduced = agg("total_counts", "mean")
+        reduced = ["leiden", agg("total_counts", "mean")]
         rows = [("test_rna", "0", 15.0), ("test_rna", "1", 10.0)]
         #
         built = query(sdata_image, "test", tables="rna", select=select(**clauses))

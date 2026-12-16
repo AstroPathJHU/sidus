@@ -96,6 +96,21 @@ class TestAnnDataEngine:
         spanning = engine.on_sampleid(select(where=where(col(), 2, ">")), "test")
         np.testing.assert_array_equal(engine.select_masks(spanning), [[False] * 3, [True] * 3])
 
+    def test_grouped_plan_returns_its_projection_when_entries_are_aliased(self, adata):
+        """Entries return in projection order under their aliases; ``flag`` still groups."""
+        engine, mean = AnnDataEngine(adata), agg("score", "mean")
+        columns = [mean.alias("avg"), col("group").alias("cluster")]
+        out = engine.select_data(select(column=columns, groupby=["flag", "group"]))
+        #
+        assert list(out.columns) == ["avg", "cluster"]
+        assert list(out.itertuples(index=False, name=None)) == [
+            (2.0, "B"),
+            (4.0, "C"),
+            (2.0, "A"),
+        ]
+        with pytest.raises(CompileError, match="Project a grouping key or a reduction"):
+            engine.select_data(select(groupby="group"))
+
     def test_form_is_refused_when_it_cannot_hold_a_grouped_plan(self, adata):
         """The mask and subset-table forms name the data form as the remedy."""
         engine, plan = AnnDataEngine(adata), select(groupby="group", where={"group": "A"})
@@ -249,15 +264,15 @@ class TestIndexedRead:
         engine, umi = AnnDataEngine(chain_table), col("airr:umi_count", indexed_by=both)
         out = engine.select_data(select(column=agg(umi, "sum")))
         np.testing.assert_array_equal(out, [3, 3, 11, 0])
-        out = engine.select_data(select(column=agg(umi, "sum"), groupby="grp"))
+        out = engine.select_data(select(column=["grp", agg(umi, "sum")], groupby="grp"))
         assert list(out.itertuples(index=False, name=None)) == [("a", 6), ("b", 11)]
         key = col("airr:locus", indexed_by=both)
-        out = engine.select_data(select(column=agg(umi, "sum"), groupby=key))
+        out = engine.select_data(select(column=[key, agg(umi, "sum")], groupby=key))
         expected = [("IGH", 5), ("IGK", 6), ("TRA", 1), ("TRB", 5)]
         assert list(out.itertuples(index=False, name=None)) == expected
         first = col("airr:umi_count", indexed_by="chain_indices:VJ", slots=0)
         key = col("airr:locus", indexed_by="chain_indices:VJ", slots=0)
-        out = engine.select_data(select(column=agg(first, "sum"), groupby=key))
+        out = engine.select_data(select(column=[key, agg(first, "sum")], groupby=key))
         assert list(out.itertuples(index=False, name=None)) == [("IGK", 6), ("TRA", 1)]
 
     def test_trailing_nul_key_stays_distinct_when_indexed_by_int_slot(self):
@@ -267,7 +282,9 @@ class TestIndexedRead:
         table = create_anndata(AnnDataConfig(count=3, obsm={"airr": airr, "ci": arms}))
         key = col("airr:locus", indexed_by="ci:VJ", slots=0)
         umi = col("airr:umi", indexed_by="ci:VJ", slots=0)
-        out = AnnDataEngine(table).select_data(select(column=agg(umi, "sum"), groupby=key))
+        out = AnnDataEngine(table).select_data(
+            select(column=[key, agg(umi, "sum")], groupby=key)
+        )
         assert list(out.itertuples(index=False, name=None)) == [("e", 5), ("e\x00", 2)]
 
     def test_rows_cut_and_columns_project_when_indexed_read_is_flat(self, chain_table):
@@ -363,7 +380,8 @@ class TestIndexedBy:
         vj = indexed_by("airr:umi_count", "chain_indices:VJ")
         out = engine.select_data(select(column="airr:locus", where=vj))
         assert out.tolist() == [["TRA"], [], ["IGK"], []]
-        plan = select(column=agg("airr:umi_count", "sum"), groupby="airr:locus", where=vj)
+        reduced = agg("airr:umi_count", "sum")
+        plan = select(column=["airr:locus", reduced], groupby="airr:locus", where=vj)
         out = engine.select_data(plan)
         assert list(out.itertuples(index=False, name=None)) == [("IGK", 6), ("TRA", 1)]
         stored = chain_table.obsm["chain_indices"].tolist()
@@ -381,9 +399,9 @@ class TestIndexedBy:
         out = engine.select_data(select(column=agg("airr:umi_count", "sum", vj)))
         np.testing.assert_array_equal(out, [1, 0, 6, 0])
         reduced = agg("airr:umi_count", "sum", vj)
-        out = engine.select_data(select(column=reduced, groupby="grp"))
+        out = engine.select_data(select(column=["grp", reduced], groupby="grp"))
         assert list(out.itertuples(index=False, name=None)) == [("a", 1), ("b", 6)]
-        out = engine.select_data(select(column=agg(reduced, "sum"), groupby="grp"))
+        out = engine.select_data(select(column=["grp", agg(reduced, "sum")], groupby="grp"))
         assert list(out.itertuples(index=False, name=None)) == [("a", 1), ("b", 6)]
 
     def test_mark_combines_when_joined_with_other_predicates(self, chain_table):

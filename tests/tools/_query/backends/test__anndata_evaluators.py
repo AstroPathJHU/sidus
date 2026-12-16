@@ -543,20 +543,21 @@ class TestSelectEvaluation:
 
 
 class TestGroupStep:
-    """A grouped plan returns its grouped relation, restricted and filtered before grouping."""
+    """A grouped plan returns its projection, restricted and filtered before grouping."""
 
     def test_keys_lead_a_plain_frame_when_the_plan_groups(self, adata):
-        """Keys lead in source dtype; a reduction follows under its label, with no field too.
+        """A projected key keeps its dtype; a reduction takes its label, with no field too.
 
-        ``score > mean(score)`` compares every row with 2.5, never a group's mean; unprojected,
-        the keys stand alone.
+        ``score > mean(score)`` compares every row with 2.5, never a group's mean.
         """
         engine = AnnDataEngine(adata)
-        out = engine.select_data(select(column=agg("score", "mean"), groupby="group"))
-        plan = select(column=agg(col(id_column="score2"), "sum"), groupby="group")
+        out = engine.select_data(
+            select(column=["group", agg("score", "mean")], groupby="group")
+        )
+        plan = select(column=["group", agg(col(id_column="score2"), "sum")], groupby="group")
         named = engine.select_data(plan)
         above = where("score", agg("score", "mean"), ">")
-        plan = select(column=agg("score", "count"), groupby="group", where=above)
+        plan = select(column=["group", agg("score", "count")], groupby="group", where=above)
         filtered = engine.select_data(plan)
         #
         assert isinstance(out, pd.DataFrame)
@@ -566,8 +567,6 @@ class TestGroupStep:
         assert list(named.columns) == ["group", "score2"]
         assert named.to_numpy().tolist() == [["A", 0], ["B", 5], ["C", 5]]
         assert filtered.to_numpy().tolist() == [["A", 1], ["C", 1]]
-        keys = engine.select_data(select(groupby="group"))
-        assert (list(keys.columns), keys["group"].tolist()) == (["group"], ["A", "B", "C"])
 
     @pytest.mark.parametrize(
         ("field", "op", "expected", "dtype"),
@@ -583,7 +582,7 @@ class TestGroupStep:
         adata.obs["m"] = pd.array([1, None, 3, None], dtype="Int64")
         adata.obs["s"] = pd.array(["x", "y", None, "z"], dtype="string")
         listed, kept = groupby("group", groups=["A", "B", "C"]), {"group": ["A", "C"]}
-        plan = select(column=agg(field, op), groupby=listed, where=kept)
+        plan = select(column=["group", agg(field, op)], groupby=listed, where=kept)
         out = AnnDataEngine(adata).select_data(plan)
         #
         assert out["group"].tolist() == ["A", "B", "C"]
@@ -597,9 +596,11 @@ class TestGroupStep:
         """
         adata.obs.index.name = "obs_id"
         engine, total, kept = AnnDataEngine(adata), agg("score", "sum"), where("score", 1, ">")
-        out = engine.select_data(select(column=total, groupby=groupby("group", "var1")))
-        index = select(column=total, groupby="obs_id", where=kept)
-        composed = select(column=total, groupby=["obs_id", "group"], where=kept)
+        plan = select(column=["group", "var1", total], groupby=groupby("group", "var1"))
+        out = engine.select_data(plan)
+        index = select(column=["obs_id", total], groupby="obs_id", where=kept)
+        keys = ["obs_id", "group"]
+        composed = select(column=[*keys, total], groupby=keys, where=kept)
         #
         assert out.to_numpy().tolist() == [["A", 0, 1], ["A", 6, 3], ["B", 3, 2], ["C", 9, 4]]
         assert out["var1"].dtype == np.int64
@@ -623,8 +624,8 @@ class TestGroupStep:
         adata.obs["m"] = pd.Categorical(["x", None, "y", "x"], categories=["y", "z", "x"])
         engine = AnnDataEngine(adata)
         #
-        single = engine.select_data(select(column=agg("score", "sum"), groupby="m"))
-        plan = select(column=agg("score", "count"), groupby=["group", "m"])
+        single = engine.select_data(select(column=["m", agg("score", "sum")], groupby="m"))
+        plan = select(column=["group", "m", agg("score", "count")], groupby=["group", "m"])
         composite = engine.select_data(plan)
         #
         assert single.to_numpy().tolist() == [["y", 3], ["x", 5]]
@@ -643,14 +644,15 @@ class TestGroupStep:
     )
     def test_key_is_refused_when_it_cannot_group(self, adata, key, groups, match):
         """Each refusal names the key and its rule at compile, before any read."""
+        plan = select(column=col(**key), groupby=groupby(col(**key), groups=groups))
         with pytest.raises(CompileError, match=match):
-            AnnDataEngine(adata).compile(select(groupby=groupby(col(**key), groups=groups)))
+            AnnDataEngine(adata).compile(plan)
 
     def test_group_accumulates_in_float64_when_values_are_float32(self, float32_pair):
         """``2**24 + 1`` and its half survive where a float32 accumulator gives ``2**24``."""
         engine = AnnDataEngine(float32_pair)
         for op, expected in (("sum", 16777217.0), ("mean", 8388608.5)):
-            out = engine.select_data(select(column=agg("v", op), groupby="group"))
+            out = engine.select_data(select(column=["group", agg("v", op)], groupby="group"))
             #
             assert out.iloc[0, 1] == expected, op
             assert out.iloc[:, 1].dtype == np.float64, op
@@ -681,7 +683,7 @@ class TestGroupStepBlocks:
     def test_block_reduces_with_identity_when_grouped(self, adata, view, op, expected, dtype):
         """``B`` is filtered out but listed; ``min`` and ``all`` see the zero ``X[0, 0]``."""
         listed, kept = groupby("group", groups=["A", "B", "C"]), {"group": ["A", "C"]}
-        plan = select(column=agg(col(), op), groupby=listed, where=kept)
+        plan = select(column=["group", agg(col(), op)], groupby=listed, where=kept)
         with refuse_densify():
             out = AnnDataEngine(adata[:] if view else adata).select_data(plan)
         #
@@ -697,7 +699,7 @@ class TestGroupStepBlocks:
         """
         obs_cols = {"group": ["A", "B", "A"]}
         config = AnnDataConfig(count=3, n_vars=150, layers=None, obs_cols=obs_cols)
-        plan = select(column=agg(col(), "sum"), groupby="group")
+        plan = select(column=["group", agg(col(), "sum")], groupby="group")
         out = AnnDataEngine(create_anndata(config)).select_data(plan)
         #
         names, features = [f"var{j + 1}" for j in range(150)], np.arange(150)
@@ -768,7 +770,11 @@ class TestGroupStepBlocks:
         Its own ``gene_id`` filter keeps ``var1`` and ``var2``, so ``rna`` sums ``var1`` alone.
         """
         reduction = agg(operand and where(*operand), "sum", where=own and where(*own))
-        plan = select(column=reduction, groupby="feature_type", where=mask and where(*mask))
+        plan = select(
+            column=["feature_type", reduction],
+            groupby="feature_type",
+            where=mask and where(*mask),
+        )
         out = AnnDataEngine(adata, axis="var").select_data(plan)
         #
         assert list(out.columns) == ["feature_type", "obs1", "obs2", "obs3", "obs4"]
@@ -780,9 +786,10 @@ class TestGroupStepBlocks:
         ``awk:c`` pools to ``8.5, 0, NaN``; ``embedding`` is ``arange(8)`` by row pair.
         """
         engine = AnnDataEngine(wide)
-        plan = select(column=[agg("awk:c", "mean"), agg("embedding", "mean")], groupby="group")
-        out = engine.select_data(plan)
-        frame = engine.select_data(select(column=agg("coords", "mean"), groupby="group"))
+        columns = ["group", agg("awk:c", "mean"), agg("embedding", "mean")]
+        out = engine.select_data(select(column=columns, groupby="group"))
+        plan = select(column=["group", agg("coords", "mean")], groupby="group")
+        frame = engine.select_data(plan)
         #
         assert list(out.columns) == ["group", "awk:c", "embedding_0", "embedding_1"]
         assert out["group"].tolist() == ["A", "B", "C"]
@@ -846,7 +853,7 @@ class TestGroupStepRagged:
         reduction = field
         for op in ops:
             reduction = agg(reduction, op)
-        plan = select(column=reduction, groupby="group")
+        plan = select(column=["group", reduction], groupby="group")
         out = AnnDataEngine(adata_awkward).select_data(plan)
         #
         assert out["group"].tolist() == ["A", "B", "C"]
@@ -862,8 +869,9 @@ class TestGroupStepRagged:
         adata_awkward.obsm["s"] = ak.Array([[{"v": v} for v in row] for row in rows])
         engine, counted = AnnDataEngine(adata_awkward), agg("s:v", "nunique")
         kept = alias(agg("s:v", "nunique", where=where("score", 2, ">")), "kept")
-        pooled = engine.select_data(select(column=[counted, kept], groupby="group"))
-        nested = engine.select_data(select(column=agg(counted, "sum"), groupby="group"))
+        pooled = engine.select_data(select(column=["group", counted, kept], groupby="group"))
+        plan = select(column=["group", agg(counted, "sum")], groupby="group")
+        nested = engine.select_data(plan)
         #
         np.testing.assert_array_equal(engine.execute(counted), [2, 1, 1, 0], strict=True)
         assert pooled.to_numpy().tolist() == [["A", 2, 1], ["B", 1, 0], ["C", 0, 0]]
@@ -872,7 +880,7 @@ class TestGroupStepRagged:
 
     def test_row_holds_no_record_when_missing_as_a_whole(self, none_row):
         """Row 1 counts nothing and row 2's missing record is absent, so ``B`` counts one."""
-        plan = select(column=agg("r:v", "count"), groupby="group")
+        plan = select(column=["group", agg("r:v", "count")], groupby="group")
         out = AnnDataEngine(none_row).select_data(plan)
         #
         assert out.to_numpy().tolist() == [["A", 2], ["B", 1]]
@@ -882,10 +890,12 @@ class TestGroupStepRagged:
         adata_awkward.obs["m"] = pd.array(["x", "x", None, "x"], dtype="string")
         engine, count = AnnDataEngine(adata_awkward), agg("awk:c", "count")
         n, full = alias(count, "n"), alias(agg("full:a", "sum"), "full")
-        plan = select(column=[n, full, agg("score", "mean")], groupby="awk:y")
+        plan = select(column=["awk:y", n, full, agg("score", "mean")], groupby="awk:y")
         out = engine.select_data(plan)
-        beside = engine.select_data(select(column=count, groupby=["group", "awk:y"]))
-        missing = engine.select_data(select(column=count, groupby=["m", "awk:y"]))
+        keys = ["group", "awk:y"]
+        beside = engine.select_data(select(column=[*keys, count], groupby=keys))
+        keys = ["m", "awk:y"]
+        missing = engine.select_data(select(column=[*keys, count], groupby=keys))
         #
         expected = [["g", 1, 3, 2.0], ["h", 1, 4, 3.0], ["i", 0, 1, 1.0]]
         assert out.to_numpy().tolist() == expected
@@ -907,7 +917,7 @@ class TestGroupStepRagged:
         ``awk:c > 5`` keeps row 2's first and last records, ``score > 1`` rows 1 and 2, and
         ``score == 2`` row 1 alone, where ``[None, "g"]`` pairs with ``[5, 6]``.
         """
-        plan = select(column=agg(*column), groupby="awk:y", where=where(*kept))
+        plan = select(column=["awk:y", agg(*column)], groupby="awk:y", where=where(*kept))
         out = AnnDataEngine(adata_awkward).select_data(plan)
         #
         assert out.to_numpy().tolist() == expected
@@ -915,8 +925,8 @@ class TestGroupStepRagged:
     @pytest.mark.parametrize(
         ("keys", "expected"),
         [
-            ("group", [["A", 2, 15, 4], ["B", 0, 5, 0], ["C", 0, 0, 0]]),
-            ("awk:y", [["g", 0, 3, 0], ["h", 1, 4, 3], ["i", 0, 0, 1]]),
+            (["group"], [["A", 2, 15, 4], ["B", 0, 5, 0], ["C", 0, 0, 0]]),
+            (["awk:y"], [["g", 0, 3, 0], ["h", 1, 4, 3], ["i", 0, 0, 1]]),
             (
                 ["group", "awk:y"],
                 [["A", "h", 1, 4, 3], ["A", "i", 0, 0, 1], ["B", "g", 0, 3, 0]],
@@ -932,7 +942,7 @@ class TestGroupStepRagged:
         above = agg("awk:c", "count", where=where("awk:c", 5, ">"))
         rows = agg("full:a", "sum", where=where("score", 1, ">"))
         in_a = agg("score", "sum", where=where("group", "A"))
-        plan = select(column=[above, rows, in_a], groupby=keys)
+        plan = select(column=[*keys, above, rows, in_a], groupby=keys)
         out = AnnDataEngine(adata_awkward).select_data(plan)
         #
         assert out.to_numpy().tolist() == expected

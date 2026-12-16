@@ -18,7 +18,7 @@ import pandas as pd
 
 from sidus.logging.exceptions import CompileError
 from sidus.tools._query._compiler import CompiledExpr
-from sidus.tools._query._expr import Alias, Column, GroupBy, Projection
+from sidus.tools._query._expr import Alias, Column, GroupBy, Projection, Select
 from sidus.tools._query._types import AggregateOperator, GroupOrder, GroupPairing
 
 
@@ -103,6 +103,13 @@ def finish_groups(
         )
     }
     return out.join(pd.DataFrame(reduced, index=out.index))
+
+
+def refuse_unprojected(plan: Select) -> None:
+    """Refuse a grouped plan that projects nothing."""
+    if not plan.column:
+        fields = [key.base_column.field for key in plan.groupby.keys]
+        raise CompileError(CompileError.UNPROJECTED_GROUPING, fields)
 
 
 def project_groups(

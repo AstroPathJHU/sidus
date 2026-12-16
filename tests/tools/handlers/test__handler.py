@@ -252,7 +252,7 @@ class TestElementHandlerQuery:
         """Shapes and table relations concatenate outer; a named element's stands bare."""
         region, sample = groupby("region", order=order), groupby("sampleid", order=order)
         shapes = {"shapes": {"groupby": region, "column": agg("phenotype", "count")}}
-        tables = {"rna": {"groupby": sample, "column": agg("var1", "sum")}}
+        tables = {"rna": {"groupby": sample, "column": ["sampleid", agg("var1", "sum")]}}
         handler = ElementHandler.from_inputs(
             sdata, "test", element_type=["shapes", "tables"], shapes=shapes, tables=tables
         )
@@ -272,7 +272,7 @@ class TestElementHandlerQuery:
 
     def test_categorical_keys_keep_their_dtype_when_their_categories_differ(self, sdata):
         """Grouped tables concatenate under the union of their key's categories."""
-        grouped = {"groupby": "sampleid", "column": agg("var1", "sum")}
+        grouped = {"groupby": "sampleid", "column": ["sampleid", agg("var1", "sum")]}
         handler = ElementHandler.from_inputs(
             sdata, "test", element_type=["tables"], tables={"rna": grouped, "dummy": grouped}
         )
@@ -298,7 +298,8 @@ class TestElementHandlerQuery:
 
     def test_as_sdata_form_refused_before_read_when_plan_is_grouped(self, sdata):
         """A grouped plan is refused for its form before its read can refuse its float key."""
-        handler = ElementHandler.from_inputs(sdata, tables="dummy", groupby="another_column")
+        grouped = {"column": "another_column", "groupby": "another_column"}
+        handler = ElementHandler.from_inputs(sdata, tables="dummy", **grouped)
         #
         with pytest.raises(CompileError, match="a grouping key is a column"):
             handler.query()

@@ -980,6 +980,17 @@ class Select(Expr):
             raise QueryPlanShapeError(QueryPlanShapeError.DUPLICATE_LABEL, duplicate)
         return self
 
+    def grouped_sources(self) -> tuple[Column | Alias | Projection, ...]:
+        """Return the grouping key each projection entry reads, or the entry if it reduces.
+
+        A key comes back as the grouping holds it; entries match keys with aliases stripped.
+        """
+        keys = [key.bare for key in self.groupby.keys]
+        return tuple(
+            self.groupby.keys[keys.index(proj.bare)] if proj.bare in keys else proj
+            for proj in self.column
+        )
+
 
 Predicate = Annotated[Where | Logical | Agg | IndexedBy, Field(discriminator=QueryCONST.KIND)]
 """Evaluates to a bool mask, can be used as a filter or the left side of a comparison."""
