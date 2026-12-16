@@ -547,10 +547,10 @@ class TablesHandler(DataHandlerBase):
               key columns and ``uns`` are always kept, so the copy still annotates its
               element.
             - With a grouping, the grouped relation, a :class:`~pandas.DataFrame` with
-              one row per group of the rows the filter keeps, the grouping keys leading
-              and each reduction after. With no table named, the tables' relations are one
-              frame led by an ``element_id`` categorical of the table names. See the
-              Grouped plans section of :mod:`~sidus.tools.query_api`.
+              one row per group of the rows the filter keeps, its columns the projection.
+              With no table named, the tables' relations are one frame led by an
+              ``element_id`` categorical of the table names. See the Grouped plans
+              section of :mod:`~sidus.tools.query_api`.
 
         Raises:
             CompileError: If a ragged, spanning, or wide filter is applied to a projection

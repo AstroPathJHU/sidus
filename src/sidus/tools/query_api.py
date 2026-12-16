@@ -19,6 +19,63 @@ Examples:
         plan = select(column="leiden", where=where("total_counts", 10, ">"))
         query(sdata, "pt15", tables="rna", select=plan)
         query(sdata, "pt15", shapes="spots", select=plan)
+
+Grouped plans
+-------------
+
+A plan with a ``groupby`` returns a :class:`~pandas.DataFrame` whose columns are its
+projection, each entry of ``column`` in order under its label. Each entry is a grouping key
+or a reduction of a field that is not a key. A reduction is labeled by its field unless it
+is aliased. A grouping key is a column of the result only where it is projected, under its
+field or its alias, as ``col("leiden").alias("cluster")``. A key projected under two labels
+is returned twice.
+
+The result holds one row per group of every key, projected or not, so a key left out of the
+projection still separates its groups. The ``groups``, ``order``, and ``pairing`` of
+:func:`~.groupby` apply to any key, projected or not.
+
+The plan below returns the columns ``cluster`` and ``score``, with one row per pair of
+``leiden`` and ``phenotype`` values.
+
+.. code-block:: python
+
+    from sidus.tools import agg, col, query, select
+
+    plan = select(
+        column=[col("leiden").alias("cluster"), agg("score", "mean")],
+        groupby=["leiden", "phenotype"],
+    )
+    query(sdata, "pt15", tables="rna", select=plan)
+
+A query over several elements whose plans group returns one :class:`~pandas.DataFrame`, led
+by an ``element_id`` categorical naming each row's element and followed by each element's
+projection; a column one element lacks is missing in its rows. A grouped plan returns
+through :func:`~.query` alone. :class:`~.QueryFormRefusalError` is raised for a grouped plan
+read with ``as_sdata`` or through :func:`~.query_mask`, and for a query that names no
+element and mixes grouped and ungrouped elements.
+
+A grouped plan is also refused in the cases below, and each refusal names every offender of
+its kind at once.
+
+- A plan that projects nothing raises :class:`~.CompileError` when :func:`~.query` runs.
+  Project a grouping key or a reduction.
+- A label on a grouping key, as ``groupby(col("leiden").alias("cluster"))``, raises
+  :class:`~.QueryPlanShapeError` when :func:`~.groupby`, :func:`~.select`, or
+  :func:`~.query` is given the key. Group by the bare column and label it in the
+  projection.
+- A projected label equal to the field of a grouping key the projection omits, as
+  ``agg("score", "mean").alias("leiden")`` grouped by an unprojected ``leiden``, raises
+  :class:`~.QueryPlanShapeError`, wrapped by ``pydantic.ValidationError``, when
+  :func:`~.select` or :func:`~.query` builds the plan. Alias the projection to a label
+  that names no grouping key, or project the key.
+- A grouping key or a reduced field the element cannot serve raises
+  :class:`~.CompileError` when :func:`~.query` runs. Such a key is a geometry, is
+  floating-point, or holds more than one value or one list of values per row. Such a field
+  is a geometry, a non-numeric field under ``min`` or ``max``, or a ragged field paired with
+  one of another list structure. A value of ``groups`` outside a categorical key's
+  categories is refused too, and across a join, so is a read from the annotating table that
+  holds more than one value per row, such as a whole matrix or layer, a multi-column
+  ``obsm`` or ``varm`` store, or a ragged field.
 """
 
 from collections.abc import Mapping, Sequence
