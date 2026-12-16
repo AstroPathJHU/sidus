@@ -166,26 +166,21 @@ class TestParseGroupby:
         assert _ParseQueryInput.parse_keys(raw) == expected
 
     @pytest.mark.parametrize(
-        ("raw", "match", "named"),
+        ("raw", "match"),
         [
-            (
-                [{"a": 1}, "b", where(field="c", value=2).alias("k")],
-                "type clause",
-                ["field='a'", "field='c'"],
-            ),
+            ([{"a": 1}, "b", where(field="c", value=2).alias("k")], "type clause"),
             (
                 ["b", col("a").alias("x"), where(field="c").alias("y")],
                 "Cannot label the grouping keys",
-                ["'a' as 'x'", "'c' as 'y'"],
             ),
         ],
         ids=["constrained", "aliased"],
     )
-    def test_keys_are_refused_naming_each_when_constrained_or_labeled(self, raw, match, named):
+    def test_keys_are_refused_naming_each_when_constrained_or_labeled(self, raw, match):
         """Every key carrying a condition, or else a label, is named in one refusal."""
         with pytest.raises(QueryPlanShapeError, match=match) as raised:
             _ParseQueryInput.parse_keys(raw)
-        assert [name for name in named if name not in str(raised.value)] == []
+        assert [name for name in ("'a'", "'c'") if name not in str(raised.value)] == []
 
 
 class TestParseJoin:

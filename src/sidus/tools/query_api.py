@@ -257,10 +257,9 @@ def query(  # noqa: PLR0913
         QueryPlanShapeError: If the plan's shape gives it no single output per group or
             label, wrapped by ``pydantic.ValidationError``.
         QueryFormRefusalError: If ``as_sdata`` is set and the query groups.
-        CompileError: If a grouped query over a table projects neither a grouping key nor
-            a reduction, or an element's storage cannot serve a grouping key or a reduced
-            field. The Grouped plans section of :mod:`~.query_api` lists each
-            refusal.
+        CompileError: If a grouped query projects neither a grouping key nor a reduction,
+            or an element's storage cannot serve a grouping key or a reduced field. The
+            Grouped plans section of :mod:`~.query_api` lists each refusal.
 
     %{sample_elements_support}s
 

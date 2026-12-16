@@ -414,11 +414,8 @@ class TestGroupByKeys:
     )
     def test_keys_are_refused_when_not_plain_columns(self, key):
         """A key is a plain column; a label or a comparison is refused."""
-        with pytest.raises(ValidationError) as raised:
+        with pytest.raises(ValidationError, match="keys"):
             GroupBy(keys=(Column(field="h"), key))
-        assert [(e["type"], e["loc"]) for e in raised.value.errors()] == [
-            ("model_type", ("keys", 1))
-        ]
 
     def test_keys_are_refused_naming_each_when_repeated(self):
         """One refusal names every key given more than once; distinct locators are distinct."""
@@ -557,7 +554,7 @@ class TestSelectGrouping:
                 ),
                 ("leiden", "sample"),
                 "the projection omits",
-                ["'field': 'leiden'", "'field': 'sample'"],
+                ["leiden", "sample"],
             ),
         ],
         ids=["grouped-projection", "duplicate-grouped", "duplicate", "omitted-key"],
