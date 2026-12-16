@@ -37,7 +37,7 @@ from sidus.tools._query._expr import (
     Select,
     Where,
 )
-from sidus.tools._query._types import ReadShape
+from sidus.tools._query._types import LogicalOperator, ReadShape
 from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._anndata_evaluators import (
     _AggEvaluator,
@@ -194,12 +194,11 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             index_keys=broadest.index_keys,
         )
 
-    def compile_logical(self, expr: Logical) -> _AnnDataExpr:
-        """Combine predicates, broadcasting flat operands into ragged and 2-D ones."""
-        operands = tuple(self.compile(operand) for operand in expr.operands)
+    def _combine(
+        self, op: LogicalOperator, operands: tuple[_AnnDataExpr, ...]
+    ) -> _AnnDataExpr:
+        """Combine compiled predicates, broadcasting flat operands into ragged and 2-D ones."""
         axes, column_key, shape = _LogicalEvaluator.get_keys(operands)
-        op = expr.operator
-        #
         return _AnnDataExpr(
             fn=lambda data: _LogicalEvaluator.evaluate(data, op, operands=operands),
             column_key=column_key,
@@ -208,6 +207,12 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             query_axis=operands[0].query_axis if shape is ReadShape.FLAT else self.axis,
             shape=shape,
             index_keys=next((o.index_keys for o in operands if o.index_keys), None),
+        )
+
+    def compile_logical(self, expr: Logical) -> _AnnDataExpr:
+        """Combine predicates, broadcasting flat operands into ragged and 2-D ones."""
+        return self._combine(
+            expr.operator, tuple(self.compile(operand) for operand in expr.operands)
         )
 
     def compile_indexed_by(self, expr: IndexedBy) -> _AnnDataExpr:
@@ -243,14 +248,17 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         )
 
     def compile_clauses(
-        self, expr: Select, *, applying: bool = False
+        self, expr: Select, *, applying: bool = False, mask: _AnnDataExpr | None = None
     ) -> tuple[tuple[_AnnDataExpr, ...], _AnnDataExpr | None]:
-        """Compile a plan's projections and filter, which must reach them when ``applying``."""
+        """Compile a plan's projections and filter, which must reach them when ``applying``.
+
+        A given ``mask`` must be the plan's filter compiled against ``table``.
+        """
         columns = tuple(self.compile(column) for column in expr.column)
         if expr.where is None:
             return columns, None
         #
-        mask = self.compile(expr.where)
+        mask = self.compile(expr.where) if mask is None else mask
         _SelectEvaluator.validate_mask_query(expr, columns, mask, applying=applying)
         return columns, mask
 
@@ -366,11 +374,17 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             return replace(read, fn=lambda data: read(data).T)
         return read
 
-    def _compile_grouped(self, expr: Select) -> _AnnDataExpr:
-        """Lower a grouped plan to its evaluator's group step, which returns its projection."""
+    def _compile_grouped(
+        self, expr: Select, *, mask: _AnnDataExpr | None = None
+    ) -> _AnnDataExpr:
+        """Lower a grouped plan to its evaluator's group step, which returns its projection.
+
+        A given ``mask`` must be the plan's filter compiled against ``table``.
+        """
         refuse_unprojected(expr)
         keys = self.compile(expr.groupby)
-        mask = None if expr.where is None else self.compile(expr.where)
+        if mask is None and expr.where is not None:
+            mask = self.compile(expr.where)
         sources = expr.grouped_sources()
         operands, names = [], []
         for entry, source in zip(expr.column, sources, strict=True):
@@ -387,13 +401,18 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         evaluator.validate(self.axis)
         return _AnnDataExpr(fn=evaluator.evaluate, axis=self.axis, query_axis=self.axis)
 
-    def compile_select(self, expr: Select) -> _AnnDataExpr:
-        """Project the plan's columns, filtered, or the primary matrix when it names none."""
+    def compile_select(
+        self, expr: Select, *, mask: _AnnDataExpr | None = None
+    ) -> _AnnDataExpr:
+        """Project the plan's columns, filtered, or the primary matrix when it names none.
+
+        A given ``mask`` must be the plan's filter compiled against ``table``.
+        """
         if expr.groupby is not None:
-            return self._compile_grouped(expr)
+            return self._compile_grouped(expr, mask=mask)
         if not expr.column:
             expr = expr.model_copy(update={"column": (Column(),)})
-        columns, mask = self.compile_clauses(expr, applying=True)
+        columns, mask = self.compile_clauses(expr, applying=True, mask=mask)
         projected = _SelectEvaluator.project(columns)
         #
         if mask is None:
@@ -439,34 +458,53 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
         filters = _filter if selectable.where is None else selectable.where & _filter
         return selectable.model_copy(update={"where": filters})
 
-    def _prepare(
-        self, selectable: Select, *, remove_unused_categories: bool = False
-    ) -> tuple[AnnDataCompiler, Select]:
-        """Restrict the table by the plan's opposite-axis conjuncts.
-
-        Returns the compiler over the restricted table and the plan of remaining conjuncts.
-        """
-        restriction, remaining = [], []
-        for conjunct in conjuncts(selectable.where):
-            # pylint: disable-next=protected-access
-            opposite = self._compiler._query_axis_mask(conjunct) is None  # noqa: SLF001
-            (restriction if opposite else remaining).append(conjunct)
-        if not restriction:
-            return self._compiler, selectable
-        #
+    def _narrowed_table(
+        self, restriction: list[Predicate], *, remove_unused_categories: bool
+    ) -> AnnData | None:
+        """Return the table the opposite-axis ``restriction`` keeps, or ``None`` for all."""
         other = AnnDataCONST.VAR if self.axis == AnnDataCONST.OBS else AnnDataCONST.OBS
         #
         restricting = Select(where=Logical.safe_join(restriction))
         _, mask = AnnDataCompiler(self.data, axis=other).compile_clauses(restricting)
         #
         kept = fill_mask(mask(self.data))
-        plan = selectable.model_copy(update={"where": Logical.safe_join(remaining)})
-        #
         if kept.all():
-            return self._compiler, plan
+            return None
         with settings.override(remove_unused_categories=remove_unused_categories):
-            table = self.data[kept] if other == AnnDataCONST.OBS else self.data[:, kept]
-        return AnnDataCompiler(table, axis=self.axis), plan
+            return self.data[kept] if other == AnnDataCONST.OBS else self.data[:, kept]
+
+    def _prepare(
+        self, selectable: Select, *, remove_unused_categories: bool = False
+    ) -> tuple[AnnDataCompiler, Select, _AnnDataExpr | None]:
+        """Restrict the table by the plan's opposite-axis conjuncts.
+
+        Returns the compiler over the restricted table, the plan of remaining conjuncts, and
+        their filter already compiled when the restriction left the whole table, else ``None``.
+        """
+        restriction, remaining, masks = [], [], []
+        for conjunct in conjuncts(selectable.where):
+            # pylint: disable-next=protected-access
+            mask = self._compiler._query_axis_mask(conjunct)  # noqa: SLF001
+            if mask is None:
+                restriction.append(conjunct)
+                continue
+            remaining.append(conjunct)
+            masks.append(mask)
+        #
+        plan = selectable
+        if restriction:
+            plan = selectable.model_copy(update={"where": Logical.safe_join(remaining)})
+            table = self._narrowed_table(
+                restriction, remove_unused_categories=remove_unused_categories
+            )
+            if table is not None:
+                return AnnDataCompiler(table, axis=self.axis), plan, None
+        #
+        mask = masks[0] if len(masks) == 1 else None
+        if len(masks) > 1:
+            # pylint: disable-next=protected-access
+            mask = self._compiler._combine(LogicalOperator.AND, tuple(masks))  # noqa: SLF001
+        return self._compiler, plan, mask
 
     def on_sampleid(self, expr: Select, sampleid: str | None = None) -> Select:
         """Return ``expr`` constrained to ``sampleid`` by the sample column, when it can."""
@@ -502,8 +540,8 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
 
         A dense mask is filled ``False`` where missing; a ragged one keeps ``None``.
         """
-        compiler, selectable = self._prepare(self._as_select(expr, "masks"))
-        _, mask = compiler.compile_clauses(selectable)
+        compiler, selectable, mask = self._prepare(self._as_select(expr, "masks"))
+        _, mask = compiler.compile_clauses(selectable, mask=mask)
         if mask is None:
             return None
         out = mask(compiler.table)
@@ -516,13 +554,13 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
 
         One projection returns its read as the store holds it; several return a frame.
         """
-        compiler, selectable = self._prepare(self._as_select(expr))
-        return compiler.compile(selectable)(compiler.table)
+        compiler, selectable, mask = self._prepare(self._as_select(expr))
+        return compiler.compile_select(selectable, mask=mask)(compiler.table)
 
     def select_table(self, expr: Select) -> AnnData:
         """Return an in-memory copy of the table restricted to what ``expr`` selects."""
-        compiler, selectable = self._prepare(
+        compiler, selectable, mask = self._prepare(
             self._as_select(expr, "subset-table"), remove_unused_categories=True
         )
-        columns, mask_expr = compiler.compile_clauses(selectable)
+        columns, mask_expr = compiler.compile_clauses(selectable, mask=mask)
         return _TableSelector.select_table(compiler.table, columns, mask_expr, self.axis)
