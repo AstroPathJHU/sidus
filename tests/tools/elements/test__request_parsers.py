@@ -12,10 +12,13 @@ from sidus.logging.exceptions import (
 )
 from sidus.testing import (
     AnnDataConfig,
+    LabelsConfig,
     SpatialDataConfig,
-    copy_and_update_anndata,
+    create_anndata,
+    create_labels,
     create_sdata,
 )
+from sidus.tools._query import agg, and_, col, or_, select, where
 from sidus.tools._query._expr import Column, Join
 from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import (
@@ -50,10 +53,39 @@ class TestValidateTableNameConsistency:
 
         assert _validate_table_name_consistency(query) == expected
 
+    def test_returns_the_table_when_each_expression_reads_one_source(self):
+        """A top-level ``and`` across sources and a same-table reduction filter are valid."""
+        counted = agg(
+            col("a", table_name="t"), "count", where=where(col("b", table_name="t"), 1)
+        )
+        both = and_(where(col("phenotype"), "CD8"), where(col("c", table_name="t"), "x"))
+        query = Query(select(column=counted, where=both))
+
+        assert _validate_table_name_consistency(query) == "t"
+
     def test_raises_when_columns_name_several_tables(self):
         """Columns pinned to two different tables are inconsistent."""
         query = Query(column={"a": {"table_name": "t1"}, "b": {"table_name": "t2"}})
-        with pytest.raises(InvalidTableNameConsistencyError, match="multiple table names"):
+        with pytest.raises(InvalidTableNameConsistencyError, match="must resolve against one"):
+            _validate_table_name_consistency(query)
+
+    def test_raises_when_a_predicate_reads_the_element_and_the_table(self):
+        """An ``or`` over an element column and a table column reads two sources."""
+        spanning = or_(where(col("phenotype"), "CD8"), where(col("c", table_name="t"), "x"))
+        query = Query(select(column=col("c", table_name="t"), where=spanning))
+        with pytest.raises(InvalidTableNameConsistencyError, match="must resolve against one"):
+            _validate_table_name_consistency(query)
+
+    @pytest.mark.parametrize(
+        ("operand_on", "kept_on"),
+        [("t", None), (None, "t"), ("t1", "t2")],
+        ids=["table-operand", "element-operand", "second-table"],
+    )
+    def test_raises_when_a_reduction_filter_reads_another_source(self, operand_on, kept_on):
+        """A reduction and its own filter read different sources, or different tables."""
+        kept = where(col("b", table_name=kept_on), 1)
+        query = Query(select(column=agg(col("a", table_name=operand_on), "count", where=kept)))
+        with pytest.raises(InvalidTableNameConsistencyError, match="must resolve against one"):
             _validate_table_name_consistency(query)
 
 
@@ -61,18 +93,47 @@ class TestElementSelector:
     """Requests resolve to the element keys their selector matches."""
 
     @pytest.mark.parametrize(
-        ("etype", "eid", "sid", "expected"),
+        ("etype", "eid", "sid", "labels", "expected"),
         [
-            ("images", "hires_image", "test", ["test_hires_image"]),
-            ("images", None, "test", ["test_hires_image", "test_lowres_image"]),
-            ("tables", None, None, ["test_rna", "dummy"]),
-            ("labels", None, "test", []),
-            ("points", None, "test", ["test_points"]),
+            ("images", "hires_image", "test", (), ["test_hires_image"]),
+            ("images", None, "test", (), ["test_hires_image", "test_lowres_image"]),
+            ("tables", None, None, (), ["test_rna", "dummy"]),
+            ("labels", None, "test", (), []),
+            ("points", None, "test", (), ["test_points"]),
+            (
+                "labels",
+                None,
+                "1",
+                ("1_cells", "1_nucleus", "2_cells"),
+                ["sampleid_1_cells_labels", "sampleid_1_nucleus_labels"],
+            ),
+            (
+                "labels",
+                "nucleus_labels",
+                "1",
+                ("1_cells", "1_nucleus", "2_cells"),
+                ["sampleid_1_nucleus_labels"],
+            ),
         ],
-        ids=["explicit-id", "default-label", "all-keys", "missing-type", "no-default-label"],
+        ids=[
+            "explicit-id",
+            "default-label",
+            "all-keys",
+            "missing-type",
+            "no-default-label",
+            "sample-labels",
+            "named-label",
+        ],
     )
-    def test_keys_follow_selector_when_looked_up(self, sdata_image, etype, eid, sid, expected):
-        """An explicit id, a default label, or no selector picks the matching keys."""
+    def test_keys_follow_selector_when_looked_up(
+        self, sdata_image, etype, eid, sid, labels, expected
+    ):
+        """An explicit id, a default label, or no selector picks the matching keys.
+
+        A sample alone picks every label image of the sample; a named label picks one.
+        """
+        for name in labels:
+            sdata_image.labels[f"sampleid_{name}_labels"] = create_labels(LabelsConfig())
         selector = _ElementSelector(sdata_image, element_type=etype)
         request = ElementRequest(element_type=etype, element_id=eid, sampleid=sid)
 
@@ -243,8 +304,7 @@ class TestAnnotatedParserMisaligned:
         """Add sample ``test_2``, whose table annotates ``test_2_shapes`` by ``spot_id``."""
         sdata = create_sdata(SpatialDataConfig(count=50))
         #
-        test_2_table = copy_and_update_anndata(
-            sdata["test_rna"],
+        test_2_table = create_anndata(
             AnnDataConfig(
                 sampleid="test_2",
                 count=50,
@@ -445,38 +505,59 @@ class TestAnnotatedParserJoin:
             resolve(self.sdata, request)
 
     @pytest.mark.parametrize(
-        ("grain", "where", "join"),
-        [
-            ({"instance_key": "sampleid"}, None, None),
-            ({}, {"regions": {"instance_key": "sampleid", "value": "a"}}, None),
-            ({}, None, {"right": {"field": "cell_id", "instance_key": "sampleid"}}),
-        ],
-        ids=["in-column", "in-filter", "in-join-right"],
+        "attrs",
+        [{"instance_key": "cell_id", "region_key": "regions", "region": ["test_shapes"]}, {}],
+        ids=["declared-keys", "no-declared-keys"],
     )
-    def test_join_raises_when_a_grain_assertion_is_wrong(self, resolve, grain, where, join):
-        """A column, filter, or join asserting a grain other than the declared key raises."""
-        col = {"total_counts": {"table_name": "test_rna", **grain}}
-        request = ElementRequest(
-            element_type="shapes", element_id="test_shapes", column=col, where=where, join=join
-        )
-        with pytest.raises(JoinResolutionError, match="asserts the instance key 'sampleid'"):
-            resolve(self.sdata, request)
-
-    @pytest.mark.parametrize(
-        "instance_key",
-        ["cell_id", ("regions", "cell_id")],
-        ids=["instance-key", "region-and-instance-key-pair"],
-    )
-    def test_grain_assertion_is_kept_when_it_is_declared(self, resolve, instance_key):
-        """A grain assertion equal to the declared key or key pair is read, never written."""
+    def test_join_binds_the_right_instance_key_when_it_overrides_the_table(
+        self, resolve, attrs
+    ):
+        """A join's right ``instance_key`` binds in place of whatever the table declares."""
+        self.sdata["test_rna"].uns["spatialdata_attrs"] = attrs
         request = ElementRequest(
             element_type="shapes",
             element_id="test_shapes",
-            column={"total_counts": {"table_name": "test_rna", "instance_key": instance_key}},
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"right": {"field": "sampleid", "instance_key": "sampleid"}},
         )
         out = resolve(self.sdata, request)
-        assert out.query.map.column[0].instance_key == instance_key
-        assert out.query.join.right.instance_key is None
+        assert (out.query.join.left_on, out.query.join.right_on) == ("sampleid", "sampleid")
+        assert out.query.join.right.instance_key == "sampleid"
+
+    def test_join_binds_a_compound_key_when_the_right_instance_key_is_a_pair(self, resolve):
+        """A pair ``instance_key`` on the join's right binds as a compound key on both sides."""
+        pair = ("cell_id", "sampleid")
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column={"total_counts": {"table_name": "test_rna"}},
+            join={"right": {"field": "cell_id", "instance_key": pair}},
+        )
+        out = resolve(self.sdata, request)
+        assert (out.query.join.left_on, out.query.join.right_on) == (pair, pair)
+
+    def test_right_region_key_ranks_the_table_when_its_values_name_the_element(self, resolve):
+        """A join's right ``region_key`` reads the element from that obs column's values.
+
+        The key is set on every bound column, so execution restricts the table by it.
+        """
+        self.sdata["test_rna"].uns["spatialdata_attrs"]["region"] = ["elsewhere"]
+        self.sdata["test_rna"].obs["zone"] = "test_shapes"
+        request = ElementRequest(
+            element_type="shapes", element_id="test_shapes", column="total_counts"
+        )
+        with pytest.raises(AnnotationTableLookupError, match="annotate the element equally"):
+            resolve(self.sdata, request)
+        #
+        zoned = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column="total_counts",
+            join={"right": {"field": "cell_id", "region_key": "zone"}},
+        )
+        out = resolve(self.sdata, zoned)
+        assert out.query.join.table_name == "test_rna"
+        assert out.query.map.column[0].region_key == "zone"
 
     def test_user_values_win_when_the_join_is_explicit(self, resolve):
         """A user's keys, projection, and policy are kept; ``right`` is pinned to the table."""
@@ -543,5 +624,28 @@ class TestAnnotatedParserJoin:
             column={"total_counts": {"table_name": "test_rna"}},
             join={"right": {"field": "cell_id", "table_name": "dummy"}},
         )
-        with pytest.raises(InvalidTableNameConsistencyError, match="multiple table names"):
+        with pytest.raises(InvalidTableNameConsistencyError, match="must resolve against one"):
+            resolve(self.sdata, request)
+
+    def test_reduction_filter_binds_to_the_table_when_the_element_lacks_its_field(
+        self, resolve
+    ):
+        """A field read only by a reduction's own filter binds like any other column."""
+        counted = agg(col("total_counts"), "count", where=where(col("regions"), "x"))
+        request = ElementRequest(
+            element_type="shapes", element_id="test_shapes", column=counted
+        )
+        out = resolve(self.sdata, request)
+        assert out.query.map.column[0].where.column.table_name == "test_rna"
+
+    def test_raises_when_a_bound_predicate_reads_the_element_and_the_table(self, resolve):
+        """Binding places an unpinned ``or`` across the element and its table, refused."""
+        spanning = or_(where(col("phenotype"), "CD8"), where(col("total_counts"), 1))
+        request = ElementRequest(
+            element_type="shapes",
+            element_id="test_shapes",
+            column="total_counts",
+            where=spanning,
+        )
+        with pytest.raises(InvalidTableNameConsistencyError, match="must resolve against one"):
             resolve(self.sdata, request)

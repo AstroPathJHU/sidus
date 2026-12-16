@@ -34,6 +34,7 @@ from sidus.tools._query._expr import (
     Column,
     Expr,
     GroupBy,
+    IndexedBy,
     Join,
     Logical,
     Select,
@@ -218,8 +219,8 @@ class Query(RootModel[Select]):
     def _clause_labels(cls, expr: Expr | None) -> Iterator[str]:
         """Yield the output label of each expression under ``expr``, in order.
 
-        A logical node flattens into its operands and a grouping into its keys; a where
-        or a reduction defers to the column it wraps.
+        A logical node flattens into its operands and a grouping into its keys; a where,
+        a reduction, or an index mark defers to the column it wraps.
         """
         if expr is None:
             return
@@ -231,7 +232,7 @@ class Query(RootModel[Select]):
                 yield from cls._clause_labels(key)
         elif isinstance(expr, Alias):
             yield expr.label
-        elif isinstance(expr, (Where, Agg)):
+        elif isinstance(expr, (Where, Agg, IndexedBy)):
             yield from cls._clause_labels(expr.column)
         elif (label := getattr(expr, QueryCONST.FIELD, None)) is not None:
             yield label
@@ -288,6 +289,8 @@ class Query(RootModel[Select]):
         clause_type: _SelectClauseT | str | None = None,
         expr_type: type | None = None,
         attr: str | None = None,
+        *,
+        reduction_filters: bool = False,
     ) -> Iterator[Column | Alias | Agg | Where | Logical]:
         """Yield expressions this query references.
 
@@ -303,6 +306,7 @@ class Query(RootModel[Select]):
             expr_type: The type of expression to filter by, or None to yield
                 all expressions.
             attr: When given, yield only elements carrying that attribute.
+            reduction_filters: Whether to walk each reduction's own filter too.
 
         Yields:
             Each referenced clause or expression, in depth-first order.
@@ -314,7 +318,9 @@ class Query(RootModel[Select]):
                 continue
             entries = clause if isinstance(clause, tuple) else (clause,)
             for entry in entries:
-                yield from walk_filtered(entry, expr_type=expr_type, attr=attr)
+                yield from walk_filtered(
+                    entry, expr_type=expr_type, attr=attr, reduction_filters=reduction_filters
+                )
 
     def _replace_columns(
         self, node: Expr | tuple | Any, replacements: Mapping[Column, Column]

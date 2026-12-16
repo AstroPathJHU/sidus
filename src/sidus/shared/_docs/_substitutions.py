@@ -92,8 +92,10 @@ SUB_ELEMENT_CONFIG_NOTE = """
     region, and a ``cmap`` would be applied to the element during plotting.
 """
 SUB_QUERY_ELEMENT_KINDS = """
-- Images and labels: the raster with its channels, scale, bounding box, and coordinate
-  system applied, see :meth:`~.ImageHandler.query`.
+- Images: the raster with its channels, scale, bounding box, and coordinate system
+  applied, see :meth:`~.ImageHandler.query`.
+- Labels: the label image with its scale, bounding box, and coordinate system applied,
+  sampled nearest neighbour, see :meth:`~.LabelsHandler.query`.
 - Shapes: the frame annotated with the values projected from its table and filtered by
   ``where``, see :meth:`~.ShapesHandler.query`.
 - Points: the lazy frame annotated the same way, see :meth:`~.PointsHandler.query`.
@@ -102,6 +104,11 @@ SUB_QUERY_ELEMENT_KINDS = """
 - Shapes, points, and tables whose query groups: the computed grouped relation, one row
   per group, see the Grouped plans section of :mod:`~.sidus.tools.query_api`.
 """
+# continuation lines carry the four-space indent of a Returns section body
+SUB_RASTER_RETURNS = """The transformed element for ``element_id``, or a dict of transformed
+    elements keyed by element id when no element is named. A multiscale element with no
+    scale given or set on the handler is returned as a :class:`~xarray.DataTree` with every
+    scale transformed."""
 # fmt: off
 PARAM_SUBSTITUTIONS = {
     "on_project": (
@@ -141,11 +148,12 @@ PARAM_SUBSTITUTIONS = {
         "and ``element`` arguments."
     ),
     "labels": (
-        "labels: Label element to select in the SpatialData object. Allows "
+        "labels: Label image to select in the SpatialData object. Allows "
         "an element name, an element suffix, sequence of names/suffixes, "
         "direct :class:`~xarray.DataArray`/:class:`~xarray.DataTree` objects, "
         "or a mapping of a name to specific element variables "
-        '(e.g. ``{"labels": {"channels": "channels"}}``). See the '
+        '(e.g. ``{"labels": {"scale": "scale0"}}``). '
+        "A selection by ``sampleid`` alone selects every label image of the sample. See the "
         "note below for details on providing different input to ``sampleid`` "
         "and ``element`` arguments."
     ),
@@ -194,7 +202,8 @@ PARAM_SUBSTITUTIONS = {
         "mapping of fields to the values they must match, a mapping keyed by ``and``, "
         "``or``, or ``not`` that combines its contents, a list of those forms (a row is "
         "kept when any item matches), or a built predicate such as "
-        ":func:`~.where` or :func:`~.and_`."
+        ":func:`~.where` or :func:`~.and_`. A reduction takes a filter of its own through "
+        "the ``where`` argument of :func:`~.agg`."
     ),
     "groupby": (
         "groupby: The keys that group the rows left after restriction and filter; every "
@@ -231,6 +240,23 @@ PARAM_SUBSTITUTIONS = {
     ),
     "bbox": (
         "bbox: A bounding box to use as a spatial filter on selected elements."
+    ),
+    "raster_scale": "scale: The scale at which to retrieve a multiscale element.",
+    "raster_coordinate_system": (
+        "coordinate_system: The coordinate system to transform the element into. If "
+        "``None``, the one set on the element or the handler."
+    ),
+    "raster_bbox": (
+        "bbox: The bounding box of the output in the target coordinate system. If ``None``, "
+        "the bounding box set on the element or the handler, else the bounds set on the "
+        "handler or the element, which default to the element's extent."
+    ),
+    "raster_kwargs": (
+        "**kwargs: Transform and tiling keywords, as accepted by "
+        ":class:`~.ApplyTransformsToImages`, such as ``output_chunks``, ``overlap``, and "
+        "``min_coverage``. An ``image_interp`` mapping of "
+        ":func:`~scipy.ndimage.map_coordinates` keywords sets how the element is sampled "
+        "when it is resampled under a transform."
     ),
     "allow_extras": (
         "allow_extras: Permit configuration keys outside the supported element "
@@ -366,6 +392,7 @@ SUBSTITUTION_REFS = {
     "sample_elements_support": SAMPLE_ELEMENTS_SUPPORT,
     "element_config_note": SUB_ELEMENT_CONFIG_NOTE,
     "query_element_kinds": SUB_QUERY_ELEMENT_KINDS,
+    "raster_returns": SUB_RASTER_RETURNS,
     **PARAM_SUBSTITUTIONS,
     **PlotDocs.BASIC,
 }

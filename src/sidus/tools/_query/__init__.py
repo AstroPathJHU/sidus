@@ -1,12 +1,8 @@
 """Data filters and queries for the sidus library.
 
-The package exposes two parts: the expression IR -- :class:`~.Expr` and its concrete
-nodes (:class:`~.Column`, :class:`~.Where`, :class:`~.Logical`, :class:`~.Agg`,
-:class:`~.Alias`, :class:`~.Join`, :class:`~.GroupBy`, :class:`~.Select`), plus the
-:data:`~.Predicate`, :data:`~.Projection`, and :data:`~.Expression` unions that type
-them; and :class:`~.Query`, the immutable, provenance-carrying wrapper around a
-:class:`~.Select` root. The lowercase factories :func:`~.col`, :func:`~.where`,
-:func:`~.select`, and the others in :mod:`~._query._dsl` build the IR programmatically.
+The package exposes the expression IR and :class:`~.Query`, the immutable,
+provenance-carrying wrapper around a :class:`~.Select` root. The lowercase factories
+build the IR programmatically.
 
 A :class:`~.Join` relates the spatial relation to an annotating table through five
 fields: ``left`` and ``right`` evaluate each side, ``left_on`` and ``right_on`` are the
@@ -20,6 +16,7 @@ from sidus.tools._query._dsl import (
     and_,
     col,
     groupby,
+    indexed_by,
     join,
     logical,
     not_,
@@ -34,6 +31,7 @@ from sidus.tools._query._expr import (
     Expr,
     Expression,
     GroupBy,
+    IndexedBy,
     Join,
     Logical,
     Predicate,
@@ -50,6 +48,7 @@ __all__ = [
     "Expr",
     "Expression",
     "GroupBy",
+    "IndexedBy",
     "Join",
     "Logical",
     "Predicate",
@@ -62,6 +61,7 @@ __all__ = [
     "and_",
     "col",
     "groupby",
+    "indexed_by",
     "join",
     "logical",
     "not_",

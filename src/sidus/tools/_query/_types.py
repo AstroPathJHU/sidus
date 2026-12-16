@@ -140,20 +140,10 @@ class LogicalOperator(BaseStrEnumWithAlias):
 class AggregateOperator(BaseStrEnum):
     """Reductions an :class:`~.Agg` node can apply to an expression.
 
-    ``ALL`` and ``ANY`` reduce boolean matches and yield a mask; ``SUM``,
-    ``COUNT``, ``MEAN``, ``MIN``, and ``MAX`` reduce values and yield values.
-    Which of those a given operand produces is a backend's decision.
-
-    This vocabulary declares no aliases, so members are constructed from their
+    ``all`` and ``any`` reduce boolean matches and yield a mask; ``sum``, ``count``,
+    ``nunique``, ``mean``, ``min``, and ``max`` reduce values and yield values. Which a
+    given operand produces is a backend's decision. Members are constructed from their
     canonical values, case-insensitively.
-
-    Raises:
-        ValueError: If the value names no member, carrying the stock ``Enum``
-            message.
-
-    Examples:
-        >>> AggregateOperator("mean"), AggregateOperator("MEAN")
-        (<AggregateOperator.MEAN: 'mean'>, <AggregateOperator.MEAN: 'mean'>)
     """
 
     ALL = "all"
@@ -161,18 +151,20 @@ class AggregateOperator(BaseStrEnum):
     MEAN = "mean"
     SUM = "sum"
     COUNT = "count"
+    NUNIQUE = "nunique"
     MIN = "min"
     MAX = "max"
 
     @classmethod
-    def ident(cls, value: Self) -> Self:
-        """Return the identity operator for ``value``."""
+    def ident(cls, value: Self) -> bool | int | float | None:
+        """Return the value ``value`` yields over no present values."""
         identity = {
             AggregateOperator.ANY: False,
             AggregateOperator.ALL: False,
             AggregateOperator.MEAN: np.nan,
             AggregateOperator.SUM: 0,
             AggregateOperator.COUNT: 0,
+            AggregateOperator.NUNIQUE: 0,
             AggregateOperator.MIN: np.nan,
             AggregateOperator.MAX: np.nan,
         }
@@ -182,11 +174,11 @@ class AggregateOperator(BaseStrEnum):
     def reduced_dtype(cls, value: Self, dtype: Any) -> np.dtype:
         """Return the dtype a column reduced by ``value`` takes, one rule on every engine.
 
-        ``count`` is ``int64`` and ``any`` and ``all`` are boolean; ``sum`` keeps an integer
-        or boolean input as ``int64`` and is ``float64`` otherwise; ``mean``, ``min``, and
-        ``max`` are ``float64``, a group with no present value ``NaN``.
+        ``count`` and ``nunique`` are ``int64`` and ``any`` and ``all`` are boolean; ``sum``
+        keeps an integer or boolean input as ``int64`` and is ``float64`` otherwise; ``mean``,
+        ``min``, and ``max`` are ``float64``, a group with no present value ``NaN``.
         """
-        if value is cls.COUNT:
+        if value in (cls.COUNT, cls.NUNIQUE):
             return np.dtype(np.int64)
         if value in (cls.ANY, cls.ALL):
             return np.dtype(np.bool_)
@@ -195,6 +187,19 @@ class AggregateOperator(BaseStrEnum):
         ):
             return np.dtype(np.int64)
         return np.dtype(np.float64)
+
+    @classmethod
+    def takes_dtype_per_list(cls, value: Self, dtype: Any) -> bool:
+        """Whether ``value`` takes a column of ``dtype`` when it reduces per group or per list.
+
+        There ``min`` and ``max`` reduce to ``float64``, so they take a numeric ``dtype``, or
+        ``None`` for one the read does not know; every other reduction takes any ``dtype``.
+        """
+        return (
+            value not in (cls.MIN, cls.MAX)
+            or dtype is None
+            or pd.api.types.is_numeric_dtype(dtype)
+        )
 
 
 class ReadShape(IntEnum):
@@ -286,6 +291,7 @@ class _ClauseT(BaseStrEnum):
     ALIAS = "alias"
     AGG = "agg"
     LOGICAL = "logical"
+    INDEXED_BY = "indexed_by"
     JOIN = "join"
     GROUPBY = "groupby"
 

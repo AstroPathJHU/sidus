@@ -6,6 +6,7 @@ import pytest
 from scipy.sparse import csr_array
 from scipy.spatial.distance import cdist
 
+from sidus.logging.exceptions import GroupedReductionError
 from sidus.testing import refuse_densify
 from sidus.utils._math import (
     _average_degree,
@@ -17,15 +18,8 @@ from sidus.utils._math import (
     estimate_2d_grid_size,
     get_histogram,
     get_histogram_parameters,
-    nest_by_group,
+    reduce_groups,
     relative_error,
-    sparse_group_all,
-    sparse_group_any,
-    sparse_group_count,
-    sparse_group_max,
-    sparse_group_mean,
-    sparse_group_min,
-    sparse_group_sum,
 )
 
 
@@ -155,37 +149,85 @@ class TestClusterMeans:
         np.testing.assert_allclose(cluster_means(z, labels), expected, rtol=1e-12)
 
 
-class TestSparseGroupReducers:
-    """Tests for the sparse grouped reducers, `sparse_group_count` and its siblings."""
+class TestReduceGroups:
+    """Tests for `reduce_groups` over masked, ragged, and sparse members."""
 
-    # each cell's present entries, by predicate
-    #   none:          g0 c0 {2, 0}, c1 {0, 3}; g1 c0 {4, 1}, c1 {5, 0}; g2 none
-    #   `v > 2`:       g0 c0 {},     c1 {3};    g1 c0 {4},    c1 {5};    g2 none
-    #   `v != 5`:      g0 c0 {2, 0}, c1 {0, 3}; g1 c0 {4, 1}, c1 {0};    g2 none
+    # each cell's present members under codes 0, 0, 2, -1, 0 over three groups
+    #   flat:            g0 {0, 5};                   g1 none; g2 {3}
+    #   pooled:          g0 {0, 1, 5};                g1 none; g2 {3}
+    #   block or sparse: g0 c0 {0, 2, 4}, c1 {1, 5};  g1 none; g2 c0 {3}, c1 none
     @pytest.mark.parametrize(
-        ("reducer", "predicate", "expected"),
+        ("op", "kind", "expected"),
         [
-            (sparse_group_count, None, [[2, 2], [2, 2], [0, 0]]),
-            (sparse_group_sum, None, [[2, 3], [5, 5], [0, 0]]),
-            (sparse_group_mean, None, [[1, 1.5], [2.5, 2.5], [np.nan, np.nan]]),
-            (sparse_group_any, None, [[True, True], [True, True], [False, False]]),
-            (sparse_group_all, None, [[False, False], [True, False], [False, False]]),
-            (sparse_group_min, None, [[0, 0], [1, 0], [np.nan, np.nan]]),
-            (sparse_group_max, None, [[2, 3], [4, 5], [np.nan, np.nan]]),
-            (sparse_group_count, "rejects_zero", [[0, 1], [1, 1], [0, 0]]),
-            (sparse_group_sum, "rejects_zero", [[0, 3], [4, 5], [0, 0]]),
-            (sparse_group_any, "rejects_zero", [[False, True], [True, True], [False, False]]),
-            (sparse_group_min, "rejects_zero", [[np.nan, 3], [4, 5], [np.nan, np.nan]]),
-            (sparse_group_count, "keeps_zero", [[2, 2], [2, 1], [0, 0]]),
+            ("count", "flat", [[2], [0], [1]]),
+            ("sum", "flat", [[5], [0], [3]]),
+            ("mean", "flat", [[2.5], [np.nan], [3]]),
+            ("any", "flat", [[True], [False], [True]]),
+            ("all", "flat", [[False], [False], [True]]),
+            ("min", "flat", [[0], [np.nan], [3]]),
+            ("max", "flat", [[5], [np.nan], [3]]),
+            ("count", "pooled", [[3], [0], [1]]),
+            ("sum", "pooled", [[6], [0], [3]]),
+            ("mean", "pooled", [[2], [np.nan], [3]]),
+            ("any", "pooled", [[True], [False], [True]]),
+            ("all", "pooled", [[False], [False], [True]]),
+            ("min", "pooled", [[0], [np.nan], [3]]),
+            ("max", "pooled", [[5], [np.nan], [3]]),
+            ("count", "block", [[3, 2], [0, 0], [1, 0]]),
+            ("sum", "block", [[6, 6], [0, 0], [3, 0]]),
+            ("mean", "block", [[2, 3], [np.nan, np.nan], [3, np.nan]]),
+            ("any", "block", [[True, True], [False, False], [True, False]]),
+            ("all", "block", [[False, True], [False, False], [True, False]]),
+            ("min", "block", [[0, 1], [np.nan, np.nan], [3, np.nan]]),
+            ("max", "block", [[4, 5], [np.nan, np.nan], [3, np.nan]]),
+            ("count", "sparse", [[3, 2], [0, 0], [1, 0]]),
+            ("sum", "sparse", [[6, 6], [0, 0], [3, 0]]),
+            ("mean", "sparse", [[2, 3], [np.nan, np.nan], [3, np.nan]]),
+            ("any", "sparse", [[True, True], [False, False], [True, False]]),
+            ("all", "sparse", [[False, True], [False, False], [True, False]]),
+            ("min", "sparse", [[0, 1], [np.nan, np.nan], [3, np.nan]]),
+            ("max", "sparse", [[4, 5], [np.nan, np.nan], [3, np.nan]]),
         ],
         ids=[
-            "count",
-            "sum",
-            "mean",
-            "any",
-            "all",
-            "min",
-            "max",
+            *["count-flat", "sum-flat", "mean-flat", "any-flat", "all-flat", "min-flat"],
+            *["max-flat", "count-pooled", "sum-pooled", "mean-pooled", "any-pooled"],
+            *["all-pooled", "min-pooled", "max-pooled", "count-block", "sum-block"],
+            *["mean-block", "any-block", "all-block", "min-block", "max-block"],
+            *["count-sparse", "sum-sparse", "mean-sparse", "any-sparse", "all-sparse"],
+            *["min-sparse", "max-sparse"],
+        ],
+    )
+    def test_missing_member_reaches_no_cell_when_rows_scatter(self, op, kind, expected):
+        """A masked, ``None``, or ``NaN`` member and row 3, naming no group, reach no cell.
+
+        The sparse block's ``0`` at ``[0, 0]`` is an implicit zero, present like the dense one.
+        """
+        block = [[0.0, 1.0], [2.0, 9.0], [3.0, np.nan], [9.0, 9.0], [4.0, 5.0]]
+        stored = [[0.0, 1.0], [2.0, np.nan], [3.0, np.nan], [9.0, 9.0], [4.0, 5.0]]
+        members = {
+            "flat": np.ma.masked_array([0, 2, 3, 4, 5], mask=[0, 1, 0, 0, 0]),
+            "pooled": ak.Array([[0.0, 1.0], [], [3.0, None], [9.0], [5.0, np.nan]]),
+            "block": np.ma.masked_array(block, mask=[[0, 0], [0, 1], [0, 0], [0, 0], [0, 0]]),
+            "sparse": csr_array(np.array(stored)),
+        }[kind]
+        with refuse_densify():
+            out = reduce_groups(op, members, np.array([0, 0, 2, -1, 0]), 3)
+        np.testing.assert_array_equal(out, np.array(expected))
+
+    # each cell's present entries, by predicate
+    #   `v > 2`:       g0 c0 {},     c1 {3};    g1 c0 {4},    c1 {5};    g2 none
+    #   `v != 5`:      g0 c0 {2, 0}, c1 {0, 3}; g1 c0 {4, 1}, c1 {0};    g2 none
+    @pytest.mark.parametrize("store", [np.ma.masked_array, csr_array], ids=["dense", "sparse"])
+    @pytest.mark.parametrize(
+        ("op", "predicate", "expected"),
+        [
+            ("count", "rejects_zero", [[0, 1], [1, 1], [0, 0]]),
+            ("sum", "rejects_zero", [[0, 3], [4, 5], [0, 0]]),
+            ("any", "rejects_zero", [[False, True], [True, True], [False, False]]),
+            ("min", "rejects_zero", [[np.nan, 3], [4, 5], [np.nan, np.nan]]),
+            ("count", "keeps_zero", [[2, 2], [2, 1], [0, 0]]),
+        ],
+        ids=[
             "count-rejects-zero",
             "sum-rejects-zero",
             "any-rejects-zero",
@@ -193,52 +235,91 @@ class TestSparseGroupReducers:
             "count-keeps-zero",
         ],
     )
-    def test_reads_by_predicate_when_block_has_zeros(self, reducer, predicate, expected):
-        """Implicit zeros follow the predicate at zero; a rejected stored value is no zero."""
+    def test_zero_follows_predicate_when_block_has_zeros(self, store, op, predicate, expected):
+        """A zero, implicit or dense, is present when ``present`` keeps it; so is a value."""
         # rows 0-1 are group 0, rows 2-3 group 1, row 4 names no group, group 2 owns no row
         rows = [[2.0, 0.0], [0.0, 3.0], [4.0, 5.0], [1.0, 0.0], [9.0, 9.0]]
-        block = csr_array(np.array(rows))
-        codes = np.array([0, 0, 1, 1, -1])
+        block, codes = store(np.array(rows)), np.array([0, 0, 1, 1, -1])
         present = {
-            None: None,
             "rejects_zero": lambda values: values > 2,
             "keeps_zero": lambda values: values != 5,
         }[predicate]
         with refuse_densify():
-            out = reducer(block, codes, 3, present)
+            out = reduce_groups(op, block, codes, 3, present=present)
         np.testing.assert_array_equal(out, np.array(expected))
 
+    # each cell's present codes under codes 0, 0, 2, -1, 0, a repeated code counting once
+    #   flat:   g0 {1, 1};                   g1 none; g2 {4}
+    #   pooled: g0 {1, 2, 1, 1};             g1 none; g2 {4}
+    #   block:  g0 c0 {1, 1, 2}, c1 {3, 3};  g1 none; g2 c0 {4}, c1 {0}
+    #   large:  g0 {1, 2**62, 2**62};        g1 none; g2 {4}, paired with g2 past 2**63
     @pytest.mark.parametrize(
-        ("reducer", "expected"),
-        [(sparse_group_sum, 16777217.0), (sparse_group_mean, 8388608.5)],
-        ids=["sum", "mean"],
-    )
-    def test_reducer_accumulates_in_float64_when_block_is_float32(self, reducer, expected):
-        """2**24 + 1 is not a float32, so the cell rounds unless it accumulates in float64."""
-        block = csr_array(np.array([[2.0**24], [1.0]], dtype=np.float32))
-        with refuse_densify():
-            out = reducer(block, np.array([0, 0]), 1)
-        assert out.dtype == np.float64
-        assert out[0, 0] == expected
-
-
-class TestNestByGroup:
-    """Tests for `nest_by_group`."""
-
-    @pytest.mark.parametrize(
-        ("build", "values", "expected"),
+        ("kind", "expected"),
         [
-            (np.ma.masked_invalid, [1, np.nan, 3, 4, 5], [[1, None, 5], [], [3]]),
-            (ak.Array, [[1, 2], [], [3, None], [9], [4]], [[1, 2, 4], [], [3, None]]),
-            (np.ma.masked_invalid, [[0], [1], [2], [3], [4]], [[[0], [1], [4]], [], [[2]]]),
+            ("flat", [[1], [0], [1]]),
+            ("pooled", [[2], [0], [1]]),
+            ("block", [[2, 1], [0, 0], [1, 1]]),
+            ("large", [[2], [0], [1]]),
         ],
-        ids=["flat", "pooled", "block"],
+        ids=["flat", "pooled", "block", "codes-past-2-to-the-62"],
     )
-    def test_members_follow_codes_when_a_row_names_no_group(self, build, values, expected):
-        """Codes ``0, 0, 2, -1, 0`` over three groups: row 3 drops and group 1 stays empty."""
-        out = nest_by_group(build(values), np.array([0, 0, 2, -1, 0]), 3)
-        assert isinstance(out, ak.Array)
-        assert out.to_list() == expected
+    def test_distinct_count_ignores_repeats_when_rows_scatter(self, kind, expected):
+        """A repeated code counts once; a missing code and the unnamed row reach no cell."""
+        block = [[1, 3], [1, 3], [4, 0], [9, 9], [2, 3]]
+        members = {
+            "flat": np.ma.masked_array([1, 1, 4, 2, 7], mask=[0, 0, 0, 0, 1]),
+            "pooled": ak.Array([[1, 2], [], [4, None], [2], [1, 1]]),
+            "block": np.ma.masked_array(block, mask=[[0, 0], [0, 1], [0, 0], [0, 0], [0, 0]]),
+            "large": np.ma.masked_array([1, 2**62, 4, 2, 2**62]),
+        }[kind]
+        out = reduce_groups("nunique", members, np.array([0, 0, 2, -1, 0]), 3)
+        np.testing.assert_array_equal(out, np.array(expected), strict=True)
+
+    def test_distinct_count_is_refused_when_members_are_a_sparse_block(self):
+        """A sparse block's implicit zeros carry no code to count."""
+        with pytest.raises(GroupedReductionError, match="sparse block"):
+            reduce_groups("nunique", csr_array(np.eye(2)), np.array([0, 0]), 1)
+
+    # 2**53 + 1 and 2**53 + 2 are exact only before a float64 cast or accumulator rounds
+    # them; 2**24 + 1 is not a float32 and 2**62 + 2**62 wraps in int64, so a float32 or
+    # int64 cell rounds or wraps unless it accumulates in float64
+    @pytest.mark.parametrize("kind", ["flat", "pooled", "block", "sparse"])
+    @pytest.mark.parametrize(
+        ("op", "dtype", "values", "out_dt", "expected"),
+        [
+            ("sum", "int64", [2**53, 1], "int64", 9007199254740993),
+            ("sum", "uint8", [200, 100], "int64", 300),
+            ("sum", "uint64", [2**63 + 5, 1, 2], "float64", 9223372036854775808.0),
+            ("sum", "uint64", [2**53, 1, 1], "float64", 9007199254740994.0),
+            ("sum", "float32", [2.0**24, 1.0], "float64", 16777217.0),
+            ("mean", "float32", [2.0**24, 1.0], "float64", 8388608.5),
+            ("mean", "int64", [2**62, 2**62], "float64", 4611686018427387904.0),
+        ],
+        ids=[
+            "int64",
+            "uint8",
+            "uint64-past-2-to-the-63",
+            "uint64-exact-before-cast",
+            "float32-sum",
+            "float32-mean",
+            "int64-mean",
+        ],
+    )
+    def test_cell_is_exact_when_dtype_would_round_or_wrap(
+        self, kind, op, dtype, values, out_dt, expected
+    ):
+        """A sum is exact in int64 or uint64; float32 and int64 cells accumulate in float64."""
+        typed = np.array(values, dtype=dtype)
+        members = {
+            "flat": np.ma.masked_array(typed),
+            "pooled": ak.unflatten(typed, 1),
+            "block": np.ma.masked_array(typed[:, None]),
+            "sparse": csr_array(typed[:, None]),
+        }[kind]
+        with refuse_densify():
+            out = reduce_groups(op, members, np.zeros(len(values), dtype=np.intp), 1)
+        assert out.dtype == out_dt
+        assert out[0, 0] == expected
 
 
 class TestEstimatePointsPerBin:

@@ -86,7 +86,7 @@ class TestImageRenderer:
         image_handler = ImageHandler.from_inputs(sdata_image, images="test_hires_image")
         image_handler.context = plot_context.context
         renderer_factory = ImageRendererFactory(
-            images=image_handler, plot_context=plot_context, style=ImageStyle()
+            handler=image_handler, plot_context=plot_context, style=ImageStyle()
         )
         with pytest.raises(ImageCropTooSmallError, match="pixels along both axes"):
             renderer_factory.resolve_renderer("test_hires_image").render()

@@ -21,15 +21,18 @@ class AxesInputError(SidusValueError):
 
 
 class AlphaRangeError(SidusValueError):
-    """Raised when a datashader opacity value falls outside the supported range."""
+    """Raised when an opacity is outside its valid range.
 
-    ALPHA_RANGE = (
+    Raised under the following conditions:
+        - An opacity is outside ``[0, 1]``.
+        - A datashader opacity is neither a fraction up to ``1`` nor a value in ``(1, 255]``.
+    """
+
+    UNIT_RANGE = "'%s' must be an opacity in [0, 1]. Got %r."
+    DUAL_SCALE_RANGE = (
         "'%s' must be an opacity fraction up to 1.0, or a datashader "
         "value in (1, 255]. Got %r."
     )
-
-    def __init__(self, name: str, value: float) -> None:
-        super().__init__(self.ALPHA_RANGE, name, value)
 
 
 class AlphaOrderError(SidusValueError):
@@ -43,6 +46,22 @@ class AlphaOrderError(SidusValueError):
 
     def __init__(self, min_alpha: int, alpha: int) -> None:
         super().__init__(self.ALPHA_ORDER, min_alpha, alpha)
+
+
+class ColorMapError(SidusValueError):
+    """Raised when a colormap cannot be resolved or cannot color a label image.
+
+    Raised under the following conditions:
+        - A colormap name is in neither the matplotlib nor the colorcet registry.
+        - A label image's ``cmap`` mapping names the unlabeled id ``0``.
+        - A label image's ``cmap`` holds no colors.
+        - A label image's ``cmap`` holds a missing color, ``None`` or NaN.
+    """
+
+    UNKNOWN_NAME = "Unknown colormap=%r"
+    UNLABELED_KEY = "Id 0 is unlabeled and never drawn; a 'cmap' mapping cannot name it."
+    EMPTY_CMAP = "'cmap' %r holds no colors, so no label id could be drawn."
+    MISSING_COLOR = "'cmap' %r holds a missing color (None or NaN), which cannot be drawn."
 
 
 class SchemeNonNumericColumnError(SidusValueError):

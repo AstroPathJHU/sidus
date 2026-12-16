@@ -25,6 +25,7 @@ from pydantic_core import PydanticUndefinedType
 from sidus.logging.exceptions import SidusTypeError, SidusValueError
 from sidus.shared._constants import QueryCONST
 from sidus.tools._query._expr import (
+    Agg,
     Column,
     Expr,
     GroupBy,
@@ -33,6 +34,7 @@ from sidus.tools._query._expr import (
     Predicate,
     Projection,
     Select,
+    ValueExpression,
     Where,
 )
 from sidus.tools._query._types import GroupOrder, JoinType, LogicalOperator, _SelectClauseT
@@ -190,6 +192,31 @@ class _ParseQueryInput:
         return walked
 
     @classmethod
+    def _agg_mapping(cls, config: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Return one column's ``config`` with a raw ``agg`` mapping built into its reduction.
+
+        The mapping holds the reduction's own fields, its ``where`` walked as filter grammar,
+        and the built reduction becomes the comparison's column. Any other ``config`` is
+        returned as given.
+        """
+        reduction = config.get(QueryCONST.AGG)
+        if not isinstance(reduction, Mapping):
+            return config
+        own_keys = frozenset(Where.model_fields)
+        own = {key: value for key, value in config.items() if key in own_keys}
+        fields = {
+            key: value
+            for key, value in config.items()
+            if key not in own_keys | {QueryCONST.AGG}
+        }
+        column = ValueExpression.as_projection(own.pop(QueryCONST.COLUMN, None), **fields)
+        walked = cls._walk(_SelectClauseT.WHERE, reduction.get(QueryCONST.WHERE))
+        built = Agg.model_validate(
+            {**reduction, QueryCONST.COLUMN: column, QueryCONST.WHERE: walked}
+        )
+        return {**own, QueryCONST.COLUMN: built}
+
+    @classmethod
     def _walk_mapping(
         cls, clause: _SelectClauseT, key: str, content: Any
     ) -> Predicate | tuple[Predicate, ...]:
@@ -198,7 +225,7 @@ class _ParseQueryInput:
         A key naming a :class:`~.LogicalOperator` groups its content -- each
         item walked separately for ``and``/``or``, or ``content`` walked whole
         for the unary ``not`` -- and joins the result. Any other key names a
-        field: ``content`` becomes the comparison's value, or its
+        field, and ``content`` becomes the comparison's value, or its
         configuration when ``content`` is itself a mapping.
 
         Args:
@@ -213,7 +240,7 @@ class _ParseQueryInput:
         """
         if LogicalOperator.islogical(key) is None:
             value = content if isinstance(content, Mapping) else {QueryCONST.VALUE: content}
-            return Where(name=key, **(value or {}))
+            return Where(**cls._agg_mapping({QueryCONST.NAME: key, **(value or {})}))
         #
         if LogicalOperator.islogical(key) == LogicalOperator.NOT:
             return Logical.safe_join(cls._walk(clause, content), key)
@@ -240,15 +267,12 @@ class _ParseQueryInput:
 
         Returns:
             A single :class:`~.Predicate`, or a tuple of them.
-
-        Raises:
-            SidusTypeError: If ``obj`` is not a mapping.
         """
         if not isinstance(obj, Mapping):
             raise SidusTypeError(*cls.INPUT_TYPE_ERROR, obj)
         #
         if any(key in cls.CONFIG_KEYS for key in obj):
-            return Where(**obj)
+            return Where(**cls._agg_mapping(obj))
         #
         walked = tuple(cls._walk_mapping(clause, field, value) for field, value in obj.items())
         walked = walked[0] if len(walked) == 1 else walked

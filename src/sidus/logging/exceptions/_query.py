@@ -13,7 +13,7 @@ from sidus.logging.exceptions._base_exceptions import (
 
 
 class CompileError(SidusValueError):
-    """Raised when an expression cannot be lowered by a backend."""
+    """Raised when a query expression cannot be lowered by a backend."""
 
     MIXED_AXIS: ClassVar[str] = (
         "Cannot combine on different axes (%s and %s). Reduce one with an aggregation first."
@@ -31,6 +31,16 @@ class CompileError(SidusValueError):
         "Cannot read %r, a %s read, beside %r in one relation: every column of a frame "
         "holds one value per row. Project it alone, or reduce it to one value per row first."
     )
+    OPPOSITE_AXIS_FILTER: ClassVar[str] = (
+        "Cannot filter the reduction of %r by a predicate on the %r axis, opposite the "
+        "plan's %r axis: a reduction's filter keeps entries of its own operand. Put the "
+        "predicate in the plan's filter, where it restricts the relation."
+    )
+    INDEXED_READ: ClassVar[str] = (
+        "Cannot read %r through the index fields %r: an indexed read takes a ragged field "
+        "through ragged index fields, and %r is a %s read. Name a ragged field and ragged "
+        "integer index fields."
+    )
 
     FRAME_FACET: ClassVar[str] = (
         "Column %r carries %s=%r, which addresses an AnnData table; a spatial frame has "
@@ -39,6 +49,11 @@ class CompileError(SidusValueError):
     GEOMETRY_PREDICATE: ClassVar[str] = (
         "Cannot filter on the geometry column %r; spatial predicates are not compiled. "
         "Filter by bounding box through the handler's 'bbox' argument instead."
+    )
+    UNSIGNED_REDUCTION_FILTER: ClassVar[str] = (
+        "Cannot filter the reduction of %r, whose dtype is %s: a filtered reduction takes "
+        "no unsigned 64-bit operand. Cast the column to a signed integer or floating-point "
+        "dtype first."
     )
 
     KEY_SHAPE: ClassVar[str] = (
@@ -56,9 +71,11 @@ class CompileError(SidusValueError):
         "categories %s. List only values of the key's categories."
     )
     RAGGED_STRUCTURE: ClassVar[str] = (
-        "Cannot group over the ragged fields %r and %r, whose list structures differ: a "
-        "grouped plan pairs its ragged fields record by record. Group over fields of one "
-        "list structure, or reduce one to a per-row value first, as in mean(mean(col))."
+        "Cannot pair the ragged fields %r and %r, whose list structures differ: a filter, a "
+        "comparison, and a grouped plan pair ragged fields record by record, and a field "
+        "read through index fields holds its records in their order, not its store's. Pair "
+        "fields of one list structure, each read through the same index fields or none, or "
+        "reduce one to a per-row value first, as in mean(mean(col))."
     )
     BLOCK_SHAPE: ClassVar[str] = (
         "Cannot reduce %r, a %s read, in this grouped plan: a block is the plan's one block, "
@@ -70,6 +87,16 @@ class CompileError(SidusValueError):
         "Cannot filter the sparse block %r by a predicate that reads anything other than "
         "its own values against literals: hiding its entries would densify the store. "
         "Compare the block's own values with literals, or filter rows by a flat column."
+    )
+    DISTINCT_BLOCK: ClassVar[str] = (
+        "Cannot count the distinct values of %r, a %s read: 'nunique' counts the values of "
+        "one column, so it takes a flat read, a pinned feature, or a ragged field. Count a "
+        "pinned feature of the matrix or layer instead."
+    )
+    NON_NUMERIC_EXTREME: ClassVar[str] = (
+        "Cannot take the %s of %r, which is not numeric, per group or per list: a grouped "
+        "'min' or 'max', or one over a ragged field, takes numbers. Reduce a numeric column; "
+        "a flat column of strings takes 'min' and 'max' without grouping."
     )
 
     @staticmethod
@@ -108,12 +135,12 @@ class CompileIncompatibleComparisonError(CompileError):
 
 
 class CompileIncompatibleFilterError(CompileError):
-    """Raised when a filter is incompatible with a projection."""
+    """Raised when a filter is incompatible with the read it filters."""
 
     INCOMPATIBLE_FILTER: ClassVar[str] = (
-        "Cannot filter %r with a mask of an incompatible shape: the projection reads %s "
-        "and the mask reads %s. Project a read of the mask's shape, or reduce the mask "
-        "with an aggregation onto the query axis first."
+        "Cannot filter %r with a mask of an incompatible shape: it reads %s and the mask "
+        "reads %s. Filter a read of the mask's shape, or reduce the mask with an "
+        "aggregation onto the query axis first."
     )
 
     def __init__(
@@ -192,11 +219,17 @@ class QueryPlanShapeError(SidusValueError):
 
 
 class QueryFormRefusalError(SidusValueError):
-    """Raised when a form cannot hold the grouped relation a selection returns."""
+    """Raised when an output form cannot hold what a selection returns."""
 
     GROUPED_PLAN: ClassVar[str] = (
         "The %s form cannot hold the grouped relation of a plan grouped on %s. Read a "
         "grouped plan through the data form, which returns its grouped relation."
+    )
+    INDEXED_FILTER: ClassVar[str] = (
+        "The subset-table form cannot cut a store by a filter over %r read through %r, "
+        "whose mask has the index fields' list structure. Cut the store with an IndexedBy "
+        "predicate, which marks the records the index fields name, or read the indexed "
+        "values through the data form."
     )
     UNGROUPED_ELEMENT: ClassVar[str] = (
         "The selection's grouped relation, grouped on %s, cannot hold the %s element %r, "
@@ -205,59 +238,24 @@ class QueryFormRefusalError(SidusValueError):
     )
 
 
-class QueryCoordinationError(SidusValueError):
-    """Raised when a plan cannot be coordinated across the spatial and annotation engines.
+class JoinQueryGrainError(SidusValueError):
+    """Raised when a joined plan's table holds more than one row for a binding value."""
 
-    The message formats are owned by :class:`~.QueryCoordinator`, one per failure case.
-    """
-
-    CROSS_RELATION_PREDICATE: ClassVar[str] = (
-        "A %r expression reads both the spatial frame (columns %s) and the annotation "
-        "table (columns %s). Each relation filters itself: combine predicates on "
-        "different relations with a top-level 'and' only."
+    REPEATED_BINDING: ClassVar[str] = (
+        "Table %r repeats %d value(s) of the binding %r %s (e.g. %r). An annotation "
+        "attaches at most one table row to each element row: bind on columns that name "
+        "one row of the table, restrict with a 'where' that keeps one row per binding "
+        "value, or reduce the table to one row per binding value first."
     )
-    """Message raised when one conjunct or projection cannot be assigned to one side."""
-
-
-class JoinQueryGrainError(QueryCoordinationError):
-    """Raised when a joined plan's binding violates the table's declared grain."""
-
-    REMEDIES: ClassVar[str] = (
-        "An annotation never multiplies the frame's rows, and no in-query aggregation "
-        "exists. Bind on the table's grain key, restrict with a 'where' that selects one "
-        "row per instance, or aggregate the table to the binding before loading."
-    )
-    """The three V1 remedies closing every grain message."""
-
-    UNDECLARED: ClassVar[str] = (
-        "Table %r is keyed by %r (region key %r) but bound on %r; %s, %d binding "
-        "value(s) repeat (e.g. %r). " + REMEDIES
-    )
-    """Message raised when the binding is not the declared grain and its values repeat."""
-
-    DECLARED: ClassVar[str] = (
-        "Table %r has instance key %r (region key %r) but carries repeated %r %s; %d "
-        "value(s) repeat (e.g. %r). " + REMEDIES
-    )
-    """Message raised when the binding is the declared grain and its values still repeat."""
 
     def __init__(
         self,
-        right_on: str | tuple,
+        right_on: list[str],
         right_name: str,
-        keys: tuple,
         sample: str | None,
         region: str | None,
-        repeated: set,
+        repeated: Any,
     ) -> None:
-        case = (
-            JoinQueryGrainError.UNDECLARED
-            if (
-                (isinstance(right_on, str) and right_on == keys[2])
-                or (isinstance(right_on, tuple) and right_on == keys[1:])
-            )
-            else JoinQueryGrainError.DECLARED
-        )
         first = next(repeated.itertuples(index=False, name=None))
         example = first[0] if len(first) == 1 else first
         applied = [
@@ -269,7 +267,7 @@ class JoinQueryGrainError(QueryCoordinationError):
             f"filtered to {' and '.join(applied)}" if applied else "with no filtering applied"
         )
         super().__init__(
-            case, right_name, keys[2], keys[1], right_on, restriction, len(repeated), example
+            self.REPEATED_BINDING, right_name, len(repeated), right_on, restriction, example
         )
 
 

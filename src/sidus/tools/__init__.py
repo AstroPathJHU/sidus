@@ -7,6 +7,7 @@ from sidus.tools._query._dsl import (
     and_,
     col,
     groupby,
+    indexed_by,
     join,
     logical,
     not_,
@@ -18,6 +19,7 @@ from sidus.tools.cluster._spagcn import spagcn
 from sidus.tools.handlers._annotated import ShapesHandler
 from sidus.tools.handlers._handler import ElementHandler
 from sidus.tools.handlers._images import ImageHandler
+from sidus.tools.handlers._labels import LabelsHandler
 from sidus.tools.handlers._tables import TablesAnalyzer, TablesHandler
 from sidus.tools.images import (
     ImageMask,
@@ -33,6 +35,7 @@ __all__ = (
     "ImageHandler",
     "ImageMask",
     "ImageWeights",
+    "LabelsHandler",
     "ShapesHandler",
     "TablesAnalyzer",
     "TablesHandler",
@@ -44,6 +47,7 @@ __all__ = (
     "distance_weights",
     "get_image_mask",
     "groupby",
+    "indexed_by",
     "join",
     "logical",
     "not_",

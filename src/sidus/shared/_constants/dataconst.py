@@ -126,6 +126,7 @@ class ColorCONST:
     EPSILON_DEFAULT: ClassVar[float] = 1e-6
     #
     DEFAULT_FALLBACK_CMAP: ClassVar[str] = "cet_glasbey_dark"
+    DEFAULT_LABELS_CMAP: ClassVar[str] = "cet_glasbey"
     DEFAULT_CATEGORICAL: ClassVar[str] = "tab10"
     DEFAULT_CONTINUOUS: ClassVar[str] = "viridis"
     NA_COLOR: ClassVar[tuple[float, float, float]] = (0.0, 0.0, 0.0)
@@ -183,8 +184,16 @@ class DCONST:
         "cval": 0.0,
         "prefilter": True,
     }
+    LABELS_INTERP: ClassVar[dict[str, int | str | bool]] = {
+        "order": 0,
+        "mode": "grid-constant",
+        "cval": 0,
+        "prefilter": False,
+    }
+    """Nearest-neighbour label sampling; ``cval`` 0, the unlabeled id, fills past the edge."""
     DTYPE: ClassVar[str] = "dtype"
     """Used to identify the datatype of a sample."""
+    SLICE_BOUNDS = ("start", "stop", "step")
 
 
 @dataclass(frozen=True)
@@ -233,6 +242,7 @@ class QueryCONST:
     """The size of a compound join binding; a join binds on one name or a pair of names."""
     TABLE_NAME: ClassVar[str] = "table_name"
     INSTANCE_KEY: ClassVar[str] = "instance_key"
+    REGION_KEY: ClassVar[str] = "region_key"
 
 
 @dataclass(frozen=True)

@@ -306,10 +306,35 @@ class TestVerifyTableKey:
         assert message.count("A.obs") == 1
         assert message.count("A.var") == 1
 
+    @pytest.mark.parametrize(
+        ("store", "key", "col_at", "idx_at"),
+        [("obs", "var1", A.obs, A.var), ("var", "obs1", A.var, A.obs)],
+        ids=["obs-column-var-value", "var-column-obs-value"],
+    )
+    def test_refuses_cross_axis_key_when_unnamed(self, adata, store, key, col_at, idx_at):
+        """A column on one axis and index value on the other resolves only when named."""
+        getattr(adata, store)[key] = 1
+        with pytest.raises(KeyError, match="multiple locations"):
+            _verify_table_key(adata, key)
+        assert _verify_table_key(adata, key, table_key=store) == col_at
+        assert _verify_table_key(adata, key, table_key=idx_at) == idx_at
+
     def test_raises_when_table_key_type_is_invalid(self, adata):
         """A table_key that is neither a string nor an accessor raises."""
         with pytest.raises(SidusTypeError, match="'table_key'"):
             _verify_table_key(adata, column_key="group", table_key=123)
+
+    def test_index_engines_stay_unbuilt_when_column_key_resolves(self, adata):
+        """Resolving a column key leaves the obs and var index engines unbuilt.
+
+        A membership test is the control: it builds the engine the assertions look for.
+        """
+        obs_index, var_index = adata.obs.index, adata.var.index
+        assert _verify_table_key(adata, "group") == A.obs
+        assert "_engine" not in obs_index._cache  # pylint: disable=protected-access
+        assert "_engine" not in var_index._cache  # pylint: disable=protected-access
+        assert "obs1" in obs_index
+        assert "_engine" in obs_index._cache  # pylint: disable=protected-access
 
 
 class TestConcatTables:

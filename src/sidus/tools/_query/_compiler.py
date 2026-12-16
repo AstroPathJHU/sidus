@@ -32,6 +32,7 @@ from sidus.tools._query._expr import (
     Column,
     Expr,
     GroupBy,
+    IndexedBy,
     Join,
     Logical,
     Select,
@@ -151,6 +152,11 @@ class BaseQueryCompiler[CompiledExprGeneric: CompiledExpr | type](Protocol):
     Generic over the metadata artifact CompiledExprGeneric, so a fully supported
     backend should subclass the artifact and return it vs returning ``Any``.
 
+    Shared validation and normalization lives outside the compiler, so a backend never
+    touches dispatch or the IR. A backend's compiler is a seam between the IR and its
+    artifact, and the IR is a seam between the compiler and its evaluator. A backend's
+    evaluator is a seam between the compiler and its runtime data.
+
     Raises:
         NotImplementedError: If a subclass does not implement a required method.
             Labels the error by the backend name for clarity.
@@ -205,66 +211,37 @@ class BaseQueryCompiler[CompiledExprGeneric: CompiledExpr | type](Protocol):
         return method(expr)
 
     def compile_column(self, expr: Column) -> CompiledExprGeneric:
-        """Compile a column reference.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
+        """Compile a column reference."""
         return self._unsupported(expr)
 
     def compile_alias(self, expr: Alias) -> CompiledExprGeneric:
-        """Compile a named expression.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
+        """Compile a named expression."""
         return self._unsupported(expr)
 
     def compile_where(self, expr: Where) -> CompiledExprGeneric:
-        """Compile a comparison, value may be a literal or an expression.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
+        """Compile a comparison, value may be a literal or an expression."""
         return self._unsupported(expr)
 
     def compile_logical(self, expr: Logical) -> CompiledExprGeneric:
-        """Compile a boolean combination of predicates.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
+        """Compile a boolean combination of predicates."""
         return self._unsupported(expr)
 
     def compile_agg(self, expr: Agg) -> CompiledExprGeneric:
-        """Compile a reduction.
+        """Compile a reduction."""
+        return self._unsupported(expr)
 
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
+    def compile_indexed_by(self, expr: IndexedBy) -> CompiledExprGeneric:
+        """Compile a mask over the records of a ragged store that index fields name."""
         return self._unsupported(expr)
 
     def compile_join(self, expr: Join) -> CompiledExprGeneric:
-        """Compile a relational join.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this. In-memory engines
-                never do: joins are resolved above the engines by the coordinator.
-        """
+        """Compile a relational join."""
         return self._unsupported(expr)
 
     def compile_groupby(self, expr: GroupBy) -> CompiledExprGeneric:
-        """Compile a plan's grouping.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
+        """Compile a plan's grouping."""
         return self._unsupported(expr)
 
     def compile_select(self, expr: Select) -> CompiledExprGeneric:
-        """Compile a projection with optional filter and grouping.
-
-        Raises:
-            NotImplementedError: Always, unless a subclass overrides this.
-        """
+        """Compile a projection with optional filter and grouping."""
         return self._unsupported(expr)

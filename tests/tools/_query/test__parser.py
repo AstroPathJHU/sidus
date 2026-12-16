@@ -93,6 +93,15 @@ class TestParseColumn:
         with pytest.raises(SidusValueError, match="nested sequence is not allowed in a"):
             select(column=[["a"], ["b", "c"]])
 
+    def test_indexed_read_is_built_when_a_config_names_index_fields_and_slots(self):
+        """``indexed_by`` and ``slots`` configure the column, projected or filtered."""
+        read = col("airr:umi_count", indexed_by="ci:VJ", slots=0)
+        config = {"indexed_by": "ci:VJ", "slots": 0}
+        projected = select(column={"airr:umi_count": {**config, "agg": "sum"}})
+        assert projected.column == (agg(read, "sum"),)
+        filtered = select(where={"field": "airr:umi_count", **config, "value": 1})
+        assert filtered.where == where(read, 1)
+
 
 class TestFlatConfigDisambiguation:
     """Any addressing key marks a mapping as configuring one column, not naming columns."""
@@ -109,6 +118,25 @@ class TestFlatConfigDisambiguation:
         """An addressing key configures one column, which reaches a column named ``and``."""
         out = select(where=raw).where
         assert (out.column, out.value, out.operator) == (Column(**fields), value, Operator.EQ)
+
+
+class TestParseAggMapping:
+    """A raw ``agg`` mapping holds the reduction's own fields, its filter as filter grammar."""
+
+    def test_filtered_reduction_is_built_when_agg_is_a_mapping(self):
+        """A keyed entry, a config mapping, and a compared entry each build the reduction."""
+        raw = {"operator": "sum", "where": {"locus": ["TRA", "TRB"]}}
+        reduced = agg("umi", "sum", where("locus", ["TRA", "TRB"]), table_key="obsm")
+        assert select(column={"umi": {"agg": raw, "table_key": "obsm"}}).column == (reduced,)
+        config = {"name": "umi", "table_key": "obsm", "agg": raw}
+        assert select(column=config).column == (reduced,)
+        compared = {"umi": {"agg": raw, "table_key": "obsm", "value": 2, "operator": "gt"}}
+        assert select(where=compared).where == where(reduced, 2, "gt")
+
+    def test_agg_mapping_is_refused_when_it_holds_a_column_field(self):
+        """Only the reduction's own fields belong in the mapping."""
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            select(column={"umi": {"agg": {"operator": "sum", "table_key": "obsm"}}})
 
 
 class TestParseGroupby:

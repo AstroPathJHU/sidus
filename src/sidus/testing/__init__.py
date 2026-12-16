@@ -6,6 +6,12 @@ inputs from these rather than keeping a parallel copy. Runtime code never import
 subpackage, and ``import sidus`` does not load it; import it explicitly with
 ``from sidus.testing import ...``. On-disk sample-tree builders live in
 `sidus.testing.io`.
+
+This subpackage recieves no tests itself. A test using the fixture or the configuration is
+the test. It also should not raise errors, internal or otherwise. Errors indicate that a
+factory or configuration was setup wrong, so the setup should be appropriately fixed.
+Adding tests or error checking to this subpackage miscontrues it as a public surface to
+be applied rather than an internal interface for building test artifacts.
 """
 
 from sidus.testing._data import (
@@ -26,19 +32,18 @@ from sidus.testing._factories import (
     AwkArrayConfig,
     CellPolygonConfig,
     ImageConfig,
-    OMETransformConfig,
+    LabelsConfig,
     PointsConfig,
     PolygonConfig,
     SpatialDataConfig,
     SpotPolygonConfig,
     TransformConfig,
-    copy_and_update_anndata,
     create_anndata,
     create_awkward_array,
     create_axes,
     create_displacement_field,
     create_image,
-    create_ome_transforms,
+    create_labels,
     create_points,
     create_polygons,
     create_sdata,
@@ -66,7 +71,7 @@ __all__ = (
     "Data",
     "ImageConfig",
     "InFormData",
-    "OMETransformConfig",
+    "LabelsConfig",
     "PointsConfig",
     "PolygonConfig",
     "SpatialDataConfig",
@@ -79,13 +84,12 @@ __all__ = (
     "XeniumData",
     "assert_fills_match_outlines",
     "computed_values",
-    "copy_and_update_anndata",
     "create_anndata",
     "create_awkward_array",
     "create_axes",
     "create_displacement_field",
     "create_image",
-    "create_ome_transforms",
+    "create_labels",
     "create_points",
     "create_polygons",
     "create_sdata",

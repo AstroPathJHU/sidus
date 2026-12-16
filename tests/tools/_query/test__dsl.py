@@ -14,6 +14,7 @@ from sidus.tools._query import (
     and_,
     col,
     groupby,
+    indexed_by,
     join,
     logical,
     not_,
@@ -21,7 +22,16 @@ from sidus.tools._query import (
     select,
     where,
 )
-from sidus.tools._query._expr import Agg, Alias, Column, GroupBy, Join, Logical, Where
+from sidus.tools._query._expr import (
+    Agg,
+    Alias,
+    Column,
+    GroupBy,
+    IndexedBy,
+    Join,
+    Logical,
+    Where,
+)
 
 
 class TestFactoryForwarding:
@@ -43,10 +53,13 @@ class TestFactoryForwarding:
         left, right = Column(field="a"), Column(field="b", table_name="t")
         expected = Join(left=left, left_on="a", right=right, right_on="b", how="left")
         assert join(left, "a", right, "b", "left") == expected
+        #
+        expected = IndexedBy(column=Column(field="airr:umi"), indexed_by=("ci:VJ",), slots=0)
+        assert indexed_by("airr:umi", "ci:VJ", 0) == expected
 
 
 class TestAgg:
-    """The ``agg`` factory adds a default reduction and nests a built one."""
+    """The ``agg`` factory adds a default reduction, nests a built one, places ``where``."""
 
     def test_agg_reduces_by_all_and_nests_once_when_defaulted_or_prebuilt(self):
         """The reduction defaults to ``all``; a built reduction nests once, never twice."""
@@ -57,6 +70,14 @@ class TestAgg:
             agg(nested, "mean")
         with pytest.raises(SidusValueError, match="prebuilt"):
             agg(agg("c", "mean"), "mean", layer_name="raw")
+
+    def test_filter_reaches_reduction_when_given_as_where(self):
+        """``where`` lands on the reduction built from fields or around a built reduction."""
+        kept, umi = where("locus", "TRB"), col("umi", table_key="obsm")
+        expected = Agg(column=umi, operator="sum", where=kept)
+        assert agg("umi", "sum", kept, table_key="obsm") == expected
+        inner = agg("umi", "sum")
+        assert agg(inner, "mean", where=kept) == Agg(column=inner, operator="mean", where=kept)
 
 
 class TestLogical:

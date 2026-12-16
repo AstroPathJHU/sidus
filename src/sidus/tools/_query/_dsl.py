@@ -1,11 +1,7 @@
 """Factories that build the query expression IR programmatically.
 
-The lowercase factories :func:`~.col`, :func:`~.where`,
-:func:`~.and_`, :func:`~.or_`, :func:`~.not_`,
-:func:`~.logical`, :func:`~.alias`, :func:`~.agg`,
-:func:`~.join`, and :func:`~.groupby` each build one query node.
-:func:`~.select` combines clauses into a reusable plan for
-:func:`~.query` to execute.
+Each lowercase factory builds one query node; :func:`~.select` combines clauses into a
+reusable plan for :func:`~.query` to execute.
 """
 
 from collections.abc import Mapping, Sequence
@@ -18,6 +14,7 @@ from sidus.tools._query._expr import (
     Column,
     Expr,
     GroupBy,
+    IndexedBy,
     Join,
     Logical,
     Predicate,
@@ -64,20 +61,29 @@ def col(
             ``"obsm"`` and so on. Resolved from the table when omitted.
         table_name: The table the column resolves against.
         dtype: The table's :term:`datatype_key` to require, matched via
-            :func:`~.get_sidus_keys`; gates whether the column applies to
-            a table rather than naming a value dtype.
-        instance_key: The column, or pair of columns, naming the table's instance
-            grain -- one row per annotated instance. A grain assertion the caller
-            makes, verified against the table's declared keys.
+            :func:`~.get_sidus_keys`; gates whether the column applies to a table.
+        instance_key: The table column, or pair of columns, naming the instance each
+            table row annotates. On a join's ``right`` column it takes the place of the
+            table's declared instance key in binding the table, a pair binding as a
+            compound key.
         namespace: A backend specific namespace for the column to resolve against.
-        region_key: The annotating table's region-key field, or ``None`` for a
-            column the element holds itself.
+        region_key: The table column naming the element each table row annotates. On a
+            join's ``right`` column it takes the place of the table's declared region
+            key, both to find the annotating table and to keep only its rows for the
+            element.
         **kwargs: Accepts the aliases ``var_column`` and ``obs_column`` for the
-            ``id_column``. Only one of these three should be provided. If more
-            than one is provided and they don't match a validation error is raised.
+            ``id_column``. Also accepts ``indexed_by``, the field or fields whose values
+            are positions within each row's values of ``field``, and ``slots``, the
+            positions of those index fields to read; see :func:`~.indexed_by` for their
+            forms.
 
     Returns:
         The :class:`~.Column`.
+
+    Raises:
+        ValueError: When the aliases conflict, ``slots`` is given without ``indexed_by``,
+            or a slot is not a non-negative int, a sequence of them, or a slice with
+            non-negative bounds and a positive step.
 
     Examples:
         >>> col("phenotype").field
@@ -118,7 +124,8 @@ def alias(expression: Expr, label: str) -> Alias:
 
 def agg(
     field: str | Projection | None = None,
-    reduction: str | AggregateOperator = AggregateOperator.ALL,
+    reduction: str = AggregateOperator.ALL,
+    where: Predicate | None = None,  # pylint: disable=redefined-outer-name
     **column_fields,
 ) -> Agg:
     """Create an aggregation expression.
@@ -129,26 +136,38 @@ def agg(
             addresses on its own, such as a whole layer. A built reduction of a field
             holding a variable number of values per row is that field's per-row value,
             so ``agg(agg("col", "mean"), "mean")`` reduces each row first and then
-            reduces the per-row values; a built reduction of a reduction, or one given
-            ``**column_fields``, raises.
+            reduces the per-row values.
         reduction: The reduction. ``any`` and ``all`` reduce a predicate to a mask;
-            ``sum``, ``count``, ``mean``, ``min``, and ``max`` reduce values, where
-            ``count`` counts the values that are present. Over a field holding a
-            variable number of values per row, each row reduces its own present
-            values, and a row with no present values yields ``False`` for ``any``
-            and ``all``, ``0`` for ``sum`` and ``count``, and ``NaN`` for ``mean``,
-            ``min``, and ``max``. That ``NaN`` makes ``mean``, ``min``, and ``max``
-            over an integer field return floats. A multi-column store, such as an
-            ``obsm`` embedding or a ``varm`` loading, reduces onto its own axis: each
-            row of the store reduces across its columns to one value per observation
-            for ``obsm`` or per variable for ``varm``, so ``any`` over a predicate on
-            the store yields a mask that filters that axis. A whole matrix or layer
-            reduces onto the query axis, and a single column reduces to one value.
+            ``sum``, ``count``, ``nunique``, ``mean``, ``min``, and ``max`` reduce values,
+            where ``count`` counts the values that are present and ``nunique`` the distinct
+            values among them. See the note below for the shape each reduction takes.
+        where: The reduction's own filter, a built predicate such as :func:`~.where`. The
+            reduction reads only the entries of the field the filter keeps, and an entry
+            whose filter value is missing is not kept. Every row and group stays in the
+            result, and one with nothing kept yields the value of a row with no present
+            values, so several reductions of one field may each carry their own filter in
+            one plan. In a mapping the filter is the ``where`` key of an ``agg`` mapping,
+            as in ``{"umi": {"agg": {"operator": "sum", "where": {"locus": "TRB"}}}}``. A
+            filter with one value per row applies to any field; any other filter applies to
+            a field of its own shape.
         **column_fields: Column field data to locate the field in
             an abstract store.
 
     Returns:
         The :class:`~.Agg`.
+
+    Raises:
+        ValueError: When ``field`` is a reduction of a reduction or is given with
+            ``**column_fields``, or when ``where`` is not a predicate.
+
+    .. note::
+
+        Variable-length fields reduce their present values row by row. Empty rows yield
+        ``False`` for ``any`` and ``all``, ``0`` for ``sum``, ``count``, and ``nunique``,
+        and ``NaN`` for ``mean``, ``min``, and ``max``. Multi-column stores reduce across
+        columns; matrices and layers reduce onto the query axis. ``nunique`` supports
+        columns, matrix/layer features, and variable-length fields. ``min`` and ``max``
+        require numeric values for grouped or variable-length data.
 
     Examples:
         >>> agg("score", "mean").operator
@@ -157,10 +176,15 @@ def agg(
         'score'
         >>> agg(agg("score", "mean"), "max").column.operator
         <AggregateOperator.MEAN: 'mean'>
+        >>> agg("umi", "sum", where=where("locus", "TRB")).where.value
+        'TRB'
     """
     if isinstance(field, Agg) and not column_fields and not isinstance(field.column, Agg):
-        return Agg(column=field, operator=reduction)
-    return ValueExpression.as_projection(field, reduction, **column_fields)
+        return Agg(column=field, operator=reduction, where=where)
+    reduced = ValueExpression.as_projection(field, reduction, **column_fields)
+    if where is None:
+        return reduced
+    return Agg(column=reduced.column, operator=reduced.operator, where=where)
 
 
 def where(
@@ -269,6 +293,50 @@ def not_(operand: Predicate) -> Logical:
     return Logical(operands=(operand,), operator=LogicalOperator.NOT)
 
 
+def indexed_by(
+    column: str | Column,
+    indexed_by: str | Sequence[str],  # pylint: disable=redefined-outer-name
+    slots: int | slice | Sequence[int] | None = None,
+) -> IndexedBy:
+    """Create a mask that is true at the records of a field that index fields name.
+
+    The mask has the per-row structure of ``column``'s store and is true at exactly the
+    records ``col(column, indexed_by=indexed_by, slots=slots)`` reads, so it filters,
+    masks, or cuts every field of that store by the records the index names. It is a
+    predicate like :func:`~.where`, usable as a plan's filter, as a reduction's own filter
+    in :func:`~.agg`, or as an operand of :func:`~.and_`, :func:`~.or_`, and
+    :func:`~.not_`.
+
+    Args:
+        column: A field holding a variable number of values per row, as a name or a built
+            column, read only for its per-row structure.
+        indexed_by: The integer field, or fields, naming the records. Each index value is
+            a position in its row's records, where ``-1`` names the row's last record.
+            Several index fields join in the order given, each row's lists end to end, so
+            with two index fields of two values each, slot ``2`` is the first value of the
+            second field.
+        slots: The positions of the joined index lists that mark, counted from their start.
+            An int marks at most one record per row; ``None`` (every position), a slice, or
+            a sequence of ints may mark several. A missing index value, and a slot past a
+            row's end, marks nothing.
+
+    Returns:
+        The :class:`~.IndexedBy`.
+
+    Raises:
+        ValueError: When ``column`` is read through index fields, or a slot is not a
+            non-negative int, a sequence of them, or a slice with non-negative bounds and a
+            positive step.
+        IndexError: When the plan runs and an index value is a position past its row's
+            end.
+
+    Examples:
+        >>> indexed_by("airr:umi_count", "chain_indices:VJ", slots=0).indexed_by
+        ('chain_indices:VJ',)
+    """
+    return IndexedBy(column=column, indexed_by=indexed_by, slots=slots)
+
+
 def join(
     left: Projection | Mapping[str, Any] | None = None,
     left_on: str | tuple[str, str] | None = None,
@@ -287,8 +355,9 @@ def join(
         left_on: The spatial relation's binding key -- a column name, or a pair of
             names for a compound key -- or ``None`` for the resolver to derive.
         right: The expression evaluated on the annotation relation, whose column's
-            ``table_name`` names the annotating table, or ``None`` for the resolver to
-            supply.
+            ``table_name`` names the annotating table and whose ``region_key`` and
+            ``instance_key`` take the place of the table's declared keys, or ``None``
+            for the resolver to supply.
         right_on: The annotation relation's binding key, matching ``left_on`` in
             arity, or ``None`` for the resolver to derive.
         how: The join policy -- ``inner`` or ``left``.

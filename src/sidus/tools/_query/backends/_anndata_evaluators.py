@@ -22,7 +22,6 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 from anndata import AnnData
-from scipy.sparse import issparse
 
 from sidus.logging.exceptions import (
     CompileError,
@@ -31,7 +30,7 @@ from sidus.logging.exceptions import (
     CompileKindMismatchError,
 )
 from sidus.shared._constants import AnnDataCONST, QueryCONST
-from sidus.tools._query._expr import Alias, Column, Expr, Select, Where
+from sidus.tools._query._expr import Agg, Alias, Column, Expr, Select, Where
 from sidus.tools._query._types import AggregateOperator, LogicalOperator, Operator, ReadShape
 from sidus.tools._query._utils import conjuncts
 from sidus.tools._query.backends._anndata_store import (
@@ -51,19 +50,24 @@ from sidus.utils._array_utils import (
     is_missing,
     list_lengths,
     mask_missing,
+    to_codes,
     to_masked_numeric,
 )
-from sidus.utils._math import (
-    nest_by_group,
-    sparse_group_all,
-    sparse_group_any,
-    sparse_group_count,
-    sparse_group_max,
-    sparse_group_mean,
-    sparse_group_min,
-    sparse_group_sum,
-)
+from sidus.utils._math import reduce_groups
 from sidus.utils._utils import _as_list, number_groups
+
+
+def _refuse_unpaired_index(reads: Sequence[_AnnDataExpr]) -> None:
+    """Refuse ragged ``reads`` taken through different index fields, or one through none.
+
+    Their records are in different orders, so equal list lengths would pair them wrongly.
+    """
+    ragged = [read for read in reads if read.shape is ReadShape.RAGGED]
+    for read in ragged[1:]:
+        if read.index_keys != ragged[0].index_keys:
+            raise CompileError(
+                CompileError.RAGGED_STRUCTURE, ragged[0].output_label, read.output_label
+            )
 
 
 class _OperatorEvaluator:
@@ -224,7 +228,7 @@ class _OperatorEvaluator:
             field = field.expression
         if not isinstance(field, Column) or expr.is_noop() or isinstance(expr.value, Expr):
             return
-        dtype = _AnnDataSelector.dtype_from_table(table, column.column_key, shape=column.shape)
+        dtype = _AnnDataSelector.dtype_from_table(table, column.column_key)
         if isinstance(dtype, pd.CategoricalDtype):
             dtype = dtype.categories.dtype
         if not (pd.api.types.is_numeric_dtype(dtype) or pd.api.types.is_string_dtype(dtype)):
@@ -283,6 +287,7 @@ class _LogicalEvaluator:
     ) -> tuple[Literal["obs", "var"] | None, str | None, ReadShape]:
         """Return the broadest operand's axis and shape, and the first column key found."""
         CompiledValidator.check_mixed_axis(operands)
+        _refuse_unpaired_index(operands)
         #
         ordered = sorted(operands, key=lambda operand: operand.shape, reverse=True)
         shapes = [operand.shape for operand in ordered]
@@ -354,15 +359,17 @@ class _AggEvaluator:
         AggregateOperator.MIN: np.min,
         AggregateOperator.MAX: np.max,
     }
-    SPARSE_AGG: ClassVar[dict[AggregateOperator, Callable[..., np.ndarray]]] = {
-        AggregateOperator.ANY: sparse_group_any,
-        AggregateOperator.ALL: sparse_group_all,
-        AggregateOperator.MEAN: sparse_group_mean,
-        AggregateOperator.SUM: sparse_group_sum,
-        AggregateOperator.COUNT: sparse_group_count,
-        AggregateOperator.MIN: sparse_group_min,
-        AggregateOperator.MAX: sparse_group_max,
-    }
+
+    @staticmethod
+    def _count_distinct(data: Any) -> np.ndarray | np.integer:
+        """Count the distinct present values of each row of a ragged read, else of the read."""
+        codes = _AggEvaluator.as_members(AggregateOperator.NUNIQUE, data)
+        per_row = isinstance(codes, ak.Array)
+        # each ragged row's records are a group of their own; a flat read is one group
+        groups = np.arange(len(codes)) if per_row else np.zeros(len(codes), dtype=np.intp)
+        n_groups = len(codes) if per_row else 1
+        counts = reduce_groups(AggregateOperator.NUNIQUE, codes, groups, n_groups)[:, 0]
+        return counts if per_row else counts[0]
 
     @staticmethod
     def return_type(
@@ -378,12 +385,41 @@ class _AggEvaluator:
         return QueryCONST.SCALAR, None
 
     @staticmethod
+    def check_operand(
+        table: AnnData, expr: Agg, operand: _AnnDataExpr, *, grouped: bool = False
+    ) -> None:
+        """Refuse an ``operand`` the reduction ``expr`` cannot take.
+
+        ``nunique`` takes a flat read, a pinned feature, or a ragged field. A grouped or
+        ragged ``min`` or ``max`` takes a numeric column.
+        """
+        if expr.operator is AggregateOperator.NUNIQUE and operand.shape.is_block:
+            raise CompileError(
+                CompileError.DISTINCT_BLOCK, operand.output_label, operand.shape
+            )
+        if (grouped or operand.shape is ReadShape.RAGGED) and isinstance(
+            expr.column.bare, Column
+        ):
+            dtype = _AnnDataSelector.dtype_from_table(table, operand.column_key)
+            if not AggregateOperator.takes_dtype_per_list(expr.operator, dtype):
+                raise CompileError(
+                    CompileError.NON_NUMERIC_EXTREME, expr.operator.value, operand.output_label
+                )
+
+    @staticmethod
     def reduce_lists(data: ak.Array, op: AggregateOperator) -> np.ndarray:
         """Reduce each list of ``data`` with ``op``, an all-missing list the identity."""
         out = _AggEvaluator.AWK_AGG[op](
             mask_missing(data, is_missing(data)), axis=1, mask_identity=True
         )
         return ak.to_numpy(ak.fill_none(out, value=AggregateOperator.ident(op)))
+
+    @staticmethod
+    def as_members(op: AggregateOperator, values: Any) -> Any:
+        """Return ``values`` as the members ``op`` reduces, integer codes for ``nunique``."""
+        return (
+            to_codes(values) if op is AggregateOperator.NUNIQUE else to_masked_numeric(values)
+        )
 
     @staticmethod
     def evaluate(
@@ -394,6 +430,8 @@ class _AggEvaluator:
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     ) -> np.ndarray | np.generic:
         """Reduce ``data`` with ``op`` along the operand's alignment, never masked."""
+        if op is AggregateOperator.NUNIQUE:
+            return _AggEvaluator._count_distinct(data)
         if isinstance(data, ak.Array):
             return _AggEvaluator.reduce_lists(data, op)
         identity = AggregateOperator.ident(op)
@@ -413,19 +451,6 @@ class _AggEvaluator:
         probe = np.zeros(1, dtype=np.ma.getdata(data).dtype)
         dtype = np.result_type(_AggEvaluator.NUMPY_AGG[op](probe), identity)
         return np.ma.filled(out.astype(dtype), identity)[()]
-
-    @staticmethod
-    def evaluate_grouped(
-        members: Any,
-        codes: np.ndarray,
-        n_groups: int,
-        op: AggregateOperator,
-        present: Callable[[np.ndarray], np.ndarray],
-    ) -> np.ndarray:
-        """Reduce an operand's ``members`` with ``op`` per group, one row per group."""
-        if issparse(members):
-            return _AggEvaluator.SPARSE_AGG[op](members, codes, n_groups, present)
-        return _AggEvaluator.reduce_lists(nest_by_group(members, codes, n_groups), op)
 
 
 class _SelectEvaluator:
@@ -450,6 +475,7 @@ class _SelectEvaluator:
             for conjunct in conjuncts(plan.where)
         )
         for column in columns:
+            _refuse_unpaired_index((mask, column))
             if mask.shape is not ReadShape.FLAT and not (
                 column.shape is mask.shape
                 and (mask.shape is not ReadShape.WIDE or column.column_key == mask.column_key)
@@ -513,12 +539,56 @@ class _SelectEvaluator:
         return _AnnDataExpr(fn=_frame, axis=next((c.axis for c in columns if c.axis), None))
 
     @staticmethod
-    def hide_entries(read: _AnnDataExpr, mask: _AnnDataExpr) -> _AnnDataExpr:
-        """Return ``read`` masked at each entry ``mask`` does not keep."""
-        return replace(
-            read,
-            fn=lambda data: np.ma.masked_array(read(data), mask=~fill_mask(mask(data))),
-        )
+    def keep_rows(read: _AnnDataExpr, mask: _AnnDataExpr) -> _AnnDataExpr:
+        """Return the flat ``read`` at the rows the flat ``mask`` keeps.
+
+        The kept rows stay as stored, so a categorical keeps its categories. When no row
+        is kept the read is hidden throughout, which its reduction takes as the identity.
+        """
+
+        def _kept(data: Any) -> Any:
+            """Read the values the mask keeps, or hide them all when it keeps none."""
+            values, kept = read(data), fill_mask(mask(data))
+            return values[kept] if kept.any() else mask_missing(values, ~kept)
+
+        return replace(read, fn=_kept)
+
+    @staticmethod
+    def hide_entries(
+        read: _AnnDataExpr,
+        mask: _AnnDataExpr,
+        keep: Callable[[np.ndarray], Any] | None = None,
+    ) -> _AnnDataExpr:
+        """Return ``read`` missing at each entry ``mask`` does not keep.
+
+        A flat mask hides whole rows; a ragged one hides the records of its list structure.
+        A sparse block, which takes ``keep``, is left as stored. Its ``keeps`` becomes
+        ``keep`` anded with the ``keeps`` it already had.
+        """
+        if read.sparse:
+            earlier = read.keeps
+            if earlier is None:
+                return replace(read, keeps=lambda values: fill_mask(keep(values)))
+            return replace(
+                read, keeps=lambda values: earlier(values) & fill_mask(keep(values))
+            )
+
+        def _hidden(data: Any) -> np.ma.MaskedArray | ak.Array:
+            """Read the values with the entries the mask rejects hidden."""
+            values, kept = broadcast_operands(
+                (read, mask), [read(data), fill_mask(mask(data))]
+            )
+            if not isinstance(values, ak.Array):
+                return np.ma.masked_array(
+                    values, mask=~np.broadcast_to(kept, np.shape(values))
+                )
+            if isinstance(kept, ak.Array) and not _check_awkward_compatibility([values, kept]):
+                raise CompileError(
+                    CompileError.RAGGED_STRUCTURE, read.output_label, mask.output_label
+                )
+            return ak.mask(values, kept)
+
+        return replace(read, fn=_hidden)
 
 
 class _GroupByEvaluator:
@@ -555,6 +625,7 @@ class _GroupByEvaluator:
 
     def validate(self, axis: Literal["obs", "var"]) -> None:
         """Refuse the plan by the first rule its compiled reads break."""
+        _refuse_unpaired_index((*self.keys.reads.values(), *self.operands))
         if self.block is not None:
             #
             labels = [read.output_label for read in self.keys.reads.values()]
@@ -580,13 +651,6 @@ class _GroupByEvaluator:
                 else (*self.keys.reads.values(), *self.operands)
             )
             _SelectEvaluator.validate_mask_query(self.expr, columns, self.mask, applying=True)
-            if (
-                self.mask.shape.is_block
-                and self.block is not None
-                and self.block.sparse
-                and self.block.keeps is None
-            ):
-                raise CompileError(CompileError.SPARSE_BLOCK_FILTER, self.block.output_label)
 
     def check_ragged_structures(self, values: Sequence[Any]) -> None:
         """Refuse ragged reads whose ``values``, keys then operands, differ in structure."""
@@ -600,7 +664,9 @@ class _GroupByEvaluator:
                     CompileError.RAGGED_STRUCTURE, ragged[0][0].output_label, read.output_label
                 )
 
-    def _read(self, data: AnnData) -> tuple[dict[Hashable, Any], list[Any]]:
+    def _read(
+        self, data: AnnData
+    ) -> tuple[dict[Hashable, Any], list[tuple[Any, np.ndarray | None]]]:
         """Return the key values by output label and each operand's members over ``data``."""
         drops_rows = self.mask is not None and self.mask.shape is ReadShape.FLAT
         kept = _KeptRows.from_mask(data, self.mask) if drops_rows else data
@@ -609,6 +675,10 @@ class _GroupByEvaluator:
             for key, values in self.keys(kept).items()
         }
         values = [read(kept) for read in self.operands]
+        rows = [
+            None if read.row_filter is None else fill_mask(read.row_filter(kept))
+            for read in self.operands
+        ]
         self.check_ragged_structures((*keys.values(), *values))
         #
         if self.mask is not None and self.mask.shape is ReadShape.RAGGED:
@@ -627,25 +697,26 @@ class _GroupByEvaluator:
             counts = list_lengths(keys[grain])
             keys = {label: explode(read, counts) for label, read in keys.items()}
             values = [explode(read, counts) for read in values]
-        return keys, [to_masked_numeric(value) for value in values]
-
-    def _present(self, values: np.ndarray) -> np.ndarray:
-        """Return whether each of the sparse block's stored ``values`` is present and kept."""
-        return (
-            ~is_missing(values)
-            if self.block.keeps is None
-            else ~is_missing(values) & self.block.keeps(values)
-        )
+            rows = [None if row is None else explode(row, counts) for row in rows]
+        members = [
+            _AggEvaluator.as_members(read.operator, value)
+            for read, value in zip(self.operands, values, strict=True)
+        ]
+        return keys, list(zip(members, rows, strict=True))
 
     def evaluate(self, data: AnnData) -> pd.DataFrame:
         """Return the plan's grouped relation over the table ``data``, in its group order."""
         keys, members = self._read(data)
         codes, relation = number_groups(keys)
         reduced = [
-            _AggEvaluator.evaluate_grouped(
-                m, codes, len(relation), read.operator, self._present
+            reduce_groups(
+                read.operator,
+                m,
+                codes if kept is None else np.where(kept, codes, -1),
+                len(relation),
+                present=read.keeps,
             )
-            for read, m in zip(self.operands, members, strict=True)
+            for read, (m, kept) in zip(self.operands, members, strict=True)
         ]
         n_groups = len(relation)
         columns = {}
