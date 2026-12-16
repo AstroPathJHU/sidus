@@ -1,8 +1,8 @@
 """Backend-neutral expression IR (Intermediate Representation) for the query module.
 
-This module defines the query expression tree. It knows nothing about how an expression
-is evaluated, that is performed in the :mod:`~.backends`. The IR should remain free of
-storage dependencies to allow other backends, such as an SQL compiler, to consume it.
+This module defines the query expression tree. It knows nothing about how an expression is
+evaluated. The :mod:`~.backends` handle the evaluation. The IR should remain free of storage
+dependencies to allow other backends, such as an SQL compiler, to consume it.
 
 Nodes carry a ``kind`` discriminator so a tree round-trips through ``model_dump()``
 / ``model_validate()`` with its concrete node types intact. The discriminator is what
@@ -12,12 +12,11 @@ The nodes are the vocabulary for queries. :class:`~._ParseQueryInput` normalizes
 input (referred to as "raw grammar") into these nodes. This allows users to write queries
 using the programmatic constructors in :mod:`~sidus.tools._query._dsl` or as basic strings,
 mappings, or lists. The nodes themselves only contain the normalization each node owes
-itself. For example,
-:class:`~.Where` canonicalizes its operator and value, then folds a flattened configuration
-into a :class:`~.Column`, and :class:`~.Select` moves a column-level condition out of the
-projection and into the filter.
+itself. For example, :class:`~.Where` canonicalizes its operator and value, then folds a
+flattened configuration into a :class:`~.Column`, and :class:`~.Select` moves a
+column-level condition out of the projection and into the filter.
 
-Every node is frozen and forbids unknown keys, so a validated tree is a value: it can be
+Every node is frozen and forbids unknown keys, so a validated tree is a value and it can be
 shared and compared for equality without a defensive copy.
 """
 
@@ -49,6 +48,7 @@ from sidus.logging.exceptions import (
     SidusValueError,
 )
 from sidus.shared._constants import QueryCONST
+from sidus.shared._constants.dataconst import DCONST
 from sidus.shared._constants.pkgconst import AnnDataCONST
 from sidus.tools._query._types import (
     AggregateOperator,
@@ -101,9 +101,6 @@ class Expr(BaseModel):
         Args:
             label: The name the expression is projected under.
 
-        Returns:
-            An :class:`~.Alias` wrapping this expression.
-
         Examples:
             >>> Column(field="score").alias("s").label
             's'
@@ -114,7 +111,7 @@ class Expr(BaseModel):
 class ValueExpression(Expr):
     """An expression that evaluates to a value, so it may be projected.
 
-    The mirror of :class:`~.PredicateExpression`: the two bases state what a node *does*, so
+    The mirror of :class:`~.PredicateExpression`. The two bases state what a node *does*, so
     a node may be both -- :class:`~.Agg` has a value to select and a mask to filter on.
     """
 
@@ -201,16 +198,25 @@ class Alias(ValueExpression):
         return self.expression.base_column
 
 
-_SLICE_BOUNDS = ("start", "stop", "step")
+_SLOTS_SHAPE = (
+    "Received slots=%r. Slots count from the start of the joined index lists: give a "
+    "non-negative int, a sequence of non-negative ints, or a slice with non-negative "
+    "bounds and a positive step."
+)
+
+_SLICE_MAPPING = (
+    "Received slots=%r. Give a slice as a slice, or as a mapping of start, stop, and "
+    "step that names no other key."
+)
 
 
 def _slice_from_bounds(value: Any) -> Any:
     """Rebuild a slice serialized as a mapping of its three bounds; pass other values on."""
     if not isinstance(value, Mapping):
         return value
-    if set(value) != set(_SLICE_BOUNDS):
-        raise SidusValueError(Column.SLICE_MAPPING, value)
-    return slice(*(value[bound] for bound in _SLICE_BOUNDS))
+    if set(value) != set(DCONST.SLICE_BOUNDS):
+        raise SidusValueError(_SLICE_MAPPING, value)
+    return slice(*(value[bound] for bound in DCONST.SLICE_BOUNDS))
 
 
 def _counts_forward(slots: int | slice | tuple[int, ...]) -> int | slice | tuple[int, ...]:
@@ -223,7 +229,7 @@ def _counts_forward(slots: int | slice | tuple[int, ...]) -> int | slice | tuple
         all(end is None or (isinstance(end, int) and end >= 0) for end in ends)
         and all(step is None or (isinstance(step, int) and step > 0) for step in steps)
     ):
-        raise SidusValueError(Column.SLOTS_SHAPE, slots)
+        raise SidusValueError(_SLOTS_SHAPE, slots)
     return slots
 
 
@@ -240,7 +246,7 @@ Slots = Annotated[
         InstanceOf[slice],
         BeforeValidator(_slice_from_bounds),
         PlainSerializer(
-            lambda value: {bound: getattr(value, bound) for bound in _SLICE_BOUNDS}
+            lambda value: {bound: getattr(value, bound) for bound in DCONST.SLICE_BOUNDS}
         ),
     ]
     | tuple[int, ...],
@@ -258,65 +264,40 @@ class Column(ValueExpression):
     constrain it.
 
     Args:
-        field: The name the column addresses, or ``None`` for a column named
-            only by its other fields, such as a whole layer.
-        id_column: The column on the opposite axis that identifies ``field``,
-            when the feature is named by something other than its index.
-            Validates from the aliases ``var_column`` and ``obs_column``;
-            giving more than one is accepted while the values agree.
+        field: The name of the column, or ``None`` when named by its other fields.
+        id_column: The column on the opposite axis that identifies ``field``, when the feature
+            is named by something other than its index, accepts ``var_column``
+            and ``obs_column``.
         layer_name: The layer to read values from instead of the primary matrix.
         table_key: The container holding the field -- ``"obs"``, ``"var"``,
             ``"obsm"`` and so on. Resolved from the table when omitted.
         table_name: The table the column resolves against.
-        dtype: The table's :term:`datatype_key` to require, matched via
-            :func:`~.get_sidus_keys`; used to determine whether the column applies to
-            a table if given.
+        dtype: The table's :term:`datatype_key` to require.
         instance_key: The table column, or pair of columns, naming the instance each
             table row annotates. On a join's ``right`` column it takes the place of the
-            table's declared instance key in binding the table, a pair binding as a
-            compound key.
+            table's declared instance key in binding the table.
         namespace: A backend-specific namespace for the column to resolve against.
         region_key: The table column naming the element each table row annotates. On a
-            join's ``right`` column it takes the place of the table's declared region
-            key, both to find the annotating table and to keep only its rows for the
-            element.
+            join's ``right`` column, it overrides the table's spatialdata attribute.
         indexed_by: The ragged integer field, or fields, that ``field`` is read through.
-            Each index value is a position in its row's list of ``field``, a negative one
-            counting from that row's end. Several index fields join in the order given, each
-            row's lists end to end.
         slots: The positions of the joined index lists to read, counted from their start.
-            An int reads one value per row; ``None`` (every position), a slice, or a
-            sequence of ints keeps one list per row, in index order. A missing index value
-            and an int or sequence slot past a row's end read as missing; a slice stops at
-            a row's end.
         kind: The node discriminator, ``"column"``.
     """
 
-    KEY_CONFLICT: ClassVar[str] = (
+    _KEY_CONFLICT: ClassVar[str] = (
         "Received non-matching assignment for the input parameter:'%s' and alias:'%s'. "
         "Inputs should either match or one input should be passed: got: '%s' and '%s'."
     )
 
-    MISSING_KEY_MSG: ClassVar[str] = (
+    _MISSING_KEY_MSG: ClassVar[str] = (
         "Malformed lookup for: field: '%s', id_column: '%s', layer_name: '%s', "
         "table_key: '%s'. Setting all 'None' is only valid as a reference to the "
         "raw data representation, which should be specified as a 'layers' table_key."
     )
 
-    UNINDEXED_SLOTS: ClassVar[str] = (
+    _UNINDEXED_SLOTS: ClassVar[str] = (
         "Received slots=%r without indexed_by. Slots pick positions of the index fields a "
         "column is read through; name those fields with indexed_by."
-    )
-
-    SLOTS_SHAPE: ClassVar[str] = (
-        "Received slots=%r. Slots count from the start of the joined index lists: give a "
-        "non-negative int, a sequence of non-negative ints, or a slice with non-negative "
-        "bounds and a positive step."
-    )
-
-    SLICE_MAPPING: ClassVar[str] = (
-        "Received slots=%r. Give a slice as a slice, or as a mapping of start, stop, and "
-        "step that names no other key."
     )
 
     field: str | None = Field(default=None, validation_alias=QueryCONST.NAME)
@@ -338,11 +319,7 @@ class Column(ValueExpression):
 
     @property
     def output_label(self) -> str | None:
-        """The field, or :attr:`~.Column.column_key` for a column named by its other fields.
-
-        Raises:
-            SidusValueError: If there is no field and the field inputs address nothing.
-        """
+        """The field, or :attr:`~.Column.column_key` for a column named by its other fields."""
         return self.field if self.field is not None else self.column_key
 
     @property
@@ -360,7 +337,7 @@ class Column(ValueExpression):
         #
         if field is not None and name is not None:
             if field != name:
-                raise SidusValueError(cls.KEY_CONFLICT, field_name, field_alias, field, name)
+                raise SidusValueError(cls._KEY_CONFLICT, field_name, field_alias, field, name)
             data[field_name] = field
         else:
             data[field_name] = field or name
@@ -389,26 +366,15 @@ class Column(ValueExpression):
     def _validate_indexed_slots(self) -> Self:
         """Refuse slots on a column read through no index field."""
         if self.slots is not None and self.indexed_by is None:
-            raise SidusValueError(self.UNINDEXED_SLOTS, self.slots)
+            raise SidusValueError(self._UNINDEXED_SLOTS, self.slots)
         return self
 
     @property
     def column_key(self) -> str | None:
-        """Return the key that uniquely identifies this column in a store.
+        """Return the backend-independent key identifying this column.
 
-        The representation of a column key is not backend-specific, i.e. the
-        semantic representation that resolves the column target should be the
-        same across different backends. The 'VAR', 'OBS', 'LAYERS' and 'X' data
-        labeling must have consistent meaning across backends, so that a column
-        query always represents the same underlying data, regardless of the
-        backend used to resolve it.
-
-        The field inputs are read in order. An ``id_column`` wins while the
-        column is addressed at an axis-bearing container or at no container,
-        because it renames what ``field`` addresses. A column holding only a
-        ``layer_name`` is a whole layer and names itself by that layer, while
-        the primary matrix resolves to ``None`` so a backend reads ``A.X``.
-        Everything else resolves to ``field``.
+        Prefer ``id_column`` for axis-bearing or unspecified containers. A layer-only
+        column resolves to its layer name (or ``None`` for ``X``); otherwise, use ``field``.
         """
         if self.id_column is not None and (
             self.table_key is None or any(v in self.table_key for v in AnnDataCONST.AXES)
@@ -427,14 +393,13 @@ class Column(ValueExpression):
             return self.field
         #
         err_params = (self.field, self.id_column, self.layer_name, self.table_key)
-        raise SidusValueError(self.MISSING_KEY_MSG, *err_params)
+        raise SidusValueError(self._MISSING_KEY_MSG, *err_params)
 
 
 class PredicateExpression(Expr):
     """An expression that evaluates to a boolean mask."""
 
-    INVALID_BOOL: ClassVar[str] = "Use &, |, and ~ with predicates."
-    """Message raised when a predicate is truth-tested."""
+    _INVALID_BOOL: ClassVar[str] = "Use &, |, and ~ with predicates."
 
     def __and__(self, other: PredicateExpression) -> Logical:
         """Return an AND of this predicate and ``other``."""
@@ -454,19 +419,18 @@ class PredicateExpression(Expr):
         Raises:
             TypeError: Always, directing the caller to ``&``, ``|`` and ``~``.
         """
-        raise TypeError(self.INVALID_BOOL)
+        raise TypeError(self._INVALID_BOOL)
 
 
 class _ColumnClause(Expr):
     """A clause that owns a column, and the flat configuration that builds one.
 
-    :class:`~.Where`, :class:`~.Agg`, and :class:`~.IndexedBy` each take a column beside
-    their own fields, and each accepts that column as a field name, nested
-    (``{"column": {...}}``), or flattened alongside them
-    (``{"field": "gene", "table_key": "var"}``). Folding the flat form into a nested
-    :class:`~.Column` happens once, here, so every clause reads it the same way. A nested
-    ``column`` mapping is the serialized IR and must carry its ``kind`` discriminator;
-    flattened field inputs are the raw form and carry none.
+    :class:`~.Where`, :class:`~.Agg`, and :class:`~.IndexedBy` each take a column beside their
+    own fields, and each accepts that column as a field name, nested (``{"column": {...}}``),
+    or flattened alongside them (``{"field": "gene", "table_key": "var"}``). Folding the flat
+    form into a nested :class:`~.Column` happens once, here. A nested ``column`` mapping is
+    the serialized IR and must carry its ``kind`` discriminator; flattened field inputs are
+    the raw form and carry none.
     """
 
     column: Expression | None = None
@@ -499,30 +463,19 @@ class _ColumnClause(Expr):
 
 
 class Where(_ColumnClause, PredicateExpression):
-    """A comparison between a column and a literal value.
+    """Compare a column expression with a value.
 
-    The left side is a value-producing expression, a column, an aggregation
-    of one, or an alias. The right side is a literal, or an expression compared
-    element-wise by the backend; membership and ``between`` take literals only.
-
-    The operator and value are canonicalized on construction, so one comparison
-    written three ways validates to one node: a bare sequence implies ``isin``,
-    ``isin`` with a scalar wraps it, and ``eq`` with a one-item sequence unwraps
-    it. A no-op is exempt from all of that, and from the arity checks, because
-    it constrains nothing. The column may be given nested or flattened beside
-    these fields.
+    Sequences imply ``isin``; membership wraps scalars, and one-item ``eq`` sequences
+    unwrap. ``None`` and ``"*"`` values are no-ops.
 
     Args:
-        column: The value expression being compared.
-        value: The literal to compare against, or an expression compared
-            element-wise by the backend; membership and ``between`` take literals
-            only. ``None`` and the ``"*"`` wildcard both mean "do not filter on this".
-        operator: The comparison to apply, defaulting to ``eq`` -- or to
-            ``isin`` when ``value`` is a sequence and no operator was given.
-        kind: The node discriminator, ``"where"``.
+        column: The expression to compare, may be nested or flattened.
+        value: A literal or element-wise expression.
+        operator: Comparison operator, defaulting to ``eq`` or ``isin`` for sequences.
+        kind: The ``"where"`` discriminator.
     """
 
-    PAIRWISE_OPS: ClassVar[set[Operator]] = {
+    _PAIRWISE_OPS: ClassVar[set[Operator]] = {
         Operator.EQ,
         Operator.NE,
         Operator.GT,
@@ -533,7 +486,7 @@ class Where(_ColumnClause, PredicateExpression):
         Operator.BITWISE_OR,
     }
     """These take either a scalar or expression."""
-    SEQUENCE_OPS: ClassVar[set[Operator]] = {Operator.IN, Operator.NOT_IN}
+    _SEQUENCE_OPS: ClassVar[set[Operator]] = {Operator.IN, Operator.NOT_IN}
     """These take an unbounded sequence of values (between requires 2)."""
 
     column: Projection | None = None
@@ -558,9 +511,9 @@ class Where(_ColumnClause, PredicateExpression):
         if isinstance(value, Expr | Mapping):
             return operator, value
         is_noop = value is None or (isinstance(value, str) and value == QueryCONST.ANY)
-        if operator in Where.SEQUENCE_OPS and not is_noop and not _is_seq(value):
+        if operator in Where._SEQUENCE_OPS and not is_noop and not _is_seq(value):
             return operator, [value]
-        if operator in Where.PAIRWISE_OPS and _is_seq(value) and len(value) == 1:
+        if operator in Where._PAIRWISE_OPS and _is_seq(value) and len(value) == 1:
             return operator, value[0]
         return operator, value
 
@@ -610,9 +563,7 @@ class Where(_ColumnClause, PredicateExpression):
 class Agg(ValueExpression, PredicateExpression, _ColumnClause):
     """A reduction over an expression.
 
-    The predicate reductions yield a mask, the value reductions yield values.
-    :class:`~.AggregateOperator` names the split, and a backend decides which a
-    given operand produces.
+    Predicate reductions yield masks while value reductions yield values.
 
     Args:
         column: The expression being reduced. May be given nested or flat beside its fields.
@@ -630,13 +581,9 @@ class Agg(ValueExpression, PredicateExpression, _ColumnClause):
 class Logical(PredicateExpression):
     """A boolean combination of predicates.
 
-    The tree is explicit, so ``a & b & c`` nests these nodes and a backend is
-    free to fold them. Arity belongs to the operator and is checked at
-    construction, so a malformed grouping fails while the plan is built:
-    ``not`` takes exactly one operand, and ``and``/``or`` take at least two.
-
-    A caller assembling a clause from an unknown number of predicates should use
-    :meth:`~.Logical.safe_join`, which absorbs the arities this class refuses.
+    The tree is explicit, so ``a & b & c`` nests these nodes and a backend is free to fold
+    them. Arity is checked at construction, that is ``not`` takes exactly one operand while
+    ``and``/``or`` take at least two.
 
     Args:
         operands: The predicates being combined, in order.
@@ -679,15 +626,8 @@ class Logical(PredicateExpression):
     ) -> Predicate | None:
         """Combine the operands, collapsing the arities a :class:`~.Logical` refuses.
 
-        A caller assembling a filter learns how many predicates survive only as
-        it goes -- a no-op branch may drop out, or a mapping may turn out to
-        hold a single entry. This absorbs those cases: an empty set of operands
-        gives ``None``, and a single operand is returned as itself. ``not`` is
-        unary, so it always yields a logical node.
-
         Args:
-            operands: The predicates to combine. A bare predicate is accepted as
-                well as a tuple or list, and ``None`` entries are dropped.
+            operands: The predicates to combine. ``None`` entries are dropped.
             operator: The connective, as a member or one of its values or aliases.
         """
         operands = operands if isinstance(operands, tuple | list) else (operands,)
@@ -701,15 +641,13 @@ class Logical(PredicateExpression):
 
 
 class IndexedBy(_ColumnClause, PredicateExpression):
-    """A mask over a ragged store's records, true at each record its index fields name.
+    """A mask over a store's records, true at each record its index fields name.
 
-    The marked records are those ``column`` read through ``indexed_by`` and ``slots`` returns.
+    The indexed records are those ``column`` read through ``indexed_by`` and ``slots`` returns.
 
     Args:
-        column: A ragged field of the store whose records are marked, read only for its
-            list structure. May be given nested or flat beside its fields. A column read
-            through index fields is refused.
-        indexed_by: The ragged integer fields naming the records, as for :class:`~.Column`.
+        column: A field of the store whose records are indexed, read only for its list structure.
+        indexed_by: The integer fields naming the records, as for :class:`~.Column`.
         slots: The positions of the joined index lists that mark, as for :class:`~.Column`.
         kind: The node discriminator, ``"indexed_by"``.
     """
@@ -734,22 +672,13 @@ class IndexedBy(_ColumnClause, PredicateExpression):
 
 
 class Join(Expr):
-    """One relational equijoin between the spatial relation and an annotation relation.
+    """Equijoin a spatial relation with an annotation relation.
 
-    ``left`` and ``right`` are how each side is evaluated: ``left`` on the spatial relation
-    (a shapes or points frame) and ``right`` on the annotation relation, whose
-    :class:`~.Column` carries the ``table_name`` that pins the annotating table.
-    ``left_on`` and ``right_on`` are the binding: the column, or pair of columns, each
-    side aligns on. ``how`` is the relation-level policy. Table identity, region key, and
-    instance key live on the :class:`~.Column` nodes; the ``right`` column's region and
-    instance keys take the place of the table's declared ones.
-
-    A partial join is valid and the resolver completes it: ``Join(how=...)`` alone states
-    the policy, and any subset of the four slots may be given. Present parts must agree:
-    the binding keys match in arity, and a bare column or an alias names its side's
-    binding key, or one of the pair for a compound key. A reduction is accepted as
-    declared. :attr:`~.Join.is_resolved` reports a join carrying all four slots with the
-    right side pinned to a table.
+    ``left`` and ``right`` are evaluated on their respective relations; the right column's
+    ``table_name`` identifies its table. ``left_on`` and ``right_on`` are single or compound
+    binding keys. Joins may be partial and are completed by the resolver. Supplied keys must
+    match in arity, and bare columns or aliases must name a binding key. :attr:`is_resolved`
+    indicates that all four slots are set and the right side is table-pinned.
 
     Args:
         left: The expression evaluated on the spatial relation, or ``None`` until resolved.
@@ -761,12 +690,12 @@ class Join(Expr):
     """
 
     ARITY_MISMATCH: ClassVar[str] = (
-        "The binding keys differ in arity: left_on=%r and right_on=%r. Give one name "
-        "on each side, or a pair on each side."
+        "The join keys differ in arity: left_on=%r and right_on=%r. Give either one name "
+        "or a pair on each side."
     )
     BINDING_MISMATCH: ClassVar[str] = (
-        "The '%s' expression is named %r but %s_on=%r. A bare column or an alias must name "
-        "its side's binding key."
+        "The '%s' expression is named %r but %s_on=%r. A bare column or alias must name "
+        "the key to join on."
     )
 
     left: Projection | None = None
@@ -889,11 +818,7 @@ class GroupBy(Expr):
     @field_validator("groups", mode="before")
     @classmethod
     def _tuple_groups(cls, groups: Any, info: ValidationInfo) -> Any:
-        """Hold the listed values as one tuple per key, so a JSON round trip is equal.
-
-        A lone value is a sequence of one. A single key's flat sequence is that key's values;
-        otherwise each element is one key's values, a bare element being a single value.
-        """
+        """Hold the listed values as one tuple per key, so a JSON round trip is equal."""
         if isinstance(groups, str | bytes | Number):
             groups = (groups,)
         if not _is_seq(groups):
@@ -904,10 +829,7 @@ class GroupBy(Expr):
 
     @model_validator(mode="after")
     def _validate_groups(self) -> Self:
-        """Refuse listed values that are not one sequence per key or that hold a missing value.
-
-        Sequences paired by ``zip`` are equal in length, and a missing key names no group.
-        """
+        """Refuse listed values that are not one sequence per key or that hold a missing value."""
         groups = self.groups or ()
         lengths = [len(values) for values in groups]
         if self.groups is not None and (
@@ -934,7 +856,7 @@ class Select(Expr):
 
     :class:`~._ParseQueryInput` normalizes raw grammar into these clauses, and
     :mod:`~sidus.tools._query._dsl` builds them programmatically. The normalization this node
-    owns is the column split: an entry may both name a column and constrain it, and
+    owns is the column split, an entry may both name a column and constrain it, and
     validation moves the constraint into the filter so the projection holds columns.
 
     A plan revalidates instances it is handed and may be built from an object's
@@ -1016,15 +938,7 @@ class Select(Expr):
     @field_validator("groupby", mode="after")
     @classmethod
     def _bind_key_labels(cls, groupby: GroupBy | None, info: ValidationInfo) -> GroupBy | None:
-        """Return the grouping with each projected key under its projection's label.
-
-        The projection names the output, so a key it projects under an alias takes that
-        alias in the grouping; the grouping's own alias names a key the plan does not
-        project.
-
-        Raises:
-            QueryPlanShapeError: If a projected key is labeled differently in the grouping.
-        """
+        """Return the grouping with each projected key under its projection's label."""
         if groupby is None:
             return None
         #

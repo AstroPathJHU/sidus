@@ -193,6 +193,7 @@ class DCONST:
     """Nearest-neighbour label sampling; ``cval`` 0, the unlabeled id, fills past the edge."""
     DTYPE: ClassVar[str] = "dtype"
     """Used to identify the datatype of a sample."""
+    SLICE_BOUNDS = ("start", "stop", "step")
 
 
 @dataclass(frozen=True)
