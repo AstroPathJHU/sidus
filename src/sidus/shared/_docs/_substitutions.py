@@ -20,7 +20,7 @@ SUB_PATH_IO_NOTE = """
     :spaceranger:`\\ `:
         - Description of the :spaceranger:`\\ ` output.
 
-    :ref:`examples`:
+    :ref:`loading_data`:
         - For examples on how to load the data with our default readers.
 """
 

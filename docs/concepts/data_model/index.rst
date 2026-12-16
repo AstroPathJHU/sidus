@@ -1,10 +1,10 @@
-.. include:: ./../defs/external_refs.txt
+.. include:: ./../../defs/external_refs.txt
 
-.. _library_design_doc:
+.. _data_model_doc:
 
-==================================
-Library Design
-==================================
+==========
+Data Model
+==========
 
 This section details information related to the library design.
 
@@ -27,20 +27,20 @@ most components of the directory tree can be added as input variables when
 loading data. This means you can organize your data however you want and still
 use our package. For more details, see the :ref:`data_organization_doc` section and for
 examples of this in action see the tutorials on loading datasets in the
-:ref:`examples` section. 
+:ref:`loading_data` section. 
 
 .. grid:: 1 2 3 3
    :gutter: 4
 
    .. grid-item-card:: :material-outlined:`info;2em;sd-text-primary` Data Structure Description
-      :link: schema/data_organization_schema
+      :link: data_organization_schema
       :link-type: doc
 
       A overview description of the
       data organization schema
 
    .. grid-item-card:: :material-outlined:`storage;2em;sd-text-primary` Data Structure Diagram
-      :link: schema/data_structure_diagram
+      :link: data_structure_diagram
       :link-type: doc
       
       A data structure diagram
@@ -48,7 +48,7 @@ examples of this in action see the tutorials on loading datasets in the
 
 
    .. grid-item-card:: :material-outlined:`article;2em;sd-text-primary` samples.csv
-      :link: schema/samples_csv
+      :link: samples_csv
       :link-type: doc
       
       A desciption of the samples.csv
@@ -60,6 +60,6 @@ examples of this in action see the tutorials on loading datasets in the
    :caption: Data Organization Schema
    :hidden:
 
-   schema/data_organization_schema
-   schema/data_structure_diagram
-   schema/samples_csv
+   data_organization_schema
+   data_structure_diagram
+   samples_csv

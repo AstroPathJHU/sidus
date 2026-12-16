@@ -102,7 +102,6 @@ def sphinx_elements_to_skip(app, what, name, obj, skip, options):  # noqa: ARG00
     ):
         logger.info("%s %s", LOG_PREFIX, colorize("darkgreen", f"Skipping module {name}"))
         return True
-    _, sep, after = name.rpartition(".")
     if obj.inherited and (
         not obj.obj["inherited_from"]["full_name"].startswith(PKG_PREFIX)
         or (what in sdocs.INHERITED_ELEMENTS_TO_SKIP and obj.name.startswith("_"))

@@ -35,13 +35,13 @@ sidus
 
       .. div:: sidus-hero-actions
 
-         .. button-ref:: intro/introduction
+         .. button-ref:: getting_started/index
             :ref-type: doc
             :class: sidus-btn sidus-btn-primary
 
             Quick Start
 
-         .. button-ref:: pkg_examples_tutorials/examples_and_tutorials
+         .. button-ref:: tutorials/index
             :ref-type: doc
             :class: sidus-btn sidus-btn-outline
 
@@ -91,7 +91,7 @@ Core capabilities
    :class-container: sidus-capabilities
 
    .. grid-item-card:: :material-outlined:`hub;1.6em` Multimodal integration
-      :link: pkg_examples_tutorials/core/loading_data
+      :link: user_guide/loading_data
       :link-type: doc
 
       Integrate molecular measurements, microscopy images, cellular
@@ -99,35 +99,35 @@ Core capabilities
       framework.
 
    .. grid-item-card:: :material-outlined:`filter_alt;1.6em` Spatial querying
-      :link: pkg_examples_tutorials/core/selecting_data
+      :link: user_guide/selecting_data
       :link-type: doc
 
       Select, filter, join, and aggregate heterogeneous spatial data through
       a unified, composable query interface.
 
    .. grid-item-card:: :material-outlined:`scatter_plot;1.6em` Spatial analysis
-      :link: pkg_examples_tutorials/spatial/spatial_clustering
+      :link: tutorials/spatial_clustering
       :link-type: doc
 
       Investigate cellular organization, molecular heterogeneity, spatial
       neighborhoods, and tissue architecture.
 
    .. grid-item-card:: :material-outlined:`transform;1.6em` Coordinate transformations
-      :link: design/library_design
+      :link: concepts/index
       :link-type: doc
 
       Query and analyze spatial elements across coordinate systems while
       accounting for their spatial transformations.
 
    .. grid-item-card:: :material-outlined:`insights;1.6em` Interactive visualization
-      :link: pkg_examples_tutorials/core/plotting_elements
+      :link: user_guide/plotting_elements
       :link-type: doc
 
       Explore molecular expression, tissue morphology, and spatial
       relationships through integrated, interactive visualizations.
 
    .. grid-item-card:: :material-outlined:`dynamic_feed;1.6em` Scalable computation
-      :link: design/schema/data_organization_schema
+      :link: concepts/data_model/index
       :link-type: doc
 
       Work with large images, extensive cellular datasets, and collections of
@@ -135,8 +135,8 @@ Core capabilities
       operations.
 
 
-Featured workflows
-------------------
+Tutorials
+---------
 
 .. grid:: 1 2 2 4
    :gutter: 3
@@ -146,7 +146,7 @@ Featured workflows
       :img-top: ./_static/brand/workflow_xenium.svg
       :class-img-top: dark-light
       :img-alt: Abstract point field illustration
-      :link: pkg_examples_tutorials/technology_focus/xenium
+      :link: tutorials/xenium
       :link-type: doc
 
       Explore cellular and molecular organization in Xenium datasets.
@@ -155,7 +155,7 @@ Featured workflows
       :img-top: ./_static/brand/workflow_visium.svg
       :class-img-top: dark-light
       :img-alt: Abstract spot array illustration
-      :link: pkg_examples_tutorials/technology_focus/visium
+      :link: tutorials/visium
       :link-type: doc
 
       Investigate spatial expression patterns in Visium datasets.
@@ -164,7 +164,7 @@ Featured workflows
       :img-top: ./_static/brand/workflow_mif.svg
       :class-img-top: dark-light
       :img-alt: Abstract cell field illustration
-      :link: pkg_examples_tutorials/technology_focus/astropath
+      :link: tutorials/astropath
       :link-type: doc
 
       Analyze cellular phenotypes and tissue architecture in whole-slide
@@ -174,7 +174,7 @@ Featured workflows
       :img-top: ./_static/brand/workflow_domains.svg
       :class-img-top: dark-light
       :img-alt: Abstract spatial domain illustration
-      :link: pkg_examples_tutorials/spatial/spatial_clustering
+      :link: tutorials/spatial_clustering
       :link-type: doc
 
       Characterize spatially organized cellular and molecular populations.
@@ -190,13 +190,8 @@ interoperability with specialized scientific software.
    :gutter: 3
    :class-container: sidus-ecosystem
 
-   .. grid-item-card:: SpatialData
-      :link: https://spatialdata.scverse.org/en/stable/
-
-      A unified representation of spatial omics data.
-
    .. grid-item-card:: AstroPathDB
-      :link: https://astropathjhu.github.io/astropathpy-db/
+      :link: https://docs.astropath.org/
 
       Computational access to large-scale multiplex immunofluorescence
       datasets.
@@ -218,14 +213,10 @@ methodological publications.
 
 .. toctree::
    :hidden:
-   :caption: Components
 
-   intro/introduction
-   design/library_design
-   pkg_examples_tutorials/examples_and_tutorials
-
-.. toctree::
-   :hidden:
-   :caption: API
-
-   API <_generated/index>
+   getting_started/index
+   user_guide/index
+   concepts/index
+   tutorials/index
+   API Reference <_generated/index>
+   development/index

@@ -82,7 +82,7 @@ General :term:`sample` Level Terms
         will be analyzed (ex: 'pt15'). By default this will be used to label
         the data when it is loaded into a :term:`sample`. It is one of two
         required inputs when building a :term:`sample`\. For examples on how to
-        input the :term:`sampleid` see the d:ref:`sidus_examples` section.
+        input the :term:`sampleid` see the :ref:`loading_data` section.
     
     sample_path
         The :term:`sample_path` is the full path to a :term:`sample`'s data

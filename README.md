@@ -19,7 +19,7 @@
 [here](https://astropathjhu.github.io/sidus/).
 
 ### Contributing
-See the [Contributing Page](https://astropathjhu.github.io/sidus/intro/contributing.html) for details on how to contribute.
+See the [Contributing Page](https://astropathjhu.github.io/sidus/development/contributing.html) for details on how to contribute.
 
 # Installation and Getting Started
 ## Installation

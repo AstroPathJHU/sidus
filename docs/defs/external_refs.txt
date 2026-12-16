@@ -5,7 +5,7 @@
 .. _AstroPath: https://www.astropath.org/
 
 .. |astropathdb| replace:: `astropathdb`_
-.. _astropathdb: https://astropathjhu.github.io/astropathpy-db/
+.. _astropathdb: https://docs.astropath.org/
 
 .. |astropathdb_issue| replace:: `ISSUE in astropathdb`_
 .. _ISSUE in astropathdb: https://github.com/AstroPathJHU/astropathpy-db/issues

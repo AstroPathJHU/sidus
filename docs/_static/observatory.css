@@ -1,6 +1,145 @@
 /* ==========================================================================
-   Observatory: a Midnight header on every page, and a title band below it.
+   sidus theme: the observatory docs surface, in one stylesheet.
+   Midnight #17212F | Deep Slate #354758 | Mineral Slate #8399AB
+   Champagne #D6BF92 | Ivory #F6F4EF
+   The font variables are set in _templates/partials/webfonts.html.
+   Sections: fonts, tokens, header, hero, title band, content, layout helpers, footer.
    ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Fonts
+   -------------------------------------------------------------------------- */
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* --------------------------------------------------------------------------
+   Tokens
+   -------------------------------------------------------------------------- */
+
+html {
+  --sidus-midnight: #17212f;
+  --sidus-deep-slate: #354758;
+  --sidus-mineral-slate: #8399ab;
+  --sidus-champagne: #d6bf92;
+  --sidus-ivory: #f6f4ef;
+}
+
+/* Champagne is an accent: it fails contrast as text on Ivory, so the light
+   theme carries links and controls in Deep Slate and keeps Champagne for
+   fills and underlines. */
+html.light {
+  --sy-c-background: #f6f4ef;
+  --sy-c-background-dropback: rgb(246 244 239 / 85%);
+  --sy-c-surface: #ece9e1;
+  --sy-c-text: #17212f;
+  --sy-c-heading: #17212f;
+  --sy-c-bold: #17212f;
+  --sy-c-light: #4f6072;
+  --sy-c-border: #d9dad5;
+  --sy-c-divider: #dedfda;
+  --sy-c-link: #2f5273;
+  --sy-c-link-hover: #17212f;
+  --sy-c-foot-background: #ece9e1;
+  --sy-c-foot-divider: #d9dad5;
+  --sidus-secondary: #7a6431;
+  --sidus-card-bg: #fffefb;
+  --sidus-card-border: #d9dad5;
+
+  --accent-3: #e3e7ea;
+  --accent-9: #354758;
+  --accent-10: #2a3947;
+  --accent-contrast: #f6f4ef;
+  --accent-a2: rgb(53 71 88 / 4%);
+  --accent-a3: rgb(53 71 88 / 8%);
+  --accent-a4: rgb(53 71 88 / 12%);
+  --accent-a8: rgb(53 71 88 / 45%);
+  --accent-a9: rgb(53 71 88 / 85%);
+  --accent-a10: #2f5273;
+  --accent-a11: #2f5273;
+
+  /* Tables take a slate-tinted header and stripe, rather than the theme's gray. */
+  --yue-c-th-background: var(--accent-3);
+  --yue-c-row-background: var(--accent-a2);
+}
+
+html.dark {
+  --sy-c-background: #17212f;
+  --sy-c-background-dropback: rgb(23 33 47 / 85%);
+  --sy-c-surface: #243345;
+  --sy-c-text: #dfe3e6;
+  --sy-c-heading: #f6f4ef;
+  --sy-c-bold: #f6f4ef;
+  --sy-c-light: #9fb1c0;
+  --sy-c-border: #33455a;
+  --sy-c-divider: #2c3b4d;
+  --sy-c-link: #b4c4d2;
+  --sy-c-link-hover: #d6bf92;
+  --sy-c-foot-background: #131b27;
+  --sy-c-foot-divider: #2c3b4d;
+  --sidus-secondary: #d6bf92;
+  --sidus-card-bg: #1e2b3b;
+  --sidus-card-border: #33455a;
+
+  --accent-3: #243345;
+  --accent-9: #b4c4d2;
+  --accent-10: #c9d5df;
+  --accent-contrast: #17212f;
+  --accent-a2: rgb(180 196 210 / 5%);
+  --accent-a3: rgb(180 196 210 / 10%);
+  --accent-a4: rgb(180 196 210 / 14%);
+  --accent-a8: rgb(180 196 210 / 50%);
+  --accent-a9: rgb(180 196 210 / 85%);
+  --accent-a10: #c9d5df;
+  --accent-a11: #c9d5df;
+}
+
+html.light,
+html.dark {
+  --sd-color-primary: var(--accent-9);
+  --sd-color-primary-highlight: var(--accent-10);
+  --sd-color-primary-text: var(--accent-contrast);
+  --code-block-background: var(--sy-c-surface);
+
+  /* myst-nb frames input cells by the operating system's color scheme; follow the site toggle instead. */
+  --mystnb-source-bg-color: var(--code-block-background);
+  --mystnb-source-border-color: var(--code-block-background);
+  --mystnb-source-margin-color: var(--code-block-background);
+
+  /* Links read in the accent with a light underline, rather than as text with a heavy one. */
+  --yue-c-link-1: var(--sy-c-link);
+  --yue-c-link-2: var(--sy-c-link-hover);
+  --yue-c-link-border: color-mix(in srgb, var(--sy-c-link) 35%, transparent);
+
+  /* Plain inline code is neutral, so the accent chip marks only code that links. */
+  --yue-c-code-background: color-mix(in srgb, var(--sy-c-text) 8%, transparent);
+  --yue-c-code-text: var(--sy-c-bold);
+}
+
+/* --------------------------------------------------------------------------
+   A Midnight header on every page
+   -------------------------------------------------------------------------- */
 
 .sy-head {
   --sy-c-text: #dfe3e6;
@@ -41,6 +180,313 @@ html.light .sy-head-brand .light-logo {
 
 html.light .sy-head-brand .dark-logo {
   display: inline;
+}
+
+/* The lockup already spells the project name. */
+.sy-head-brand strong {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Home page hero and card grids
+   -------------------------------------------------------------------------- */
+
+/* The hero carries the wordmark, so the page title stays for the document
+   outline and screen readers only. */
+section:has(> .sidus-hero) > h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The hero is a full-bleed Midnight band in both themes: it breaks out of
+   the article column and sits directly under the navbar. */
+body:has(.sidus-hero) {
+  overflow-x: clip;
+}
+
+.sy-content:has(.sidus-hero) {
+  padding-top: 0;
+}
+
+.sidus-hero {
+  position: relative;
+  width: 100vw;
+  margin: 0 0 3.5rem calc(50% - 50vw);
+  overflow: hidden;
+  --sy-c-bold: var(--sidus-ivory);
+
+  background-color: var(--sidus-midnight);
+  color: var(--sidus-ivory);
+}
+
+.sidus-hero::before {
+  position: absolute;
+  top: 50%;
+  right: max(-18rem, calc(50vw - 62rem));
+  width: 60rem;
+  height: 60rem;
+  background: url("brand/hero_field.svg") center / contain no-repeat;
+  content: "";
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.sidus-hero-body {
+  position: relative;
+  box-sizing: content-box;
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: clamp(3.5rem, 8vw, 6.5rem) 2rem clamp(4rem, 8vw, 7rem);
+}
+
+.sidus-hero-body > * {
+  max-width: 38rem;
+}
+
+/* On narrow screens the point field would sit behind the text. */
+@media (width < 960px) {
+  .sidus-hero::before {
+    display: none;
+  }
+}
+
+.sidus-hero img.sidus-hero-wordmark {
+  display: block;
+  height: auto;
+  margin: 0 0 1.4rem;
+  background: none;
+}
+
+.sidus-hero p {
+  margin: 0;
+}
+
+.sidus-hero p.sidus-hero-kicker {
+  margin: 1.1rem 0 3rem;
+  color: var(--sidus-mineral-slate);
+  font-family: var(--sy-f-mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.sidus-hero p.sidus-hero-headline {
+  margin-bottom: 1.25rem;
+  color: var(--sidus-ivory);
+  font-family: var(--sy-f-heading);
+  font-size: clamp(1.9rem, 4vw, 2.9rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.sidus-hero p.sidus-hero-lede {
+  max-width: 34rem;
+  margin-bottom: 2.25rem;
+  color: #c3ced8;
+  font-size: 1.08rem;
+  line-height: 1.6;
+}
+
+.sidus-hero p.sidus-hero-lede a {
+  color: var(--sidus-ivory);
+  text-decoration-color: var(--sidus-champagne);
+}
+
+.sidus-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.sidus-hero-actions p {
+  display: contents;
+}
+
+.sidus-hero .sidus-btn {
+  padding: 0.7rem 1.35rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  box-shadow: none;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.sidus-hero .sidus-btn-primary {
+  background-color: var(--sidus-champagne);
+  color: var(--sidus-midnight);
+}
+
+.sidus-hero .sidus-btn-primary:hover {
+  background-color: #e6d6b4;
+  color: var(--sidus-midnight);
+}
+
+/* With sidus-hero-ivory-dark on the hero, the main button turns Ivory in dark mode. */
+html.dark .sidus-hero-ivory-dark .sidus-btn-primary {
+  background-color: var(--sidus-ivory);
+}
+
+html.dark .sidus-hero-ivory-dark .sidus-btn-primary:hover {
+  background-color: #fff;
+}
+
+.sidus-hero .sidus-btn-outline {
+  border-color: var(--sidus-mineral-slate);
+  color: var(--sidus-ivory);
+}
+
+.sidus-hero .sidus-btn-outline:hover {
+  border-color: var(--sidus-ivory);
+  background-color: rgb(246 244 239 / 8%);
+  color: var(--sidus-ivory);
+}
+
+.sidus-hero .sidus-btn-ghost {
+  padding-inline: 0.75rem;
+  color: #c3ced8;
+}
+
+.sidus-hero .sidus-btn-ghost:hover {
+  color: var(--sidus-champagne);
+}
+
+.sidus-hero .sidus-btn:focus-visible {
+  outline: 2px solid var(--sidus-champagne);
+  outline-offset: 3px;
+}
+
+/* Keep the card grids flush with the headings above them. */
+.sidus-overview,
+.sidus-capabilities,
+.sidus-workflows,
+.sidus-ecosystem {
+  padding-inline: 0;
+}
+
+.sidus-overview {
+  margin-bottom: 2.5rem;
+  font-size: 1.05rem;
+  line-height: 1.7;
+}
+
+.sidus-overview .sd-col:first-child p {
+  color: var(--sy-c-light);
+}
+
+figure.sidus-showcase {
+  margin: 0 0 3.5rem;
+}
+
+.sidus-showcase img {
+  border: 1px solid var(--sidus-card-border);
+  border-radius: 18px;
+  background: none;
+}
+
+.sidus-showcase figcaption p {
+  margin: 0;
+}
+
+.sidus-showcase figcaption {
+  max-width: 44rem;
+  margin: 0.9rem auto 0;
+  color: var(--sy-c-light);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+section:has(> .sidus-hero) > section > h2 {
+  margin-top: 3.5rem;
+  margin-bottom: 1.25rem;
+  font-size: 1.75rem;
+}
+
+/* A short Champagne rule marks each home page section. */
+section:has(> .sidus-hero) > section > h2::before {
+  display: block;
+  width: 2rem;
+  height: 3px;
+  margin-bottom: 0.9rem;
+  border-radius: 2px;
+  background: var(--sidus-champagne);
+  content: "";
+}
+
+.sidus-capabilities .sd-card,
+.sidus-workflows .sd-card,
+.sidus-ecosystem .sd-card {
+  overflow: hidden;
+  border: 1px solid var(--sidus-card-border);
+  border-radius: 14px;
+  background-color: var(--sidus-card-bg);
+  box-shadow: none;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.sidus-capabilities .sd-card:hover,
+.sidus-workflows .sd-card:hover,
+.sidus-ecosystem .sd-card:hover {
+  border-color: var(--sidus-mineral-slate);
+  transform: translateY(-2px);
+}
+
+.sidus-capabilities .sd-card-body,
+.sidus-ecosystem .sd-card-body {
+  padding: 1.4rem 1.5rem;
+}
+
+.sidus-capabilities .sd-card-title,
+.sidus-workflows .sd-card-title,
+.sidus-ecosystem .sd-card-title {
+  margin-bottom: 0.6rem;
+  color: var(--sy-c-heading);
+  font-family: var(--sy-f-heading);
+  font-size: 1.08rem;
+  font-weight: 600;
+}
+
+.sidus-capabilities .sd-card-title .material-icons-outlined,
+.sidus-capabilities .sd-card-title .sd-material-icon {
+  display: block;
+  margin-bottom: 0.9rem;
+  color: var(--sidus-secondary);
+}
+
+.sidus-capabilities .sd-card-text,
+.sidus-workflows .sd-card-text,
+.sidus-ecosystem .sd-card-text {
+  color: var(--sy-c-light);
+  font-size: 0.94rem;
+  line-height: 1.55;
+}
+
+.sidus-workflows .sd-card-img-top {
+  border-radius: 0;
+  background: var(--sidus-midnight);
+}
+
+.sidus-workflows .sd-card-body {
+  padding: 1.1rem 1.25rem 1.3rem;
+}
+
+.sidus-ecosystem .sd-card-title::after {
+  margin-left: 0.4rem;
+  color: var(--sidus-secondary);
+  content: "\2197";
 }
 
 /* --------------------------------------------------------------------------
@@ -142,4 +588,160 @@ html.light .sidus-band {
 
 .sidus-band ~ .sy-page .sy-breadcrumbs-inner {
   justify-content: space-between;
+}
+
+/* --------------------------------------------------------------------------
+   Content: links and code, type, navigation, components
+   -------------------------------------------------------------------------- */
+
+::selection {
+  background-color: var(--accent-a4);
+}
+
+/* Code that links gets the inline-code chip, tinted with the accent, and an underline only on hover. */
+.yue :is(p, li, td) a > code {
+  padding: 2px 4px;
+  border-radius: 3px;
+  background-color: var(--accent-a3);
+  color: var(--sy-c-link);
+}
+
+.yue :is(p, li, td) a:has(> code) {
+  text-decoration-color: transparent;
+}
+
+.yue :is(p, li, td) a:has(> code):hover {
+  text-decoration-color: currentcolor;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  letter-spacing: -0.015em;
+}
+
+/* Navigation: mono captions on the left, an accent rule on the active page section. */
+.globaltoc .caption {
+  font-family: var(--sy-f-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+}
+
+.localtoc > ul li > a {
+  display: block;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--sy-c-divider);
+}
+
+/* Champagne marks the active section: bronze on Ivory, where Champagne itself is too faint. */
+.localtoc > ul li.active > a {
+  border-left-color: var(--sidus-secondary);
+  font-weight: 600;
+}
+
+/* Notebook outputs scroll sideways in place, so wide plots and tables never widen the page.
+   myst-nb caps a scrolling output at 24em; lift that, and cap only dataframes, whose header row stays in view. */
+.yue div.cell.config_scroll_outputs div.cell_output {
+  max-height: none;
+}
+
+.yue div.cell.config_scroll_outputs div.cell_output:has(table.dataframe) {
+  max-height: 32rem;
+}
+
+.yue .cell_output table.dataframe thead th {
+  position: sticky;
+  top: 0;
+}
+
+/* The copy-page button heads the right sidebar, in place of the theme's spot beside the title. */
+.sy-rside .copy-page-wrapper {
+  position: relative;
+  inset: auto;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0;
+}
+
+/* Tables: words never split, so a wide table scrolls inside the theme's table wrapper. */
+.yue :is(th, td) {
+  overflow-wrap: normal;
+}
+
+html.light .yue thead th {
+  color: var(--accent-9);
+}
+
+/* Notebook dataframes are bare tables, so they take the same border, header and stripe. */
+.yue .cell_output table.dataframe {
+  border: 1px solid var(--yue-c-table-border);
+  border-collapse: collapse;
+}
+
+.yue .cell_output table.dataframe :is(th, td) {
+  border: 1px solid var(--yue-c-td-border);
+}
+
+.yue .cell_output table.dataframe thead th {
+  background-color: var(--yue-c-th-background);
+}
+
+.yue .cell_output table.dataframe tbody tr:nth-child(odd) {
+  background-color: var(--yue-c-row-background);
+}
+
+.yue .admonition.note,
+.yue .admonition.seealso {
+  --color-1: var(--accent-a2);
+  --color-2: var(--accent-a3);
+  --color-3: var(--accent-9);
+  --color-4: var(--accent-a11);
+}
+
+/* The microscope admonitions take the theme's tip and note colors and icons. */
+.yue .admonition.microscope {
+  --icon-url: var(--tip-icon);
+  --color-1: var(--tip-1);
+  --color-2: var(--tip-2);
+  --color-3: var(--tip-3);
+  --color-4: var(--tip-4);
+}
+
+.yue .admonition.microscope-secondary {
+  --icon-url: var(--note-icon);
+  --color-1: var(--note-1);
+  --color-2: var(--note-2);
+  --color-3: var(--note-3);
+  --color-4: var(--note-4);
+}
+
+.yue .sd-card {
+  border-color: var(--sidus-card-border);
+  background-color: var(--sidus-card-bg);
+}
+
+/* --------------------------------------------------------------------------
+   Layout helpers
+   -------------------------------------------------------------------------- */
+
+.section-subtitle {
+  font-size: 1.15rem;
+  color: var(--sy-c-light);
+  margin-bottom: 1.5rem;
+}
+
+/* --------------------------------------------------------------------------
+   Footer
+   -------------------------------------------------------------------------- */
+
+/* Beside the credit from the width where the theme's footer row turns flex; stacked below it, it stays left. */
+@media (width >= 768px) {
+  .sy-foot-meta {
+    text-align: right;
+  }
+}
+
+.sy-foot-version {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
 }

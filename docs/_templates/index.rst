@@ -1,12 +1,14 @@
 .. _api:
 
-API HOME
+API Reference
 =============
 
-.. toctree::
-   :hidden:
-
-   API HOME <self>
+This page contains auto-generated API reference documentation for *sidus*.
+:func:`~.load_project` and the other loaders in :mod:`.io` read samples into a
+:class:`~spatialdata.SpatialData` object, and :func:`~.query` selects and queries its elements.
+:class:`~.SpatialPlot` and the rest of :mod:`.plotting` draw them. The :mod:`.analysis`,
+:mod:`.preprocessing`, and :mod:`.externals` modules process and analyze the data, and
+:mod:`.tools` holds the selection and query interfaces with the clustering and spatial tools.
 
 Modules
 -----------------------

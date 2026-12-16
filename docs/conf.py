@@ -58,7 +58,7 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 #
 intersphinx_mapping = {
     "anndata": ("https://anndata.scverse.org/en/stable/", None),
-    "astropathdb": ("https://astropathjhu.github.io/astropathpy-db/", None),
+    "astropathdb": ("https://docs.astropath.org/", None),
     "awkward": ("https://awkward-array.org/doc/main", None),
     "cycler": ("https://matplotlib.org/cycler/", None),
     "dask": ("https://docs.dask.org/en/stable", None),
@@ -94,7 +94,10 @@ intersphinx_mapping = {
 html_theme = "shibuya"
 html_title = project
 html_static_path = ["_static"]
-html_css_files = ["custom.css", "observatory.css"]
+html_css_files = ["observatory.css"]
+#
+# Shibuya builds the copy-page button's URL and the canonical links from this.
+html_baseurl = "https://astropathjhu.github.io/sidus/"
 #
 html_favicon = f"./_static/brand/{pkg_name}_favicon.svg"
 #
@@ -128,20 +131,27 @@ html_theme_options = {
     "globaltoc_expand_depth": 0,
     "toctree_maxdepth": 5,
     "nav_links": [
-        {"title": "Introduction", "url": "intro/introduction"},
-        {"title": "Library Design", "url": "design/library_design"},
-        {
-            "title": "Examples and Tutorials",
-            "url": "pkg_examples_tutorials/examples_and_tutorials",
-        },
-        {"title": "API", "url": "_generated/index"},
+        {"title": "Getting Started", "url": "getting_started/index"},
+        {"title": "User Guide", "url": "user_guide/index"},
+        {"title": "Concepts & Methods", "url": "concepts/index"},
+        {"title": "Tutorials", "url": "tutorials/index"},
+        {"title": "API Reference", "url": "_generated/index"},
+        {"title": "Development", "url": "development/index"},
     ],
 }
 #
 autosummary_generate = False  # sphinx.ext.autosummary
 #
+# -- Options for myst-nb -----------------------------------------------------
+#
 myst_enable_extensions = ["colon_fence", "deflist"]
 nb_execution_mode = "off"
+nb_scroll_outputs = True
+# linkcheck ranks only text types; let it render the outputs stored as html or javascript alone
+nb_mime_priority_overrides = [
+    ("linkcheck", "text/html", 40),
+    ("linkcheck", "application/javascript", 50),
+]
 suppress_warnings = ["mystnb.unknown_mime_type", "mystnb.exec"]
 #
 # -- Options for autosectionlabel --------------------------------------------
@@ -197,11 +207,3 @@ extlinks = {
         "Space Ranger Output%s",
     ),
 }
-#
-# plantuml
-# expects plantuml.jar in _extens folder
-# won't be loaded to github.
-#
-# plantuml_jar = f"{os.path.abspath('.')}/_extens/plantuml.jar"
-# plantuml = f"java -jar {plantuml_jar}"
-# plantuml_output_format = "svg"
