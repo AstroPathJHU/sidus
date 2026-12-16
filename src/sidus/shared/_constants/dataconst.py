@@ -243,6 +243,11 @@ class QueryCONST:
     TABLE_NAME: ClassVar[str] = "table_name"
     INSTANCE_KEY: ClassVar[str] = "instance_key"
     REGION_KEY: ClassVar[str] = "region_key"
+    MERGED_LABEL: ClassVar[str] = "__sidus_merged_{}_{}"
+    """A joined grouped plan's table-side read merges under it, formatted by kind and position.
+
+    The reserved prefix keeps the read from replacing a frame column of the same name.
+    """
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,6 @@ import dask.dataframe as dd
 import numpy as np
 import pandas as pd
 import pytest
-from pydantic import ValidationError
 
 from sidus.logging.exceptions import CompileError, CompileLookUpError, JoinQueryGrainError
 from sidus.testing import (
@@ -220,8 +219,9 @@ class TestGroupedJoinedEntry:
         assert list(coordinator.execute(plan).itertuples(index=False, name=None)) == expected
         u = col("u", table_name="t")
         plan = select(column=agg(u, "sum", where=in_a), groupby="phenotype", join=cell_join)
-        with pytest.raises(CompileError, match="takes no unsigned 64-bit operand"):
+        with pytest.raises(CompileError, match="takes no unsigned 64-bit operand") as info:
             coordinator.execute(plan)
+        assert "'u'" in str(info.value)
 
     @pytest.mark.parametrize(
         ("on", "key", "expected"),
@@ -264,20 +264,54 @@ class TestGroupedJoinedEntry:
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
         assert list(out.itertuples(index=False, name=None)) == [("a", 0), ("b", 0), ("c", 3)]
 
-    def test_binding_name_labels_a_key_but_collides_with_a_reduction_when_grouped(
+    @pytest.mark.parametrize(
+        ("keys", "labels", "expected"),
+        [
+            pytest.param(
+                [alias(col("cluster", table_name="t"), "kind")],
+                ["kind", "n"],
+                [("a", 0), ("b", 2), ("c", 0)],
+                id="aliased",
+            ),
+            pytest.param(
+                [col("cluster", table_name="t")],
+                ["cluster", "n"],
+                [("a", 0), ("b", 2), ("c", 0)],
+                id="plain",
+            ),
+            pytest.param([], ["n"], [(0,), (2,), (0,)], id="omitted"),
+        ],
+    )
+    def test_frame_filter_reads_the_frame_when_a_table_key_shares_its_name(
+        self, gdf, table, cell_join, keys, labels, expected
+    ):
+        """Cell 2 is the frame's only ``a``; its count of 2 sums under the table's ``b``."""
+        cluster = col("cluster", table_name="t")
+        in_a = agg("count", "sum", where=where(col("cluster"), "a")).alias("n")
+        plan = select(column=[*keys, in_a], groupby=cluster, join=cell_join)
+        out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
+        assert list(out.columns) == labels
+        assert list(out.itertuples(index=False, name=None)) == expected
+
+    def test_labels_return_when_they_name_a_table_read_and_grouped(
         self, gdf, table, cell_join
     ):
-        """A key labeled like the binding returns under it; the reduced binding collides."""
+        """A key labeled like the binding, or a reduction like the key or binding, returns."""
         cluster = col("cluster", table_name="t")
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
         aliased_key = [alias(cluster, "cell_id"), agg("count", "sum")]
         out = coordinator.execute(select(column=aliased_key, groupby=cluster, join=cell_join))
         assert list(out.columns) == ["cell_id", "count"]
         assert list(out.itertuples(index=False, name=None)) == [("a", 1), ("b", 2), ("c", 3)]
-        reduced_binding = agg(col("cell_id", table_name="t"), "count")
-        plan = select(column=reduced_binding, groupby=cluster, join=cell_join)
-        with pytest.raises(ValidationError, match="projected more than once"):
-            coordinator.execute(plan)
+        columns = [
+            alias(cluster, "kind"),
+            agg(col("phenotype", table_name="t"), "nunique").alias("cluster"),
+            agg(col("cell_id", table_name="t"), "count"),
+        ]
+        out = coordinator.execute(select(column=columns, groupby=cluster, join=cell_join))
+        assert list(out.columns) == ["kind", "cluster", "cell_id"]
+        expected = [("a", 1, 1), ("b", 1, 1), ("c", 1, 1)]
+        assert list(out.itertuples(index=False, name=None)) == expected
 
     def test_spot_filter_counts_once_when_grouped(self, gdf, spot_table, cell_join):
         """Cell 1 matches two ``b`` spots and still counts once, under no grain check."""
