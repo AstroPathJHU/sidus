@@ -116,14 +116,28 @@ class TestJoinedEntry:
 class TestGroupedJoinedEntry:
     """A joined grouped plan groups the annotated frame after the merge."""
 
-    def test_table_key_groups_when_joined(self, gdf, table, cell_join):
-        """Cells 1-3 group by the table's cluster after the merge."""
-        plan = select(
-            column=agg("count", "sum"), groupby=col("cluster", table_name="t"), join=cell_join
-        )
+    @pytest.mark.parametrize(
+        ("columns", "labels", "expected"),
+        [
+            pytest.param(
+                [agg("count", "sum"), alias(col("cluster", table_name="t"), "kind")],
+                ["count", "kind"],
+                [(1, "a"), (2, "b"), (3, "c")],
+                id="key-projected",
+            ),
+            pytest.param(agg("count", "sum"), ["count"], [(1,), (2,), (3,)], id="key-omitted"),
+        ],
+    )
+    def test_projection_returns_when_table_key_groups(
+        self, gdf, table, cell_join, columns, labels, expected
+    ):
+        """Cells 1-3 group by the table's cluster; only the projection comes back, in order."""
+        cluster = col("cluster", table_name="t")
+        plan = select(column=columns, groupby=cluster, join=cell_join)
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
         assert isinstance(out, pd.DataFrame)
-        assert list(out.itertuples(index=False, name=None)) == [("a", 1), ("b", 2), ("c", 3)]
+        assert list(out.columns) == labels
+        assert list(out.itertuples(index=False, name=None)) == expected
 
     @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
     @pytest.mark.parametrize(
@@ -140,7 +154,7 @@ class TestGroupedJoinedEntry:
         config = AnnDataConfig(count=3, instance_ids=cells, obs_cols={"grade": grade})
         graded = create_anndata(config)
         key = col("grade", table_name="t")
-        plan = select(column=agg("count", "sum"), groupby=key, join=cell_join)
+        plan = select(column=[key, agg("count", "sum")], groupby=key, join=cell_join)
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(graded)).execute(plan)
         assert out["grade"].dtype == nullable
         assert list(out.itertuples(index=False, name=None)) == [(1, 1), (big, 5)]
@@ -174,13 +188,14 @@ class TestGroupedJoinedEntry:
         per_cell = agg(umi, "sum", where=tra_igh)
         reduction = agg(per_cell, "sum", where=where(group, "a"))
         plan_filter = agg(where(umi, 3, ">="), "any")
-        plan = select(column=reduction, where=plan_filter, groupby="phenotype", join=cell_join)
+        columns = ["phenotype", reduction]
+        plan = select(column=columns, where=plan_filter, groupby="phenotype", join=cell_join)
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(chain_table))
         out = coordinator.execute(plan)
         expected = [("CD8", 0), ("Treg", 0), ("Tumor", 4)]
         assert list(out.itertuples(index=False, name=None)) == expected
         tra = where(col("airr:locus", table_name="t"), "TRA")
-        nested = agg(agg(umi, "sum", where=tra), "sum")
+        nested = ["phenotype", agg(agg(umi, "sum", where=tra), "sum")]
         out = coordinator.execute(select(column=nested, groupby="phenotype", join=cell_join))
         expected = [("CD8", 1), ("Treg", 0), ("Tumor", 4)]
         assert list(out.itertuples(index=False, name=None)) == expected
@@ -199,8 +214,8 @@ class TestGroupedJoinedEntry:
         graded = create_anndata(AnnDataConfig(count=3, instance_ids=cells, obs_cols=obs_cols))
         n, in_a = col("n", table_name="t"), where(col("grp", table_name="t"), "a")
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(graded))
-        columns = [agg(n, "sum", where=in_a), agg(n, "count", where=in_a).alias("kept")]
-        plan = select(column=columns, groupby="phenotype", join=cell_join)
+        reductions = [agg(n, "sum", where=in_a), agg(n, "count", where=in_a).alias("kept")]
+        plan = select(column=["phenotype", *reductions], groupby="phenotype", join=cell_join)
         expected = [("CD8", 2**53 + 3, 2), ("Treg", 0, 0), ("Tumor", 0, 0)]
         assert list(coordinator.execute(plan).itertuples(index=False, name=None)) == expected
         u = col("u", table_name="t")
@@ -223,7 +238,9 @@ class TestGroupedJoinedEntry:
         table = create_anndata(AnnDataConfig(count=4, instance_ids=cells, obs_cols=obs_cols))
         n, by = col("n", table_name="t"), col(key, table_name=on)
         reduction = agg(col("v", table_name="t"), "sum", where=where(n, agg(n, "mean"), ">"))
-        plan = select(column=reduction, where=where(n, 10, ">"), groupby=by, join=cell_join)
+        plan = select(
+            column=[by, reduction], where=where(n, 10, ">"), groupby=by, join=cell_join
+        )
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
         assert list(out.itertuples(index=False, name=None)) == expected
 
@@ -235,7 +252,7 @@ class TestGroupedJoinedEntry:
         n, pair = col("n", table_name="t"), ("cell_id", "phenotype")
         binding = join(col("cell_id"), pair, col("cell_id", table_name="t"), pair)
         reduction = agg(n, "sum", where=where(n, 1, ">"))
-        plan = select(column=reduction, groupby="phenotype", join=binding)
+        plan = select(column=["phenotype", reduction], groupby="phenotype", join=binding)
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
         assert list(out.itertuples(index=False, name=None)) == [("CD8", 0), ("Tumor", 4)]
 
@@ -243,7 +260,7 @@ class TestGroupedJoinedEntry:
         """Of cells 1-3, only cell 3 scores above 0.5, so only cluster ``c`` sums its count."""
         frame_side = agg("count", "sum", where=where(col("score"), 0.5, ">"))
         cluster = col("cluster", table_name="t")
-        plan = select(column=frame_side, groupby=cluster, join=cell_join)
+        plan = select(column=[cluster, frame_side], groupby=cluster, join=cell_join)
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
         assert list(out.itertuples(index=False, name=None)) == [("a", 0), ("b", 0), ("c", 3)]
 
@@ -261,7 +278,7 @@ class TestGroupedJoinedEntry:
     def test_spot_filter_counts_once_when_grouped(self, gdf, spot_table, cell_join):
         """Cell 1 matches two ``b`` spots and still counts once, under no grain check."""
         plan = select(
-            column=agg("count", "sum"),
+            column=["phenotype", agg("count", "sum")],
             where=where(col("cluster", table_name="t"), "b"),
             groupby="phenotype",
             join=cell_join,
@@ -272,13 +289,14 @@ class TestGroupedJoinedEntry:
 
     def test_each_side_filters_its_relation_when_grouped(self, gdf, table, cell_join):
         """The frame's mean score is 0.45 over all six cells, keeping cells 2, 3, and 5."""
+        phenotype = col("phenotype", table_name="t")
         plan = select(
-            column=agg("count", "sum"),
+            column=[phenotype, agg("count", "sum")],
             where=and_(
                 where(col("score"), agg("score", "mean"), ">"),
                 where(col("cluster", table_name="t"), ["b", "c"]),
             ),
-            groupby=col("phenotype", table_name="t"),
+            groupby=phenotype,
             join=cell_join,
         )
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table)).execute(plan)
