@@ -638,20 +638,34 @@ class TestGroupStep:
         assert composite.to_numpy().tolist() == [["A", "y", 1], ["A", "x", 1], ["C", "x", 1]]
 
     @pytest.mark.parametrize(
-        ("key", "groups", "match"),
+        ("keys", "groups", "match", "named"),
         [
-            ({"field": "frac"}, None, "a grouping key is a column"),
-            ({"field": "feature_type"}, None, "a grouping key is a column"),
-            ({"layer_name": "normalized"}, None, "a grouping key is a column"),
-            ({"field": "group"}, ["A", "Z"], "outside its categories"),
+            (
+                [{"field": "frac"}, {"field": "feature_type"}, {"layer_name": "normalized"}],
+                None,
+                "a grouping key is a column",
+                ["frac", "feature_type", "normalized"],
+            ),
+            (
+                [{"field": "group"}, {"field": "shared", "table_key": "obs"}],
+                [["A", "absent", "unseen"], ["X", "other"]],
+                "outside a categorical key",
+                ["absent", "unseen", "other"],
+            ),
         ],
-        ids=["float", "opposite-axis", "whole-layer", "foreign"],
+        ids=["key-shape", "foreign"],
     )
-    def test_key_is_refused_when_it_cannot_group(self, adata, key, groups, match):
-        """Each refusal names the key and its rule at compile, before any read."""
-        plan = select(column=col(**key), groupby=groupby(col(**key), groups=groups))
-        with pytest.raises(CompileError, match=match):
+    def test_keys_are_refused_when_they_cannot_group(self, adata, keys, groups, match, named):
+        """One refusal names every key, or listed value, its rule refuses, before any read.
+
+        The opposite-axis column, the float column, and the whole layer each fail the key
+        shape rule.
+        """
+        columns = [col(**key) for key in keys]
+        plan = select(column=columns, groupby=groupby(*columns, groups=groups))
+        with pytest.raises(CompileError, match=match) as raised:
             AnnDataEngine(adata).compile(plan)
+        assert [name for name in named if name not in str(raised.value)] == []
 
     def test_group_accumulates_in_float64_when_values_are_float32(self, float32_pair):
         """``2**24 + 1`` and its half survive where a float32 accumulator gives ``2**24``."""

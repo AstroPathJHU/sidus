@@ -57,7 +57,7 @@ class CompileError(SidusValueError):
     )
 
     KEY_SHAPE: ClassVar[str] = (
-        "Cannot group by %r: a grouping key is a column of the plan's axis that holds one "
+        "Cannot group by %s: a grouping key is a column of the plan's axis that holds one "
         "value, or one list of values, per row and is not floating-point, since a key names "
         "a group by equality. Key on such a column, casting a floating-point one to an "
         "integer or binning it, for example with pandas.cut, first."
@@ -68,12 +68,13 @@ class CompileError(SidusValueError):
         "select(column=['leiden', agg('score', 'mean')], groupby=['leiden'])."
     )
     GEOMETRY_VALUE: ClassVar[str] = (
-        "Cannot %s the geometry column %r: a grouping key and a reduction take plain "
-        "values only. Use a non-geometry column, and count another column for group sizes."
+        "Cannot group by or reduce the geometry column(s) %s: a grouping key and a reduction "
+        "take plain values only. Use a non-geometry column, and count another column for "
+        "group sizes."
     )
     FOREIGN_GROUP: ClassVar[str] = (
-        "The explicit group sequence lists %r for the categorical key %r, outside its "
-        "categories %s. List only values of the key's categories."
+        "The explicit group sequence lists values outside a categorical key's categories, "
+        "as (key, values, categories): %s. List only values of each key's categories."
     )
     RAGGED_STRUCTURE: ClassVar[str] = (
         "Cannot pair the ragged field %r with the ragged field(s) %s, whose list structures "
@@ -206,7 +207,14 @@ class QueryPlanShapeError(SidusValueError):
     )
 
     DUPLICATE_LABEL: ClassVar[str] = (
-        "The output label %r is projected more than once. Alias one of the projections."
+        "Each output label in %s is projected more than once. Alias all but one projection "
+        "under each label."
+    )
+
+    OMITTED_KEY_LABEL: ClassVar[str] = (
+        "Each projected label in %s names a grouping key the projection omits, among the "
+        "omitted keys %s. Alias each such projection to a label that names no grouping key, "
+        "or project the key."
     )
 
     CONSTRAINED_KEY: ClassVar[str] = (

@@ -915,17 +915,21 @@ class Select(Expr):
         if self.groupby is not None:
             invalid = [p.output_label for p in self.column if not self._is_valid_groupby(p)]
             if invalid:
-                base = (invalid[0], [key.output_label for key in self.groupby.keys])
+                base = (invalid, [key.output_label for key in self.groupby.keys])
                 raise QueryPlanShapeError(QueryPlanShapeError.GROUPED_PROJECTION, *base)
         #
         labels = [proj.output_label for proj in self.column if proj.output_label is not None]
+        duplicates = [label for label, n in Counter(labels).items() if n > 1]
+        if duplicates:
+            raise QueryPlanShapeError(QueryPlanShapeError.DUPLICATE_LABEL, duplicates)
+        if self.groupby is None:
+            return self
         #
-        if self.groupby is not None:
-            projected = tuple(proj.bare for proj in self.column)
-            labels += [key.output_label for key in self.groupby.keys if key not in projected]
-        counts = Counter(labels)
-        if duplicate := next((label for label, n in counts.items() if n > 1), None):
-            raise QueryPlanShapeError(QueryPlanShapeError.DUPLICATE_LABEL, duplicate)
+        projected = tuple(proj.bare for proj in self.column)
+        omitted = [key.output_label for key in self.groupby.keys if key not in projected]
+        clashes = [label for label in omitted if label in labels]
+        if clashes:
+            raise QueryPlanShapeError(QueryPlanShapeError.OMITTED_KEY_LABEL, clashes, omitted)
         return self
 
     def grouped_sources(self) -> tuple[Column | Projection, ...]:

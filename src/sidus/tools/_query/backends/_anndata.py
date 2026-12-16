@@ -262,23 +262,25 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         _SelectEvaluator.validate_mask_query(expr, columns, mask, applying=applying)
         return columns, mask
 
-    def _compile_key(self, key: Column, listed: Sequence[Any]) -> _AnnDataExpr:
-        """Compile a grouping key, refusing one that cannot name a group."""
+    def _compile_key(
+        self, key: Column, listed: Sequence[Any]
+    ) -> tuple[_AnnDataExpr | None, dict[str, Any]]:
+        """Compile a grouping key with its refusals; an opposite-axis key is not compiled."""
         other = self._opposite_axis
         if (
             key.id_column is None
             and key.field in self.table[other].columns
             and get_query_keys(key, self.table) == other
         ):
-            refuse_key(key.output_label, None, listed, shaped=False)
+            return None, refuse_key(key.output_label, None, listed, shaped=False)
         compiled = self.compile(key)
         dtype = (
             None
             if compiled.shape.is_block
             else _AnnDataSelector.dtype_from_table(self.table, compiled.column_key)
         )
-        refuse_key(compiled.output_label, dtype, listed, shaped=not compiled.shape.is_block)
-        return compiled
+        shaped = not compiled.shape.is_block
+        return compiled, refuse_key(compiled.output_label, dtype, listed, shaped=shaped)
 
     def compile_groupby(self, expr: GroupBy) -> _AnnDataExpr:
         """Compile the grouping keys into one read of every key, by key column."""

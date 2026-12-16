@@ -381,7 +381,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         read = self.compile(operand)
         dtype = self._dtype_of(read) if isinstance(operand.bare, Column) else None
         if isinstance(operand, Column) and isinstance(dtype, GeometryDtype):
-            raise CompileError(CompileError.GEOMETRY_VALUE, "reduce", read.output_label)
+            raise CompileError(CompileError.GEOMETRY_VALUE, [read.output_label])
         if grouped and not AggregateOperator.takes_dtype_per_list(reduction.operator, dtype):
             raise CompileError(
                 CompileError.NON_NUMERIC_EXTREME, reduction.operator.value, read.output_label
@@ -464,17 +464,18 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             else self.frame.index.dtype
         )
 
-    def _compile_key(self, key: Column, listed: Sequence[Any]) -> _SpatialFrameExpr:
-        """Compile a grouping key, refusing one that cannot name a group.
+    def _compile_key(
+        self, key: Column, listed: Sequence[Any]
+    ) -> tuple[_SpatialFrameExpr, dict[str, Any]]:
+        """Compile a grouping key with its refusals, the geometry column's among them.
 
         ``listed`` are the values the plan's explicit group sequence lists for this key.
         """
         read = self.compile(key)
         dtype = self._dtype_of(read)
         if isinstance(dtype, GeometryDtype):
-            raise CompileError(CompileError.GEOMETRY_VALUE, "group by", read.output_label)
-        refuse_key(read.output_label, dtype, listed)
-        return read
+            return read, {CompileError.GEOMETRY_VALUE: read.output_label}
+        return read, refuse_key(read.output_label, dtype, listed)
 
     def compile_groupby(self, expr: GroupBy) -> _SpatialFrameExpr:
         """Compile the grouping keys into one read returning each key's series by column.

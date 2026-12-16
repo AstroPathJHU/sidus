@@ -365,19 +365,24 @@ class TestSelectEvaluation:
         assert computed.tolist() == [False, False, True]
 
     def test_geometry_passes_through_when_projected_and_is_refused_otherwise(self, gdf):
-        """Geometry is data to a projection, never a filter, a reduction, or a grouping key."""
-        engine = SpatialFrameEngine(gdf)
+        """Geometry is data to a projection, never a filter, a reduction, or a grouping key.
+
+        One refusal names every geometry key.
+        """
+        engine = SpatialFrameEngine(gdf.assign(centroid=gdf.centroid, hull=gdf.convex_hull))
         out = engine.execute(select(column=["geometry", "score"]))
         assert list(out.columns) == ["geometry", "score"]
         assert out["geometry"].tolist() == gdf["geometry"].tolist()
         with pytest.raises(CompileError, match="Cannot filter on the geometry"):
             engine.compile(where("geometry", None))
-        with pytest.raises(CompileError, match="Cannot reduce the geometry"):
+        with pytest.raises(CompileError, match="reduce the geometry"):
             engine.compile(agg("geometry", "count"))
-        with pytest.raises(CompileError, match="Cannot reduce the geometry"):
+        with pytest.raises(CompileError, match="reduce the geometry"):
             engine.compile(select(column=agg("geometry", "count"), groupby="cluster"))
-        with pytest.raises(CompileError, match="Cannot group by the geometry"):
-            engine.compile(select(column="geometry", groupby="geometry"))
+        keys = ["centroid", "hull"]
+        with pytest.raises(CompileError, match="group by or reduce the geometry") as raised:
+            engine.compile(select(column=keys, groupby=keys))
+        assert [key for key in keys if key not in str(raised.value)] == []
 
 
 class TestEngineConstruction:
@@ -736,15 +741,24 @@ class TestGroupStep:
         assert list(out.itertuples(index=False, name=None)) == expected
 
     @pytest.mark.parametrize(
-        ("key", "groups", "match"),
-        [("score", None, "a grouping key is a column"), ("cluster", ["z"], "outside its")],
+        ("keys", "groups", "match", "named"),
+        [
+            (["score", "half"], None, "a grouping key is a column", ["score", "half"]),
+            (
+                ["cluster"],
+                [["absent", "unseen"]],
+                "outside a categorical",
+                ["absent", "unseen"],
+            ),
+        ],
         ids=["float", "foreign"],
     )
-    def test_key_is_refused_when_it_cannot_group(self, gdf, key, groups, match):
-        """A float key, or a listed value outside its categories, is refused at compile."""
-        plan = select(column=key, groupby=groupby(key, groups=groups))
-        with pytest.raises(CompileError, match=match):
-            SpatialFrameEngine(gdf).compile(plan)
+    def test_keys_are_refused_when_they_cannot_group(self, gdf, keys, groups, match, named):
+        """One refusal names every float key, or every listed value outside the categories."""
+        plan = select(column=keys, groupby=groupby(*keys, groups=groups))
+        with pytest.raises(CompileError, match=match) as raised:
+            SpatialFrameEngine(gdf.assign(half=gdf["score"] / 2)).compile(plan)
+        assert [name for name in named if name not in str(raised.value)] == []
 
     def test_plan_is_refused_when_it_projects_nothing(self, gdf):
         """A grouped plan with no projection is refused at compile, naming the fix."""

@@ -276,7 +276,7 @@ class TestGroupedJoinedEntry:
         assert list(out.itertuples(index=False, name=None)) == [("a", 1), ("b", 2), ("c", 3)]
         reduced_binding = agg(col("cell_id", table_name="t"), "count")
         plan = select(column=reduced_binding, groupby=cluster, join=cell_join)
-        with pytest.raises(ValidationError, match="is projected more than once"):
+        with pytest.raises(ValidationError, match="projected more than once"):
             coordinator.execute(plan)
 
     def test_spot_filter_counts_once_when_grouped(self, gdf, spot_table, cell_join):

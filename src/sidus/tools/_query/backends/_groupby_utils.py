@@ -24,34 +24,46 @@ from sidus.tools._query._types import AggregateOperator, GroupOrder, GroupPairin
 
 def refuse_key(
     name: str | None, dtype: Any, listed: Sequence[Any], *, shaped: bool = True
-) -> None:
-    """Refuse a key, read as ``dtype``, when it cannot name a group.
+) -> dict[str, Any]:
+    """Return each condition refusing a key, read as ``dtype``, with the offender it names.
 
     A key is accepted when it is ``shaped``, a column of the plan's axis holding one value or
-    one list of values per row, and is not floating-point. A value among ``listed``, those
-    the explicit sequence lists for this key, outside a categorical key's categories is
-    refused too.
+    one list of values per row, and is not floating-point. The values among ``listed``, those
+    the explicit sequence lists for this key, outside a categorical key's categories are
+    refused too. A condition is its :class:`~.CompileError` message format.
     """
+    refusals = {}
     if not shaped or pd.api.types.is_float_dtype(dtype):
-        raise CompileError(CompileError.KEY_SHAPE, name)
-    if not isinstance(dtype, pd.CategoricalDtype):
-        return
-    for value in listed:
-        if value not in dtype.categories:
-            raise CompileError(CompileError.FOREIGN_GROUP, value, name, list(dtype.categories))
+        refusals[CompileError.KEY_SHAPE] = name
+    if isinstance(dtype, pd.CategoricalDtype):
+        foreign = [value for value in listed if value not in dtype.categories]
+        if foreign:
+            refusals[CompileError.FOREIGN_GROUP] = (name, foreign, list(dtype.categories))
+    return refusals
 
 
 def compile_keys(
-    expr: GroupBy, compile_key: Callable[[Column, list[Any]], CompiledExpr]
+    expr: GroupBy,
+    compile_key: Callable[[Column, list[Any]], tuple[CompiledExpr | None, dict[str, Any]]],
 ) -> dict[Column, CompiledExpr]:
     """Return each key of ``expr`` compiled by ``compile_key``, by key node, in key order.
 
-    ``compile_key`` is given the key and the values the explicit group sequence lists for it.
+    ``compile_key`` is given the key and the values the explicit group sequence lists for it,
+    and returns its read, ``None`` for a key refused before it compiles, with its refusals
+    as :func:`~.refuse_key` gives them. Every key is compiled first, then the first condition
+    refused raises once, naming each of its offenders.
     """
-    return {
-        key: compile_key(key, list(listed))
-        for key, listed in zip_longest(expr.keys, expr.groups or (), fillvalue=())
-    }
+    reads, offenders = {}, {}
+    for key, listed in zip_longest(expr.keys, expr.groups or (), fillvalue=()):
+        read, refusals = compile_key(key, list(listed))
+        for condition, offender in refusals.items():
+            offenders.setdefault(condition, []).append(offender)
+        if read is not None:
+            reads[key] = read
+    if offenders:
+        condition, named = next(iter(offenders.items()))
+        raise CompileError(condition, named)
+    return reads
 
 
 def finish_groups(
