@@ -251,9 +251,8 @@ class TestElementHandlerQuery:
     def test_relations_concatenate_in_plan_order_when_grouped(self, sdata, order, element_ids):
         """Shapes and table relations concatenate outer; a named element's stands bare."""
         region, sample = groupby("region", order=order), groupby("sampleid", order=order)
-        shapes = {
-            "shapes": {"groupby": region, "column": ["region", agg("phenotype", "count")]}
-        }
+        counted = ["region", agg("phenotype", "count")]
+        shapes = {"shapes": {"groupby": region, "column": counted}}
         tables = {"rna": {"groupby": sample, "column": ["sampleid", agg("var1", "sum")]}}
         handler = ElementHandler.from_inputs(
             sdata, "test", element_type=["shapes", "tables"], shapes=shapes, tables=tables
@@ -281,11 +280,9 @@ class TestElementHandlerQuery:
         #
         out = handler.query()
         #
+        expected = [("dummy", "dummy", 18), ("test_rna", "test", 18)]
         assert out["sampleid"].cat.categories.tolist() == ["test", "dummy"]
-        assert list(out.itertuples(index=False, name=None)) == [
-            ("dummy", "dummy", 18),
-            ("test_rna", "test", 18),
-        ]
+        assert list(out.itertuples(index=False, name=None)) == expected
 
     def test_grouped_selection_refuses_element_when_it_has_no_grouping(self, sdata_image):
         """The image carries no plan, so it cannot join the grouped relation."""

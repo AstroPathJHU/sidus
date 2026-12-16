@@ -140,7 +140,7 @@ class TestParseAggMapping:
 
 
 class TestParseGroupby:
-    """The groupby position reads plain keys only, and a built grouping passes through whole."""
+    """The groupby position reads plain keys only; a built grouping passes through whole."""
 
     def test_groupby_wraps_raw_keys_when_given_and_passes_a_built_one_otherwise(self):
         """Raw keys become a grouping with the defaults; a built grouping passes whole."""
@@ -153,34 +153,32 @@ class TestParseGroupby:
     @pytest.mark.parametrize(
         ("raw", "expected"),
         [
-            ("g", (col("g"),)),
-            ({"g": {"table_key": "obs"}}, (col("g", table_key="obs"),)),
-            (col("g"), (col("g"),)),
-            (where(field="g"), (col("g"),)),
-            (["g", where(field="h"), col("i")], (col("g"), col("h"), col("i"))),
+            ("g", [("g", None)]),
+            ({"g": {"table_key": "obs"}}, [("g", "obs")]),
+            (["g", {"h": {"table_key": "obs"}}], [("g", None), ("h", "obs")]),
         ],
-        ids=["name", "mapping", "built-column", "noop-where", "sequence"],
+        ids=["name", "mapping", "sequence"],
     )
     def test_keys_become_plain_columns_when_raw(self, raw, expected):
-        """A name, a locator mapping, a built column, or a no-op comparison is its column."""
-        assert _ParseQueryInput.parse_keys(raw) == expected
+        """A name, a locator mapping, or a sequence of them is its plain columns."""
+        columns = tuple(col(field, table_key=table_key) for field, table_key in expected)
+        assert _ParseQueryInput.parse_keys(raw) == columns
 
-    @pytest.mark.parametrize(
-        ("raw", "match"),
-        [
-            ([{"a": 1}, "b", where(field="c", value=2).alias("k")], "type clause"),
-            (
-                ["b", col("a").alias("x"), where(field="c").alias("y")],
-                "Cannot label the grouping keys",
-            ),
-        ],
-        ids=["constrained", "aliased"],
-    )
-    def test_keys_are_refused_naming_each_when_constrained_or_labeled(self, raw, match):
+    def test_keys_become_plain_columns_when_built(self):
+        """A built column or a no-op comparison is its column, alone or in a sequence."""
+        assert _ParseQueryInput.parse_keys(col("g")) == (col("g"),)
+        assert _ParseQueryInput.parse_keys(where(field="g")) == (col("g"),)
+        mixed = _ParseQueryInput.parse_keys(["g", where(field="h"), col("i")])
+        assert mixed == (col("g"), col("h"), col("i"))
+
+    def test_keys_are_refused_naming_each_when_constrained_or_labeled(self):
         """Every key carrying a condition, or else a label, is named in one refusal."""
-        with pytest.raises(QueryPlanShapeError, match=match) as raised:
-            _ParseQueryInput.parse_keys(raw)
-        assert [name for name in ("'a'", "'c'") if name not in str(raised.value)] == []
+        constrained = [{"a": 1}, "b", where(field="c", value=2).alias("k")]
+        labeled = ["b", col("a").alias("x"), where(field="c").alias("y")]
+        for raw, match in ((constrained, "type clause"), (labeled, "Cannot label")):
+            with pytest.raises(QueryPlanShapeError, match=match) as raised:
+                _ParseQueryInput.parse_keys(raw)
+            assert not [name for name in ("'a'", "'c'") if name not in str(raised.value)]
 
 
 class TestParseJoin:
@@ -239,11 +237,9 @@ class TestMerge:
     )
     def test_keys_append_and_one_sides_order_is_kept_when_groupings_merge(self, left, right):
         """Keys new to the left append after it, and the order set on either side is kept."""
-        plans = (
-            Select(groupby=groupby("g", **left)),
-            Select(groupby=groupby("h", "g", **right)),
-        )
-        merged = _ParseQueryInput.merge(*plans).groupby
+        left_plan = Select(groupby=groupby("g", **left))
+        right_plan = Select(groupby=groupby("h", "g", **right))
+        merged = _ParseQueryInput.merge(left_plan, right_plan).groupby
         assert merged.keys == (col("g"), col("h"))
         assert (merged.groups, merged.order) == (None, "first_seen")
 

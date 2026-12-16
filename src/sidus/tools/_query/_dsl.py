@@ -377,8 +377,8 @@ def join(
 def groupby(
     *keys: str | Column | Mapping[str, Any],
     groups: Sequence[Any] | str | bytes | Number | None = None,
-    order: str | GroupOrder = GroupOrder.SORTED,
-    pairing: str | GroupPairing = GroupPairing.GRID,
+    order: str = GroupOrder.SORTED,
+    pairing: str = GroupPairing.GRID,
 ) -> GroupBy:
     """Create a grouping for the ``groupby`` position of a plan or a query.
 
@@ -388,8 +388,7 @@ def groupby(
 
     Args:
         *keys: The grouping keys, in order, as field names, mappings that locate a field,
-            or built columns. A key never filters, so a mapping pairing a field with values
-            is refused. A key is labeled where it is projected, as
+            or built columns. Label a key where it is projected, as
             ``col("leiden").alias("cluster")``.
         groups: The values of each key to return, in order. Give one value or a sequence of
             values for a single key, and one sequence of values per key, in key order, for
@@ -407,9 +406,9 @@ def groupby(
         The :class:`~.GroupBy`.
 
     Raises:
-        ValueError: If a key pairs a field with values, carries a label, or is given more
-            than once, ``groups`` does not list one sequence of values per key, or it holds
-            ``None``, since a missing key value names no group.
+        QueryPlanShapeError: If a key pairs a field with values, carries a label, or is given
+            more than once; if ``groups`` does not list one sequence of values per key; or if
+            it holds ``None``, since a missing key value names no group.
 
     Examples:
         >>> groupby("leiden", groups=["0", "1"], order="first_seen").groups

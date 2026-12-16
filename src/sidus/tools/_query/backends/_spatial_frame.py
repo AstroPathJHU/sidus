@@ -2,9 +2,10 @@
 
 One engine spans both frame types through their shared pandas API, so every compiled
 closure is single-path and stays lazy on dask input; materializing is the caller's
-choice, except for a grouped plan, whose small grouped relation, holding the plan's
-projection, is computed. The geometry column passes through a projection as data, and a
-filter on it is refused because bounding-box filtering is handler-side.
+choice, except for a grouped plan. A grouped plan computes its grouped relation, which
+is small and holds the plan's projection. The geometry column passes through a
+projection as data, and a filter on it is refused because bounding-box filtering is
+handler-side.
 
 The engine is a :class:`~.MergableEngine`. The annotation relation is merged
 column-to-column, in memory for a GeoDataFrame and per partition for a dask frame with
@@ -467,7 +468,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
     def _compile_key(
         self, key: Column, listed: Sequence[Any]
     ) -> tuple[_SpatialFrameExpr, dict[KeyRefusal, Any]]:
-        """Compile a grouping key with its refusals, the geometry column's among them.
+        """Compile a grouping key with its refusals, geometry included.
 
         ``listed`` are the values the plan's explicit group sequence lists for this key.
         """
@@ -533,7 +534,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         reducers = dict(enumerate((read.operator for read in reads), len(labels)))
 
         def _group_step(data: pd.DataFrame | dd.DataFrame) -> pd.DataFrame:
-            """Group the rows the filter keeps and reduce each operand per group."""
+            """Group the kept rows, reduce each operand per group, and project the groups."""
             kept = data if mask is None else data[mask(data)]
             values = (*keys(kept).values(), *(read(kept) for read in reads))
             # a dask frame assigns only string column names, so each is cast to its position

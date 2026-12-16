@@ -763,20 +763,18 @@ class Join(Expr):
 
 
 class GroupBy(Expr):
-    """A plan's grouping: the keys, the values listed for each key, and how they order.
+    """A plan's grouping, holding the keys, the values listed for each key, and their order.
 
-    The keys are distinct plain columns, in order; a key is labeled where the plan projects
-    it. ``groups`` lists the values of each key, which ``pairing`` combines into the groups
-    a plan returns, in that order; without it ``order`` orders the observed groups.
+    A key is labeled where the plan projects it.
 
     Args:
         keys: The grouping keys, in order, each a plain column given once.
         groups: The values listed for each key, one tuple per key in key order, or ``None``
             for the observed groups. A lone value or a flat sequence is a single key's
             values, or one value per key for several keys.
-        order: How the groups are ordered without values, ``sorted`` or ``first_seen``.
-        pairing: How the listed values combine into groups, ``grid`` for every combination
-            or ``zip`` for the values paired by position.
+        order: How the groups are ordered when ``groups`` is not given, ``sorted`` or
+            ``first_seen``.
+        pairing: ``grid`` for every combination or ``zip`` for the values paired by position.
         kind: The node discriminator, ``"groupby"``.
     """
 
@@ -917,7 +915,7 @@ class Select(Expr):
 
     @model_validator(mode="after")
     def _validate_shape(self) -> Self:
-        """Refuse a plan whose projections have no well-defined output; the filter is not read."""
+        """Refuse a plan whose projections or grouping have no well-defined output."""
         if self.groupby is not None:
             invalid = [p.output_label for p in self.column if not self._is_valid_groupby(p)]
             if invalid:
@@ -946,7 +944,8 @@ class Select(Expr):
     def grouped_sources(self) -> tuple[Column | Projection, ...]:
         """Return the grouping key each projection entry reads, or the entry if it reduces.
 
-        An entry matches its key with its aliases stripped.
+        Requires a grouped plan. An entry reads a key when it is that key's bare column or an
+        :class:`~.Alias` of it.
         """
         keys = self.groupby.keys
         return tuple(proj.bare if proj.bare in keys else proj for proj in self.column)

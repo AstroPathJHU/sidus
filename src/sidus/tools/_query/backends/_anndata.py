@@ -212,7 +212,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
         )
 
     def compile_logical(self, expr: Logical) -> _AnnDataExpr:
-        """Combine predicates, broadcasting flat operands into ragged and 2-D ones."""
+        """Compile ``expr`` by lowering its operands and combining them with its operator."""
         return self._combine(
             expr.operator, tuple(self.compile(operand) for operand in expr.operands)
         )
@@ -267,7 +267,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     def _compile_key(
         self, key: Column, listed: Sequence[Any]
     ) -> tuple[_AnnDataExpr | None, dict[KeyRefusal, Any]]:
-        """Compile a grouping key with its refusals; an opposite-axis key is not compiled."""
+        """Compile a grouping key with its refusals; an opposite-axis key is ``None``."""
         other = self._opposite_axis
         if (
             key.id_column is None
@@ -403,7 +403,8 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
     ) -> _AnnDataExpr:
         """Project the plan's columns, filtered, or the primary matrix when it names none.
 
-        A given ``mask`` must be the plan's filter compiled against ``table``.
+        A grouped plan compiles to its grouped relation. A given ``mask`` must be the plan's
+        filter compiled against ``table``.
         """
         if expr.groupby is not None:
             return self._compile_grouped(expr, mask=mask)
@@ -458,7 +459,7 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     def _narrowed_table(
         self, restriction: list[Predicate], *, remove_unused_categories: bool
     ) -> AnnData | None:
-        """Return the table the opposite-axis ``restriction`` keeps, or ``None`` for all."""
+        """Return the table the opposite-axis ``restriction`` keeps, or ``None`` if all."""
         other = AnnDataCONST.VAR if self.axis == AnnDataCONST.OBS else AnnDataCONST.OBS
         #
         restricting = Select(where=Logical.safe_join(restriction))
@@ -549,7 +550,8 @@ class AnnDataEngine(QueryEngine[AnnData, _AnnDataExpr]):
     ) -> pd.api.extensions.ExtensionArray | pd.Series | pd.DataFrame | np.ndarray | ak.Array:
         """Return the data ``expr`` projects, restricted by its filter.
 
-        One projection returns its read as the store holds it; several return a frame.
+        One projection returns its read as the store holds it; several return a frame. A
+        grouped plan returns its grouped relation.
         """
         compiler, selectable, mask = self._prepare(self._as_select(expr))
         return compiler.compile_select(selectable, mask=mask)(compiler.table)

@@ -206,7 +206,7 @@ PARAM_SUBSTITUTIONS = {
         "the ``where`` argument of :func:`~.agg`."
     ),
     "groupby": (
-        "groupby: The keys that group the rows left after restriction and filter; every "
+        "groupby: The keys that group the rows left after the selection and filter; every "
         "projection beside them is a key or a reduction. Accepts a key name, a mapping "
         "that locates the key, a list of those forms, or a built column. The result holds "
         "one row per observed combination of the keys, in ``sorted`` order, and its "

@@ -407,24 +407,20 @@ class TestJoinConstruction:
 class TestGroupByKeys:
     """The grouping holds columns as keys, never filters, and lists values per key."""
 
-    @pytest.mark.parametrize(
-        "key",
-        [Column(field="g").alias("k"), Where(column=Column(field="g"))],
-        ids=["alias", "where"],
-    )
-    def test_keys_are_refused_when_not_plain_columns(self, key):
+    def test_keys_are_refused_when_not_plain_columns(self):
         """A key is a plain column; a label or a comparison is refused."""
-        with pytest.raises(ValidationError, match="keys"):
-            GroupBy(keys=(Column(field="h"), key))
+        for key in (Column(field="g").alias("k"), Where(column=Column(field="g"))):
+            with pytest.raises(ValidationError, match="instance of Column"):
+                GroupBy(keys=(Column(field="h"), key))
 
     def test_keys_are_refused_naming_each_when_repeated(self):
         """One refusal names every key given more than once; distinct locators are distinct."""
         g, h = Column(field="g"), Column(field="h")
-        with pytest.raises(ValidationError, match="more than once") as raised:
+        with pytest.raises(ValidationError, match="given more than once") as raised:
             GroupBy(keys=(g, h, g, Column(field="i"), h))
         error = raised.value.errors()[0]["ctx"]["error"]
         assert isinstance(error, QueryPlanShapeError)
-        assert [name for name in ("'g'", "'h'") if name not in str(error)] == []
+        assert not [name for name in ("'g'", "'h'") if name not in str(error)]
         assert "'i'" not in str(error)
         obs_g = Column(field="g", table_key="obs")
         assert GroupBy(keys=(g, obs_g)).keys == (g, obs_g)
@@ -512,63 +508,29 @@ class TestSelectClauseSplit:
 class TestSelectGrouping:
     """The plan node refuses, as it is built, a shape with no well-defined output."""
 
-    @pytest.mark.parametrize(
-        ("column", "keys", "match", "named"),
-        [
-            (
-                (
-                    Column(field="score"),
-                    (~Where(field="s", value=1)).alias("hits"),
-                    Agg(field="leiden", operator="count").alias("cells"),
-                ),
-                ("leiden",),
-                "must each be a grouping key",
-                ["score", "hits", "cells"],
-            ),
-            (
-                (
-                    Column(field="leiden"),
-                    Column(field="leiden"),
-                    Agg(field="score", operator="mean"),
-                    Agg(field="score", operator="max"),
-                ),
-                ("leiden",),
-                "projected more than once",
-                ["leiden", "score"],
-            ),
-            (
-                (
-                    Column(field="score"),
-                    Agg(field="score", operator="mean"),
-                    Column(field="sample"),
-                    Column(field="sample"),
-                ),
-                None,
-                "projected more than once",
-                ["score", "sample"],
-            ),
-            (
-                (
-                    Agg(field="score", operator="mean").alias("leiden"),
-                    Agg(field="score", operator="max").alias("sample"),
-                ),
-                ("leiden", "sample"),
-                "the projection omits",
-                ["leiden", "sample"],
-            ),
-        ],
-        ids=["grouped-projection", "duplicate-grouped", "duplicate", "omitted-key"],
-    )
-    def test_plan_is_refused_when_its_shape_has_no_output(self, column, keys, match, named):
+    def test_plan_is_refused_when_its_shape_has_no_output(self):
         """One plan-shape error names every non-key projection, repeated label, or clash."""
-        groupby = None if keys is None else GroupBy(keys=[Column(field=key) for key in keys])
-        with pytest.raises(ValidationError, match=match) as raised:
-            Select(column=column, groupby=groupby)
-        error = raised.value.errors()[0]["ctx"]["error"]
-        assert isinstance(error, QueryPlanShapeError)
-        assert [name for name in named if name not in str(error)] == []
+        leiden, score, sample = (Column(field=f) for f in ("leiden", "score", "sample"))
+        mean, top = Agg(field="score", operator="mean"), Agg(field="score", operator="max")
+        aliased = (mean.alias("leiden"), top.alias("sample"))
+        hits = (~Where(field="s", value=1)).alias("hits")
+        cells = Agg(field="leiden", operator="count").alias("cells")
+        by_leiden, by_both = GroupBy(keys=[leiden]), GroupBy(keys=[leiden, sample])
+        nonkey, twice = "must each be a grouping key", "projected more than once"
+        cases = (
+            ((score, hits, cells), by_leiden, nonkey, ["score", "hits", "cells"]),
+            ((leiden, leiden, mean, top), by_leiden, twice, ["leiden", "score"]),
+            ((score, mean, sample, sample), None, twice, ["score", "sample"]),
+            (aliased, by_both, "omits", ["leiden", "sample"]),
+        )
+        for column, grouping, match, named in cases:
+            with pytest.raises(ValidationError, match=match) as raised:
+                Select(column=column, groupby=grouping)
+            error = raised.value.errors()[0]["ctx"]["error"]
+            assert isinstance(error, QueryPlanShapeError)
+            assert not [name for name in named if name not in str(error)]
 
-    def test_sources_are_the_key_or_reduction_each_entry_reads_when_grouped(self):
+    def test_sources_map_to_keys_when_grouped(self):
         """A key entry, under any label or none, reads its key; a reduction reads itself."""
         g, h, mean = Column(field="g"), Column(field="h"), Agg(field="score", operator="mean")
         top = Agg(field="score", operator="max")

@@ -13,7 +13,7 @@ from sidus.logging.exceptions._base_exceptions import (
 
 
 class CompileError(SidusValueError):
-    """Raised when a query expression cannot be lowered by a backend."""
+    """Raised when a query expression cannot be evaluated against the selected elements."""
 
     MIXED_AXIS: ClassVar[str] = (
         "Cannot combine on different axes (%s and %s). Reduce one with an aggregation first."
@@ -195,10 +195,7 @@ class QueryPlanTypeError(SidusError, TypeError):
 
 
 class QueryPlanShapeError(SidusValueError):
-    """Raised when a plan's shape gives it no well-defined output, as it is parsed or built.
-
-    Each message names the offending columns.
-    """
+    """Raised as a plan is built when its shape gives it no well-defined output."""
 
     GROUPED_PROJECTION: ClassVar[str] = (
         "The projections %s must each be a grouping key or an aggregation over a non-key "

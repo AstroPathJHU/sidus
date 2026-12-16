@@ -1,15 +1,15 @@
 """Run queries on spatial data.
 
-:func:`~.query` executes a query against a :class:`~spatialdata.SpatialData`
-or a bare element and returns the selected data; :func:`~.query_mask` returns
-the boolean mask of the table rows a filter keeps. Their clauses are written as raw
-grammar or as nodes built with the factories :func:`~.col`, :func:`~.where`, :func:`~.select`.
+:func:`~.query` executes a query against a :class:`~spatialdata.SpatialData` or a bare
+element and returns the selected data; :func:`~.query_mask` returns the boolean mask of
+the table rows a filter keeps. Their clauses are written as raw grammar or as nodes built
+with the factories :func:`~.col`, :func:`~.where`, :func:`~.select`.
 
 Every clause is written either as raw grammar -- strings, mappings, lists -- or as built
 nodes, never a mix of the two in one entry. A built node combined with field inputs, a
 built node nested inside a mapping, or a built aggregation given another reduction
-raises. A built projection passed alone is used as given, and a built column may be
-wrapped by a requested reduction.
+raises. A built projection passed alone is used as given, and a built column may be wrapped
+by a requested reduction.
 
 Examples:
     .. code-block:: python
@@ -30,9 +30,9 @@ is aliased. A grouping key is a column of the result only where it is projected,
 field or its alias, as ``col("leiden").alias("cluster")``. A key projected under two labels
 is returned twice.
 
-The result holds one row per group of every key, projected or not, so a key left out of the
-projection still separates its groups. The ``groups``, ``order``, and ``pairing`` of
-:func:`~.groupby` apply to any key, projected or not.
+The result holds one row per group of every key, so a key left out of the projection
+still separates its groups. The ``groups``, ``order``, and ``pairing`` of :func:`~.groupby`
+apply to any key.
 
 The plan below returns the columns ``cluster`` and ``score``, with one row per pair of
 ``leiden`` and ``phenotype`` values.
@@ -47,12 +47,12 @@ The plan below returns the columns ``cluster`` and ``score``, with one row per p
     )
     query(sdata, "pt15", tables="rna", select=plan)
 
-A query over several elements whose plans group returns one :class:`~pandas.DataFrame`, led
-by an ``element_id`` categorical naming each row's element and followed by each element's
-projection; a column one element lacks is missing in its rows. A grouped plan returns
-through :func:`~.query` alone. :class:`~.QueryFormRefusalError` is raised for a grouped plan
-read with ``as_sdata`` or through :func:`~.query_mask`, and for a query that names no
-element and mixes grouped and ungrouped elements.
+A query over several elements whose plans group returns one :class:`~pandas.DataFrame`,
+led by an ``element_id`` categorical naming each row's element and followed by each
+element's projection; a column one element lacks is missing in its rows. A grouped plan
+returns through :func:`~.query` alone. :class:`~.QueryFormRefusalError` is raised for a
+grouped plan read with ``as_sdata`` or through :func:`~.query_mask`, and for a query that
+names no element and mixes grouped and ungrouped elements.
 
 A grouped plan is also refused in the cases below, and each refusal names every offender of
 its kind at once.
@@ -61,21 +61,20 @@ its kind at once.
   Project a grouping key or a reduction.
 - A label on a grouping key, as ``groupby(col("leiden").alias("cluster"))``, raises
   :class:`~.QueryPlanShapeError` when :func:`~.groupby`, :func:`~.select`, or
-  :func:`~.query` is given the key. Group by the bare column and label it in the
-  projection.
+  :func:`~.query` is given the key. Group by the bare column and label it in the projection.
 - A projected label equal to the field of a grouping key the projection omits, as
   ``agg("score", "mean").alias("leiden")`` grouped by an unprojected ``leiden``, raises
-  :class:`~.QueryPlanShapeError`, wrapped by ``pydantic.ValidationError``, when
-  :func:`~.select` or :func:`~.query` builds the plan. Alias the projection to a label
-  that names no grouping key, or project the key.
-- A grouping key or a reduced field the element cannot serve raises
-  :class:`~.CompileError` when :func:`~.query` runs. Such a key is a geometry, is
-  floating-point, or holds more than one value or one list of values per row. Such a field
-  is a geometry, a non-numeric field under ``min`` or ``max``, or a ragged field paired with
-  one of another list structure. A value of ``groups`` outside a categorical key's
-  categories is refused too, and across a join, so is a read from the annotating table that
-  holds more than one value per row, such as a whole matrix or layer, a multi-column
-  ``obsm`` or ``varm`` store, or a ragged field.
+  :class:`~.QueryPlanShapeError`, as a :class:`~pydantic.ValidationError`, when
+  :func:`~.select` or :func:`~.query` builds the plan. Alias the projection to a label that
+  names no grouping key, or project the key.
+- A grouping key or a reduced field the element cannot serve raises :class:`~.CompileError`
+  when :func:`~.query` runs. Such a key is a geometry, is floating-point, or holds more than
+  one value or one list of values per row. Such a field is a geometry, a non-numeric field
+  under ``min`` or ``max``, or a ragged field paired with one of another list structure. A
+  value of ``groups`` outside a categorical key's categories is refused too. Across a join,
+  a read from the annotating table that holds more than one value per row is refused as
+  well, such as a whole matrix or layer, a multi-column ``obsm`` or ``varm`` store, or a
+  ragged field.
 """
 
 from collections.abc import Mapping, Sequence
@@ -235,28 +234,27 @@ def query(  # noqa: PLR0913
             ``channels``.
 
     Returns:
-        The selected element's result when one element is selected; a dict of results
-        keyed by element id when several are selected; or, with ``as_sdata``, a
+        A grouped query returns one :class:`~pandas.DataFrame` of the elements' grouped
+        relations, described in the Grouped plans section of :mod:`~.query_api`. Otherwise,
+        the selected element's result when one element is selected; a dict of results keyed
+        by element id when several are selected; or, with ``as_sdata``, a
         :class:`~spatialdata.SpatialData` holding each element's result under its element
-        id. In that form shapes keep their instance index and
-        transformations; points keep their attributes and their named index, and stay
-        lazy; and each table is a copy subset to the rows its filter keeps, narrowed to
-        the projected fields. A table whose annotated shapes or points are also
-        selected, and filtered by a clause or a bounding box, holds only the rows of
-        the instances that remain in them; for points only the key column the table
-        annotates them by is computed. A table whose annotated labels are also selected
-        and cropped by a bounding box holds only the rows of the label ids in the crop,
-        read at the finest scale returned. An element selected with no clauses and no
-        bounding box keeps every instance, so its table keeps the rows its filter keeps
-        and nothing is computed for the element. A grouped query returns one
-        :class:`~pandas.DataFrame` of the elements' grouped relations led by an
-        ``element_id`` categorical, see the Grouped plans section of
-        :mod:`~.query_api`.
+        id. In that form shapes keep their instance index and transformations; points keep
+        their attributes and their named index, and stay lazy; and each table is a copy
+        subset to the rows its filter keeps, narrowed to the projected fields. A table
+        whose annotated shapes or points are also selected, and filtered by a clause or a
+        bounding box, holds only the rows of the instances that remain in them. A table
+        whose annotated labels are also selected and cropped by a bounding box holds only
+        the rows of the label ids in the crop. An element selected with no clauses and no
+        bounding box keeps every instance.
 
     Raises:
-        QueryPlanShapeError: If the plan's shape gives it no single output per group or
-            label, wrapped by ``pydantic.ValidationError``.
-        QueryFormRefusalError: If ``as_sdata`` is set and the query groups.
+        QueryPlanShapeError: If a grouping key carries a label or a condition, a key is
+            repeated, a projected label duplicates another or names an omitted grouping key,
+            or a key is paired with values. A repeated key, a duplicate label, or a label on
+            an omitted key arrives as a :class:`~pydantic.ValidationError`.
+        QueryFormRefusalError: If ``as_sdata`` is set and the query groups, or if no
+            element is named and the query mixes grouped and ungrouped elements.
         CompileError: If a grouped query projects neither a grouping key nor a reduction,
             or an element's storage cannot serve a grouping key or a reduced field. The
             Grouped plans section of :mod:`~.query_api` lists each refusal.
@@ -274,7 +272,7 @@ def query(  # noqa: PLR0913
             spots = query(sdata, "pt15", shapes="spots", select=plan)
             sample = query(sdata, "pt15", where={"leiden": "0"}, as_sdata=True)
 
-    .. see also::
+    .. seealso::
 
         :func:`~.query_mask` for the boolean mask of the table rows a filter keeps.
     """

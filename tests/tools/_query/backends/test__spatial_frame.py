@@ -365,10 +365,7 @@ class TestSelectEvaluation:
         assert computed.tolist() == [False, False, True]
 
     def test_geometry_passes_through_when_projected_and_is_refused_otherwise(self, gdf):
-        """Geometry is data to a projection, never a filter, a reduction, or a grouping key.
-
-        One refusal names every geometry key.
-        """
+        """Geometry is data to a projection, never a filter, reduction, or key, naming each."""
         engine = SpatialFrameEngine(gdf.assign(centroid=gdf.centroid, hull=gdf.convex_hull))
         out = engine.execute(select(column=["geometry", "score"]))
         assert list(out.columns) == ["geometry", "score"]
@@ -382,7 +379,7 @@ class TestSelectEvaluation:
         keys = ["centroid", "hull"]
         with pytest.raises(CompileError, match="group by or reduce the geometry") as raised:
             engine.compile(select(column=keys, groupby=keys))
-        assert [key for key in keys if key not in str(raised.value)] == []
+        assert not [key for key in keys if key not in str(raised.value)]
 
 
 class TestEngineConstruction:
@@ -642,12 +639,8 @@ class TestGroupStep:
         out = engine.select_data(select(column=columns, groupby=["cluster", "phenotype"]))
         #
         assert list(out.columns) == ["total", "kind"]
-        assert list(out.itertuples(index=False, name=None)) == [
-            (9, "CD8"),
-            (1, "CD8"),
-            (4, "Treg"),
-            (7, "Tumor"),
-        ]
+        expected = [(9, "CD8"), (1, "CD8"), (4, "Treg"), (7, "Tumor")]
+        assert list(out.itertuples(index=False, name=None)) == expected
 
     def test_each_reducer_takes_its_identity_when_group_has_no_present_value(self, frame):
         """``c`` is observed with every value missing and ``d`` is listed but unseen."""
@@ -741,24 +734,20 @@ class TestGroupStep:
         assert list(out.itertuples(index=False, name=None)) == expected
 
     @pytest.mark.parametrize(
-        ("keys", "groups", "match", "named"),
+        ("keys", "groups", "match"),
         [
-            (["score", "half"], None, "a grouping key is a column", ["score", "half"]),
-            (
-                ["cluster"],
-                [["absent", "unseen"]],
-                "outside a categorical",
-                ["absent", "unseen"],
-            ),
+            (["score", "half"], None, "a grouping key is a column"),
+            (["cluster"], [["absent", "unseen"]], "outside a categorical key"),
         ],
         ids=["float", "foreign"],
     )
-    def test_keys_are_refused_when_they_cannot_group(self, gdf, keys, groups, match, named):
+    def test_keys_are_refused_when_they_cannot_group(self, gdf, keys, groups, match):
         """One refusal names every float key, or every listed value outside the categories."""
         plan = select(column=keys, groupby=groupby(*keys, groups=groups))
         with pytest.raises(CompileError, match=match) as raised:
             SpatialFrameEngine(gdf.assign(half=gdf["score"] / 2)).compile(plan)
-        assert [name for name in named if name not in str(raised.value)] == []
+        named = keys if groups is None else [value for group in groups for value in group]
+        assert not [name for name in named if name not in str(raised.value)]
 
     @pytest.mark.parametrize(
         ("field", "op", "key"),

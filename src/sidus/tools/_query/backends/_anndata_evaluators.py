@@ -719,9 +719,10 @@ class _GroupByEvaluator:
     def _join_reduced(
         self, relation: pd.DataFrame, reduced: list[np.ndarray]
     ) -> tuple[pd.DataFrame, dict[int, AggregateOperator]]:
-        """Join the ``reduced`` columns after the keys, their operators keyed by position.
+        """Return the relation with the ``reduced`` columns joined after the keys.
 
-        Each operand reduces to as many columns as it has names.
+        Also return each reduced column's operator, keyed by position. Each operand reduces to
+        as many columns as it has names.
         """
         first = len(relation.columns)
         keys = self.expr.groupby.keys

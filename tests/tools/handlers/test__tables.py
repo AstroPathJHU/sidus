@@ -177,9 +177,13 @@ class TestTablesHandlerGroupedRelation:
         assert list(every.itertuples(index=False, name=None)) == rows
         assert list(bare.columns) == ["sampleid", "var1"]
         assert list(bare.itertuples(index=False, name=None)) == bare_rows
-        assert sorted_every["element_id"].cat.categories.tolist() == sorted(ids)
-        assert list(sorted_every.itertuples(index=False, name=None)) == sorted(rows)
-        assert list(sorted_bare.itertuples(index=False, name=None)) == sorted(bare_rows)
+        sorted_ids = ["dummy", "merged_rna", "test_rna"]
+        sorted_rows = [("dummy", "dummy", 18), ("merged_rna", "other", 66)]
+        sorted_rows += [("merged_rna", "test", 18), ("test_rna", "test", 18)]
+        assert sorted_every["element_id"].cat.categories.tolist() == sorted_ids
+        assert list(sorted_every.itertuples(index=False, name=None)) == sorted_rows
+        sorted_bare_rows = [("other", 66), ("test", 18)]
+        assert list(sorted_bare.itertuples(index=False, name=None)) == sorted_bare_rows
 
 
 class TestTablesAnalyzer:

@@ -1,12 +1,8 @@
 """What both engines share when they lower a grouped plan.
 
-An engine's group step forms the groups and reduces each operand its own way; what the
-engines share is what the plan's grouping clause means for the result: which key values
-can name a group, the grouped relation's layout (its keys and then each reduction's columns,
-by position), the order, membership, and identities it is finished with, the columns it
-projects, and the one read of every key the clause lowers to. Those live here, beside
-the engines, so the engines agree on the clause's meaning and differ only in their
-reduction routes.
+An engine's group step forms the groups and reduces each operand its own way. What the
+grouping clause means for the result lives here, so the engines agree on that meaning and
+differ only in their reduction routes.
 """
 
 from collections.abc import Callable, Hashable, Mapping, Sequence
@@ -24,8 +20,9 @@ from sidus.tools._query._types import AggregateOperator, GroupOrder, GroupPairin
 
 
 class KeyRefusal(Enum):
-    """A condition refusing a grouping key, valued by its :class:`~.CompileError` format.
+    """A condition refusing a grouping key.
 
+    Each member is valued by the message format of the :class:`~.CompileError` it raises.
     Members are declared in the order :func:`~.compile_keys` raises them.
     """
 
@@ -40,9 +37,8 @@ def refuse_key(
     """Return each condition refusing a key, read as ``dtype``, with the offender it names.
 
     A key is accepted when it is ``shaped``, a column of the plan's axis holding one value or
-    one list of values per row, and is not floating-point. The values among ``listed``, those
-    the explicit sequence lists for this key, outside a categorical key's categories are
-    refused too.
+    one list of values per row, and is not floating-point. A categorical key is also refused
+    for any ``listed`` value outside its categories.
     """
     refusals = {}
     if not shaped or pd.api.types.is_float_dtype(dtype):
@@ -65,7 +61,7 @@ def compile_keys(
     ``compile_key`` is given the key and the values the explicit group sequence lists for it,
     and returns its read, ``None`` for a key refused before it compiles, with its refusals
     as :func:`~.refuse_key` gives them. Every key is compiled first, then the first
-    :class:`~.KeyRefusal` any key meets raises once, naming each of its offenders.
+    :class:`~.KeyRefusal` any key meets is raised for all its offenders.
     """
     reads, offenders = {}, {}
     for key, listed in zip_longest(expr.keys, expr.groups or (), fillvalue=()):
@@ -167,7 +163,7 @@ def project_groups(
     """Return the grouped relation's projected columns, in projection order, under their names.
 
     A key source reads its key's column. The reduction sources, in order, read the columns
-    after the keys, each as many as it has names.
+    after the keys, each taking one column per name.
 
     Args:
         relation: The finished grouped relation, its keys and then its reduced columns found

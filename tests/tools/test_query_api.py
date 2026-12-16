@@ -56,14 +56,14 @@ class TestQuery:
         """``select``, ``axis``, a layer, ``groupby``, ``as_sdata`` each reach the handler."""
         sdata_image["test_rna"].obs["leiden"] = pd.Categorical(["1", "0", "1", "0"])
         clauses = {"column": "total_counts", "where": {"total_counts": [10, 15]}}
-        reduced = ["leiden", agg("total_counts", "mean")]
+        projection = ["leiden", agg("total_counts", "mean")]
         rows = [("test_rna", "0", 15.0), ("test_rna", "1", 10.0)]
         #
         built = query(sdata_image, "test", tables="rna", select=select(**clauses))
         keywords = query(sdata_image, "test", tables="rna", **clauses)
         features = query(sdata_image, "test", tables="rna", column="var_col", axis="var")
         matrix = query(sdata_image, "test", tables="rna", layer_name="normalized")
-        grouped = query(sdata_image, "test", tables="rna", column=reduced, groupby="leiden")
+        grouped = query(sdata_image, "test", tables="rna", column=projection, groupby="leiden")
         whole = query(sdata_image, "test", tables="rna", as_sdata=True)
         #
         assert list(built) == list(keywords) == [10, 15]

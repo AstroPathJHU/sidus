@@ -529,10 +529,7 @@ class TestSelectEvaluation:
         assert subset.obs["group"].tolist() == ["A", "B", "A", "C"]
 
     def test_filter_cuts_a_store_only_when_bound_to_its_axis(self, both_axes):
-        """A filter reaches only its own axis's stores, naming each it misses.
-
-        A no-op or restriction reads the others.
-        """
+        """A filter reaches only its own axis's stores, naming each it misses."""
         engine = AnnDataEngine(both_axes, axis="var")
         unreached = select(column=["awk:a", "X_pca"], where={"gene_id": "ENSG1"})
         with pytest.raises(CompileError, match="does not reach the projection") as err:
@@ -550,15 +547,11 @@ class TestSelectEvaluation:
 class TestGroupStep:
     """A grouped plan returns its projection, restricted and filtered before grouping."""
 
-    def test_keys_lead_a_plain_frame_when_the_plan_groups(self, adata):
-        """A projected key keeps its dtype; a reduction takes its label, with no field too.
-
-        ``score > mean(score)`` compares every row with 2.5, never a group's mean.
-        """
+    def test_projection_forms_a_plain_frame_when_the_plan_groups(self, adata):
+        """A key keeps its dtype, a reduction takes its label, a filter compares rows."""
         engine = AnnDataEngine(adata)
-        out = engine.select_data(
-            select(column=["group", agg("score", "mean")], groupby="group")
-        )
+        mean = select(column=["group", agg("score", "mean")], groupby="group")
+        out = engine.select_data(mean)
         plan = select(column=["group", agg(col(id_column="score2"), "sum")], groupby="group")
         named = engine.select_data(plan)
         above = where("score", agg("score", "mean"), ">")
@@ -595,10 +588,7 @@ class TestGroupStep:
         assert out.iloc[:, 1].dtype == dtype
 
     def test_groups_form_per_observed_tuple_when_keys_compose(self, adata):
-        """Groups sort by each key in turn, ``var1`` as an integer.
-
-        Under ``score > 1``, which drops ``obs1``, each kept row's index name is its own group.
-        """
+        """Groups sort by each key in turn; a row the filter keeps is its own index group."""
         adata.obs.index.name = "obs_id"
         engine, total, kept = AnnDataEngine(adata), agg("score", "sum"), where("score", 1, ">")
         plan = select(column=["group", "var1", total], groupby=groupby("group", "var1"))
@@ -637,35 +627,24 @@ class TestGroupStep:
         assert single["m"].dtype == adata.obs["m"].dtype
         assert composite.to_numpy().tolist() == [["A", "y", 1], ["A", "x", 1], ["C", "x", 1]]
 
-    @pytest.mark.parametrize(
-        ("keys", "groups", "match", "named"),
-        [
-            (
-                [{"field": "frac"}, {"field": "feature_type"}, {"layer_name": "normalized"}],
-                None,
-                "a grouping key is a column",
-                ["frac", "feature_type", "normalized"],
-            ),
-            (
-                [{"field": "group"}, {"field": "shared", "table_key": "obs"}],
-                [["A", "absent", "unseen"], ["X", "other"]],
-                "outside a categorical key",
-                ["absent", "unseen", "other"],
-            ),
-        ],
-        ids=["key-shape", "foreign"],
-    )
-    def test_keys_are_refused_when_they_cannot_group(self, adata, keys, groups, match, named):
-        """One refusal names every key, or listed value, its rule refuses, before any read.
-
-        The opposite-axis column, the float column, and the whole layer each fail the key
-        shape rule.
-        """
-        columns = [col(**key) for key in keys]
-        plan = select(column=columns, groupby=groupby(*columns, groups=groups))
-        with pytest.raises(CompileError, match=match) as raised:
+    def test_keys_are_refused_naming_each_when_not_plain_obs_columns(self, adata):
+        """Each key that is no obs column is named."""
+        keys = [col(field="frac"), col(field="feature_type"), col(layer_name="normalized")]
+        plan = select(column=keys, groupby=groupby(*keys))
+        with pytest.raises(CompileError, match="a grouping key is a column") as raised:
             AnnDataEngine(adata).compile(plan)
-        assert [name for name in named if name not in str(raised.value)] == []
+        named = ("frac", "feature_type", "normalized")
+        assert not [name for name in named if name not in str(raised.value)]
+
+    def test_groups_are_refused_naming_each_when_values_are_foreign(self, adata):
+        """Each listed value outside its key's categories is named."""
+        keys = [col(field="group"), col(field="shared", table_key="obs")]
+        listed = [["A", "absent", "unseen"], ["X", "other"]]
+        plan = select(column=keys, groupby=groupby(*keys, groups=listed))
+        with pytest.raises(CompileError, match="outside a categorical key") as raised:
+            AnnDataEngine(adata).compile(plan)
+        named = ("absent", "unseen", "other")
+        assert not [name for name in named if name not in str(raised.value)]
 
     def test_group_accumulates_in_float64_when_values_are_float32(self, float32_pair):
         """``2**24 + 1`` and its half survive where a float32 accumulator gives ``2**24``."""
@@ -700,7 +679,7 @@ class TestGroupStepBlocks:
         ids=["sum", "min"],
     )
     def test_block_reduces_with_identity_when_grouped(self, adata, view, op, expected, dtype):
-        """``B`` is filtered out but listed; ``min`` and ``all`` see the zero ``X[0, 0]``."""
+        """``B`` is filtered out but listed; ``min`` still sees the zero ``X[0, 0]``."""
         listed, kept = groupby("group", groups=["A", "B", "C"]), {"group": ["A", "C"]}
         plan = select(column=["group", agg(col(), op)], groupby=listed, where=kept)
         with refuse_densify():
@@ -712,10 +691,7 @@ class TestGroupStepBlocks:
         assert (out[["var1", "var2", "var3"]].dtypes == dtype).all()
 
     def test_block_is_grouped_when_over_100_columns(self):
-        """A 150-feature ``X`` groups with no pandas warning, which would error.
-
-        ``X`` is ``arange(450)``, so ``A`` (rows 0, 2) sums to ``300 + 2j``, ``B`` ``150 + j``.
-        """
+        """A 150-feature ``X`` groups with no pandas warning; ``A`` sums ``300 + 2j``."""
         obs_cols = {"group": ["A", "B", "A"]}
         config = AnnDataConfig(count=3, n_vars=150, layers=None, obs_cols=obs_cols)
         plan = select(column=["group", agg(col(), "sum")], groupby="group")
@@ -763,6 +739,8 @@ class TestGroupStepBlocks:
         #
         np.testing.assert_array_equal(out[["var1", "var2", "var3"]].to_numpy(), expected)
 
+    GENES = ("gene_id", ["ENSG1", "AB1"], "in")
+
     @pytest.mark.parametrize("adata", [False, True], ids=["dense", "sparse"], indirect=True)
     @pytest.mark.parametrize(
         ("operand", "own", "mask", "expected"),
@@ -772,38 +750,22 @@ class TestGroupStepBlocks:
             ((None, 4, ">"), None, None, [["protein", 0, 0, 1, 1], ["rna", 0, 1, 2, 2]]),
             (None, None, ("feature_type", "rna"), [["rna", 2, 8, 14, 20]]),
             (None, (None, 4, ">"), None, [["protein", 0, 0, 7, 10], ["rna", 0, 5, 14, 20]]),
-            (
-                None,
-                ("gene_id", ["ENSG1", "AB1"], "in"),
-                None,
-                [["protein", 1, 4, 7, 10], ["rna", 0, 3, 6, 9]],
-            ),
+            (None, GENES, None, [["protein", 1, 4, 7, 10], ["rna", 0, 3, 6, 9]]),
         ],
         ids=["bare", "plan-mask", "predicate", "plan-rows", "own-mask", "own-rows"],
     )
-    def test_block_has_column_per_cell_when_var_plan(
-        self, adata, operand, own, mask, expected
-    ):
-        """``X`` summed bare, under ``X > 4``, as it, or over ``rna`` has a column per cell.
-
-        Its own ``gene_id`` filter keeps ``var1`` and ``var2``, so ``rna`` sums ``var1`` alone.
-        """
+    def test_block_has_cell_columns_when_var_plan(self, adata, operand, own, mask, expected):
+        """``X`` summed bare, under ``X > 4``, as it, or over ``rna`` has a column per cell."""
         reduction = agg(operand and where(*operand), "sum", where=own and where(*own))
-        plan = select(
-            column=["feature_type", reduction],
-            groupby="feature_type",
-            where=mask and where(*mask),
-        )
+        columns = ["feature_type", reduction]
+        plan = select(column=columns, groupby="feature_type", where=mask and where(*mask))
         out = AnnDataEngine(adata, axis="var").select_data(plan)
         #
         assert list(out.columns) == ["feature_type", "obs1", "obs2", "obs3", "obs4"]
         assert out.to_numpy().tolist() == expected
 
     def test_wide_block_is_named_by_its_store_when_grouped(self, wide):
-        """An array names its block by position, a frame by column; a ragged pool sits beside.
-
-        ``awk:c`` pools to ``8.5, 0, NaN``; ``embedding`` is ``arange(8)`` by row pair.
-        """
+        """An array names its block by position, a frame by column; a ragged pool beside."""
         engine = AnnDataEngine(wide)
         columns = ["group", agg("awk:c", "mean"), agg("embedding", "mean")]
         out = engine.select_data(select(column=columns, groupby="group"))
@@ -818,11 +780,7 @@ class TestGroupStepBlocks:
         np.testing.assert_array_equal(frame[["u", "v"]], [[202, 203], [202, 203], [206, 207]])
 
     def test_block_is_refused_when_it_cannot_take_its_columns(self, both_axes):
-        """A block that cannot take its columns under its keys is refused at compile.
-
-        Aliased, beside a second block, on the other axis, named as a key, or under a ragged
-        key. Every label its columns repeat is named.
-        """
+        """A block that cannot take its columns under its keys is refused, naming repeats."""
         block, layer = agg(col(), "sum"), agg(col(layer_name="normalized"), "mean")
         refused = [
             (alias(block, "total"), "group"),
@@ -871,8 +829,8 @@ class TestGroupStepRagged:
             pytest.param("full:a", ["mean", "mean"], [3.0, 2.5, np.nan], id="two-stage-mean"),
         ],
     )
-    def test_ragged_field_pools_when_reduced_once(self, adata_awkward, field, ops, expected):
-        """Reduced twice, each row reduces first; ``C``'s empty row keeps its group."""
+    def test_ragged_field_pools_when_reduced(self, adata_awkward, field, ops, expected):
+        """A field reduces once or twice, rows first; ``C``'s empty row keeps its group."""
         reduction = field
         for op in ops:
             reduction = agg(reduction, op)
@@ -883,11 +841,7 @@ class TestGroupStepRagged:
         np.testing.assert_array_equal(out.iloc[:, 1], expected)
 
     def test_distinct_count_pools_records_when_nested(self, adata_awkward):
-        """``s:v`` is ``[["b", "c"], [None, "b"], ["b", "b"], []]`` over ``A, B, A, C``.
-
-        The rows count 2, 1, 1, and 0 distinct values; under its own
-        ``score > 2``, the count leaves rows 0 and 1 out of their groups.
-        """
+        """Distinct values pool over nested records, counting 2, 1, 1, 0 per row."""
         rows = [["b", "c"], [None, "b"], ["b", "b"], []]
         adata_awkward.obsm["s"] = ak.Array([[{"v": v} for v in row] for row in rows])
         engine, counted = AnnDataEngine(adata_awkward), agg("s:v", "nunique")
@@ -935,11 +889,7 @@ class TestGroupStepRagged:
         ids=["ragged-cuts-records", "flat-cuts-instances", "pairs-only-kept-rows"],
     )
     def test_filter_cuts_first_when_records_group(self, adata_awkward, kept, column, expected):
-        """The filter cuts records or rows before grouping, and before structures must pair.
-
-        ``awk:c > 5`` keeps row 2's first and last records, ``score > 1`` rows 1 and 2, and
-        ``score == 2`` row 1 alone, where ``[None, "g"]`` pairs with ``[5, 6]``.
-        """
+        """The filter cuts records or rows before grouping, and before structures must pair."""
         plan = select(column=["awk:y", agg(*column)], groupby="awk:y", where=where(*kept))
         out = AnnDataEngine(adata_awkward).select_data(plan)
         #
@@ -958,10 +908,7 @@ class TestGroupStepRagged:
         ids=["flat", "ragged", "both"],
     )
     def test_reduction_reads_kept_entries_when_grouped(self, adata_awkward, keys, expected):
-        """Each reduction's filter applies per record first; a group keeping none is listed.
-
-        ``awk:c > 5`` keeps the records ``8`` and ``9``, ``score > 1`` rows 1 to 3.
-        """
+        """Each reduction's filter applies per record first; a group keeping none is listed."""
         above = agg("awk:c", "count", where=where("awk:c", 5, ">"))
         rows = agg("full:a", "sum", where=where("score", 1, ">"))
         in_a = agg("score", "sum", where=where("group", "A"))

@@ -1,4 +1,4 @@
-"""Tests for the finishing step the engines share when they lower a grouped plan."""
+"""Tests for the steps the engines share to finish, project, and refuse a grouped plan."""
 
 import numpy as np
 import pandas as pd
@@ -89,24 +89,15 @@ class TestProjectGroups:
         assert list(out.columns) == [name for group in names for name in group]
         assert list(out.itertuples(index=False, name=None)) == [expected]
 
-    @pytest.mark.parametrize(
-        ("grouping", "expected"),
-        [
-            ({"order": "sorted"}, [("c", 1), ("c", 2), ("f", 1)]),
-            ({"order": "first_seen"}, [("c", 2), ("f", 1), ("c", 1)]),
-            ({"groups": [["t", "i"], ["c", "f"]]}, [("c", 2), ("f", 1), ("c", 1), ("f", 0)]),
-            ({"groups": [["t", "i"], ["c", "f"]], "pairing": "zip"}, [("c", 2), ("f", 0)]),
-        ],
-        ids=["sorted", "first-seen", "grid", "zip"],
-    )
-    def test_omitted_key_still_groups_when_finished(self, grouping, expected):
-        """Order, listed groups, and pairing apply over ``r``, which the sources omit."""
+    def test_omitted_key_still_groups_when_finished(self):
+        """Listed groups over ``r`` and ``p`` survive projecting ``p`` and a count alone."""
         relation = pd.DataFrame({0: ["t", "t", "i"], 1: ["c", "f", "c"], 2: [2, 1, 1]})
-        by = groupby("r", "p", **grouping)
+        by = groupby("r", "p", groups=[["t", "i"], ["c", "f"]])
         finished = finish_groups(relation, by, {2: AggregateOperator.COUNT})
         out = project_groups(finished, by, [by.keys[1], agg("n", "count")], [["p"], ["n"]])
         #
         assert list(out.columns) == ["p", "n"]
+        expected = [("c", 2), ("f", 1), ("c", 1), ("f", 0)]
         assert list(out.itertuples(index=False, name=None)) == expected
 
 

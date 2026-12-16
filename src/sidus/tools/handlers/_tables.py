@@ -469,12 +469,12 @@ class TablesHandler(DataHandlerBase):
             where: A filter to mask in place of the attached query, as raw grammar or a
                 built predicate. A bare string names a field with no condition and keeps
                 every row.
-            axis: The axis the mask aligns to (obs or var).
+            axis: The axis the mask aligns to.
 
         Returns:
             The mask for ``element_id``, or a dict of masks keyed by table name when no
             table is named. A mask is a plain boolean NumPy array with no missing entry,
-            or an ``ak.Array`` for a ragged predicate, where a missing element stays
+            or an :class:`~awkward.Array` for a ragged predicate, where a missing element stays
             missing. A mask has the shape of the table the same query returns: aligned to
             ``axis``, and a filter across both axes or on a multi-column store covers only
             the rows and features the sample or a filter on the other axis keeps. The mask
@@ -483,9 +483,15 @@ class TablesHandler(DataHandlerBase):
         Raises:
             QueryFormRefusalError: If the query groups; a grouped query returns its groups
                 through :meth:`~.TablesHandler.query`, see the Grouped plans section of
-                :mod:`~sidus.tools.query_api`.
+                :mod:`~.query_api`.
             ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
                 handler's tables.
+
+        Examples:
+            .. code-block:: python
+
+                handler = TablesHandler.from_inputs(sdata, "pt15", tables="rna")
+                mask = handler.query_mask(where={"leiden": "0"})
         """
         if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
             return self._apply_query_to_tables("query_mask", element_id, sampleid, where, axis)
@@ -525,43 +531,48 @@ class TablesHandler(DataHandlerBase):
                 constrain it; a sample the table does not carry restricts nothing.
             column: A projection to read in place of the attached query, as a field name
                 or a built projection.
-            axis: The axis the result aligns to (obs or var).
+            axis: The axis the result aligns to.
             as_table: Whether to return a copy of the table subset by the query.
 
         Returns:
-            The result for ``element_id``, or a dict of results keyed by table name when
-            no table is named. The sample restricts every form. A result is one of
-            four forms:
+            The result for ``element_id``. With no table named, a dict of results keyed
+            by table name, or one frame when the query groups. The result takes one of four
+            forms.
 
-            - With a projection, the projected values aligned to ``axis``, restricted
-              by the filter.
-            - With nothing projected, the primary matrix, cut to the rows the
-              filter keeps on ``obs`` or the columns it keeps on ``var``; a filter
-              spanning both axes returns the whole matrix as a masked array with the
-              failing entries masked.
-            - With ``as_table``, a copy of the table holding the rows the filter keeps
-              on ``axis``. Projected features of ``var`` narrow the variables and
-              projected ``obs`` columns narrow the observation columns; an axis with
-              nothing projected on it is kept whole, so a query with no filter and no
-              projection copies the whole table. The region, instance, and sampleid
-              key columns and ``uns`` are always kept, so the copy still annotates its
-              element.
-            - With a grouping, the grouped relation, a :class:`~pandas.DataFrame` with
-              one row per group of the rows the filter keeps, its columns the projection.
-              With no table named, the tables' relations are one frame led by an
-              ``element_id`` categorical of the table names. See the Grouped plans
-              section of :mod:`~sidus.tools.query_api`.
+            - With a projection, the projected values aligned to ``axis``, restricted by
+              the filter.
+            - With nothing projected, the primary matrix, cut to the rows the filter keeps
+              on ``obs`` or the columns it keeps on ``var``; a filter spanning both axes
+              returns the whole matrix as a masked array with the failing entries masked.
+            - With ``as_table``, a copy of the table holding the rows the filter keeps on
+              ``axis``. Projected features of ``var`` narrow the variables and projected
+              ``obs`` columns narrow the observation columns; an axis with nothing projected
+              on it is kept whole, so a query with no filter and no projection
+              copies the whole table. The region, instance, and sampleid key columns and
+              ``uns`` are always kept, so the copy still annotates its element.
+            - With a grouping, the grouped relation, a :class:`~pandas.DataFrame` with one
+              row per group of the rows the filter keeps, its columns the projection. With
+              no table named, the tables' relations are one frame led by an ``element_id``
+              categorical of the table names. See the Grouped plans section of
+              :mod:`~.query_api`.
 
         Raises:
             CompileError: If a ragged, spanning, or wide filter is applied to a projection
-                it does not match, or the table's storage cannot serve a grouping key or a
-                reduced field, as the Grouped plans section of
-                :mod:`~sidus.tools.query_api` lists.
+                it does not match; if the table's storage cannot serve a grouping key or a
+                reduced field, as the Grouped plans section of :mod:`~.query_api` lists;
+                or if a grouped query projects nothing.
             QueryFormRefusalError: If ``as_table`` is set and the query groups.
             QueryMaskShapeError: If ``as_table`` is set and the mask was read from a
                 multi-column ``obsm`` or ``varm`` store that no projection reads.
             ValueError: If ``element_id`` and ``sampleid`` match none, or several, of the
                 handler's tables.
+
+        Examples:
+            .. code-block:: python
+
+                handler = TablesHandler.from_inputs(sdata, "pt15", tables="rna")
+                leiden = handler.query(column="leiden")
+                subset = handler.query(as_table=True)
         """
         if element_id is None or (isinstance(element_id, list) and len(element_id) > 1):
             table_names = self.element_ids(element_id=element_id, sampleid=sampleid)

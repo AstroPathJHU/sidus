@@ -103,11 +103,8 @@ class TestAnnDataEngine:
         out = engine.select_data(select(column=columns, groupby=["flag", "group"]))
         #
         assert list(out.columns) == ["avg", "cluster"]
-        assert list(out.itertuples(index=False, name=None)) == [
-            (2.0, "B"),
-            (4.0, "C"),
-            (2.0, "A"),
-        ]
+        expected = [(2.0, "B"), (4.0, "C"), (2.0, "A")]
+        assert list(out.itertuples(index=False, name=None)) == expected
 
     def test_form_is_refused_when_it_cannot_hold_a_grouped_plan(self, adata):
         """The mask and subset-table forms name the data form as the remedy."""
@@ -280,9 +277,8 @@ class TestIndexedRead:
         table = create_anndata(AnnDataConfig(count=3, obsm={"airr": airr, "ci": arms}))
         key = col("airr:locus", indexed_by="ci:VJ", slots=0)
         umi = col("airr:umi", indexed_by="ci:VJ", slots=0)
-        out = AnnDataEngine(table).select_data(
-            select(column=[key, agg(umi, "sum")], groupby=key)
-        )
+        plan = select(column=[key, agg(umi, "sum")], groupby=key)
+        out = AnnDataEngine(table).select_data(plan)
         assert list(out.itertuples(index=False, name=None)) == [("e", 5), ("e\x00", 2)]
 
     def test_rows_cut_and_columns_project_when_indexed_read_is_flat(self, chain_table):
@@ -336,23 +332,18 @@ class TestIndexedRead:
                 engine.compile(plan)
 
     def test_pairing_is_refused_when_index_order_meets_store_order(self, chain_table):
-        """A read in index order never pairs with one in store order, even at equal lengths.
-
-        The error names every unpaired read.
-        """
+        """A read in index order never pairs with a store-order one, naming each unpaired."""
         chain_table.obsm["ix"] = ak.zip({"i": [[1, 0], [0, 1], [1, 0], []]}, depth_limit=1)
         umi, tra = col("airr:umi_count", indexed_by="ix:i"), where("airr:locus", "TRA")
         locus, trb = col("airr:locus", indexed_by="ix:i"), where("airr:locus", "TRB")
+        both = select(column=[umi, locus.alias("chain")], where=tra)
         cases = (
             (agg(umi, "sum", tra), ["airr:umi_count"]),
             (select(column=umi, where=tra), ["airr:umi_count"]),
             (select(column=agg(umi, "sum"), groupby="airr:locus"), ["airr:umi_count"]),
             (and_(where(locus, "TRA"), trb), ["airr:locus"]),
             (where(umi, col("airr:umi_count"), ">"), ["airr:umi_count"]),
-            (
-                select(column=[umi, locus.alias("chain")], where=tra),
-                ["airr:umi_count", "chain"],
-            ),
+            (both, ["airr:umi_count", "chain"]),
         )
         for plan, unpaired in cases:
             with pytest.raises(CompileError, match="list structures differ") as err:

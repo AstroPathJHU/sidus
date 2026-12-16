@@ -140,9 +140,9 @@ class _ParseQueryInput:
     ) -> GroupBy | None:
         """Normalize the grouping inputs into one :class:`~.GroupBy`, or ``None``.
 
-        A built grouping, or a plan's, passes through whole, its sequence and order intact.
-        Raw keys become, by :meth:`~._ParseQueryInput.parse_keys`, the keys of a grouping
-        taking the defaults; no keys is no grouping.
+        A built grouping, or the grouping of a built plan, passes through whole, its sequence and order intact.
+        Raw keys are parsed by :meth:`~._ParseQueryInput.parse_keys` into a grouping taking
+        the defaults; no keys is no grouping.
         """
         if isinstance(groupby, Expr):
             groupby = cls._clause_from_expr(_SelectClauseT.GROUPBY, groupby)
@@ -332,7 +332,11 @@ class _ParseQueryInput:
     @classmethod
     def parse_keys(
         cls,
-        keys: str | Column | Mapping[str, Any] | Sequence[str | Column | Mapping[str, Any]],
+        keys: str
+        | Projection
+        | Where
+        | Mapping[str, Any]
+        | Sequence[str | Projection | Where | Mapping[str, Any]],
     ) -> tuple[Column, ...]:
         """Parse grouping keys into plain columns, refusing a constrained or labeled key.
 
