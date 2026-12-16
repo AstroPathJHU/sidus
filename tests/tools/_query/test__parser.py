@@ -166,23 +166,26 @@ class TestParseGroupby:
         assert _ParseQueryInput.parse_keys(raw) == expected
 
     @pytest.mark.parametrize(
-        ("raw", "match"),
+        ("raw", "match", "named"),
         [
             (
                 [{"a": 1}, "b", where(field="c", value=2).alias("k")],
-                r"'groupby' type clause\. Got .*'a'.*'c'",
+                "type clause",
+                ["field='a'", "field='c'"],
             ),
             (
                 ["b", col("a").alias("x"), where(field="c").alias("y")],
-                "keys 'a' as 'x', 'c' as 'y' in",
+                "Cannot label the grouping keys",
+                ["'a' as 'x'", "'c' as 'y'"],
             ),
         ],
         ids=["constrained", "aliased"],
     )
-    def test_keys_are_refused_naming_each_when_constrained_or_labeled(self, raw, match):
+    def test_keys_are_refused_naming_each_when_constrained_or_labeled(self, raw, match, named):
         """Every key carrying a condition, or else a label, is named in one refusal."""
-        with pytest.raises(QueryPlanShapeError, match=match):
+        with pytest.raises(QueryPlanShapeError, match=match) as raised:
             _ParseQueryInput.parse_keys(raw)
+        assert [name for name in named if name not in str(raised.value)] == []
 
 
 class TestParseJoin:
@@ -240,8 +243,11 @@ class TestMerge:
         ids=["left-ordered", "right-ordered"],
     )
     def test_keys_append_and_one_sides_order_is_kept_when_groupings_merge(self, left, right):
-        """Keys append left first, and the order set on either side is kept."""
-        plans = (Select(groupby=groupby("g", **left)), Select(groupby=groupby("h", **right)))
+        """Keys new to the left append after it, and the order set on either side is kept."""
+        plans = (
+            Select(groupby=groupby("g", **left)),
+            Select(groupby=groupby("h", "g", **right)),
+        )
         merged = _ParseQueryInput.merge(*plans).groupby
         assert merged.keys == (col("g"), col("h"))
         assert (merged.groups, merged.order) == (None, "first_seen")

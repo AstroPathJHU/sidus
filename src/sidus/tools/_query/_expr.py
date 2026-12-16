@@ -765,15 +765,12 @@ class Join(Expr):
 class GroupBy(Expr):
     """A plan's grouping: the keys, the values listed for each key, and how they order.
 
-    The keys are plain columns, in order; a key's label belongs to the plan's projection.
-    Raw keys reach the node through :meth:`~._ParseQueryInput.parse_keys`, which the parser
-    and :func:`~.groupby` call, so a key that filters or carries a label is refused there
-    by name; built here directly, such a key fails the field's type. ``groups`` lists the
-    values of each key, which ``pairing`` combines into the groups a plan returns, in that
-    order; without it ``order`` orders the observed groups.
+    The keys are distinct plain columns, in order; a key is labeled where the plan projects
+    it. ``groups`` lists the values of each key, which ``pairing`` combines into the groups
+    a plan returns, in that order; without it ``order`` orders the observed groups.
 
     Args:
-        keys: The grouping keys, in order, each a plain column.
+        keys: The grouping keys, in order, each a plain column given once.
         groups: The values listed for each key, one tuple per key in key order, or ``None``
             for the observed groups. A lone value or a flat sequence is a single key's
             values, or one value per key for several keys.
@@ -788,6 +785,15 @@ class GroupBy(Expr):
     order: GroupOrder = GroupOrder.SORTED
     pairing: GroupPairing = GroupPairing.GRID
     kind: Literal[_ClauseT.GROUPBY] = _ClauseT.GROUPBY
+
+    @field_validator("keys")
+    @classmethod
+    def _unique_keys(cls, keys: tuple[Column, ...]) -> tuple[Column, ...]:
+        """Refuse keys given more than once, naming each."""
+        repeated = [key.output_label for key, n in Counter(keys).items() if n > 1]
+        if repeated:
+            raise QueryPlanShapeError(QueryPlanShapeError.REPEATED_KEY, repeated)
+        return keys
 
     @field_validator("groups", mode="before")
     @classmethod
@@ -926,10 +932,15 @@ class Select(Expr):
             return self
         #
         projected = tuple(proj.bare for proj in self.column)
-        omitted = [key.output_label for key in self.groupby.keys if key not in projected]
-        clashes = [label for label in omitted if label in labels]
+        clashes = [
+            f"{key.output_label!r} for the key {key.model_dump(exclude_defaults=True)}"
+            for key in self.groupby.keys
+            if key not in projected and key.output_label in labels
+        ]
         if clashes:
-            raise QueryPlanShapeError(QueryPlanShapeError.OMITTED_KEY_LABEL, clashes, omitted)
+            raise QueryPlanShapeError(
+                QueryPlanShapeError.OMITTED_KEY_LABEL, ", ".join(clashes)
+            )
         return self
 
     def grouped_sources(self) -> tuple[Column | Projection, ...]:

@@ -99,14 +99,18 @@ class _ParseQueryInput:
 
     @classmethod
     def _merge_groupby(cls, left: GroupBy | None, right: GroupBy | None) -> GroupBy | None:
-        """Append the keys, keeping the order one side sets; listed groups cover no new key."""
+        """Append the keys new to the left, keeping the order one side sets.
+
+        Listed groups cover no appended key, so either side listing them is refused.
+        """
         if left is None or right is None:
             return left or right
         orders = [g.order for g in (left, right) if g.order != GroupOrder.SORTED]
         if len(orders) > 1 or left.groups is not None or right.groups is not None:
             raise SidusValueError(cls.GROUPING_CONFLICT, left, right)
         order = orders[0] if orders else GroupOrder.SORTED
-        return GroupBy(keys=left.keys + right.keys, order=order)
+        added = tuple(key for key in right.keys if key not in left.keys)
+        return GroupBy(keys=left.keys + added, order=order)
 
     @classmethod
     def _clause_from_expr(
@@ -332,16 +336,15 @@ class _ParseQueryInput:
     ) -> tuple[Column, ...]:
         """Parse grouping keys into plain columns, refusing a constrained or labeled key.
 
+        Every key carrying a condition, or else every key carrying a label, is named in
+        one refusal.
+
         Args:
             keys: The grouping key(s), each a field name, a locator mapping, or a built
                 column; a no-op comparison is its column.
 
         Returns:
             The keys as plain columns, in order; empty for no keys.
-
-        Raises:
-            QueryPlanShapeError: If a key carries a condition, or else a label; each
-                refusal names every such key.
         """
         walked = cls._walk(_SelectClauseT.GROUPBY, keys)
         walked = () if walked is None else walked if isinstance(walked, tuple) else (walked,)

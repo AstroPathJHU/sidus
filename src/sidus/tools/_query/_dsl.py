@@ -407,9 +407,9 @@ def groupby(
         The :class:`~.GroupBy`.
 
     Raises:
-        ValueError: If a key pairs a field with values or carries a label, ``groups`` does
-            not list one sequence of values per key, or it holds ``None``, since a missing
-            key value names no group.
+        ValueError: If a key pairs a field with values, carries a label, or is given more
+            than once, ``groups`` does not list one sequence of values per key, or it holds
+            ``None``, since a missing key value names no group.
 
     Examples:
         >>> groupby("leiden", groups=["0", "1"], order="first_seen").groups

@@ -420,6 +420,18 @@ class TestGroupByKeys:
             ("model_type", ("keys", 1))
         ]
 
+    def test_keys_are_refused_naming_each_when_repeated(self):
+        """One refusal names every key given more than once; distinct locators are distinct."""
+        g, h = Column(field="g"), Column(field="h")
+        with pytest.raises(ValidationError, match="more than once") as raised:
+            GroupBy(keys=(g, h, g, Column(field="i"), h))
+        error = raised.value.errors()[0]["ctx"]["error"]
+        assert isinstance(error, QueryPlanShapeError)
+        assert [name for name in ("'g'", "'h'") if name not in str(error)] == []
+        assert "'i'" not in str(error)
+        obs_g = Column(field="g", table_key="obs")
+        assert GroupBy(keys=(g, obs_g)).keys == (g, obs_g)
+
     @pytest.mark.parametrize(
         ("fields", "groups", "expected"),
         [
@@ -545,7 +557,7 @@ class TestSelectGrouping:
                 ),
                 ("leiden", "sample"),
                 "the projection omits",
-                ["leiden", "sample"],
+                ["'field': 'leiden'", "'field': 'sample'"],
             ),
         ],
         ids=["grouped-projection", "duplicate-grouped", "duplicate", "omitted-key"],

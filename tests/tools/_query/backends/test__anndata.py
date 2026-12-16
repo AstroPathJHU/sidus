@@ -11,6 +11,7 @@ from sidus.logging.exceptions import (
 )
 from sidus.testing import AnnDataConfig, create_anndata, label_values
 from sidus.tools._query import agg, and_, col, indexed_by, not_, or_, select, where
+from sidus.tools._query._parser import _ParseQueryInput
 from sidus.tools._query.backends._anndata import AnnDataEngine
 
 
@@ -108,6 +109,15 @@ class TestAnnDataEngine:
             (4.0, "C"),
             (2.0, "A"),
         ]
+
+    def test_grouped_plan_returns_each_key_once_when_merged_from_plans_on_one_key(self, adata):
+        """Two plans grouped on ``group`` merge into one grouping that reads it once."""
+        keyed = select(column="group", groupby="group")
+        reduced = select(column=agg("score", "mean"), groupby="group")
+        out = AnnDataEngine(adata).select_data(_ParseQueryInput.merge(keyed, reduced))
+        #
+        assert list(out.columns) == ["group", "score"]
+        assert list(out["group"]) == ["A", "B", "C"]
 
     def test_form_is_refused_when_it_cannot_hold_a_grouped_plan(self, adata):
         """The mask and subset-table forms name the data form as the remedy."""
