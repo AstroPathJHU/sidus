@@ -947,8 +947,9 @@ class Select(Expr):
         Requires a grouped plan. An entry reads a key when it is that key's bare column or an
         :class:`~.Alias` of it.
         """
-        keys = self.groupby.keys
-        return tuple(proj.bare if proj.bare in keys else proj for proj in self.column)
+        return tuple(
+            proj.bare if proj.bare in self.groupby.keys else proj for proj in self.column
+        )
 
 
 Predicate = Annotated[Where | Logical | Agg | IndexedBy, Field(discriminator=QueryCONST.KIND)]
