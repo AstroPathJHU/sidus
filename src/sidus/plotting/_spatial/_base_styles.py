@@ -115,7 +115,7 @@ class SpatialStyleBase:
         """
         style_dict = {} if style is None else style.style_update_kwargs()
         style_kwargs = style_dict.pop("kwargs", {})
-        merged_kwargs = cls._merge_dicts(style_dict, style_kwargs, kwargs)
+        merged_kwargs = {**cls._merge_dicts(style_dict, style_kwargs), **kwargs}
         fld_kwargs = _parse_dataclass_fields(cls, merged_kwargs)
         return cls(**fld_kwargs)
 
@@ -132,7 +132,7 @@ class SpatialStyleBase:
             if not config:
                 continue
             for key, value in config.items():
-                if value is None:
+                if key in out and value is None:
                     continue
                 if key in ("where", "column", "query") and (
                     (isinstance(value, Query | list | tuple) and not value)
@@ -168,9 +168,8 @@ class SpatialStyleBase:
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting.
 
-        This method can be extended in specific Style subclasses to include
-        logic for converting style attributes into the appropriate format for
-        the plotting backend.
+        This method can be extended in specific Style subclasses to include logic for'
+        converting style attributes into the appropriate format for the plotting backend.
         """
         return self.kwargs
 

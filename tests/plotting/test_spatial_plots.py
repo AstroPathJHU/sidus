@@ -205,6 +205,38 @@ class TestSpatialPlotShowAndContext:
         assert context.axes_style.label_color == "red"
         assert context.axes_style.fontsize_style.fontsize == 12
 
+    def test_fontsize_and_facecolor_none_and_resets(self, sdata_image):
+        """Constructor kwargs reach their styles as copies; ``show`` kwargs merge over them."""
+        image, shapes, points, legend = {"alpha": 0.5}, {"lw": 1.2}, {"s": 10}, {"loc": "best"}
+        viz = SpatialPlot(
+            data=sdata_image,
+            images="test_hires_image",
+            fontsize=None,
+            fig_kwargs={"facecolor": None},
+            imshow_kwargs=image,
+            shapes_kwargs=shapes,
+            points_kwargs=points,
+            legend_kwargs=legend,
+        )
+        context = viz.plot_context
+        assert context.axes_style.fontsize_style.fontsize is None
+        assert context.fig_style.facecolor is None
+        image["alpha"], shapes["lw"], points["s"], legend["loc"] = 0.1, 2.0, 99, "upper left"
+        _ = viz.show(
+            imshow_kwargs={"interpolation": "nearest"},
+            fig_kwargs={"figsize": (2, 2), "dpi": 100},
+            legend_kwargs={"ncols": 2},
+            axes_visible=True,
+            label_color="red",
+        )
+        context = viz.plot_context
+        assert context.fig_style.facecolor is None
+        assert context.axes_style.fontsize_style.fontsize is None
+        _ = viz.show(fig_kwargs={"figsize": (3, 3)})
+        context = viz.plot_context
+        assert context.axes_style.fontsize_style.fontsize is None
+        assert context.fig_style.facecolor is None
+
     def test_bbox_replaces_extent_when_shown_until_context_reset(self, sdata):
         """A ``show`` bbox replaces the extent and axes limits until ``reset_context``."""
         viz = SpatialPlot(data=sdata, shapes="test_shapes")
