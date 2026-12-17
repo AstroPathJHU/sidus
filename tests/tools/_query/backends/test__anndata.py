@@ -270,6 +270,13 @@ class TestIndexedRead:
         out = engine.select_data(select(column=[key, agg(first, "sum")], groupby=key))
         assert list(out.itertuples(index=False, name=None)) == [("IGK", 6), ("TRA", 1)]
 
+    def test_string_extremes_skip_missing_when_indexed_by_int_slot(self, chain_table):
+        """Slot 0 of ``VJ`` reads ``TRA``, missing, ``IGK``, missing; extremes skip the missing."""
+        first = col("airr:locus", indexed_by="chain_indices:VJ", slots=0)
+        engine = AnnDataEngine(chain_table)
+        out = [engine.select_data(select(column=agg(first, op))) for op in ("min", "max")]
+        assert out == ["IGK", "TRA"]
+
     def test_trailing_nul_key_stays_distinct_when_indexed_by_int_slot(self):
         """``e`` and ``e\\x00`` read through ``slots=0`` group apart, each keeping its NULs."""
         airr = ak.zip({"locus": [["e"], ["e\x00"], ["e"]], "umi": [[1], [2], [4]]})

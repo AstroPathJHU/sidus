@@ -62,7 +62,7 @@ from sidus.tools._query.backends._groupby_utils import (
     refuse_key,
     refuse_unprojected,
 )
-from sidus.utils._array_utils import mask_nullable
+from sidus.utils._array_utils import is_uint64, mask_nullable
 from sidus.utils._utils import _as_list
 
 
@@ -195,10 +195,15 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         return ~column.isna() | column.isna()
 
     @staticmethod
+    def _as_series(value: Any) -> pd.Series | dd.Series:
+        """A one-entry series of the scalar ``value``; a dask scalar stays lazy."""
+        return value.to_series() if isinstance(value, dd.Scalar) else pd.Series([value])
+
+    @staticmethod
     def _one_row(names: list[str], values: list[Any]) -> pd.DataFrame:
-        """A one-row frame of scalars; a dask scalar stays lazy through ``to_series``."""
+        """A one-row frame of scalars; a dask scalar stays lazy."""
         first, *rest = values
-        base = first.to_series() if isinstance(first, dd.Scalar) else pd.Series([first])
+        base = SpatialFrameCompiler._as_series(first)
         return base.to_frame(names[0]).assign(**dict(zip(names[1:], rest, strict=True)))
 
     @staticmethod
@@ -214,6 +219,26 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             return mask_nullable(read(data), ~keep(data))
 
         return replace(read, fn=_masked)
+
+    @staticmethod
+    def _widened_to_int64(read: _SpatialFrameExpr) -> _SpatialFrameExpr:
+        """Return ``read`` with an integer read other than ``uint64`` cast to ``int64``.
+
+        A grouped ``sum`` reads its operand this way: pandas sums a narrower integer in its own
+        dtype while every group's sum fits it and in the 64-bit dtype of its kind once one
+        does not, so the summed dtype would follow the values. A nullable read takes ``Int64``.
+        """
+
+        def _widened(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
+            """Read ``read`` on ``data``, an integer read other than ``uint64`` as ``int64``."""
+            values = read(data)
+            dtype = values.dtype
+            if is_uint64(dtype) or not pd.api.types.is_integer_dtype(dtype):
+                return values
+            nullable = pd.api.types.is_extension_array_dtype(dtype)
+            return values.astype(pd.Int64Dtype() if nullable else np.dtype(np.int64))
+
+        return replace(read, fn=_widened)
 
     @classmethod
     def _project(cls, columns: tuple[_SpatialFrameExpr, ...]) -> Callable[[Any], Any]:
@@ -375,8 +400,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
         """Compile a reduction's operand and its own filter, ``None`` when it carries none.
 
         The geometry column is refused, and when ``grouped`` so is a ``min`` or ``max`` of a
-        non-numeric column. Under a filter, so are a scalar operand, which has no rows to keep,
-        and an unsigned 64-bit column.
+        non-numeric column. Under a filter, so is a scalar operand, which has no rows to keep.
         """
         operand = reduction.column
         read = self.compile(operand)
@@ -399,27 +423,27 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
                 ReadShape.FLAT,
                 keep.column_key,
             )
-        if dtype in (np.dtype(np.uint64), pd.UInt64Dtype()):
-            raise CompileError(
-                CompileError.UNSIGNED_REDUCTION_FILTER, read.output_label, dtype
-            )
         return read, keep
 
     def compile_agg(self, expr: Agg) -> _SpatialFrameExpr:
         """Reduce a column over the row axis to a scalar.
 
         The result is a scalar, lazy on dask, that broadcasts in comparisons and mixed
-        projections; a missing result is ``NaN``. A reduction carrying its own filter reduces
-        only the rows the filter keeps, and gives its identity when it keeps none. The
-        reduction clears the operand's ``instance_key``.
+        projections; a missing result is ``NaN``. A reduced operand is one value, reduced as a
+        read of one entry. A reduction carrying its own filter reduces only the rows the filter
+        keeps, and gives its identity when it keeps none. The reduction clears the operand's
+        ``instance_key``.
         """
         operand, keep = self._compile_reduced(expr)
         op = expr.operator
         reduce_ = self.REDUCERS[op]
+        one_entry = operand.return_type == QueryCONST.SCALAR
 
         def _reduce_kept(data: pd.DataFrame | dd.DataFrame) -> Any:
             """Reduce the rows ``keep`` keeps, or every row; none kept gives the identity."""
             values = operand(data)
+            if one_entry:
+                values = self._as_series(values)
             if keep is None:
                 out = reduce_(values)
             else:
@@ -496,7 +520,8 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         The operand is returned with its output column name. An entry the reduction's own
         filter does not keep is missing, so its group stays and reduces only the rows kept.
-        ``any`` and ``all`` read the operand's truth.
+        ``sum`` reads an integer operand other than ``uint64`` in ``int64``, and ``any`` and
+        ``all`` read the operand's truth.
         """
         bare = reduction.bare
         read, keep = self._compile_reduced(bare, grouped=True)
@@ -505,6 +530,8 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             label=reduction.label if isinstance(reduction, Alias) else read.label,
             operator=bare.operator,
         )
+        if bare.operator is AggregateOperator.SUM:
+            read = self._widened_to_int64(read)
         if keep is not None:
             read = self._kept_entries(read, keep)
         if bare.operator not in (AggregateOperator.ANY, AggregateOperator.ALL):
@@ -607,7 +634,7 @@ class SpatialFrameEngine(
         Unsigned 64-bit integers are their own family, having no common signed dtype.
         """
         plain = dtype.categories.dtype if isinstance(dtype, pd.CategoricalDtype) else dtype
-        if plain in (np.dtype(np.uint64), pd.UInt64Dtype()):
+        if is_uint64(plain):
             return "unsigned"
         if pd.api.types.is_integer_dtype(plain):
             return "integer"

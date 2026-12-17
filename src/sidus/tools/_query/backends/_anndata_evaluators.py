@@ -428,20 +428,31 @@ class _AggEvaluator:
         operand_return_type: Literal["values", "computed", "scalar"],
         query_axis: Literal["obs", "var"] = AnnDataCONST.OBS,
     ) -> np.ndarray | np.generic:
-        """Reduce ``data`` with ``op`` along the operand's alignment, never masked."""
+        """Reduce ``data`` with ``op`` along the operand's alignment, never masked.
+
+        A ``min`` or ``max`` of a non-numeric read reduced to one value reduces its present
+        values, and gives the identity, ``NaN``, when none is present.
+        """
         if op is AggregateOperator.NUNIQUE:
             return _AggEvaluator._count_distinct(data)
         if isinstance(data, ak.Array):
             return _AggEvaluator.reduce_lists(data, op)
-        identity = AggregateOperator.ident(op)
-        missing = is_missing(data)
-        data = mask_missing(data, missing) if missing.any() else data
-        #
         over = None
         if operand_shape is ReadShape.WIDE:
             over = 1
         elif operand_shape is ReadShape.SPANNING and operand_return_type == QueryCONST.VALUES:
             over = 1 if query_axis == AnnDataCONST.OBS else 0
+        #
+        identity = AggregateOperator.ident(op)
+        missing = is_missing(data)
+        extreme = op in (AggregateOperator.MIN, AggregateOperator.MAX)
+        if extreme and over is None and not pd.api.types.is_numeric_dtype(data.dtype):
+            # a masked array's `min` and `max` fail on a string
+            present = data[~missing]
+            if not present.size:
+                return np.float64(identity)
+            return _AggEvaluator.NUMPY_AGG[op](present)
+        data = mask_missing(data, missing) if missing.any() else data
         out = _AggEvaluator.NUMPY_AGG[op](data, axis=over)
         if not np.ma.isMaskedArray(out):
             return out

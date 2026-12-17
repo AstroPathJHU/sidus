@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 
 from sidus.shared._enums import BaseStrEnum, BaseStrEnumWithAlias
+from sidus.utils._array_utils import is_uint64
 
 
 class Operator(BaseStrEnumWithAlias):
@@ -172,16 +173,19 @@ class AggregateOperator(BaseStrEnum):
 
     @classmethod
     def reduced_dtype(cls, value: Self, dtype: Any) -> np.dtype:
-        """Return the dtype a column reduced by ``value`` takes, one rule on every engine.
+        """Return the dtype a column reduced per group by ``value`` takes on every engine.
 
         ``count`` and ``nunique`` are ``int64`` and ``any`` and ``all`` are boolean; ``sum``
-        keeps an integer or boolean input as ``int64`` and is ``float64`` otherwise; ``mean``,
-        ``min``, and ``max`` are ``float64``, a group with no present value ``NaN``.
+        keeps an integer or boolean input as ``int64`` and is ``float64`` otherwise, an unsigned
+        64-bit input included, since its sum can pass the ``int64`` range; ``mean``, ``min``,
+        and ``max`` are ``float64``, a group with no present value ``NaN``.
         """
         if value in (cls.COUNT, cls.NUNIQUE):
             return np.dtype(np.int64)
         if value in (cls.ANY, cls.ALL):
             return np.dtype(np.bool_)
+        if value is cls.SUM and is_uint64(dtype):
+            return np.dtype(np.float64)
         if value is cls.SUM and (
             pd.api.types.is_integer_dtype(dtype) or pd.api.types.is_bool_dtype(dtype)
         ):
