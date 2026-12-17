@@ -1,5 +1,6 @@
 """Element lookup exceptions for logging."""
 
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
@@ -39,6 +40,25 @@ class ElementInputTypeError(SidusTypeError):
     ) -> None:
         msg = self.INVALID_ELEMENT_INPUT_TYPE % (element_type, sampleid, name)
         super().__init__(self.ARGUMENT_NAME, msg, element)
+
+
+class ElementPropertyError(SidusValueError):
+    """Raised when a request carries an element property its element type does not own.
+
+    Each element property belongs to the element types that use it, such as ``scale`` to
+    images and label images. A global or per-sample setting reaches only those types; a
+    request of any other type cannot carry it.
+    """
+
+    NOT_OWNED = (
+        "A '%s' request cannot carry the element property '%s', which only %s elements "
+        "take. Move it to a request of one of those types, or set it globally or per "
+        "sample to apply it to every element that takes it."
+    )
+
+    def __init__(self, element_type: str, key: str, owners: Sequence[str]) -> None:
+        names = ", ".join(f"'{owner}'" for owner in owners)
+        super().__init__(self.NOT_OWNED, element_type, key, names)
 
 
 class DirectElementAssignmentError(SidusValueError):

@@ -351,6 +351,21 @@ class TestSpatialPlotShowWithPointsShapes:
         # pylint: disable-next=protected-access
         assert viz._points.renderers["test_points"].style.alpha == 255
 
+    @pytest.mark.parametrize(
+        ("backend", "n_images", "n_fills"),
+        [("geopandas", 1, 1), ("datashader", 2, 0)],
+        ids=["geopandas", "datashader"],
+    )
+    def test_draws_image_and_shapes_when_scale_set_on_plot(
+        self, sdata_image, backend, n_images, n_fills
+    ):
+        """A plot-level ``scale`` reaches the image alone, so the shapes beside it draw."""
+        request = {"images": "test_hires_image", "shapes": "test_shapes", "scale": 0}
+        viz = SpatialPlot(sdata_image, shapes_kwargs={"backend": backend}, **request)
+        _, ax = viz.show()
+        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+        assert (len(ax.images), len(fills)) == (n_images, n_fills)
+
     def test_draws_the_shapes_when_they_are_colored_by_a_table_label(self, sdata):
         """A joined frame keeps the transform the renderer needs, so a table label colors."""
         viz = SpatialPlot(data=sdata, shapes="test_shapes", column="total_counts")

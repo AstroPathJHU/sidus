@@ -9,7 +9,7 @@ from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import ElementPropertyError, SidusTypeError
 from sidus.shared._types import ElementType
 from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools.elements._elements import (
@@ -41,24 +41,33 @@ def validate_element_properties(
     *,
     allow_extras: bool | Collection[str] = False,
 ) -> None:
-    """Validate that config keys are supported element properties or query keys.
+    """Validate that config keys are owned element properties or query keys.
 
     Args:
         config: ElementRequest, raw, or normalized configuration mapping to validate.
             Keys must be in :data:`~.ELEMENT_PROPERTY_REGISTRY` or
             :attr:`~.Query.QUERY_KEYS`. ``None`` is treated as empty.
-        element_type: Optional element type used for error context.
+        element_type: Element type of a raw ``config``; a request supplies its own.
+            A typed config may carry only the element properties its type owns.
         allow_extras: Permit keys outside the supported set. ``False`` raises
-            for unknown keys, ``True`` skips the check entirely, and a
+            for unknown keys, ``True`` skips the unknown-key check, and a
             collection of names allows those keys in addition to the
-            supported set.
+            supported set. Element property ownership is checked regardless.
 
     Raises:
+        ElementPropertyError: If a typed config carries an element property its
+            element type does not own.
         ValueError: If any key is not a supported element property, query key,
             or allowed extra.
     """
     if isinstance(config, ElementRequest):
         element_type, config = config.element_type, config.kwargs.base_config
+    else:
+        element_type = DataElementType.parse(element_type, as_list=False)
+    for key in config or {}:
+        prop = ELEMENT_PROPERTY_REGISTRY.get(key)
+        if prop is not None and not prop.applies_to(element_type):
+            raise ElementPropertyError(element_type, key, prop.element_types)
     if allow_extras is True:
         return
     extras = frozenset() if allow_extras is False else frozenset(allow_extras)
@@ -277,6 +286,8 @@ class ElementRequestNormalizer:
               on their element type, sampleid and name fields if provided.
 
         Raises:
+            ElementPropertyError: If a typed request carries an element property its
+                element type does not own.
             ValueError: If built request configs contain unsupported element
                 properties (see ``allow_extras`` on this normalizer).
         """

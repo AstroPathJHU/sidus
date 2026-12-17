@@ -6,6 +6,7 @@ from xarray import DataArray
 
 from sidus.logging.exceptions import (
     CoordinateSystemError,
+    ElementPropertyError,
     SidusValueError,
     TableAnalysisSelectionError,
 )
@@ -94,12 +95,14 @@ class TestElementResolver:
         assert [e.kwargs for e in first if e.element_id == "test_hires_image"] == [{"foo": 1}]
 
     def test_direct_element_registers_only_when_request_is_valid(self):
-        """An invalid or untyped request raises before registering; a valid one registers."""
+        """A bad key or missing type raises before registration; a valid request registers."""
         resolver = ElementResolver()
         data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
 
         with pytest.raises(ValueError, match="Invalid element properties"):
             resolver.add_request(image(element_id=data, foo=1))
+        with pytest.raises(ElementPropertyError, match="cannot carry the element"):
+            resolver.add_request(image(element_id=data, dtype="rna"))
         with pytest.raises(SidusValueError, match="without an element type"):
             resolver.add_request(ElementRequest(element_id="test_rna"))
         assert not dict(resolver.sdata.images)

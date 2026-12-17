@@ -11,14 +11,28 @@ from sidus.tools.elements._request_set import (
     ElementRequestSet,
     ResolvedValidator,
 )
-from sidus.tools.elements._types import ConfigurationSource
+from sidus.tools.elements._types import ConfigurationSource, DataElementType
 
 
 class TestElementCandidate:
     """A candidate merges its levels' configs and picks the effective query."""
 
-    def test_merged_config_follows_precedence_when_every_level_is_set(self):
-        """Sample-element, sample-base, element, and global configs merge in that order."""
+    @pytest.mark.parametrize(
+        ("element_type", "dropped"),
+        [
+            ("images", ["dtype"]),
+            ("labels", ["channels", "dtype", "use_autofluorescence"]),
+            ("shapes", ["channels", "dtype", "scale", "use_autofluorescence"]),
+            ("points", ["channels", "dtype", "scale", "use_autofluorescence"]),
+            ("tables", ["channels", "coordinate_system", "scale", "use_autofluorescence"]),
+        ],
+        ids=["images", "labels", "shapes", "points", "tables"],
+    )
+    def test_merge_keeps_owned_keys_by_precedence_when_levels_set(self, element_type, dropped):
+        """Levels merge sample-element first, then sample-base, element, and global.
+
+        A property the element type does not own drops out; any other key stays.
+        """
         request = ElementRequest(
             name="cells", element_id="cells", element_type="shapes", sampleid="sampleA"
         )
@@ -31,7 +45,7 @@ class TestElementCandidate:
             name="cells",
             element_id="cells",
             element_type="shapes",
-            kwargs={"channels": "element", "scale": 0},
+            kwargs={"channels": "element", "scale": 0, "cmap": "gray"},
         )
         sample_base = {"channels": "sample_base", "dtype": "protein"}
         base_config = {"channels": "global", "coordinate_system": "global"}
@@ -43,14 +57,17 @@ class TestElementCandidate:
             sample_base=QueryNormalizer(**sample_base),
             base_config=QueryNormalizer(**base_config),
         )
-
-        assert candidate.merged_config == {
+        merged = {
             "channels": "sample_element",
+            "cmap": "gray",
             "dtype": "protein",
             "coordinate_system": "global",
             "scale": 0,
             "use_autofluorescence": True,
         }
+
+        expected = {k: v for k, v in merged.items() if k not in dropped}
+        assert candidate.merged_config(element_type) == expected
 
     @pytest.mark.parametrize(
         ("value", "expected"),
@@ -61,11 +78,11 @@ class TestElementCandidate:
         self, value, expected
     ):
         """``None`` and empty sized values drop out of the merge; falsy scalars stay."""
-        request = ElementRequest(name="cells", element_type="shapes")
+        request = ElementRequest(name="hires", element_type="images")
         base_config = QueryNormalizer(channels=value)
         candidate = ElementCandidate(request=request, base_config=base_config)
 
-        assert candidate.merged_config == expected
+        assert candidate.merged_config(DataElementType.IMAGES) == expected
 
     def test_effective_query_comes_from_highest_level_when_several_set_one(self):
         """Only the highest-precedence level's query remains effective."""
@@ -111,10 +128,10 @@ class TestElementRequestSet:
             base_config={"scale": 1},
         )
 
-        request_set.requests_across_samples("shapes")
+        request_set.requests_across_samples("images")
         (candidate,) = request_set.candidates["b"]
 
-        assert candidate.merged_config == {"channels": 1, "scale": 1}
+        assert candidate.merged_config(DataElementType.IMAGES) == {"channels": 1, "scale": 1}
         assert request_set.samples == ("a", "b")
         assert ElementRequestSet().samples == (None,)
         with pytest.raises(ValidationError, match="correspond to a requested sample"):
@@ -127,15 +144,15 @@ class TestElementRequestSet:
         ("sample", "element", "element_type", "expected"),
         [
             pytest.param(
-                [(None, None, "sampleA", None, {"channels": "s"})],
+                [(None, None, "sampleA", None, {"cmap": "s"})],
                 [("shapes", "cells", None, "cells", {}), ("images", "hires", None, "hi", {})],
                 None,
                 [
-                    ("shapes", "cells", "sampleA", "cells", {"channels": "s"}),
-                    ("images", "hires", "sampleA", "hi", {"channels": "s"}),
-                    ("labels", None, "sampleA", None, {"channels": "s"}),
-                    ("points", None, "sampleA", None, {"channels": "s"}),
-                    ("tables", None, "sampleA", None, {"channels": "s"}),
+                    ("shapes", "cells", "sampleA", "cells", {"cmap": "s"}),
+                    ("images", "hires", "sampleA", "hi", {"cmap": "s"}),
+                    ("labels", None, "sampleA", None, {"cmap": "s"}),
+                    ("points", None, "sampleA", None, {"cmap": "s"}),
+                    ("tables", None, "sampleA", None, {"cmap": "s"}),
                 ],
                 id="explicit-types-keep-missing-type-defaults",
             ),
@@ -147,22 +164,22 @@ class TestElementRequestSet:
                 id="active-type-excludes-other-elements",
             ),
             pytest.param(
-                [("shapes", "nuclei", "sampleA", "cells", {"channels": "sample"})],
-                [("shapes", "cells", None, "cells", {"channels": "element"})],
+                [("shapes", "nuclei", "sampleA", "cells", {"cmap": "sample"})],
+                [("shapes", "cells", None, "cells", {"cmap": "element"})],
                 "shapes",
-                [("shapes", "nuclei", "sampleA", "cells", {"channels": "sample"})],
+                [("shapes", "nuclei", "sampleA", "cells", {"cmap": "sample"})],
                 id="sample-element-overrides-matching-element",
             ),
             pytest.param(
                 [(None, None, "sampleA", None, {})],
                 [
-                    ("shapes", "cells", None, "a", {"channels": "a"}),
-                    ("shapes", "cells", None, "b", {"channels": "b"}),
+                    ("shapes", "cells", None, "a", {"cmap": "a"}),
+                    ("shapes", "cells", None, "b", {"cmap": "b"}),
                 ],
                 "shapes",
                 [
-                    ("shapes", "cells", "sampleA", "a", {"channels": "a"}),
-                    ("shapes", "cells", "sampleA", "b", {"channels": "b"}),
+                    ("shapes", "cells", "sampleA", "a", {"cmap": "a"}),
+                    ("shapes", "cells", "sampleA", "b", {"cmap": "b"}),
                 ],
                 id="aliases-of-one-element-stay-separate",
             ),
@@ -198,7 +215,8 @@ class TestElementRequestSet:
         request_set.requests_across_samples(element_type)
 
         candidates = request_set.iter_candidates()
-        out = [(*c.request.resolution_key, c.merged_config) for _, c in candidates]
+        shapes = DataElementType.SHAPES
+        out = [(*c.request.resolution_key, c.merged_config(shapes)) for _, c in candidates]
         assert out == expected
 
     def test_expansion_raises_when_sample_request_matches_two_elements(self):

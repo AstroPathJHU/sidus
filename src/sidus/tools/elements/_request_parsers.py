@@ -254,17 +254,18 @@ class _ElementParser:
         self,
         element_id: str,
         candidate: ElementCandidate,
-        element_type: DataElementType | None = None,
+        element_type: DataElementType,
         element: ElementType | None = None,
     ) -> ElementObjectType | None:
         """Parse resolved element requests to typed element configs.
 
         This is used to convert resolved element requests to typed configs that
-        can be used for downstream processing and error messages. Table
+        can be used for downstream processing and error messages. The config
+        carries only the element properties ``element_type`` owns. Table
         requests return ``None`` when query targets or dtype filters exclude the
         resolved table. A table's query is attached without its join.
         """
-        merged = candidate.merged_config.copy()
+        merged = candidate.merged_config(element_type)
         #
         if element_type == DataElementType.TABLES:
             if self._is_not_table_dtype(element_id, candidate, merged, element):

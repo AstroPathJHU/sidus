@@ -24,6 +24,7 @@ from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import (
     ElementRequest,
     ImagesElement,
+    ShapesElement,
     TablesElement,
 )
 from sidus.tools.elements._request_parsers import (
@@ -253,6 +254,18 @@ class TestElementParser:
             channels="FITC",
             scale=1,
         )
+
+    def test_shapes_element_carries_no_scale_when_scale_is_global(self, sdata):
+        """A global ``scale`` skips a shapes element, which keeps the properties it owns."""
+        shapes = sdata["test_shapes"]
+        request = ElementRequest(element_id="test_shapes", element_type="shapes")
+        base_config = {"scale": 0, "bbox": (0, 1, 0, 1)}
+        candidate = ElementCandidate(request=request, base_config=base_config)
+        parse = _ElementParser(sdata).parse_resolved_requests
+
+        out = parse("test_shapes", candidate, DataElementType.SHAPES, shapes)
+
+        assert out == ShapesElement(element_id="test_shapes", bbox=(0, 1, 0, 1))
 
 
 class TestAnnotatedParser:

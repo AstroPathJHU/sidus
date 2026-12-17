@@ -6,7 +6,7 @@ import pytest
 from spatialdata import SpatialData
 from spatialdata.transformations import get_transformation
 
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import ElementPropertyError, SidusTypeError
 from sidus.tools._query._query import Query
 from sidus.tools.elements import dsl
 from sidus.tools.elements._elements import ElementRequest, SpatialContext
@@ -21,20 +21,39 @@ from sidus.utils._spatial import BBox
 
 
 class TestValidateElementProperties:
-    """Config keys must be element properties, query keys, or allowed extras."""
+    """Config keys must be owned element properties, query keys, or allowed extras."""
 
     @pytest.mark.parametrize(
-        ("config", "allow_extras"),
+        ("config", "element_type", "allow_extras"),
         [
-            ({"scale": 1, "column": "phenotype"}, False),
-            ({"foo": 1, "bar": 2}, True),
-            ({"scale": 1, "foo": 1}, ["foo"]),
+            ({"scale": 1, "column": "phenotype"}, None, False),
+            ({"foo": 1, "bar": 2}, None, True),
+            ({"scale": 1, "foo": 1}, None, ["foo"]),
+            ({"scale": 1, "dtype": "rna"}, None, False),
+            ({"scale": 1, "bbox": (0, 1, 0, 1)}, "labels", False),
+            ({"scale": 1}, "Labels", False),
         ],
-        ids=["supported-keys", "true-skips-check", "collection-allows-names"],
+        ids=[
+            "supported-keys",
+            "true-skips-check",
+            "collection-allows-names",
+            "untyped-takes-any-property",
+            "typed-owns-its-properties",
+            "type-is-case-insensitive",
+        ],
     )
-    def test_passes_when_keys_are_supported_or_allowed(self, config, allow_extras):
-        """Supported keys and allowed extras validate silently."""
-        validate_element_properties(config, allow_extras=allow_extras)
+    def test_passes_when_keys_are_owned_or_allowed(self, config, element_type, allow_extras):
+        """Owned properties, any property without a type, and allowed extras validate."""
+        validate_element_properties(config, element_type, allow_extras=allow_extras)
+
+    @pytest.mark.parametrize(
+        "allow_extras", [False, True, ["scale"]], ids=["default", "true", "named-extra"]
+    )
+    def test_raises_when_typed_request_carries_unowned_property(self, allow_extras):
+        """A property the request's element type does not own raises, whatever is allowed."""
+        config = ElementRequest(element_type="shapes", scale=1)
+        with pytest.raises(ElementPropertyError, match="cannot carry the element"):
+            validate_element_properties(config, allow_extras=allow_extras)
 
     @pytest.mark.parametrize("allow_extras", [False, ["bar"]], ids=["default", "other-extras"])
     def test_raises_with_element_type_when_key_is_unknown(self, allow_extras):
@@ -156,6 +175,21 @@ class TestElementRequestNormalizer:
         """An unsupported key raises at the global, sample-base, element, and sample level."""
         with pytest.raises(ValueError, match="Invalid element properties: foo"):
             ElementRequestNormalizer().normalize_inputs(sampleid, element_ids, **kwargs)
+
+    @pytest.mark.parametrize("allow_extras", [False, True], ids=["default", "extras-allowed"])
+    def test_normalize_inputs_raises_when_request_carries_unowned_property(
+        self, cell_shapes, allow_extras
+    ):
+        """A factory call, a raw mapping, or a direct element carrying ``scale`` raises."""
+        nrm = ElementRequestNormalizer(allow_extras=allow_extras)
+        cases = (
+            dsl.shape("cells", scale=1),
+            {"cells": {"scale": 1}},
+            {"cells": {"element": cell_shapes, "scale": 1}},
+        )
+        for shapes in cases:
+            with pytest.raises(ElementPropertyError, match="cannot carry the element"):
+                nrm.normalize_inputs(None, {"shapes": shapes})
 
     def test_normalize_inputs_keeps_extras_when_allowed(self):
         """Allowed extras pass validation and stay in the built configs at every level."""

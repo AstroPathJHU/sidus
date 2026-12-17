@@ -52,13 +52,14 @@ class ElementRequest(BaseModel):
         direct: Whether this request is a direct element request. Direct requests carry
             an element object that is registered into the resolver's
             :class:`~spatialdata.SpatialData` under a generated key during normalization.
-        kwargs: Additional configuration for the request, restricted to the supported
-            element properties (``bbox``, ``scale``, ``channels``, etc.) and query keys
-            (``column``, ``where``, etc.). The restriction is enforced when the request
-            enters a resolver (input normalization or :meth:`~.ElementResolver.add_request`),
-            where ``allow_extras`` may permit additional names. These are passed to the
-            :class:`~.BaseElement` for the resolved element configuration and define how
-            the element should be handled during downstream processing.
+        kwargs: Additional configuration for the request, restricted to the element
+            properties its element type owns (``bbox``, ``scale``, ``channels``, etc.) and
+            query keys (``column``, ``where``, etc.). The restriction is enforced when the
+            request enters a resolver (input normalization or
+            :meth:`~.ElementResolver.add_request`), where ``allow_extras`` may permit
+            additional names but never another type's element property. These are passed
+            to the :class:`~.BaseElement` for the resolved element configuration and
+            define how the element should be handled during downstream processing.
     """
 
     element_type: DataElementType | None = None

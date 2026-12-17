@@ -1,9 +1,17 @@
 """tests for the sidus.tools.elements._types module."""
 
+from dataclasses import fields
+
 import pytest
 
 from sidus.logging.exceptions import ElementTypeError
-from sidus.tools.elements._types import DataElementType, ElementProperty, UpdateScope
+from sidus.tools.elements._elements import BaseElement
+from sidus.tools.elements._types import (
+    ELEMENT_PROPERTY_REGISTRY,
+    DataElementType,
+    ElementProperty,
+    UpdateScope,
+)
 
 
 class TestDataElementType:
@@ -57,11 +65,13 @@ class TestDataElementType:
 
 
 class TestElementProperty:
-    """A property rule parses values and decides the scope it updates."""
+    """A property rule parses values, decides the scope it updates, and names its owners."""
 
     def test_parser_is_identity_when_none_given(self):
         """A property without a parser passes values through unchanged."""
-        prop = ElementProperty(name="scale", update_scope=UpdateScope.ELEMENT)
+        prop = ElementProperty(
+            name="scale", update_scope=UpdateScope.ELEMENT, element_types=()
+        )
         value = object()
 
         assert prop.parser(value) is value
@@ -80,7 +90,20 @@ class TestElementProperty:
         self, default, override, test, effective, expected
     ):
         """The override or default scope is in scope when it is both or the tested scope."""
-        prop = ElementProperty(name="bounds", update_scope=UpdateScope(default))
+        prop = ElementProperty(
+            name="bounds", update_scope=UpdateScope(default), element_types=()
+        )
 
         assert prop.parse_scope(override) is UpdateScope(effective)
         assert prop.in_scope(override, UpdateScope(test)) is expected
+
+    def test_owners_match_element_fields_when_a_property_is_registered(self):
+        """A property applies to the types whose element declares it, and to ``None``."""
+        declared = {
+            t: {f.name for f in fields(BaseElement.registry[t])} for t in DataElementType
+        }
+
+        for key, prop in ELEMENT_PROPERTY_REGISTRY.items():
+            owners = [t for t in DataElementType if prop.applies_to(t)]
+            assert owners == [t for t in DataElementType if key in declared[t]], key
+            assert prop.applies_to(None) is True

@@ -172,6 +172,8 @@ class ElementResolver:
             request: The element request to add.
 
         Raises:
+            ElementPropertyError: If the request carries an element property its
+                element type does not own.
             SidusValueError: If the request does not carry an element type.
             ValueError: If the request's configuration contains unsupported
                 element properties (see ``allow_extras``).
@@ -353,6 +355,8 @@ def resolve_elements(
         **kwargs: Additional configuration applied to the selected elements,
             restricted to the supported element properties (``scale``, ``channels``,
             etc.) and query keys, unless ``allow_extras`` permits additional names.
+            An element property reaches only the element types that own it, such as
+            ``scale`` for images and label images.
 
     Returns:
         The normalized :class:`~spatialdata.SpatialData`, resolved element

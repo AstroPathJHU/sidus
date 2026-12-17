@@ -164,10 +164,15 @@ class UpdateScope(BaseStrEnum):
 
 @dataclass(frozen=True)
 class ElementProperty:
-    """Resolution, validation, update, and caching rule for a property."""
+    """Resolution, validation, update, and caching rule for a property.
+
+    ``element_types`` names the element types that own the property; a request of
+    any other type cannot carry it.
+    """
 
     name: str
     update_scope: UpdateScope
+    element_types: tuple[DataElementType, ...]
     parser: Callable[[Any], Any] = field(default=lambda x: x)
 
     def parse_scope(self, update_scope: UpdateScope | None) -> UpdateScope:
@@ -180,21 +185,45 @@ class ElementProperty:
         """Check if this property is in scope for the current update."""
         return self.parse_scope(update_scope) in (UpdateScope.BOTH, test_scope)
 
+    def applies_to(self, element_type: DataElementType | None) -> bool:
+        """Check if ``element_type`` owns this property; ``None`` applies to every type."""
+        return element_type is None or element_type in self.element_types
+
 
 ELEMENT_PROPERTY_REGISTRY: dict[str, ElementProperty] = {
     "bbox": ElementProperty(
-        name="bbox", update_scope=UpdateScope.ELEMENT, parser=BBox.from_input
+        name="bbox",
+        update_scope=UpdateScope.ELEMENT,
+        element_types=DataElementType.spatial(),
+        parser=BBox.from_input,
     ),
     "bounds": ElementProperty(
-        name="bounds", update_scope=UpdateScope.BOTH, parser=BBox.from_input
+        name="bounds",
+        update_scope=UpdateScope.BOTH,
+        element_types=DataElementType.spatial(),
+        parser=BBox.from_input,
     ),
     "coordinate_system": ElementProperty(
-        name="coordinate_system", update_scope=UpdateScope.CONTEXT
+        name="coordinate_system",
+        update_scope=UpdateScope.CONTEXT,
+        element_types=DataElementType.spatial(),
     ),
-    "scale": ElementProperty(name="scale", update_scope=UpdateScope.ELEMENT),
-    "channels": ElementProperty(name="channels", update_scope=UpdateScope.ELEMENT),
+    "scale": ElementProperty(
+        name="scale",
+        update_scope=UpdateScope.ELEMENT,
+        element_types=(DataElementType.IMAGES, DataElementType.LABELS),
+    ),
+    "channels": ElementProperty(
+        name="channels",
+        update_scope=UpdateScope.ELEMENT,
+        element_types=(DataElementType.IMAGES,),
+    ),
     "use_autofluorescence": ElementProperty(
-        name="use_autofluorescence", update_scope=UpdateScope.ELEMENT
+        name="use_autofluorescence",
+        update_scope=UpdateScope.ELEMENT,
+        element_types=(DataElementType.IMAGES,),
     ),
-    "dtype": ElementProperty(name="dtype", update_scope=UpdateScope.ELEMENT),
+    "dtype": ElementProperty(
+        name="dtype", update_scope=UpdateScope.ELEMENT, element_types=(DataElementType.TABLES,)
+    ),
 }

@@ -13,7 +13,11 @@ from sidus.tools._query._expr import Column
 from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools._query.backends._anndata_store import get_query_keys
 from sidus.tools.elements._elements import ElementRequest
-from sidus.tools.elements._types import ConfigurationSource, DataElementType
+from sidus.tools.elements._types import (
+    ELEMENT_PROPERTY_REGISTRY,
+    ConfigurationSource,
+    DataElementType,
+)
 
 
 class ElementCandidate(BaseModel):
@@ -51,28 +55,6 @@ class ElementCandidate(BaseModel):
         """List of query configs from highest to lowest precedence."""
         return [self.sample.kwargs, self.sample_base, self.element.kwargs, self.base_config]
 
-    @computed_field
-    @property
-    def merged_config(self) -> dict[str, Any]:
-        """Return a merged config for element resolution.
-
-        Configuration precedence from highest to lowest is
-        sample-element request, sample-base config, element-wise request, then
-        global base config. Merge later dictionaries overriding earlier ones
-        for the same keys and empty or ``None`` values are ignored.
-        """
-        out = {}
-        for c in self.candidate_configs[::-1]:
-            if not c.base_config:
-                continue
-            update = {
-                k: v
-                for k, v in c.base_config.items()
-                if v is not None and (not isinstance(v, Sized) or len(v) != 0)
-            }
-            out.update(update)
-        return out
-
     @property
     def candidate_query_index(self) -> dict[tuple[ConfigurationSource, UUID], Query]:
         """Return a dictionary of query configs for the candidate."""
@@ -106,6 +88,33 @@ class ElementCandidate(BaseModel):
             get_query_keys(column, table=table, element_id=element_id) is not None
             for column in query.walk_query(expr_type=Column)
         )
+
+    def merged_config(self, element_type: DataElementType) -> dict[str, Any]:
+        """Return the merged config for resolving an element of ``element_type``.
+
+        Configuration precedence from highest to lowest is
+        sample-element request, sample-base config, element-wise request, then
+        global base config. Merge later dictionaries overriding earlier ones
+        for the same keys and empty or ``None`` values are ignored. An element
+        property that ``element_type`` does not own is dropped, so a setting from
+        a shared level reaches only the elements that own it.
+        """
+        out = {}
+        for c in self.candidate_configs[::-1]:
+            if not c.base_config:
+                continue
+            update = {
+                k: v
+                for k, v in c.base_config.items()
+                if v is not None and (not isinstance(v, Sized) or len(v) != 0)
+            }
+            out.update(update)
+        return {
+            k: v
+            for k, v in out.items()
+            if k not in ELEMENT_PROPERTY_REGISTRY
+            or ELEMENT_PROPERTY_REGISTRY[k].applies_to(element_type)
+        }
 
     def get_query_config_with_source(self) -> tuple[Query, ConfigurationSource] | None:
         """Return the effective query and the level that supplied it.
