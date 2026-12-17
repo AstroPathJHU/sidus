@@ -8,6 +8,7 @@ subpackage, and ``import sidus`` does not load it; import it explicitly with
 `sidus.testing.io`.
 """
 
+from sidus.testing._compartments import CompartmentConfig, create_compartment_sdata
 from sidus.testing._data import (
     AstroPathTestData,
     AxesTestData,
@@ -62,6 +63,7 @@ __all__ = (
     "AwkArrayConfig",
     "AxesTestData",
     "CellPolygonConfig",
+    "CompartmentConfig",
     "ConfigSettings",
     "Data",
     "ImageConfig",
@@ -83,6 +85,7 @@ __all__ = (
     "create_anndata",
     "create_awkward_array",
     "create_axes",
+    "create_compartment_sdata",
     "create_displacement_field",
     "create_image",
     "create_ome_transforms",

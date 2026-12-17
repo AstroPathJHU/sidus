@@ -57,6 +57,10 @@ class PlotOptions:
     #
     DYNAMIC_SCATTER: ClassVar[dict[str, bool | dict[str, int]]] = BASE.copy()
     #
+    RATIO: ClassVar[dict[str, bool | dict[str, int]]] = BASE.copy()
+    RATIO.update(CATEGORICAL_LEGEND.copy())
+    RATIO.update({"size": 10, "line_width": 2, "xrotation": 45, "legend_position": "top_left"})
+    #
     CATEGORY: ClassVar[dict[str, bool | dict[str, int]]] = SCATTER.copy()
     CONTINOUS: ClassVar[dict[str, bool | dict[str, int]]] = SCATTER.copy()
     #
@@ -198,6 +202,50 @@ class MetricWidgets:
             "type": pn.widgets.FloatInput,
             "width": 125,
         },
+    }
+
+
+@dataclass(frozen=True)
+class RatioWidgets:
+    """define the widgets for the ratio plotting."""
+
+    ANY: ClassVar[str] = "any"
+    HELD: ClassVar[str] = "+"
+    NOT_HELD: ClassVar[str] = "\N{MINUS SIGN}"
+    STATE: ClassVar[dict[str, str | int]] = {
+        "type": pn.widgets.RadioButtonGroup,
+        "options": [ANY, HELD, NOT_HELD],
+        "color": "primary",
+        "variant": "outline",
+        "width": 110,
+        "height": 28,
+        "margin": (2, 5),
+    }
+    """A phenotype's toggle: ignored, held, or not held by the cells counted."""
+    STATE_NAME: ClassVar[dict[str, str | int]] = {"width": 100, "margin": (6, 5, 0, 5)}
+    COMPARTMENT: ClassVar[dict[str, str | int]] = {
+        "type": pn.widgets.Select,
+        "sizing_mode": "stretch_width",
+    }
+    BUFFER: ClassVar[dict[str, str | int]] = {
+        "type": pn.widgets.FloatInput,
+        "step": 10,
+        "sizing_mode": "stretch_width",
+    }
+    AREA: ClassVar[dict[str, str | int]] = {"type": pn.widgets.Checkbox}
+    SYNC: ClassVar[dict[str, str | int]] = {"type": pn.widgets.Checkbox}
+    #
+    SCALE: ClassVar[dict[str, str | int]] = {
+        "scale": {
+            "type": pn.widgets.RadioButtonGroup,
+            "align": "center",
+            "color": "primary",
+            "height": 30,
+        },
+    }
+    COUNT_SETTINGS: ClassVar[dict[str, str | int]] = {
+        "min_denominator": PlotWidgets.INT_INPUT,
+        "pseudocount": PlotWidgets.FLOAT_INPUT,
     }
 
 

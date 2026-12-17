@@ -7,6 +7,7 @@ from sidus.plotting.hv_plot import (
     metrics_plot,
     pca_heatmap,
     ranked_heatmap,
+    ratio_plot,
     scatter_plot,
 )
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
@@ -20,6 +21,7 @@ __all__ = (
     "metrics_plot",
     "pca_heatmap",
     "ranked_heatmap",
+    "ratio_plot",
     "save_plot",
     "scatter_plot",
 )

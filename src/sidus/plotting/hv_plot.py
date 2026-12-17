@@ -14,8 +14,11 @@ import panel as pn
 from anndata import AnnData
 from spatialdata import SpatialData
 
+from sidus.analysis.compartments import CompartmentCounts
+from sidus.logging.exceptions import RatioPlotInputError
 from sidus.plotting._hvplots.viz_metric_heatmaps import CompositeHeatmap, PCAHeatmap
 from sidus.plotting._hvplots.viz_metrics import MetricsPlot
+from sidus.plotting._hvplots.viz_ratios import RatioPlot
 from sidus.plotting._hvplots.viz_scatter import ScatterPlot
 from sidus.shared._docs import _docstring
 
@@ -338,4 +341,72 @@ def pca_heatmap(
         var_type=var_type,
         dynamic=dynamic,
         plot_options=kwargs,
+    ).render_output()
+
+
+def ratio_plot(
+    counts: CompartmentCounts,
+    numerator: tuple[Any, ...] | None = None,
+    denominator: tuple[Any, ...] | None = None,
+    *,
+    dynamic: bool = True,
+    debug: bool = False,
+    width: int | None = None,
+    height: int | None = None,
+    **plot_options,
+) -> pn.GridSpec | hv.Overlay:
+    """Plot a ratio of compartment counts per sample, samples sorted by the ratio.
+
+    The interactive plot, ``ratio_plot(counts)``, chooses everything with its widgets.
+    Each term has a toggle per phenotype, any, + (held), or minus (not held), all ANDed
+    and all "any" counting every cell; a compartment; and a buffer in microns that moves
+    the compartment layer's edge, negative inward. The denominator can be the
+    compartment's area instead, and one buffer can be synced across both terms. Further
+    widgets set the linear or log scale, the count below which a denominator is flagged
+    low, and the pseudocount. A static plot, with ``dynamic=False``, takes the ratio from
+    ``numerator`` and ``denominator``.
+
+    Samples flagged ``low_count`` are hollow; samples without a value are hollow and grey
+    on a strip below the others. Hovering a point shows its counts, ratio, and flag.
+
+    Args:
+        counts: The counts from :func:`~sidus.analysis.count_compartments`.
+        numerator: For a static plot, the term counted above the line, ``(phenotypes,
+            compartment)`` or ``(phenotypes, compartment, buffer)``, such as
+            ``(["CD8", "~CXCL13"], "tumor", -100)``, a ``~`` marking a phenotype not held;
+            ``None`` takes the last
+            phenotype in the first compartment.
+        denominator: For a static plot, the term counted below the line, or ``("area",
+            compartment[, buffer])`` for a density; ``None`` takes all cells where the
+            numerator is counted.
+        dynamic: Whether to return the interactive panel rather than a static graph.
+        debug: Whether to show a pane of debug messages beside the interactive graph.
+        width: Width of the graph in pixels; ``None`` gives 700.
+        height: Height of the graph in pixels; ``None`` gives 450.
+        **plot_options: Custom HoloViews options for the points or the overlay.
+
+    Returns:
+        The interactive panel, or the HoloViews overlay when not ``dynamic``.
+
+    Raises:
+        RatioPlotInputError: If ``numerator`` or ``denominator`` is given to the
+            interactive plot.
+        CompartmentInputError: If a term cannot be counted.
+    """
+    if dynamic and (numerator is not None or denominator is not None):
+        terms = {"numerator": numerator, "denominator": denominator}
+        raise RatioPlotInputError(
+            RatioPlotInputError.STATIC_TERMS,
+            {name: term for name, term in terms.items() if term is not None},
+        )
+    ensure_backend("bokeh")
+    sizes = {"width": width, "height": height}
+    plot_options.update({key: size for key, size in sizes.items() if size is not None})
+    return RatioPlot(
+        counts,
+        numerator,
+        denominator,
+        plot_options=plot_options,
+        dynamic=dynamic,
+        debug=debug,
     ).render_output()

@@ -2,6 +2,7 @@
 
 from sidus.logging.exceptions._analysis import (
     ClusterEvalInputError,
+    CompartmentInputError,
     HVGWorkingLayerError,
     RNAAnalysisInputError,
     SpaGCNInputError,
@@ -49,6 +50,7 @@ from sidus.logging.exceptions._plotting import (
     ImageCropTooSmallError,
     PlotExportError,
     PlotTableNameError,
+    RatioPlotInputError,
     SchemeNonNumericColumnError,
 )
 from sidus.logging.exceptions._query import (
@@ -77,6 +79,7 @@ __all__ = [
     "ChunkBatchSizeError",
     "ClusterEvalInputError",
     "ColumnInputError",
+    "CompartmentInputError",
     "CompileError",
     "CompileIncompatibleComparisonError",
     "CompileIncompatibleFilterError",
@@ -114,6 +117,7 @@ __all__ = [
     "QueryPlanTypeError",
     "RNAAnalysisInputError",
     "RasterShapeUndefinedError",
+    "RatioPlotInputError",
     "SamplesCsvError",
     "SchemeNonNumericColumnError",
     "SidusTypeError",

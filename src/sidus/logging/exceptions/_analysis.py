@@ -24,6 +24,72 @@ class TableAnalysisSelectionError(SidusValueError):
     )
 
 
+class CompartmentInputError(SidusValueError):
+    """Raised when compartments, buffers, or the analysis area cannot be used as given.
+
+    Raised for a compartment with unknown keys, a side or bounds without a layer, a layer
+    without a side or bounds, both a side and bounds, an unknown side, a bound that is not
+    a number, or bounds that keep no distance; for a buffer on a compartment that takes
+    none, or one that is not finite; for an analysis area with unknown keys or no included
+    layer; for a pixel size that is not positive; for a selection resolving to no single
+    table; for a distance column that cannot be computed; for a phenotype that cannot be
+    read, names an unknown name, or takes a reserved or base name; and for a ratio term
+    that is not a (phenotypes, compartment[, buffer]) term, an area above the line, an
+    unknown phenotype or compartment, or a negative setting.
+    """
+
+    UNKNOWN_KEYS = (
+        "Compartment '%s' has unknown keys %s; expected 'layer', 'side', 'min', and 'max'."
+    )
+    BOUND_WITHOUT_LAYER = "Compartment '%s' sets 'side', 'min', or 'max' without a 'layer'."
+    LAYER_WITHOUT_SIDE = (
+        "Compartment '%s' names layer '%s' but neither a 'side' ('inside' or 'outside') "
+        "nor 'min'/'max' bounds."
+    )
+    SIDE_AND_BOUNDS = (
+        "Compartment '%s' sets 'side' together with 'min' or 'max'; use one or the other."
+    )
+    BAD_SIDE = "Compartment '%s' has side %r; expected 'inside' or 'outside'."
+    BAD_BOUND = "Compartment '%s' has %s %r; bounds are numbers of microns."
+    EMPTY_BAND = "Compartment '%s' keeps no distance: 'min' %s um is not below 'max' %s um."
+    NO_BUFFER = (
+        "Compartment '%s' takes no buffer; got %s um. Only compartments with a 'side' are "
+        "buffered."
+    )
+    BAD_BUFFER = "A buffer must be a finite number of microns; got %r."
+    AREA_KEYS = "'analysis_area' has unknown keys %s; expected 'include' and 'exclude'."
+    NO_INCLUDED_LAYER = "'analysis_area' includes no layer; name at least one in 'include'."
+    PIXEL_SIZE = "'microns_per_pixel' must be positive; got %s."
+    NO_SINGLE_TABLE = "Counting needs one table; the selection resolves %s."
+    NO_COORDINATES = (
+        "Column '%s' is absent from table '%s', and the cells cannot be located to compute "
+        "it: %s."
+    )
+    PHENOTYPE_SYNTAX = (
+        "Phenotype '%s' = '%s' cannot be read: %s. Combine names with '&', '|', '~', and "
+        "parentheses."
+    )
+    UNKNOWN_PHENOTYPE_NAMES = (
+        "Phenotype '%s' uses %s, which are not lineage values, markers, or true/false "
+        "columns of the table; the names are %s."
+    )
+    RESERVED_PHENOTYPE = "Phenotype name '%s' is reserved; choose another name."
+    NEGATED_NAME = "Phenotype name '%s' cannot start with '~', which marks a negative."
+    CONTRADICTION = "Phenotype '%s' is asked to be both held and not held."
+    RATIO_TERM = (
+        "The ratio's %s must be (phenotypes, compartment) or (phenotypes, compartment, "
+        "buffer); got %r."
+    )
+    AREA_NUMERATOR = "Only the denominator can be an area; the numerator is %r."
+    UNKNOWN_PHENOTYPE = "'%s' is not a counted phenotype; the phenotypes are %s."
+    UNKNOWN_COMPARTMENT = "'%s' is not a compartment; the compartments are %s."
+    NEGATIVE_SETTING = "'%s' must not be negative; got %s."
+    BASE_NAME_REDEFINED = (
+        "Phenotype '%s' = '%s' takes the name of a lineage value, marker, or true/false "
+        "column; choose another name."
+    )
+
+
 class ClusterEvalInputError(SidusValueError):
     """Raised when a clustering evaluation cannot run as configured.
 

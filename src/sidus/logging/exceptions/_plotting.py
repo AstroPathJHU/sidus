@@ -87,6 +87,15 @@ class PlotTableNameError(SidusValueError):
         super().__init__(self.PLOT_TABLE_NAME, table_name, tables)
 
 
+class RatioPlotInputError(SidusValueError):
+    """Raised when the interactive ratio plot is given the terms of a static one."""
+
+    STATIC_TERMS = (
+        "'numerator' and 'denominator' choose the ratio of a static plot (dynamic=False); "
+        "the interactive plot chooses both with its widgets. Got %s."
+    )
+
+
 class PlotExportError(SidusValueError):
     """Raised when no browser is available to save a plot as a PNG image.
 

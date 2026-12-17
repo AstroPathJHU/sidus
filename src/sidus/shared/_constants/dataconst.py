@@ -343,6 +343,96 @@ class ClusterCONST:
 
 
 @dataclass(frozen=True)
+class CompartmentCONST:
+    """Constants for counting cells in tissue compartments.
+
+    Distances are signed, negative inside an annotation layer. Compartment bounds and
+    buffers are in microns; distance columns and polygons are in pixels.
+    """
+
+    LAYER_KEY: ClassVar[str] = "lname"
+    """Column of the annotation shapes that names each polygon's layer."""
+    TUMOR_LAYER: ClassVar[str] = "tumor"
+    REGRESSION_LAYER: ClassVar[str] = "regression"
+    TUMOR_DISTANCE: ClassVar[str] = "tdist"
+    """AstroPath's distance column for the tumor layer; other layers use `<layer>_dist`."""
+    DISTANCE_SUFFIX: ClassVar[str] = "_dist"
+    #
+    LAYER: ClassVar[str] = "layer"
+    SIDE: ClassVar[str] = "side"
+    MIN: ClassVar[str] = "min"
+    MAX: ClassVar[str] = "max"
+    COMPARTMENT_KEYS: ClassVar[frozenset[str]] = frozenset({LAYER, SIDE, MIN, MAX})
+    INSIDE: ClassVar[str] = "inside"
+    OUTSIDE: ClassVar[str] = "outside"
+    SIDES: ClassVar[frozenset[str]] = frozenset({INSIDE, OUTSIDE})
+    INCLUDE: ClassVar[str] = "include"
+    EXCLUDE: ClassVar[str] = "exclude"
+    AREA_KEYS: ClassVar[frozenset[str]] = frozenset({INCLUDE, EXCLUDE})
+    #
+    LINEAGE_COLUMN: ClassVar[str] = "phenotype"
+    """Column of lineage values, such as ``CD8`` and ``Other``."""
+    MARKER_COLUMN: ClassVar[str] = "exprphenotype"
+    """Integer column whose bits hold the expression markers."""
+    MARKER_UNS_KEY: ClassVar[str] = "astropath_keys"
+    MARKER_MAPPINGS: ClassVar[tuple[str, ...]] = ("expr_bitvalues", "db_expr_cols")
+    """Keys of `uns["astropath_keys"]` that may map marker names to bits, read in order."""
+    #
+    AREA_COMPARTMENT: ClassVar[str] = "analysis_area"
+    """Key of a ``{}`` compartment that is renamed after the analysis area's layers."""
+    ALL_CELLS: ClassVar[str] = "all_cells"
+    AREA_NAME: ClassVar[str] = "area"
+    """Stands for a compartment's area where a ratio takes a phenotype."""
+    RESERVED_PHENOTYPES: ClassVar[frozenset[str]] = frozenset({ALL_CELLS, AREA_NAME})
+    NEGATION: ClassVar[str] = "~"
+    """Before a phenotype name in a combination, keeps the cells without it."""
+    POSITIVE_MARK: ClassVar[str] = "+"
+    NEGATIVE_MARK: ClassVar[str] = "-"
+    """Marks of a phenotype held or not held in a combination's name, such as ``CD8+``."""
+    DEFAULT_COMPARTMENTS: ClassVar[dict[str, dict[str, str]]] = {
+        "tumor": {LAYER: TUMOR_LAYER, SIDE: INSIDE},
+        "stroma": {LAYER: TUMOR_LAYER, SIDE: OUTSIDE},
+        "regression": {LAYER: REGRESSION_LAYER, SIDE: INSIDE},
+        "outside regression": {LAYER: REGRESSION_LAYER, SIDE: OUTSIDE},
+        AREA_COMPARTMENT: {},
+    }
+    """Inside keeps distances up to the buffer, outside those beyond it; ``{}`` is all."""
+    AREA_NAME_JOIN: ClassVar[str] = " & "
+    AREA_NAME_WITHOUT: ClassVar[str] = " without "
+    DEFAULT_ANALYSIS_AREA: ClassVar[dict[str, tuple[str, ...]]] = {
+        INCLUDE: ("good tissue", "outline"),
+        EXCLUDE: (),
+    }
+    DEFAULT_MICRONS_PER_PIXEL: ClassVar[float] = 0.5
+    UM2_PER_MM2: ClassVar[float] = 1e6
+    #
+    COMPARTMENT: ClassVar[str] = "compartment"
+    BUFFER: ClassVar[str] = "buffer_um"
+    PHENOTYPE: ClassVar[str] = "phenotype"
+    COUNT: ClassVar[str] = "count"
+    AREA: ClassVar[str] = "area_mm2"
+    PROCESSING: ClassVar[str] = "processing"
+    """Table `uns` key holding how the table was built, copied into the definitions."""
+    #
+    NUMERATOR: ClassVar[str] = "numerator"
+    DENOMINATOR: ClassVar[str] = "denominator"
+    RATIO: ClassVar[str] = "ratio"
+    UNIT: ClassVar[str] = "unit"
+    FLAG: ClassVar[str] = "flag"
+    LABEL: ClassVar[str] = "label"
+    FLAG_OK: ClassVar[str] = "ok"
+    FLAG_LOW_COUNT: ClassVar[str] = "low_count"
+    """The count denominator is below the minimum; the ratio is kept."""
+    FLAG_ZERO_DENOMINATOR: ClassVar[str] = "zero_denominator"
+    FLAG_NO_LAYER: ClassVar[str] = "no_layer"
+    """The sample lacks a compartment's layer or any analysis area; the ratio is missing."""
+    UNIT_PERCENT: ClassVar[str] = "%"
+    UNIT_FRACTION: ClassVar[str] = "fraction"
+    UNIT_DENSITY: ClassVar[str] = "cells/mm²"
+    DEFAULT_MIN_DENOMINATOR: ClassVar[int] = 50
+
+
+@dataclass(frozen=True)
 class GENESETCONST:
     """Gene sets to use.
 
