@@ -64,7 +64,10 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Backend to use for plotting shapes.
 
-    Options include ``"geopandas"``, ``"datashader"``, and ``"auto"``.
+    Options include ``"geopandas"``, ``"datashader"``, and ``"auto"``. ``"auto"`` draws an
+    element with datashader from :attr:`~.SpatialObjectStyle.datashader_threshold` rows
+    and with geopandas below it. A key the drawing backend does not take raises, so set
+    ``backend`` when passing a key one backend takes, such as ``lw`` or ``how``.
     """
     categorical: bool | None = None
     """
@@ -320,13 +323,8 @@ class SpatialObjectStyle(SpatialStyleBase):
         return data
 
     def to_kwargs(self) -> dict[str, Any]:
-        """Convert to a dictionary of keyword arguments for plotting."""
-        return {
-            "categorical": self.categorical,
-            "column": self.resolved_column,
-            "color": self.color,
-            **self.kwargs,
-        }
+        """Return the keys the style does not declare, for the drawing backend."""
+        return {**self.kwargs}
 
     def resolve_column(self) -> None:
         """Resolve the color column name from ``query``."""
@@ -513,6 +511,9 @@ class GeomStyle(ShapeStyle):
             legend_kwds = {**legend_kwds, "labels": labels}
         kwargs.update(
             {
+                "categorical": self.categorical,
+                "column": self.resolved_column,
+                "color": self.color,
                 "alpha": self.alpha,
                 "lw": self.lw,
                 "legend": self.legend,
@@ -728,7 +729,9 @@ class DatashaderDynSpreadStyle:
 class DatashaderStyle(ShapeStyle):
     """Style for shape and point elements plotted with datashader.
 
-    Shading options follow :func:`~datashader.transfer_functions.shade`.
+    Shading options follow :func:`~datashader.transfer_functions.shade`, which also takes
+    the keys passed through ``kwargs``; ``legend`` and ``legend_kwargs`` are dropped, as
+    datashader draws no legend.
     """
 
     how: str = "eq_hist"
@@ -916,15 +919,21 @@ class DatashaderStyle(ShapeStyle):
 
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to keyword arguments for :func:`~datashader.transfer_functions.shade`."""
-        return {
-            "how": self.how,
-            "alpha": self.alpha,
-            "min_alpha": self.min_alpha,
-            "span": self.span,
-            "name": self.name,
-            "color_baseline": self.color_baseline,
-            "rescale_discrete_levels": self.rescale_discrete_levels,
-        }
+        kwargs = super().to_kwargs()
+        kwargs.pop("legend", None)
+        kwargs.pop("legend_kwargs", None)
+        kwargs.update(
+            {
+                "how": self.how,
+                "alpha": self.alpha,
+                "min_alpha": self.min_alpha,
+                "span": self.span,
+                "name": self.name,
+                "color_baseline": self.color_baseline,
+                "rescale_discrete_levels": self.rescale_discrete_levels,
+            }
+        )
+        return kwargs
 
 
 @dataclass(repr=False)

@@ -381,6 +381,39 @@ class TestSpatialPlotShowWithPointsShapes:
         fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
         assert (len(ax.images), len(fills)) == (n_images, n_fills)
 
+    @pytest.mark.parametrize("legend_kwargs", [{}, {"legend": True}], ids=["plain", "legend"])
+    def test_shades_shapes_without_legend_when_datashader(self, sdata, legend_kwargs):
+        """Datashader shades the shapes into one image and drops a requested legend."""
+        shapes_kwargs = {"backend": "datashader"}
+        viz = SpatialPlot(sdata, shapes="test_shapes", shapes_kwargs=shapes_kwargs)
+        _, ax = viz.show(legend_kwargs=legend_kwargs)
+        assert len(ax.images) == 1
+        assert (ax.images[0].get_array()[..., 3] > 0).any()
+        assert ax.get_legend() is None
+
+    def test_draws_legend_from_geopandas_when_layer_mixes_backends(self):
+        """A legend request reaches both backends; geopandas draws it, datashader drops it."""
+        sdata = create_sdata(SpatialDataConfig(with_annotation=True))
+        shapes = ["test_shapes", "test_annotations"]
+        shapes_kwargs = {"cells_kwargs": {"backend": "datashader"}}
+        viz = SpatialPlot(sdata, shapes=shapes, shapes_kwargs=shapes_kwargs)
+        _, ax = viz.show(legend_kwargs={"legend": True})
+        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+        assert (len(ax.images), len(fills)) == (1, 1)
+        assert ax.get_legend() is not None
+
+    @pytest.mark.parametrize(
+        ("backend", "key", "error"),
+        [("datashader", "lw", TypeError), ("geopandas", "how", AttributeError)],
+        ids=["lw-on-datashader", "how-on-geopandas"],
+    )
+    def test_raises_when_layer_gets_other_backends_key(self, sdata, backend, key, error):
+        """A key the drawing backend does not take reaches that backend, which rejects it."""
+        shapes_kwargs = {"backend": backend, key: 0.5}
+        viz = SpatialPlot(sdata, shapes="test_shapes", shapes_kwargs=shapes_kwargs)
+        with pytest.raises(error, match=f"unexpected keyword argument '{key}'"):
+            viz.show()
+
     def test_draws_cells_and_annotations_when_only_cells_have_mapping(self):
         """A mapping for cells alone leaves the annotations beside them drawable."""
         sdata = create_sdata(SpatialDataConfig(with_annotation=True))

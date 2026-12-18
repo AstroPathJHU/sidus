@@ -34,7 +34,7 @@ from sidus.tools.elements._elements import ShapesElement
 
 
 class TestSpatialObjectStyle:
-    """``plot_title`` names the elements, their colour column, and their filters."""
+    """``plot_title`` names the elements and their filters; ``to_kwargs`` the extra keys."""
 
     def test_titles_each_element_or_falls_back_to_samples_when_none(self):
         """Each element's line names its colour column and filters; with none, samples do."""
@@ -54,6 +54,11 @@ class TestSpatialObjectStyle:
             "Sampleid Test Shapes; filtered on: Region: Tumor"
         )
         assert SpatialObjectStyle().plot_title([], samples=["pt15"]) == "Sample ID: ['pt15']"
+
+    def test_exports_only_undeclared_keys_when_declared_keys_set(self):
+        """The base style forwards its undeclared keys and none of its declared ones."""
+        style = SpatialObjectStyle(column="score", color="red", kwargs={"hatch": "//"})
+        assert style.to_kwargs() == {"hatch": "//"}
 
 
 class TestSpatialObjectStyleResolveCmap:
@@ -196,14 +201,16 @@ class TestGeomStyle:
         assert style.legend is True
         assert not {"data", "kwargs", "legend"} & style.legend_kwds.keys()
 
-    def test_exports_geopandas_kwargs_without_scheme_when_edge_alpha_defaults(self):
-        """``to_kwargs`` carries the geopandas keys, defaults edge alpha, and drops scheme."""
-        style = GeomStyle(alpha=0.5, lw=1.2, edgealpha=None, scheme="quantiles", k=4)
+    def test_exports_geopandas_and_undeclared_keys_when_edge_alpha_defaults(self):
+        """``to_kwargs`` carries the geopandas and undeclared keys, defaults edge alpha."""
+        inputs = {"column": "score", "scheme": "quantiles", "k": 4, "kwargs": {"hatch": "//"}}
+        style = GeomStyle(alpha=0.5, lw=1.2, edgealpha=None, **inputs)
         #
         assert style.edgealpha == pytest.approx(0.5)
         assert style.to_kwargs() == {
+            "hatch": "//",
             "categorical": None,
-            "column": None,
+            "column": "score",
             "color": None,
             "alpha": 0.5,
             "lw": 1.2,
@@ -409,6 +416,23 @@ class TestDatashaderStyle:
         """A spread must be a number, a mapping, or a spread style."""
         with pytest.raises(ValueError, match="'spread' must be an"):
             DatashaderStyle(spread="bad")
+
+    def test_exports_shade_and_undeclared_keys_but_no_legend_when_set(self):
+        """Undeclared keys join the ``shade`` keys; legend keys and colour column do not."""
+        extra = {"hatch": "//", "legend": True, "legend_kwargs": {"loc": "best"}}
+        style = DatashaderStyle(column="score", categorical=False, kwargs=extra)
+        #
+        assert style.to_kwargs() == {
+            "hatch": "//",
+            "how": "eq_hist",
+            "alpha": 255,
+            "min_alpha": 40,
+            "span": None,
+            "name": None,
+            "color_baseline": None,
+            "rescale_discrete_levels": False,
+        }
+        assert style.kwargs == extra
 
 
 class TestDatashaderStyleOpacity:

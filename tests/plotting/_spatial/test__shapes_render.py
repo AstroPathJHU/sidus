@@ -221,6 +221,13 @@ class TestDatashaderRendererShapes:
         with pytest.raises(ValueError, match=r"span of ds\.agg was zero"):
             DatashaderRenderer(shapes, style, self.plot_context).render()
 
+    def test_raises_when_an_undeclared_key_reaches_shade(self):
+        """A key the style does not declare passes to ``shade``, which rejects it."""
+        style = DatashaderStyle(kwargs={"hwo": "linear"})
+        #
+        with pytest.raises(TypeError, match="unexpected keyword argument 'hwo'"):
+            DatashaderRenderer(self.shapes, style, self.plot_context).render()
+
     def test_renders_when_zero_is_a_shaded_value_of_a_mean_aggregate(self):
         """Only empty pixels leave the span, so zeros beside one other value still draw."""
         shapes = self.shapes.assign(value=[0.0, 0.0, 5.0, 5.0])
