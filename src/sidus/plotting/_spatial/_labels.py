@@ -44,7 +44,7 @@ class LabelsStyle(RasterStyle):
     color: ColorType | None = None
     """
     One color for every labeled pixel. With ``color`` given, ``cmap`` is ignored and not
-    validated.
+    validated; ``None`` colors the ids by ``cmap``.
     """
     zorder: float = SpatialPlotDefaults.LABELS_ZORDER
     """

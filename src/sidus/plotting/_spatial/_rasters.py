@@ -34,7 +34,12 @@ class RasterStyle(SpatialStyleBase):
 
     scale: str | int | None = None
     """
-    Scale level of a multiscale raster to plot.
+    Scale level of a multiscale raster to draw, as a scale name or its number.
+
+    ``"scale1"`` and ``1`` name the same level, and ``0`` is the full resolution. ``None``
+    picks the coarsest scale that still has as many pixels across the plotted region as the
+    figure has, its ``figsize`` times its ``dpi``, else the full resolution. A raster with one
+    scale ignores it, and a scale the raster lacks raises a ValueError.
     """
     zorder: float = SpatialPlotDefaults.IMAGES_ZORDER
     """
