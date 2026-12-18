@@ -232,6 +232,22 @@ class TestGeomStyle:
         assert kwargs == {"alpha": 0.7, "lw": 1.0, **expected}
 
     @pytest.mark.parametrize(
+        ("style", "expected"),
+        [
+            (GeomStyle(), {}),
+            (GeomStyle(edgecolor="black"), {"edgecolor": "black"}),
+            (PointsGeomStyle(), {}),
+            (SpotsGeomStyle(), {"edgecolor": "none"}),
+        ],
+        ids=["polygon-unset", "polygon-set", "points-unset", "spots-default"],
+    )
+    def test_exports_edgecolor_only_when_set(self, style, expected):
+        """A set ``edgecolor`` is exported for every geometry style; an unset one is absent."""
+        kwargs = style.to_kwargs()
+        #
+        assert {k: v for k, v in kwargs.items() if k == "edgecolor"} == expected
+
+    @pytest.mark.parametrize(
         ("scheme_labels", "expected"),
         [("ranges", ["1.00, 2.67", "2.67, 4.33", "4.33, 6.00"]), ("classes", ["0", "1", "2"])],
         ids=["ranges", "classes"],
@@ -464,21 +480,32 @@ class TestDatashaderStyleOpacity:
         with pytest.raises(SidusTypeError, match="Invalid input type for"):
             DatashaderStyle(alpha="1")
 
-    def test_rejects_min_alpha_when_above_alpha(self):
-        """A floor above the ceiling inverts the density ramp, so construction rejects it."""
+    @pytest.mark.parametrize(
+        ("alpha", "min_alpha"), [(0.5, 0.6), (0.1, 40)], ids=["fractions", "faint-alpha"]
+    )
+    def test_rejects_min_alpha_when_set_above_alpha(self, alpha, min_alpha):
+        """A set floor above the ceiling inverts the density ramp and is never rescaled."""
         with pytest.raises(AlphaOrderError, match="must not exceed"):
-            DatashaderStyle(alpha=0.5, min_alpha=0.6)
+            DatashaderStyle(alpha=alpha, min_alpha=min_alpha)
 
     def test_accepts_min_alpha_when_equal_to_alpha(self):
         """A flat opacity ramp is a valid pair."""
         style = DatashaderStyle(alpha=0.5, min_alpha=0.5)
         assert (style.alpha, style.min_alpha) == (127, 127)
 
-    def test_keeps_discrete_default_opacity_when_constructed(self):
-        """The discrete defaults are datashader units already and resolve to themselves."""
-        style = DiscreteDatashaderStyle()
-        assert style.alpha == 255
-        assert style.min_alpha == 125
+    @pytest.mark.parametrize(
+        ("style_cls", "alpha", "expected"),
+        [
+            (DatashaderStyle, 255, 40),
+            (DatashaderStyle, 0.1, 4),
+            (DiscreteDatashaderStyle, 255, 125),
+            (DiscreteDatashaderStyle, 0.1, 12),
+        ],
+        ids=["continuous-opaque", "continuous-faint", "discrete-opaque", "discrete-faint"],
+    )
+    def test_resolves_min_alpha_from_alpha_when_unset(self, style_cls, alpha, expected):
+        """An unset floor is 40/255 (continuous) or 125/255 (discrete) of ``alpha``, rounded."""
+        assert style_cls(alpha=alpha).min_alpha == expected
 
 
 class TestDiscreteDatashaderStyle:

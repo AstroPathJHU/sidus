@@ -48,6 +48,15 @@ class AlphaOrderError(SidusValueError):
         super().__init__(self.ALPHA_ORDER, min_alpha, alpha)
 
 
+class PlotBackendError(SidusValueError):
+    """Raised when an element type cannot be drawn with the requested backend."""
+
+    POINTS_GEOPANDAS = (
+        "Points draw only with datashader; got backend=%r. To draw them with geopandas, "
+        "pass them as a shapes element, such as circles, through 'shapes'."
+    )
+
+
 class ColorMapError(SidusValueError):
     """Raised when a colormap cannot be resolved or cannot color a label image.
 

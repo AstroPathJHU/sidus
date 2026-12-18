@@ -17,7 +17,7 @@ from matplotlib.colors import Colormap, Normalize
 from pandas import CategoricalDtype, Series, isna
 from pandas.api.types import is_numeric_dtype
 
-from sidus.logging.exceptions import SchemeNonNumericColumnError
+from sidus.logging.exceptions import PlotBackendError, SchemeNonNumericColumnError
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_render import (
     SpatialPlotRenderer,
@@ -592,5 +592,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
     def _resolve_backend(
         self, _anno: dd.DataFrame, _anno_type: SpatialFeatureType | None
     ) -> tuple[type[DatashaderStyle], type[DatashaderRenderer]]:
-        """Resolve backend for points plotting."""
+        """Resolve backend for points plotting, refusing geopandas."""
+        if self.style.backend == PlotBackend.GEOPANDAS:
+            raise PlotBackendError(PlotBackendError.POINTS_GEOPANDAS, self.style.backend)
         return self._resolve_datashader_style(), DatashaderRenderer

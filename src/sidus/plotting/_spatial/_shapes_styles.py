@@ -338,9 +338,12 @@ class SpatialObjectStyle(SpatialStyleBase):
 class PointsStyle(SpatialObjectStyle):
     """Style for point elements, drawn with datashader by default."""
 
-    backend: Literal["geopandas", "datashader", "auto"] = "datashader"
+    backend: Literal["datashader", "auto"] = "datashader"
     """
-    Backend to use for plotting points; see :attr:`~.SpatialObjectStyle.backend`.
+    Backend to use for plotting points.
+
+    Points draw with datashader under either option. ``"geopandas"`` raises; to draw
+    points with geopandas, pass them as a shapes element.
     """
 
 
@@ -455,7 +458,9 @@ class GeomStyle(ShapeStyle):
     """
     edgecolor: ColorType | None = None
     """
-    Outline color for point-like shape elements; polygon outlines follow their fill.
+    Edge color for shape elements, drawn at the fill opacity ``alpha``.
+
+    ``None`` draws polygon outlines colored like their fill at ``edgealpha``.
     """
     edgealpha: float | None = 0.7
     """
@@ -538,6 +543,8 @@ class GeomStyle(ShapeStyle):
                 "vmax": self.vmax,
             }
         )
+        if self.edgecolor is not None:
+            kwargs["edgecolor"] = self.edgecolor
         return kwargs
 
     def to_edge_kwargs(self, cmap: Colormap | None) -> dict[str, Any]:
@@ -649,7 +656,7 @@ class PointsGeomStyle(GeomStyle):
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting."""
         kwargs = super().to_kwargs()
-        kwargs.update({"edgecolor": self.edgecolor, "markersize": self.markersize})
+        kwargs.update({"markersize": self.markersize})
         return kwargs
 
 
@@ -772,11 +779,12 @@ class DatashaderStyle(ShapeStyle):
     ``1`` is a datashader opacity and is cast to an integer. Values outside
     ``[0, 255]`` or a non-numeric value raise.
     """
-    min_alpha: float = 40
+    min_alpha: float | None = None
     """
     Minimum opacity for shaded data.
 
-    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha`. A value larger
+    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha`. ``None`` resolves
+    to 40/255 of the resolved :attr:`~.DatashaderStyle.alpha`, rounded. A set value larger
     than :attr:`~.DatashaderStyle.alpha` raises :class:`~.AlphaOrderError`.
     """
     span: tuple[float, float] | None = None
@@ -845,6 +853,10 @@ class DatashaderStyle(ShapeStyle):
     """
     Fully opaque on datashader's opacity scale, and the top of its domain.
     """
+    MIN_ALPHA_SHARE: ClassVar[float] = 40 / 255
+    """
+    Share of the resolved ``alpha`` an unset ``min_alpha`` resolves to.
+    """
 
     def __post_init__(self, *args, **kwargs) -> None:
         """Validate ``agg``, ``spread``, ``dynspread``, and the opacity settings."""
@@ -857,7 +869,11 @@ class DatashaderStyle(ShapeStyle):
         )
         #
         self.alpha = self._to_datashader_alpha("alpha", self.alpha)
-        self.min_alpha = self._to_datashader_alpha("min_alpha", self.min_alpha)
+        self.min_alpha = (
+            round(self.alpha * self.MIN_ALPHA_SHARE)
+            if self.min_alpha is None
+            else self._to_datashader_alpha("min_alpha", self.min_alpha)
+        )
         #
         if self.min_alpha > self.alpha:
             raise AlphaOrderError(self.min_alpha, self.alpha)
@@ -973,13 +989,19 @@ class DiscreteDatashaderStyle(DatashaderStyle):
     """
     Baseline color for shading discrete data for the minimum alpha level.
     """
-    min_alpha: float = 125
+    min_alpha: float | None = None
     """
-    Minimum opacity for shaded discrete data.
+    Minimum opacity for shaded discrete data; see :attr:`~.DatashaderStyle.min_alpha`.
+
+    ``None`` resolves to 125/255 of the resolved :attr:`~.DatashaderStyle.alpha`, rounded.
     """
     valid_agg_functions: ClassVar[set[str]] = {"count"}
     """
     Reduction names ``agg`` accepts; see :attr:`~.DatashaderStyle.valid_agg_functions`.
+    """
+    MIN_ALPHA_SHARE: ClassVar[float] = 125 / 255
+    """
+    Share of the resolved ``alpha`` an unset ``min_alpha`` resolves to.
     """
 
     def get_agg_func(self, ganno: dd.DataFrame | GeoDataFrame) -> Callable:

@@ -19,7 +19,7 @@ from pandas import CategoricalDtype
 from shapely.geometry import Point
 from spatialdata.models import PointsModel
 
-from sidus.logging.exceptions import SchemeNonNumericColumnError
+from sidus.logging.exceptions import PlotBackendError, SchemeNonNumericColumnError
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
     GeometryRenderer,
@@ -111,6 +111,16 @@ class TestGeometryRenderer:
         outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
         assert len(outlines) == 1
         assert {tuple(row) for row in outlines[0].get_edgecolors()} == {(1.0, 0.0, 0.0, 0.6)}
+
+    def test_draws_edges_with_the_fill_when_edgecolor_is_set(self, cell_shapes, plot_context):
+        """A set ``edgecolor`` colours the polygon edges at the fill alpha, with no outline pass."""
+        style = GeomStyle(color="red", edgecolor="black", alpha=0.5, edgealpha=0.9)
+        #
+        GeometryRenderer(cell_shapes, style, plot_context).render()
+        #
+        (fills,) = plot_context.ax.collections
+        assert not isinstance(fills, LineCollection)
+        assert {tuple(row) for row in fills.get_edgecolors()} == {(0.0, 0.0, 0.0, 0.5)}
 
     def test_draws_nothing_when_the_selection_is_empty(self, cell_shapes, plot_context):
         """An empty frame renders no collections on the axes."""
@@ -588,6 +598,13 @@ class TestPointsRendererFactory:
         renderer = self.factory(style=style).resolve_renderer("test_points", self.points)
         #
         assert renderer.style.categories == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+    def test_raises_when_the_backend_is_geopandas(self):
+        """Points draw only with datashader; the error points geopandas at the shapes route."""
+        factory = self.factory(style=PointsStyle(backend="geopandas"))
+        #
+        with pytest.raises(PlotBackendError, match="as a shapes element"):
+            factory.resolve_renderer("test_points", self.points)
 
     @pytest.mark.parametrize("declared", [None, False], ids=["numeric", "declared-continuous"])
     def test_returns_none_when_the_colour_column_is_all_null(self, declared):
