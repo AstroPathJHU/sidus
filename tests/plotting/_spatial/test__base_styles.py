@@ -24,25 +24,6 @@ from sidus.tools.elements._elements import BaseElement, SpatialContext
 from sidus.utils._spatial import BBox
 
 
-def _read_axes_pixels(ax: Axes) -> tuple[tuple[int, ...], bool, bool]:
-    """Draw the figure of ``ax`` and read its centre RGB and its dark pixels.
-
-    Returns the centre RGB and whether a dark pixel, one with a red channel below 255,
-    falls inside and outside the title box.
-    """
-    ax.figure.canvas.draw()
-    # rows flipped so a row index is a display y
-    rgb = np.asarray(ax.figure.canvas.buffer_rgba())[::-1, :, :3]
-    x_mid, y_mid = ax.get_window_extent().get_points().mean(axis=0).astype(int)
-    title = ax.title.get_window_extent().padded(2)
-    rows, cols = np.indices(rgb.shape[:2])
-    in_title = (
-        (cols >= title.x0) & (cols <= title.x1) & (rows >= title.y0) & (rows <= title.y1)
-    )
-    dark = rgb[..., 0] < 255
-    return tuple(rgb[y_mid, x_mid]), bool(dark[in_title].any()), bool(dark[~in_title].any())
-
-
 class TestSpatialStyleBase:
     """Coverage for generic dataclass style parsing and merging."""
 
@@ -180,6 +161,29 @@ class TestPlotContext:
         bbox = BBox(xmin=0.0, xmax=10.0, ymin=2.0, ymax=8.0)
         self.context = SpatialContext(coordinate_system="global", bbox=bbox)
 
+    @staticmethod
+    def _read_axes_pixels(ax: Axes) -> tuple[tuple[int, ...], bool, bool]:
+        """Draw the figure of ``ax`` and read its centre RGB and its dark pixels.
+
+        Returns the centre RGB and whether a dark pixel, one with a red channel below 255,
+        falls inside and outside the title box.
+        """
+        ax.figure.canvas.draw()
+        # rows flipped so a row index is a display y
+        rgb = np.asarray(ax.figure.canvas.buffer_rgba())[::-1, :, :3]
+        x_mid, y_mid = ax.get_window_extent().get_points().mean(axis=0).astype(int)
+        title = ax.title.get_window_extent().padded(2)
+        rows, cols = np.indices(rgb.shape[:2])
+        in_title = (
+            (cols >= title.x0) & (cols <= title.x1) & (rows >= title.y0) & (rows <= title.y1)
+        )
+        dark = rgb[..., 0] < 255
+        return (
+            tuple(rgb[y_mid, x_mid]),
+            bool(dark[in_title].any()),
+            bool(dark[~in_title].any()),
+        )
+
     def test_builds_figure_from_style_when_no_axes_is_given(self):
         """The figure takes the routed size and dpi."""
         fig_kwargs = {"figsize": (4, 2), "dpi": 50}
@@ -221,7 +225,7 @@ class TestPlotContext:
         plot_context.handle_fontsizes()
         plot_context.toggle_axes_visibility()
 
-        assert _read_axes_pixels(plot_context.ax) == (center, True, decorated)
+        assert self._read_axes_pixels(plot_context.ax) == (center, True, decorated)
 
     def test_adopts_a_provided_axes_and_its_figure(self):
         """A provided ax is reused along with its parent figure."""
