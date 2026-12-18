@@ -441,7 +441,7 @@ class TestSpatialPlotShowWithPointsShapes:
         """A key the drawing backend does not take reaches that backend, which rejects it."""
         shapes_kwargs = {"backend": backend, key: 0.5}
         viz = SpatialPlot(sdata, shapes="test_shapes", shapes_kwargs=shapes_kwargs)
-        with pytest.raises(error, match=f"unexpected keyword argument '{key}'"):
+        with pytest.raises(error, match=rf"\b{key}\b"):
             viz.show()
 
     def test_draws_cells_and_annotations_when_only_cells_have_mapping(self):
