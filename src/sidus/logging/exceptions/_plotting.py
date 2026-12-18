@@ -97,6 +97,22 @@ class ImageCropTooSmallError(SidusValueError):
         )
 
 
+class StyleHelpError(SidusValueError):
+    """Raised when :func:`~.style_help` is asked for a name or key no keyword takes.
+
+    Raised under the following conditions:
+        - The name is neither a :class:`~.SpatialPlot` keyword nor its short word.
+        - The key is not one the keyword's styles declare.
+        - A key is given without a name.
+    """
+
+    UNKNOWN_NAME = "Unknown style name %r; valid names are %s."
+    UNKNOWN_KEY = "%s takes no key %r; valid keys are %s."
+    KEY_WITHOUT_NAME = (
+        "Key %r needs the name of the keyword that takes it; valid names are %s."
+    )
+
+
 class PlotTableNameError(SidusValueError):
     """Raised when a requested plot table is not among the SpatialData tables."""
 

@@ -129,7 +129,9 @@ class SpatialObjectStyle(SpatialStyleBase):
     Keys are column names and values are Query instances defining
     the filter values.
     """
-    query: Query = field(default_factory=Query)
+    query: Query = field(
+        default_factory=Query, metadata={SpatialPlotDefaults.INTERNAL_FIELD_KEY: True}
+    )
     """A Query object representing the resolved column and where filters."""
     color: ColorType | None = None
     """
@@ -346,6 +348,8 @@ class PointsStyle(SpatialObjectStyle):
 class DiscreteGeomLegend(LegendStyle):
     """Legend defaults for a categorical column when plotting with geopandas."""
 
+    APPLIES_WHEN: ClassVar[str] = "geopandas backend, categorical column"
+
     ncols: int = 1
     """
     Number of legend columns.
@@ -380,6 +384,8 @@ class DiscreteGeomLegend(LegendStyle):
 class ContinuousGeomLegend(LegendStyle):
     """Colorbar defaults for a continuous column when plotting with geopandas."""
 
+    APPLIES_WHEN: ClassVar[str] = "geopandas backend, continuous column"
+
     fraction: float = 0.1
     """
     Fraction of the axes the colorbar occupies.
@@ -396,11 +402,15 @@ class ShapeStyle(SpatialObjectStyle):
 
     TAG: ClassVar[type] = SpatialFeature
 
-    as_datashader: InitVar[bool] = False
+    as_datashader: InitVar[bool] = field(
+        default=False, metadata={SpatialPlotDefaults.INTERNAL_FIELD_KEY: True}
+    )
     """
     Deprecated; use ``backend="datashader"``.
     """
-    as_geopandas: InitVar[bool] = False
+    as_geopandas: InitVar[bool] = field(
+        default=False, metadata={SpatialPlotDefaults.INTERNAL_FIELD_KEY: True}
+    )
     """
     Deprecated; use ``backend="geopandas"``.
     """
@@ -433,6 +443,8 @@ class GeomStyle(ShapeStyle):
     accepts through ``kwargs``.
     """
 
+    APPLIES_WHEN: ClassVar[str] = "geopandas backend"
+
     alpha: float = 0.75
     """
     Fill opacity for shape elements.
@@ -457,11 +469,15 @@ class GeomStyle(ShapeStyle):
     """
     Additional keyword arguments for the legend or colorbar.
     """
-    legend_kwds: dict[str, Any] = field(default_factory=dict)
+    legend_kwds: dict[str, Any] = field(
+        default_factory=dict, metadata={SpatialPlotDefaults.INTERNAL_FIELD_KEY: True}
+    )
     """
     Keyword arguments passed in the ``geopandas`` form as ``legend_kwds``.
     """
-    legend_cls: type[ContinuousGeomLegend] | type[DiscreteGeomLegend] = ContinuousGeomLegend
+    legend_cls: type[ContinuousGeomLegend] | type[DiscreteGeomLegend] = field(
+        default=ContinuousGeomLegend, metadata={SpatialPlotDefaults.INTERNAL_FIELD_KEY: True}
+    )
     """
     Legend style for geopandas plotting, derived from the categorical label.
     """
@@ -541,6 +557,7 @@ class AnnoGeomsStyle(GeomStyle):
     """Geopandas style for annotation polygons, with annotation defaults."""
 
     TAG: ClassVar[type] = Annotation
+    APPLIES_WHEN: ClassVar[str] = "geopandas backend, annotation shapes"
 
     alpha: float = 0.15
     """
@@ -561,6 +578,7 @@ class CellsPolygonGeomStyle(GeomStyle):
     """Geopandas style for cell polygons, with cell defaults."""
 
     TAG: ClassVar[type] = Cell
+    APPLIES_WHEN: ClassVar[str] = "geopandas backend, cell polygons"
 
     alpha: float = 0.25
     """
@@ -589,6 +607,7 @@ class PointsGeomStyle(GeomStyle):
     Name of the radius column.
     """
     TAG: ClassVar[str] = "points"
+    APPLIES_WHEN: ClassVar[str] = "geopandas backend, point geometries"
 
     lw: float = 0.25
     """
@@ -642,6 +661,7 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     """
 
     TAG: ClassVar[type] = Cell
+    APPLIES_WHEN: ClassVar[str] = "geopandas backend, cells drawn as points"
 
     edgecolor: ColorType | None = "none"
     """
@@ -682,6 +702,7 @@ class SpotsGeomStyle(PointsGeomStyle):
     """Geopandas style for spots, with spot defaults for the point-like options."""
 
     TAG: ClassVar[type] = Spot
+    APPLIES_WHEN: ClassVar[str] = "geopandas backend, spots"
 
     edgecolor: ColorType | None = "none"
     """Marker outline color for spots; see :attr:`~.GeomStyle.edgecolor`."""
@@ -733,6 +754,8 @@ class DatashaderStyle(ShapeStyle):
     the keys passed through ``kwargs``; ``legend`` and ``legend_kwargs`` are dropped, as
     datashader draws no legend.
     """
+
+    APPLIES_WHEN: ClassVar[str] = "datashader backend"
 
     how: str = "eq_hist"
     """
@@ -939,6 +962,8 @@ class DatashaderStyle(ShapeStyle):
 @dataclass(repr=False)
 class DiscreteDatashaderStyle(DatashaderStyle):
     """Datashader style for a discrete color column, counting geometries per category."""
+
+    APPLIES_WHEN: ClassVar[str] = "datashader backend, categorical column"
 
     rescale_discrete_levels: bool = True
     """

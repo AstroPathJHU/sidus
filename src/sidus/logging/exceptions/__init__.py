@@ -56,6 +56,7 @@ from sidus.logging.exceptions._plotting import (
     PlotExportError,
     PlotTableNameError,
     SchemeNonNumericColumnError,
+    StyleHelpError,
 )
 from sidus.logging.exceptions._query import (
     CompileError,
@@ -129,6 +130,7 @@ __all__ = [
     "SidusTypeError",
     "SidusValueError",
     "SpaGCNInputError",
+    "StyleHelpError",
     "TIFFReadError",
     "TableAnalysisSelectionError",
     "XOAOutputError",

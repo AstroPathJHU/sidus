@@ -16,15 +16,32 @@ from sidus.plotting._spatial._shapes_render import (
     PointsRendererFactory,
     ShapesRendererFactory,
 )
-from sidus.plotting._spatial._shapes_styles import PointsStyle, ShapeStyle
+from sidus.plotting._spatial._shapes_styles import (
+    AnnoGeomsStyle,
+    CellsPointsGeomStyle,
+    CellsPolygonGeomStyle,
+    DatashaderStyle,
+    DiscreteDatashaderStyle,
+    GeomStyle,
+    PointsGeomStyle,
+    PointsStyle,
+    ShapeStyle,
+    SpotsGeomStyle,
+)
 from sidus.tools.elements._types import DataElementType
 from sidus.tools.handlers._handler import ElementHandler
 
 
 class SpatialLayer:
-    """Base class for spatial plotting layers."""
+    """Base class for spatial plotting layers.
+
+    A leaf names ``KEYWORD``, the :class:`~.SpatialPlot` keyword whose mapping styles it, and
+    ``STYLES``, the styles that mapping's keys reach.
+    """
 
     ELEMENT_TYPE: DataElementType
+    KEYWORD: str
+    STYLES: tuple[type[SpatialStyleBase], ...]
     RENDERER_FACTORY: (
         type[RasterRendererFactory] | type[PointsRendererFactory] | type[ShapesRendererFactory]
     )
@@ -87,7 +104,8 @@ class RasterLayer(SpatialLayer):
     """Layer drawing every selected element of one raster element type.
 
     Owns the renderer loop, one renderer per element of its type in resolution order, and the
-    show step. A leaf pins ``ELEMENT_TYPE``, ``RENDERER_FACTORY``, and ``STYLE``.
+    show step. A leaf pins ``ELEMENT_TYPE``, ``KEYWORD``, ``RENDERER_FACTORY``, and ``STYLE``,
+    which is its one entry in ``STYLES``.
     """
 
     RENDERER_FACTORY: type[RasterRendererFactory]
@@ -96,6 +114,10 @@ class RasterLayer(SpatialLayer):
     def __init__(self, style_kwargs: Mapping[str, Any]) -> None:
         super().__init__()
         self.style = self.STYLE.from_inputs(**style_kwargs)
+
+    def __init_subclass__(cls, **kwargs) -> None:
+        super().__init_subclass__(**kwargs)
+        cls.STYLES = (cls.STYLE,)
 
     def _get_renderers(self, ehandler: ElementHandler, plot_context: PlotContext) -> None:
         """Resolve one renderer per element of the layer's type, in resolution order."""
@@ -114,6 +136,7 @@ class ImageLayer(RasterLayer):
     """Layer drawing every selected image."""
 
     ELEMENT_TYPE = DataElementType.IMAGES
+    KEYWORD = "imshow_kwargs"
     RENDERER_FACTORY = ImageRendererFactory
     STYLE = ImageStyle
 
@@ -125,6 +148,7 @@ class LabelsLayer(RasterLayer):
     """Layer drawing every selected label image."""
 
     ELEMENT_TYPE = DataElementType.LABELS
+    KEYWORD = "labels_kwargs"
     RENDERER_FACTORY = LabelsRendererFactory
     STYLE = LabelsStyle
 
@@ -136,7 +160,18 @@ class ShapesLayer(SpatialLayer):
     """Composition-based shape plotting API."""
 
     ELEMENT_TYPE = DataElementType.SHAPES
+    KEYWORD = "shapes_kwargs"
     RENDERER_FACTORY = ShapesRendererFactory
+    STYLES = (
+        GeomStyle,
+        AnnoGeomsStyle,
+        CellsPolygonGeomStyle,
+        PointsGeomStyle,
+        CellsPointsGeomStyle,
+        SpotsGeomStyle,
+        DatashaderStyle,
+        DiscreteDatashaderStyle,
+    )
 
     def __init__(
         self,
@@ -171,7 +206,9 @@ class PointsLayer(SpatialLayer):
     """Composition-based points plotting API."""
 
     ELEMENT_TYPE = DataElementType.POINTS
+    KEYWORD = "points_kwargs"
     RENDERER_FACTORY = PointsRendererFactory
+    STYLES = (PointsStyle, DatashaderStyle, DiscreteDatashaderStyle)
 
     def __init__(self, points_kwargs: MutableMapping[str, Any] = MappingProxyType({})) -> None:
         super().__init__()

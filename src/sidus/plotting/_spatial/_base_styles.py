@@ -4,7 +4,7 @@ import warnings
 from collections.abc import Mapping
 from dataclasses import InitVar, asdict, dataclass, field, fields
 from types import MappingProxyType
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 import matplotlib.pyplot as plt
 from cycler import Cycler, cycler
@@ -43,6 +43,9 @@ class SpatialStyleBase:
         :class:`~.DatashaderStyle` and :class:`~.DiscreteDatashaderStyle`
             - For styling data shading properties in spatial plots.
     """
+
+    APPLIES_WHEN: ClassVar[str] = ""
+    """When a backend style draws an element; empty for a style that always applies."""
 
     kwargs: dict[str, Any] = field(default_factory=dict)
     """
