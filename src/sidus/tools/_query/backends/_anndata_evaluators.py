@@ -127,13 +127,15 @@ class _OperatorEvaluator:
     @staticmethod
     def _eval_awkward(array: ak.Array, op: Operator, value: Any) -> ak.Array:
         """Apply the operator to a ragged array, a stored ``NaN`` missing."""
+        # only ``in`` and ``not in`` reuse the missing mask; any other comparison drops it
+        # first, since its offsets would otherwise stay held through the comparison's peak
+        if op not in (Operator.IN, Operator.NOT_IN):
+            array = mask_missing(array, is_missing(array))
+            return _OperatorEvaluator._eval_numpy(array, op, value)
+        #
         missing = is_missing(array)
-        array = mask_missing(array, missing)
-        if op == Operator.IN:
-            return _OperatorEvaluator._awk_is_in(array, value, missing)
-        if op == Operator.NOT_IN:
-            return ~_OperatorEvaluator._awk_is_in(array, value, missing)
-        return _OperatorEvaluator._eval_numpy(array, op, value)
+        is_in = _OperatorEvaluator._awk_is_in(mask_missing(array, missing), value, missing)
+        return is_in if op == Operator.IN else ~is_in
 
     @staticmethod
     def _eval_pandas(
@@ -607,10 +609,13 @@ class _GroupByEvaluator:
                 CompileError.RAGGED_STRUCTURE, ragged[0][0].output_label, differ
             )
 
-    def _read(
+    def _groups_and_members(
         self, data: AnnData
-    ) -> tuple[dict[int, Any], list[tuple[Any, np.ndarray | None]]]:
-        """Return the key values by key position and each operand's members over ``data``."""
+    ) -> tuple[np.ndarray, pd.DataFrame, list[tuple[Any, np.ndarray | None]]]:
+        """Return the group codes, the key relation, and each operand's members over ``data``.
+
+        Numbering the groups here keeps exploded keys and exploded operands from peaking at once.
+        """
         drops_rows = self.mask is not None and self.mask.shape is ReadShape.FLAT
         kept = _KeptRows.from_mask(data, self.mask) if drops_rows else data
         keys = dict(enumerate(self.keys(kept).values()))
@@ -633,12 +638,17 @@ class _GroupByEvaluator:
             ),
             None,
         )
-        if grain is not None:
-            counts = list_lengths(keys[grain])
-            keys = {at: explode(column, counts) for at, column in keys.items()}
-            values = [explode(read, counts) for read in values]
-            rows = [None if row is None else explode(row, counts) for row in rows]
-        return keys, list(zip(values, rows, strict=True))
+        if grain is None:
+            return *number_groups(keys), list(zip(values, rows, strict=True))
+        #
+        counts = list_lengths(keys[grain])
+        # the keys are exploded inline, so they are released before any operand is exploded
+        codes, relation = number_groups(
+            {at: explode(column, counts) for at, column in keys.items()}
+        )
+        values = [explode(read, counts) for read in values]
+        rows = [None if row is None else explode(row, counts) for row in rows]
+        return codes, relation, list(zip(values, rows, strict=True))
 
     def _join_reduced(
         self, relation: pd.DataFrame, reduced: list[np.ndarray]
@@ -667,8 +677,7 @@ class _GroupByEvaluator:
 
     def evaluate(self, data: AnnData) -> pd.DataFrame:
         """Return the plan's projection of its groups over the table ``data``."""
-        keys, members = self._read(data)
-        codes, relation = number_groups(keys)
+        codes, relation, members = self._groups_and_members(data)
         reduced = [
             reduce_groups(
                 read.operator,
