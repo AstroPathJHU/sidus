@@ -10,8 +10,15 @@ outside the tissue.
 import numpy as np
 import pandas as pd
 import pytest
+from statsmodels.stats.proportion import proportion_confint
 
-from sidus.analysis import count_ratio, describe_term, ratio_label
+from sidus.analysis import (
+    count_ratio,
+    describe_term,
+    is_share,
+    ratio_interval,
+    ratio_label,
+)
 from sidus.logging.exceptions import CompartmentInputError
 
 DEEP_MM2 = 30**2 * 0.5**2 / 1e6
@@ -209,3 +216,139 @@ def test_invalid_ratio_raises(phenotyped_counts, numerator, denominator, kwargs,
     """Terms must be countable; area only divides; settings are not negative."""
     with pytest.raises(CompartmentInputError, match=fragment):
         count_ratio(phenotyped_counts(), numerator, denominator, **kwargs)
+
+
+def _bounds(interval: pd.DataFrame) -> list[list[float]]:
+    return interval[["interval_low", "interval_high"]].to_numpy().tolist()
+
+
+def test_a_share_of_the_denominator_takes_the_wilson_interval(phenotyped_counts):
+    """MANA cells are CD8 cells, so 1 of 2 is a binomial share, as statsmodels finds it."""
+    interval = ratio_interval(phenotyped_counts(), ("MANA", *DEEP), ("CD8", *DEEP))
+
+    expected = np.array(proportion_confint(1, 2, method="wilson")) * 100
+    assert interval.attrs["interval_method"] == "binomial (Wilson)"
+    assert list(interval["sampleid"]) == ["s1", "s2"]
+    np.testing.assert_allclose(_bounds(interval), [expected, expected])
+
+
+def test_a_numerator_inside_a_wider_place_is_still_a_share(phenotyped_counts):
+    """Deep MANA cells lie among the CD8 cells of the whole tumor, so the share holds."""
+    interval = ratio_interval(phenotyped_counts(), ("MANA", *DEEP), ("CD8", "tumor"))
+
+    assert interval.attrs["interval_method"] == "binomial (Wilson)"
+
+
+def test_counts_of_different_cells_take_the_poisson_ratio_interval(phenotyped_counts):
+    """2 CD8 over 1 MANA: given 3 cells, CD8 is binomial, its bounds turned into ratios."""
+    interval = ratio_interval(
+        phenotyped_counts(), ("CD8", *DEEP), ("MANA", *DEEP), percent=False
+    )
+
+    low, high = proportion_confint(2, 3, method="wilson")
+    assert interval.attrs["interval_method"] == "ratio of Poisson counts"
+    np.testing.assert_allclose(_bounds(interval), [[low / (1 - low), high / (1 - high)]] * 2)
+
+
+def test_a_density_takes_the_exact_poisson_interval_over_the_area(phenotyped_counts):
+    """Two deep CD8 cells give the exact Poisson bounds 0.2422 and 7.2247, over the area."""
+    interval = ratio_interval(phenotyped_counts(), ("CD8", *DEEP), ("area", *DEEP))
+
+    assert interval.attrs["interval_method"] == "Poisson (exact)"
+    np.testing.assert_allclose(
+        _bounds(interval), [[0.242209 / DEEP_MM2, 7.224688 / DEEP_MM2]] * 2, rtol=1e-5
+    )
+
+
+def test_no_cell_below_the_line_gives_no_interval(phenotyped_counts):
+    """No cell lies beyond the tissue, so a share of them has no interval."""
+    interval = ratio_interval(phenotyped_counts(), ("MANA", "beyond"), ("CD8", "beyond"))
+
+    assert interval[["interval_low", "interval_high"]].isna().all(axis=None)
+
+
+def test_interval_level_must_lie_between_zero_and_one(phenotyped_counts):
+    """A level of 1 or more has no interval."""
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        ratio_interval(phenotyped_counts(), ("MANA", *DEEP), ("CD8", *DEEP), level=1)
+
+
+def test_combined_phenotypes_are_checked_cell_by_cell(phenotyped_counts):
+    """CD8 cells lacking MANApos_global are CD8 cells; CD8 cells are not all MANA cells."""
+    counts = phenotyped_counts()
+
+    within = ratio_interval(counts, (["CD8", "~MANApos_global"], *DEEP), ("CD8", *DEEP))
+    beyond = ratio_interval(counts, ("CD8", *DEEP), (["CD8", "MANApos_global"], *DEEP))
+
+    assert within.attrs["interval_method"] == "binomial (Wilson)"
+    assert beyond.attrs["interval_method"] == "ratio of Poisson counts"
+
+
+def test_odds_set_the_numerator_against_the_rest(phenotyped_counts):
+    """One of two deep CD8 cells is MANA-like: odds of 1 against the other CD8 cell."""
+    ratio = count_ratio(phenotyped_counts(), ("MANA", *DEEP), ("CD8", *DEEP), odds=True)
+
+    np.testing.assert_allclose(ratio["ratio"], [1, 1])
+    assert set(ratio["unit"]) == {"odds"}
+    assert set(ratio["flag"]) == {"low_count"}
+    assert ratio.attrs["label"] == (
+        "MANA in tumor (buffer -5 µm) : rest of CD8 in tumor (buffer -5 µm) (odds)"
+    )
+
+
+def test_odds_of_every_cell_have_no_value_unless_a_pseudocount_lifts_them(
+    phenotyped_counts,
+):
+    """Both deep cells are CD8, so the odds are infinite; a pseudocount of 0.5 gives 5."""
+    counts = phenotyped_counts()
+
+    every = count_ratio(counts, ("CD8", *DEEP), ([], *DEEP), odds=True)
+    lifted = count_ratio(counts, ("CD8", *DEEP), ([], *DEEP), odds=True, pseudocount=0.5)
+
+    assert every["ratio"].isna().all()
+    assert set(every["flag"]) == {"all_numerator"}
+    np.testing.assert_allclose(lifted["ratio"], [2.5 / 0.5] * 2)
+    assert set(lifted["flag"]) == {"low_count"}
+
+
+def test_odds_keep_the_flag_of_a_ratio_without_a_value(phenotyped_counts):
+    """No cell lies beyond the tissue: the denominator is zero, not every cell."""
+    ratio = count_ratio(phenotyped_counts(), ("MANA", "beyond"), ("CD8", "beyond"), odds=True)
+
+    assert ratio["ratio"].isna().all()
+    assert set(ratio["flag"]) == {"zero_denominator"}
+
+
+@pytest.mark.parametrize(
+    "denominator", [("MANA", *DEEP), ("area", *DEEP)], ids=["other cells", "area"]
+)
+def test_odds_need_a_share_of_the_denominator(phenotyped_counts, denominator):
+    """CD8 cells are not all MANA cells, and an area has no cells: neither has odds."""
+    counts = phenotyped_counts()
+
+    with pytest.raises(CompartmentInputError, match="not a share"):
+        count_ratio(counts, ("CD8", *DEEP), denominator, odds=True)
+    with pytest.raises(CompartmentInputError, match="not a share"):
+        ratio_interval(counts, ("CD8", *DEEP), denominator, odds=True)
+
+
+def test_is_share_checks_the_cells_and_never_holds_for_an_area(phenotyped_counts):
+    """MANA cells are CD8 cells, not the other way; an area is never a share."""
+    counts = phenotyped_counts()
+
+    assert is_share(counts, ("MANA", *DEEP), ("CD8", *DEEP))
+    assert not is_share(counts, ("CD8", *DEEP), ("MANA", *DEEP))
+    assert not is_share(counts, ("CD8", *DEEP), ("area", *DEEP))
+
+
+def test_odds_interval_turns_the_wilson_bounds_into_odds(phenotyped_counts):
+    """1 of 2 gives the Wilson bounds as odds; 2 of 2 reaches a share of 1, odds infinite."""
+    counts = phenotyped_counts()
+
+    half = ratio_interval(counts, ("MANA", *DEEP), ("CD8", *DEEP), odds=True)
+    every = ratio_interval(counts, ("CD8", *DEEP), ([], *DEEP), odds=True)
+
+    low, high = proportion_confint(1, 2, method="wilson")
+    np.testing.assert_allclose(_bounds(half), [[low / (1 - low), high / (1 - high)]] * 2)
+    assert np.isinf(every["interval_high"]).all()
+    assert half.attrs["interval_method"] == "binomial (Wilson)"

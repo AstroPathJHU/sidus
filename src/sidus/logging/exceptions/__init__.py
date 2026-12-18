@@ -6,6 +6,7 @@ from sidus.logging.exceptions._analysis import (
     HVGWorkingLayerError,
     RNAAnalysisInputError,
     SpaGCNInputError,
+    SurvivalInputError,
     TableAnalysisSelectionError,
 )
 from sidus.logging.exceptions._base_exceptions import (
@@ -123,6 +124,7 @@ __all__ = [
     "SidusTypeError",
     "SidusValueError",
     "SpaGCNInputError",
+    "SurvivalInputError",
     "TIFFReadError",
     "TableAnalysisSelectionError",
     "XOAOutputError",

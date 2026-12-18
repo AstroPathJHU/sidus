@@ -234,6 +234,22 @@ class RatioWidgets:
     }
     AREA: ClassVar[dict[str, str | int]] = {"type": pn.widgets.Checkbox}
     SYNC: ClassVar[dict[str, str | int]] = {"type": pn.widgets.Checkbox}
+    INTERVALS: ClassVar[dict[str, str | int]] = {"type": pn.widgets.Checkbox}
+    SHOW_AS: ClassVar[dict[str, str | int]] = {
+        "type": pn.widgets.RadioButtonGroup,
+        "align": "center",
+        "color": "primary",
+        "height": 30,
+    }
+    """Whether a share of the denominator's cells shows as a percent or as odds."""
+    SHOW_AS_NOTE: ClassVar[dict[str, str | int]] = {
+        "margin": (0, 10),
+        "styles": {"color": "#666666"},
+    }
+    ENDPOINT: ClassVar[dict[str, str | int]] = {
+        "type": pn.widgets.Select,
+        "sizing_mode": "stretch_width",
+    }
     #
     SCALE: ClassVar[dict[str, str | int]] = {
         "scale": {

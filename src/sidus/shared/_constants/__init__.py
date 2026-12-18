@@ -14,6 +14,7 @@ from sidus.shared._constants.dataconst import (
     CompartmentCONST,
     QueryCONST,
     SpatialCONST,
+    SurvivalCONST,
     TransformCONST,
 )
 from sidus.shared._constants.pathconst import (
@@ -54,6 +55,7 @@ __all__ = (
     "SpatialCONST",
     "SpatialDataCONST",
     "SpatialImageCONST",
+    "SurvivalCONST",
     "TransformCONST",
     "VisiumCONST",
     "XeniumCONST",

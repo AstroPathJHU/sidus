@@ -426,10 +426,51 @@ class CompartmentCONST:
     FLAG_ZERO_DENOMINATOR: ClassVar[str] = "zero_denominator"
     FLAG_NO_LAYER: ClassVar[str] = "no_layer"
     """The sample lacks a compartment's layer or any analysis area; the ratio is missing."""
+    FLAG_ALL_NUMERATOR: ClassVar[str] = "all_numerator"
+    """Every denominator cell is a numerator cell, so the odds are infinite; no value."""
     UNIT_PERCENT: ClassVar[str] = "%"
     UNIT_FRACTION: ClassVar[str] = "fraction"
+    UNIT_ODDS: ClassVar[str] = "odds"
     UNIT_DENSITY: ClassVar[str] = "cells/mm²"
     DEFAULT_MIN_DENOMINATOR: ClassVar[int] = 50
+    INTERVAL_LOW: ClassVar[str] = "interval_low"
+    INTERVAL_HIGH: ClassVar[str] = "interval_high"
+    INTERVAL_METHOD: ClassVar[str] = "interval_method"
+    """The ``attrs`` key naming how a ratio's interval was found."""
+    METHOD_BINOMIAL: ClassVar[str] = "binomial (Wilson)"
+    """The numerator's cells are among the denominator's: a share of them."""
+    METHOD_POISSON_RATIO: ClassVar[str] = "ratio of Poisson counts"
+    """The two counts are of different cells: each a Poisson count."""
+    METHOD_POISSON: ClassVar[str] = "Poisson (exact)"
+    """A count over an area, taken as exact."""
+
+
+class SurvivalCONST:
+    """Constants for comparing survival between samples split at a value's median.
+
+    Samples above the median are ``high``; samples at or below it, ties included, are
+    ``low``.
+    """
+
+    VALUE: ClassVar[str] = "value"
+    TIME: ClassVar[str] = "time"
+    EVENT: ClassVar[str] = "event"
+    GROUP: ClassVar[str] = "group"
+    SURVIVAL: ClassVar[str] = "survival"
+    """The Kaplan-Meier estimate of the sample's group at the sample's time."""
+    REASON: ClassVar[str] = "reason"
+    LOW: ClassVar[str] = "low"
+    HIGH: ClassVar[str] = "high"
+    GROUPS: ClassVar[tuple[str, str]] = (LOW, HIGH)
+    NO_VALUE: ClassVar[str] = "no_value"
+    """The sample has no value to rank, so it is left out of the split."""
+    NO_CLINICAL: ClassVar[str] = "no_clinical_data"
+    """The sample has no time or event in the clinical table, so it is left out."""
+    EVENT_VALUES: ClassVar[frozenset[float]] = frozenset({0.0, 1.0})
+    THRESHOLD: ClassVar[str] = "threshold"
+    """A value at or below which a sample is called an event on the ROC curve."""
+    FALSE_POSITIVE_RATE: ClassVar[str] = "false_positive_rate"
+    TRUE_POSITIVE_RATE: ClassVar[str] = "true_positive_rate"
 
 
 @dataclass(frozen=True)

@@ -88,12 +88,24 @@ class PlotTableNameError(SidusValueError):
 
 
 class RatioPlotInputError(SidusValueError):
-    """Raised when the interactive ratio plot is given the terms of a static one."""
+    """Raised when the ratio plot cannot use its terms, clinical table, or endpoints.
+
+    Raised for terms given to the interactive plot, for a clinical table without
+    endpoints or endpoints without one, for an endpoint that is not a (time column, event
+    column) pair, and for a chosen endpoint that is not one of the endpoints.
+    """
 
     STATIC_TERMS = (
         "'numerator' and 'denominator' choose the ratio of a static plot (dynamic=False); "
         "the interactive plot chooses both with its widgets. Got %s."
     )
+    NO_ENDPOINTS = (
+        "'clinical' needs 'endpoints', a mapping of at least one endpoint name to (time "
+        "column, event column); got %r."
+    )
+    NO_CLINICAL = "'endpoints' needs 'clinical', the table holding their columns."
+    BAD_ENDPOINT = "Endpoint '%s' must be (time column, event column); got %r."
+    UNKNOWN_ENDPOINT = "'%s' is not an endpoint; the endpoints are %s."
 
 
 class PlotExportError(SidusValueError):

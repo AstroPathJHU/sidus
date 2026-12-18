@@ -33,6 +33,8 @@ dependencies = [
     "spatialdata >= 0.8.0",
     "spatialdata_io >= 0.7.0",
     "torch >= 2.9.0",
+    "statsmodels>=0.14",
+    "scipy>=1.11",
 ]
 
 [project.optional-dependencies]

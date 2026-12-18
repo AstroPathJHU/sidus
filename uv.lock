@@ -5256,9 +5256,11 @@ dependencies = [
     { name = "pydantic" },
     { name = "scanpy" },
     { name = "scikit-misc" },
+    { name = "scipy" },
     { name = "shapely" },
     { name = "spatialdata" },
     { name = "spatialdata-io" },
+    { name = "statsmodels" },
     { name = "torch", version = "2.13.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'group-5-sidus-cpu') or (extra == 'group-5-sidus-cpu' and extra == 'group-5-sidus-gpu')" },
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'group-5-sidus-cpu' and extra == 'group-5-sidus-gpu') or (extra != 'group-5-sidus-cpu' and extra != 'group-5-sidus-gpu')" },
     { name = "torch", version = "2.13.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'group-5-sidus-cpu') or (extra == 'group-5-sidus-cpu' and extra == 'group-5-sidus-gpu')" },
@@ -5349,9 +5351,11 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.12.5" },
     { name = "scanpy", specifier = ">=1.12.0" },
     { name = "scikit-misc", specifier = ">=0.5.2" },
+    { name = "scipy", specifier = ">=1.11" },
     { name = "shapely", specifier = ">=2.1.2" },
     { name = "spatialdata", specifier = ">=0.8.0" },
     { name = "spatialdata-io", specifier = ">=0.7.0" },
+    { name = "statsmodels", specifier = ">=0.14" },
     { name = "torch", specifier = ">=2.9.0" },
 ]
 provides-extras = ["jupyter", "r"]

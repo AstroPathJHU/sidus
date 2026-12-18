@@ -35,7 +35,8 @@ class CompartmentInputError(SidusValueError):
     table; for a distance column that cannot be computed; for a phenotype that cannot be
     read, names an unknown name, or takes a reserved or base name; and for a ratio term
     that is not a (phenotypes, compartment[, buffer]) term, an area above the line, an
-    unknown phenotype or compartment, or a negative setting.
+    unknown phenotype or compartment, a negative setting, or odds asked of a ratio whose
+    numerator is not a share of its denominator.
     """
 
     UNKNOWN_KEYS = (
@@ -84,6 +85,10 @@ class CompartmentInputError(SidusValueError):
     UNKNOWN_PHENOTYPE = "'%s' is not a counted phenotype; the phenotypes are %s."
     UNKNOWN_COMPARTMENT = "'%s' is not a compartment; the compartments are %s."
     NEGATIVE_SETTING = "'%s' must not be negative; got %s."
+    ODDS_NOT_SHARE = (
+        "Odds need the numerator's cells to be among the denominator's; %s over %s is "
+        "not a share."
+    )
     BASE_NAME_REDEFINED = (
         "Phenotype '%s' = '%s' takes the name of a lineage value, marker, or true/false "
         "column; choose another name."
@@ -136,3 +141,18 @@ class HVGWorkingLayerError(SidusValueError):
         "`%s` cannot name a `layer`; the step works on each table's `layer_name`, the layer "
         "the 'counts' backup restores."
     )
+
+
+class SurvivalInputError(SidusValueError):
+    """Raised when values or a clinical table cannot be used to compare survival.
+
+    Raised for a time or event column absent from the clinical table, for a sample given
+    more than once, for values that are not numbers, for a time that is not a non-negative
+    number, and for an event that is not true/false or 1/0.
+    """
+
+    MISSING_COLUMN = "Column '%s' is absent from the clinical table; the columns are %s."
+    DUPLICATE_SAMPLES = "The %s give samples %s more than once; give each sample once."
+    NOT_NUMBERS = "The values must be numbers; got dtype %s."
+    BAD_TIME = "Column '%s' must hold non-negative times; samples %s have %s."
+    BAD_EVENT = "Column '%s' must hold events as true/false or 1/0; samples %s have %s."
