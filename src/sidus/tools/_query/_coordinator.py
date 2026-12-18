@@ -135,8 +135,11 @@ class QueryCoordinator:
         """
         if keys:
             groups = plan.groupby.groups
-            zipped = zip(plan.groupby.keys, plan.groupby.groups, strict=True)
-            listed = None if groups is None else tuple(g for k, g in zipped if k in keys)
+            if groups is None:
+                listed = None
+            else:
+                zipped = zip(plan.groupby.keys, plan.groupby.groups, strict=True)
+                listed = tuple(g for k, g in zipped if k in keys)
             self.right_engine.compile(
                 GroupBy(keys=tuple(keys), groups=listed, pairing=plan.groupby.pairing)
             )
