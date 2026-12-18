@@ -11,9 +11,21 @@ from sidus.logging.sidus_logging import sidus_logger
 class SidusError(Exception):
     """Base class for all exceptions in the sidus package."""
 
+    _ANDED: ClassVar[int] = 2
+
     def __init__(self, message: str) -> None:
         sidus_logger.error(message)
         super().__init__(message)
+
+    @staticmethod
+    def format_list(values: list[str], exten: str = "and") -> str:
+        """Wrap values with and, one value is returned as is, three gets a comma."""
+        if not values:
+            return ""
+        if len(values) == 1:
+            return values[0]
+        anded = f" {exten} " if len(values) == SidusError._ANDED else f", {exten} "
+        return ", ".join(values[:-1]) + f"{anded}{values[-1]}"
 
 
 class SidusValueError(SidusError, ValueError):

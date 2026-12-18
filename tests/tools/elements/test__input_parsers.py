@@ -52,14 +52,14 @@ class TestValidateElementProperties:
     def test_raises_when_typed_request_carries_unowned_property(self, allow_extras):
         """A property the request's element type does not own raises, whatever is allowed."""
         config = ElementRequest(element_type="shapes", scale=1)
-        with pytest.raises(ElementPropertyError, match="cannot carry the element"):
+        with pytest.raises(ElementPropertyError, match="to the 'shapes' element"):
             validate_element_properties(config, allow_extras=allow_extras)
 
     @pytest.mark.parametrize("allow_extras", [False, ["bar"]], ids=["default", "other-extras"])
     def test_raises_with_element_type_when_key_is_unknown(self, allow_extras):
         """An unknown request key raises naming its element type, whatever else is allowed."""
         config = ElementRequest(element_type="shapes", foo=1)
-        with pytest.raises(ValueError, match="foo for element type 'shapes'"):
+        with pytest.raises(ValueError, match="with element type"):
             validate_element_properties(config, allow_extras=allow_extras)
 
 
@@ -93,12 +93,12 @@ class TestElementInputParser:
 
     def test_raises_when_direct_element_meets_mapping_selector(self, image, image_multiscale):
         """A mapping selector for the same element type conflicts with direct data."""
-        with pytest.raises(ValueError, match="explicit mapping already exists"):
+        with pytest.raises(ValueError, match="explicit mapping"):
             _InputParser.parse_input_data(image, images={"existing": image_multiscale})
 
     def test_raises_when_data_type_is_unsupported(self):
         """Data that is neither a container nor a spatial element is rejected."""
-        with pytest.raises(SidusTypeError, match="SpatialData, AnnData, DataArray"):
+        with pytest.raises(ValueError, match="SpatialData, AnnData, DataArray"):
             _InputParser.parse_input_data(object())
 
 
@@ -135,7 +135,7 @@ class TestElementRequestNormalizer:
     def test_normalize_registers_nothing_when_direct_request_is_invalid(self, image):
         """Invalid direct-request kwargs raise before the element is registered."""
         nrm = ElementRequestNormalizer()
-        with pytest.raises(ValueError, match="Invalid element properties: foo"):
+        with pytest.raises(ValueError, match="Unknown argument"):
             nrm.normalize(dsl.image(element_id=image, foo=1), "images")
         assert not dict(nrm.sdata.images)
 
@@ -173,7 +173,7 @@ class TestElementRequestNormalizer:
     )
     def test_normalize_inputs_raises_when_key_unsupported(self, sampleid, element_ids, kwargs):
         """An unsupported key raises at the global, sample-base, element, and sample level."""
-        with pytest.raises(ValueError, match="Invalid element properties: foo"):
+        with pytest.raises(ValueError, match="Unknown argument"):
             ElementRequestNormalizer().normalize_inputs(sampleid, element_ids, **kwargs)
 
     @pytest.mark.parametrize("allow_extras", [False, True], ids=["default", "extras-allowed"])
@@ -188,7 +188,7 @@ class TestElementRequestNormalizer:
             {"cells": {"element": cell_shapes, "scale": 1}},
         )
         for shapes in cases:
-            with pytest.raises(ElementPropertyError, match="cannot carry the element"):
+            with pytest.raises(ElementPropertyError, match="passed to the"):
                 nrm.normalize_inputs(None, {"shapes": shapes})
 
     def test_normalize_inputs_keeps_extras_when_allowed(self):

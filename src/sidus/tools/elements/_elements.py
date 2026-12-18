@@ -16,7 +16,7 @@ from pydantic import (
 from spatialdata import SpatialData
 from spatialdata.transformations import Identity, get_transformation
 
-from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
+from sidus.logging.exceptions import ElementError, ElementInputTypeError
 from sidus.shared._docs import _docstring
 from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools._query._query import Query, QueryNormalizer
@@ -156,6 +156,15 @@ class ElementRequest(BaseModel):
         return data
 
 
+def is_direct_element_input(
+    element_id: ElementType | int | str | Mapping[str | int, Any] | None,
+) -> bool:
+    """Check if the request is a direct element request."""
+    return isinstance(element_id, ElementType) or (
+        isinstance(element_id, Mapping) and isinstance(element_id.get("element"), ElementType)
+    )
+
+
 @_docstring.interpd
 class DirectElementRequest:
     """Request wrapping a direct element object for element resolution.
@@ -194,11 +203,7 @@ class DirectElementRequest:
         #
         if isinstance(element, Mapping) and not isinstance(element, ElementType):
             if element_kwargs:
-                msg = (
-                    "Direct element input passed as a mapping cannot also have "
-                    f"additional kwargs. Got {element} and {element_kwargs}."
-                )
-                raise ValueError(msg)
+                raise ElementError(ElementError.ASSIGNMENT_WITH_KWARGS, element_kwargs)
             element_kwargs = dict(element)
             name = element_kwargs.pop("name", name)
             sampleid = element_kwargs.pop("sampleid", sampleid)
@@ -208,7 +213,9 @@ class DirectElementRequest:
         self._sampleid = sampleid
         self._name = name
         self.coordinate_system = coordinate_system
-        self.element_type = DataElementType.from_data(element, element_type, validate=True)
+        if not isinstance(element, ElementType):
+            raise ElementInputTypeError(element_type, element, sampleid, name, direct=True)
+        self.element_type = DataElementType.from_data(element, element_type)
         self.kwargs = element_kwargs
 
     @property
@@ -308,7 +315,7 @@ class DirectElementRequest:
                 does not carry one of its own.
         """
         if self.element_id in sdata and sdata[self.element_id] is not self.element:
-            raise DirectElementAssignmentError(self.element_type, self.element_id)
+            raise ElementError(ElementError.ASSIGNMENT, self.element_id, self.element_type)
         coordinate_system = (
             self.coordinate_system if self.coordinate_system is not None else coordinate_system
         )
@@ -316,15 +323,6 @@ class DirectElementRequest:
             coordinate_system = None
         _validate_transform_attrs(self.element, coordinate_system=coordinate_system)
         sdata[self.element_id] = self.element
-
-
-def is_direct_element_input(
-    element_id: ElementType | int | str | Mapping[str | int, Any] | None,
-) -> bool:
-    """Check if the request is a direct element request."""
-    return isinstance(element_id, ElementType) or (
-        isinstance(element_id, Mapping) and isinstance(element_id.get("element"), ElementType)
-    )
 
 
 @dataclass(repr=False)

@@ -9,7 +9,7 @@ from geopandas import GeoDataFrame
 from spatialdata import SpatialData
 from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import ElementPropertyError, SidusTypeError
+from sidus.logging.exceptions import ElementError, ElementPropertyError, SidusTypeError
 from sidus.shared._types import ElementType
 from sidus.tools._query._query import Query, QueryNormalizer
 from sidus.tools.elements._elements import (
@@ -64,24 +64,25 @@ def validate_element_properties(
         element_type, config = config.element_type, config.kwargs.base_config
     else:
         element_type = DataElementType.parse(element_type, as_list=False)
-    for key in config or {}:
-        prop = ELEMENT_PROPERTY_REGISTRY.get(key)
-        if prop is not None and not prop.applies_to(element_type):
-            raise ElementPropertyError(element_type, key, prop.element_types)
+    #
+    passed = frozenset(config or {})
+    registry = ELEMENT_PROPERTY_REGISTRY
+    #
+    if element_type is not None:
+        invalid = [
+            k for k in passed if k in registry and not registry[k].applies_to(element_type)
+        ]
+        if invalid:
+            raise ElementPropertyError(ElementPropertyError.NOT_OWNED, element_type, invalid)
+    #
     if allow_extras is True:
         return
+    #
     extras = frozenset() if allow_extras is False else frozenset(allow_extras)
-    invalid = sorted(
-        key
-        for key in (config or {})
-        if key not in ELEMENT_PROPERTY_REGISTRY
-        and key not in Query.QUERY_KEYS
-        and key not in extras
-    )
+    args = extras.union(Query.QUERY_KEYS, registry.keys())
+    invalid = sorted(key for key in passed if key not in args)
     if invalid:
-        context = "" if element_type is None else f" for element type '{element_type}'"
-        msg = f"Invalid element properties: {', '.join(invalid)}{context}."
-        raise ValueError(msg)
+        raise ElementPropertyError(ElementPropertyError.UNKNOWN, element_type, invalid)
 
 
 class _InputParser:
@@ -124,20 +125,12 @@ class _InputParser:
                 the same element type.
         """
         if not isinstance(data, ElementType):
-            argname = "data"
-            msg = "SpatialData, AnnData, DataArray, DataTree, GeoDataFrame, or dask DataFrame"
-            raise SidusTypeError(argname, msg, data)
+            raise ElementError(ElementError.INPUT_TYPE, type(data).__name__)
         #
         element_type = DataElementType.from_data(data)
         elements = element_ids[element_type]
         if _InputParser.is_mapping(elements):
-            msg = (
-                f"Direct element input of type '{type(data).__name__}' passed but an "
-                f"explicit mapping already exists for element type '{element_type}'. "
-                "Add the element to the mapping with a unique key or remove the mapping to "
-                f"use the direct element input. Input {elements=!r}."
-            )
-            raise ValueError(msg)
+            raise ElementError(ElementError.PREASSIGNED_ELEMENT, element_type)
         element_ids[element_type] = data if elements is None else [*_as_list(elements), data]
         return SpatialData(), element_ids
 

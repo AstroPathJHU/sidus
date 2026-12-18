@@ -1,6 +1,5 @@
 """Element lookup exceptions for logging."""
 
-from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValueError
@@ -9,59 +8,75 @@ from sidus.logging.exceptions._base_exceptions import SidusTypeError, SidusValue
 class ElementTypeError(SidusTypeError):
     """Raised when an element type is unsupported or does not match the expected types.
 
-    Accepted inputs are a string, a :class:`~.DataElementType`, or a list of
-    either.
+    This raises when the ``element_type`` itself is invalid, or when an input element
+    type does not match the expected type(s) passed. Accepted inputs for the
+    ``element_type`` are None, a string, or a list of strings. While the
+
     """
 
-    ARGUMENT_NAME = "element_type"
-    DATA_ELEMENT_TYPE_ERROR = (
-        "a string, DataElementType, or list of strings or DataElementTypes"
+    ELEMENT_TYPE: ClassVar[tuple[str, str]] = (
+        "element_type",
+        "None, a string, or a list of strings",
     )
+    ELEMENT: ClassVar[str] = "element"
 
     def __init__(
-        self, element_type: str | type, expected: str | None = None, element: str | None = None
+        self, element_type: str, expected: str | None = None, actual: str | None = None
     ) -> None:
-        msg = expected or self.DATA_ELEMENT_TYPE_ERROR
-        super().__init__(self.ARGUMENT_NAME, msg, element_type, element)
+        argname, expected = self.ELEMENT_TYPE if expected is None else (self.ELEMENT, expected)
+        super().__init__(argname, expected, element_type, actual)
 
 
 class ElementInputTypeError(SidusTypeError):
     """Raised when an invalid input type is passed for an element request."""
 
-    ARGUMENT_NAME = "element"
-    INVALID_ELEMENT_INPUT_TYPE = (
+    ARGUMENT_NAME: ClassVar[str] = "element"
+    INVALID_ELEMENT_INPUT_TYPE: ClassVar[str] = (
         "a string, integer mappings, a valid SpatialData element, or None "
         "for 'element' with parameters: {element_type='%s', sampleid='%s', "
         "name='%s'}"
     )
+    INVALID_DIRECT_ELEMENT: ClassVar[str] = (
+        "a valid SpatialData element for 'element' with parameters: "
+        "{element_type='%s', sampleid='%s', name='%s'}"
+    )
 
     def __init__(
-        self, element_type: str | type, element: str | None, sampleid: str, name: str
+        self,
+        element_type: str | type,
+        element: str | None,
+        sampleid: str,
+        name: str,
+        *,
+        direct: bool = False,
     ) -> None:
-        msg = self.INVALID_ELEMENT_INPUT_TYPE % (element_type, sampleid, name)
+        msg = (self.INVALID_DIRECT_ELEMENT if direct else self.INVALID_ELEMENT_INPUT_TYPE) % (
+            element_type,
+            sampleid,
+            name,
+        )
         super().__init__(self.ARGUMENT_NAME, msg, element)
 
 
 class ElementPropertyError(SidusValueError):
-    """Raised when a request carries an element property its element type does not own.
+    """Raised when a request carries input argument for the wrong element type.
 
-    Each element property belongs to the element types that use it, such as ``scale`` to
-    images and label images. A global or per-sample setting reaches only those types; a
-    request of any other type cannot carry it.
+    Each element has a set of fields that are specific to how that element is resolved
+    downstream during processing. For example, an 'images' element can be selected on
+    its 'channels', but this has no meaning for a 'points' element. The exception is raised
+    when an argument naming one of these properties on an element of the wrong type.
     """
 
-    NOT_OWNED = (
-        "A '%s' request cannot carry the element property '%s', which only %s elements "
-        "take. Move it to a request of one of those types, or set it globally or per "
-        "sample to apply it to every element that takes it."
-    )
+    UNKNOWN: ClassVar[str] = "Unknown argument(s): %r passed with element type: %s."
+    NOT_OWNED: ClassVar[str] = "Invalid argument(s): %r passed to the %s element."
 
-    def __init__(self, element_type: str, key: str, owners: Sequence[str]) -> None:
-        names = ", ".join(f"'{owner}'" for owner in owners)
-        super().__init__(self.NOT_OWNED, element_type, key, names)
+    def __init__(self, msg: str, element_type: str, invalid: list[str]) -> None:
+        keys = self.format_list(invalid)
+        element_type = f"'{element_type}'" if element_type is not None else "None"
+        super().__init__(msg, keys, element_type)
 
 
-class DirectElementAssignmentError(SidusValueError):
+class ElementError(SidusValueError):
     """Raised for an invalid request when assigning an element with requests.
 
     Raised when either no SpatialData instance is provided for the request
@@ -69,27 +84,32 @@ class DirectElementAssignmentError(SidusValueError):
     instance and a unique key is not provided for the direct assignment.
     """
 
-    SPATIAL_DATA_NOT_PROVIDED = (
-        "Could not assign '%s' element to key '%s'. A "
-        "SpatialData instance is required for assigning elements with "
-        "requests but no SpatialData instance was provided."
+    INPUT_TYPE: ClassVar[str] = (
+        "The data input must be a SpatialData, AnnData, DataArray, DataTree, GeoDataFrame, or "
+        "a DaskDataFrame but got '%s'."
     )
     #
-    DIRECT_ELEMENT_ASSIGNMENT = (
-        "Could not assign '%s' element to key '%s'. "
-        "The key already exists in the SpatialData instance. Provide a "
-        "mapping with a unique key/name or sampleid for the direct element."
+    PREASSIGNED_ELEMENT = (
+        "Got a SpatialData element for '%s' but an explicit mapping was also "
+        "passed for it. Both cannot be provided. Add the element to the mapping with a "
+        "unique key or remove the mapping to use the direct element input."
+    )
+    #
+    ASSIGNMENT: ClassVar[str] = (
+        "Tried to name the raw '%s' input with the name '%s', but that name already exists "
+        "in the SpatialData instance. Provide the instance as a mapping with a unique "
+        "key/name or add a sampleid to resolve the naming conflict. Note that without a name "
+        "the name is generated as '<sampleid>_<n>_<element_type>'."
+    )
+    #
+    ASSIGNMENT_WITH_KWARGS: ClassVar[str] = (
+        "Input passed as a base model through a mapping cannot also have additional kwargs. "
+        "Got the following additional kwargs: %s."
     )
 
-    def __init__(
-        self, element_type: str | type, name: str, *, has_spatialdata: bool = True
-    ) -> None:
-        message = (
-            self.DIRECT_ELEMENT_ASSIGNMENT
-            if has_spatialdata
-            else self.SPATIAL_DATA_NOT_PROVIDED
-        )
-        super().__init__(message, element_type, name)
+    def __init__(self, msg: str, name: Any, element_type: str | None = None) -> None:
+        base = (name,) if element_type is None else (element_type, name)
+        super().__init__(msg, *base)
 
 
 class InvalidTableNameConsistencyError(SidusValueError):
@@ -99,7 +119,7 @@ class InvalidTableNameConsistencyError(SidusValueError):
     reads one of them alone.
     """
 
-    INVALID_TABLE_NAME_CONSISTENCY = (
+    INVALID_TABLE_NAME_CONSISTENCY: ClassVar[str] = (
         "All requested columns must resolve against one table: a query reads the element "
         "and at most one table, and each predicate or reduction, its own filter included, "
         "reads the element or that table alone. Combine conditions on the element and the "
@@ -120,7 +140,7 @@ class AnnotationTableLookupError(SidusValueError):
     table to filter through cannot be chosen automatically.
     """
 
-    ANNOTATION_TABLE_LOOKUP_AMBIGUOUS = (
+    ANNOTATION_TABLE_LOOKUP_AMBIGUOUS: ClassVar[str] = (
         "Ambiguous annotation query for the element:\n%s\n"
         "The query must resolve to a single table, but the tables [%s] "
         "each contain the requested fields and annotate the element "
@@ -138,12 +158,12 @@ class AnnotationTableLookupError(SidusValueError):
 class DirectTableDtypeMismatchError(SidusValueError):
     """Raised when a direct table input does not match a requested ``dtype`` filter."""
 
-    DIRECT_TABLE_DTYPE_MISMATCH = (
+    DIRECT_TABLE_DTYPE_MISMATCH: ClassVar[str] = (
         "Direct table input '%s' was requested with dtype '%s' but %s. Set the table's "
         "datatype with `update_sidus_attrs` or drop the `dtype` filter."
     )
-    NONE = "carries no datatype"
-    MISMATCH = "carries datatype '%s'"
+    NONE: ClassVar[str] = "carries no datatype"
+    MISMATCH: ClassVar[str] = "carries datatype '%s'"
 
     def __init__(self, element_id: str, dtype: str, datatype_key: str | None) -> None:
         msg = self.NONE if datatype_key is None else self.MISMATCH % datatype_key

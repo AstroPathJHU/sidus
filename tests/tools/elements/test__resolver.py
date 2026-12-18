@@ -99,9 +99,9 @@ class TestElementResolver:
         resolver = ElementResolver()
         data = DataArray(da.zeros((3, 2, 2)), dims=("c", "y", "x"))
 
-        with pytest.raises(ValueError, match="Invalid element properties"):
+        with pytest.raises(ValueError, match="with element type"):
             resolver.add_request(image(element_id=data, foo=1))
-        with pytest.raises(ElementPropertyError, match="cannot carry the element"):
+        with pytest.raises(ElementPropertyError, match="to the 'images' element"):
             resolver.add_request(image(element_id=data, dtype="rna"))
         with pytest.raises(SidusValueError, match="without an element type"):
             resolver.add_request(ElementRequest(element_id="test_rna"))

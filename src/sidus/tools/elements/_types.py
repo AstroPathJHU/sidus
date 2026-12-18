@@ -68,27 +68,26 @@ class DataElementType(BaseStrEnum):
         """Parse an element type or list of element types to enum or a list of.
 
         Args:
-            element_type: One element type, a list of element types, or
-                ``None`` to allow all element types.
-            none_as_all: Whether ``None`` should be interpreted as all
-                element types.
-            as_list: Whether a single element type should be returned as
-                a list of one element or as a single value.
+            element_type: One element type, a list of element types, or ``None`` to allow all
+                element types or no element types depending on ``none_as_all``.
+            none_as_all: Whether ``None`` should be interpreted as all element types.
+            as_list: Whether a single element type should be returned as a list of one element
+                or as a single value.
 
         Returns:
-            A single element type, a list of element types, or ``None`` when
-            ``element_type`` is ``None`` and ``none_as_all`` is ``False``.
+            A single element type, a list of element types, or ``None`` when ``element_type`` is
+            ``None`` and ``none_as_all`` is ``False``.
         """
-        #
-        if element_type is None:
-            return list(cls) if none_as_all else None
-        if isinstance(element_type, str | DataElementType):
-            return [cls(element_type)] if as_list else cls(element_type)
-        if isinstance(element_type, Sequence):
-            _types = [cls(et) for et in element_type]
-            if not as_list and len(_types) > 1:
-                return None
-            return _types if as_list or len(_types) > 1 else _types[0]
+        match element_type:
+            case None:
+                return list(cls) if none_as_all else None
+            case str() | DataElementType():
+                return [cls(element_type)] if as_list else cls(element_type)
+            case Sequence():
+                _types = [cls(et) for et in element_type]
+                if not as_list and len(_types) > 1:
+                    return None
+                return _types if as_list or len(_types) > 1 else _types[0]
         raise ElementTypeError(element_type)
 
     @staticmethod
@@ -102,56 +101,27 @@ class DataElementType(BaseStrEnum):
 
         Args:
             value: The element type to check, which may be a string or enum.
-            element_type: The element type or list of element types to check
-                against, which may be a string, enum, or list of either.
-            none_as_all: Whether ``None`` should be interpreted as all
-                element types, in this case either ``value`` or
-                ``element_type`` being ``None`` will return ``True``.
+            element_type: The element type or list of element types to check against, which
+                may be a string, enum, or list of either.
+            none_as_all: Whether ``None`` should be interpreted as all element types, in this
+                case either ``value`` or ``element_type`` being ``None`` will return ``True``.
         """
         element_type = DataElementType.parse(element_type, none_as_all=True)
         if none_as_all:
             return value is None or value in element_type
         return value is not None and value in element_type
 
-    @staticmethod
-    def validate_type(
-        value: str | Self | None,
-        element_type: str | Self | list[str | Self] | None = None,
-        *,
-        none_as_all: bool = True,
-    ) -> None:
-        """Validate that this element type matches another.
-
-        Args:
-            value: The element type to check, which may be a string or enum.
-            element_type: The element type or list of element types to check against,
-                which may be a string, enum, or list of either.
-            none_as_all: Whether ``None`` should be interpreted as all element types, in
-                this case either ``value`` or ``element_type`` being ``None`` will pass.
-
-        Raises:
-            ElementTypeError: If the element type does not match the expected type(s).
-        """
-        if not DataElementType.is_type(value, element_type, none_as_all=none_as_all):
-            raise ElementTypeError(element_type, element=value)
-
     @classmethod
     def from_data(
-        cls, data: Any, element_type: Self | None = None, *, validate: bool = False
+        cls, data: Any, element_type: str | Self | list[str | Self] | None = None
     ) -> Self | None:
         """Return the element type for a direct spatial element object."""
-        if isinstance(data, ElementType):
-            data_element_type = cls(_MODEL_TO_ELEMENT_TYPE[get_model(data, validate=False)])
-            if validate and not cls.is_type(data_element_type, element_type):
-                msg = (
-                    "Direct element input does not match the provided element type "
-                    f"expected: '{element_type}', got: '{data_element_type}'."
-                )
-                raise TypeError(msg)
-            return data_element_type
-        if validate:
-            cls.validate_type(element_type, data)
-        return None
+        if not isinstance(data, ElementType):
+            return None
+        value = cls(_MODEL_TO_ELEMENT_TYPE[get_model(data, validate=False)])
+        if element_type is not None and not DataElementType.is_type(value, element_type):
+            raise ElementTypeError(value, element_type, type(data).__name__)
+        return value
 
 
 class UpdateScope(BaseStrEnum):

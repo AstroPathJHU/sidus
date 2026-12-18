@@ -60,8 +60,8 @@ class TestDataElementType:
 
     def test_from_data_raises_when_element_conflicts_with_type(self, image):
         """A direct element must match the element type it is validated against."""
-        with pytest.raises(TypeError, match="does not match the provided element type"):
-            DataElementType.from_data(image, "labels", validate=True)
+        with pytest.raises(TypeError, match="of type 'DataArray'"):
+            DataElementType.from_data(image, "labels")
 
 
 class TestElementProperty:

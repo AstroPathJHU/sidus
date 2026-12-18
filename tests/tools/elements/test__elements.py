@@ -4,7 +4,7 @@ import pytest
 from spatialdata import SpatialData
 from spatialdata.transformations import get_transformation
 
-from sidus.logging.exceptions import DirectElementAssignmentError, ElementInputTypeError
+from sidus.logging.exceptions import ElementInputTypeError, SidusValueError
 from sidus.testing import ImageConfig, create_image
 from sidus.tools._query._query import QueryNormalizer
 from sidus.tools.elements._elements import (
@@ -132,9 +132,9 @@ class TestElementRequestDirectInput:
         request.register(sdata)
 
         assert sdata[request.element_id] is image
-        with pytest.raises(DirectElementAssignmentError, match="already exists"):
+        with pytest.raises(SidusValueError, match="already exists"):
             DirectElementRequest(element=image.copy(), sampleid="sampleA").register(sdata)
-        with pytest.raises(TypeError, match="does not match the provided element type"):
+        with pytest.raises(TypeError, match="Expected labels"):
             DirectElementRequest(element_type="labels", element=image)
 
     @pytest.mark.parametrize(

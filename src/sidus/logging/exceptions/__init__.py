@@ -14,8 +14,8 @@ from sidus.logging.exceptions._base_exceptions import (
 )
 from sidus.logging.exceptions._element_lookup import (
     AnnotationTableLookupError,
-    DirectElementAssignmentError,
     DirectTableDtypeMismatchError,
+    ElementError,
     ElementInputTypeError,
     ElementLookupError,
     ElementPropertyError,
@@ -86,8 +86,8 @@ __all__ = [
     "CompileKindMismatchError",
     "CompileLookUpError",
     "CoordinateSystemError",
-    "DirectElementAssignmentError",
     "DirectTableDtypeMismatchError",
+    "ElementError",
     "ElementInputTypeError",
     "ElementLookupError",
     "ElementPathNotFoundError",
