@@ -35,7 +35,7 @@ runs:
       df -h
   - id: setup-r
     if: ${{ inputs.install-r == 'true' && runner.os == 'Linux' }}
-    uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+    uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2.14.1
   - name: Install uv and Python ${{ inputs.python-version }}
     uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
     with:
