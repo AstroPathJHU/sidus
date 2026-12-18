@@ -24,8 +24,7 @@ from sidus.tools._query._expr import (
 from sidus.tools._query._types import AggregateOperator, JoinType
 from sidus.tools._query._utils import conjuncts, walk_filtered
 from sidus.tools._query.backends._base import QueryEngine
-from sidus.utils._array_utils import mask_nullable, nullable_dtype
-from sidus.utils._utils import _as_list
+from sidus.utils._utils import _as_list, mask_nullable, nullable_dtype
 
 
 class QueryCoordinator:

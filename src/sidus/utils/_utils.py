@@ -19,7 +19,7 @@ from pandas.api.types import is_string_dtype
 from xarray import DataTree
 
 from sidus.shared._constants import DCONST
-from sidus.utils._array_utils import nullable_dtype
+from sidus.utils._array_utils import factorize_present
 
 
 def _get_std_label(label_id: str, label_exten: str) -> str:
@@ -371,6 +371,34 @@ def _unique_categories(
     return SeriesUtils(series, col, dropna=dropna).unique_categories(limit)
 
 
+def nullable_dtype(dtype: Any) -> pd.BooleanDtype | pd.Int64Dtype | pd.UInt64Dtype | None:
+    """Return the nullable dtype a boolean or integer column takes to hold a missing entry.
+
+    A boolean column becomes :class:`~pandas.BooleanDtype`, an unsigned 64-bit column
+    :class:`~pandas.UInt64Dtype`, and any other integer column :class:`~pandas.Int64Dtype`, so
+    its values stay exact where a missing entry would otherwise make it float. Any other
+    dtype holds a missing entry as it is, and gives ``None``.
+    """
+    if pd.api.types.is_bool_dtype(dtype):
+        return pd.BooleanDtype()
+    if dtype in (np.dtype(np.uint64), pd.UInt64Dtype()):
+        return pd.UInt64Dtype()
+    return pd.Int64Dtype() if pd.api.types.is_integer_dtype(dtype) else None
+
+
+def mask_nullable(
+    values: pd.Series | dd.Series, missing: pd.Series | dd.Series | np.ndarray
+) -> pd.Series | dd.Series:
+    """Return the series ``values`` missing where ``missing`` is ``True``, lazy on dask.
+
+    An integer or boolean series takes its :func:`~.nullable_dtype` first, so the values it
+    keeps stay exact.
+    """
+    nullable = nullable_dtype(values.dtype)
+    values = values if nullable is None else values.astype(nullable)
+    return values.mask(missing)
+
+
 def _relation_values(values: Any, rows: np.ndarray) -> Any:
     """Return one key's values at ``rows``, in a dtype holding a missing value when masked."""
     if isinstance(values, pd.Series):
@@ -391,11 +419,7 @@ def _pack_key_codes(keys: Sequence[Any]) -> tuple[np.ndarray, np.ndarray]:
     packed, size = np.zeros(n_rows, dtype=np.int64), 1
     present = np.ones(n_rows, dtype=bool)
     for values in keys:
-        masked = np.ma.isMaskedArray(values)
-        # a masked key factorizes as stored, so no widening merges its distinct integers
-        key_codes, uniques = pd.factorize(np.ma.getdata(values) if masked else values)
-        if masked:
-            key_codes[np.ma.getmaskarray(values)] = -1
+        key_codes, uniques = factorize_present(values)
         if size * len(uniques) > np.iinfo(np.int64).max:
             # renumber the running code densely so the next key packs without overflow
             packed, seen = pd.factorize(packed)

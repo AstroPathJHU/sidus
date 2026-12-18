@@ -875,6 +875,26 @@ class TestGroupStepRagged:
         assert nested.to_numpy().tolist() == [["A", 3], ["B", 1], ["C", 0]]
         assert (pooled.dtypes.iloc[1:] == np.int64).all()
 
+    def test_field_reduces_as_flat_when_it_holds_one_value_per_row(self, adata_awkward):
+        """A record field of one value per row is a flat column; ``x`` is missing in ``C``."""
+        x, s, lists = [1.0, 2.0, 3.0, None], ["p", "q", None, "p"], [[1, 2], [], [5], [7, 7]]
+        rows = zip(x, s, lists, strict=True)
+        adata_awkward.obsm["rec"] = ak.Array([{"x": a, "s": b, "l": c} for a, b, c in rows])
+        engine = AnnDataEngine(adata_awkward)
+        reductions = (agg("rec:x", "sum"), agg("rec:x", "nunique"), agg("rec:s", "count"))
+        grouped = [
+            engine.select_data(select(column=["group", reduction], groupby="group"))
+            for reduction in reductions
+        ]
+        sums, distinct, counts = grouped
+        #
+        assert sums.to_numpy().tolist() == [["A", 4.0], ["B", 2.0], ["C", 0.0]]
+        assert distinct.to_numpy().tolist() == [["A", 2], ["B", 1], ["C", 0]]
+        assert counts.to_numpy().tolist() == [["A", 1], ["B", 1], ["C", 1]]
+        dtypes = [out.iloc[:, 1].dtype for out in grouped]
+        assert dtypes == [np.float64, np.int64, np.int64]
+        assert engine.execute(agg("rec:x", "nunique")) == 3
+
     def test_row_holds_no_record_when_missing_as_a_whole(self, none_row):
         """Row 1 counts nothing and row 2's missing record is absent, so ``B`` counts one."""
         plan = select(column=["group", agg("r:v", "count")], groupby="group")

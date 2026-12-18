@@ -1,28 +1,33 @@
-"""Array utilities.
+"""Array utilities: awkward-field helpers, the missing-value rule, and ragged kernels.
 
-Awkward-field helpers read ragged ``obsm`` fields and compare their layouts.
+Awkward-field helpers read ragged ``obsm`` fields and check that ragged arrays pair row by
+row.
 
 The missing-value rule lives here. A dense read marks a missing entry with a mask and a
 ragged read with a ``None`` element; a stored null or ``NaN`` is missing in either.
 :func:`~.is_missing` finds missing entries in either form, :func:`~.fill_missing` fills each
 ``None`` or masked one and keeps a stored ``NaN``, :func:`~.mask_missing` makes chosen entries
-missing, :func:`~.mask_nullable` does so for a series in its :func:`~.nullable_dtype`, and
-:func:`~.fill_mask` turns a mask into the plain selection every consumer reads, each missing
-entry ``False``.
+missing, and :func:`~.fill_mask` turns a mask into the plain selection every consumer reads,
+each missing entry ``False``. :func:`~.to_masked` reads a pandas array as a masked array, and
+:func:`~.factorize_present` codes distinct values, each missing entry ``-1``.
+
+The ragged kernels take one list per row. :func:`~.list_lengths` and :func:`~.flatten_lists`
+read the lists, :func:`~.explode` gives each list element its own entry, and
+:func:`~.read_through` and :func:`~.mark_through` read or mark records through per-row index
+fields. :func:`~._operands_align` says whether two evaluated reads combine element-wise.
 """
 
 from collections.abc import Sequence
 from typing import Any
 
 import awkward as ak
-import dask.dataframe as dd
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 from anndata import AnnData
-from scipy.sparse import issparse, sparray, spmatrix
 
 _STRINGS_PER_GATHER = 1 << 15
+_OFFSETS_PER_COMPARE = 1 << 20
 
 
 def _awkward_mask_like(
@@ -109,23 +114,37 @@ def _get_awkward_field_from_iter(
     return obsm_field
 
 
+def _same_row_lengths(first: np.ndarray, other: np.ndarray) -> bool:
+    """Return whether two offset arrays hold the same row lengths, wherever each starts.
+
+    Offsets that start apart are compared :data:`~._OFFSETS_PER_COMPARE` at a time, each less
+    its own first offset, so no full-length copy is made.
+    """
+    if first.shape != other.shape:
+        return False
+    if first[0] == other[0]:
+        return bool(np.array_equal(first, other))
+    step = _OFFSETS_PER_COMPARE
+    return all(
+        np.array_equal(first[lo : lo + step] - first[0], other[lo : lo + step] - other[0])
+        for lo in range(0, len(first), step)
+    )
+
+
 def _check_awkward_compatibility(array_fields: Sequence[ak.Array]) -> bool:
-    """Whether every ragged ``array`` has the same jagged layout.
+    """Whether every ragged array pairs row by row, so the arrays combine element-wise.
 
-    Two obsm arrays under different names combine element-wise whenever
-    their rows line up -- per-element annotations of one neighbour list,
-    say. Names are not the question, layouts are, so this compares the
-    layouts rather than assuming a shared name implies a shared shape.
-
-    Compared against the schema, and against ``offsets`` where both are
-    ``ListOffsetArray``, which is the layout itself rather than a summary
-    of it. A table that diverges from the schema still fails at execution,
-    where awkward reports it as "cannot broadcast nested list".
+    The arrays pair when each row holds the same number of records, whatever
+    their names, and a ``None`` row pairs only with a ``None`` row. A table
+    that diverges from the schema still fails at execution, where awkward
+    reports it as "cannot broadcast nested list".
     """
     layouts = [ak.to_layout(array) for array in array_fields]
     if all(isinstance(layout, ak.contents.ListOffsetArray) for layout in layouts):
         first = np.asarray(layouts[0].offsets)
-        return all(np.array_equal(first, np.asarray(other.offsets)) for other in layouts[1:])
+        return all(
+            _same_row_lengths(first, np.asarray(other.offsets)) for other in layouts[1:]
+        )
     #
     counts = [ak.to_numpy(ak.num(array)) for array in array_fields]
     return all(np.array_equal(counts[0], other) for other in counts[1:])
@@ -163,34 +182,6 @@ def mask_missing(data: Any, missing: Any) -> np.ma.MaskedArray | ak.Array:
     return np.ma.masked_array(data, mask=missing)
 
 
-def nullable_dtype(dtype: Any) -> pd.BooleanDtype | pd.Int64Dtype | pd.UInt64Dtype | None:
-    """Return the nullable dtype a boolean or integer column takes to hold a missing entry.
-
-    A boolean column becomes :class:`~pandas.BooleanDtype`, an unsigned 64-bit column
-    :class:`~pandas.UInt64Dtype`, and any other integer column :class:`~pandas.Int64Dtype`, so
-    its values stay exact where a missing entry would otherwise make it float. Any other
-    dtype holds a missing entry as it is, and gives ``None``.
-    """
-    if pd.api.types.is_bool_dtype(dtype):
-        return pd.BooleanDtype()
-    if dtype in (np.dtype(np.uint64), pd.UInt64Dtype()):
-        return pd.UInt64Dtype()
-    return pd.Int64Dtype() if pd.api.types.is_integer_dtype(dtype) else None
-
-
-def mask_nullable(
-    values: pd.Series | dd.Series, missing: pd.Series | dd.Series | np.ndarray
-) -> pd.Series | dd.Series:
-    """Return the series ``values`` missing where ``missing`` is ``True``, lazy on dask.
-
-    An integer or boolean series takes its :func:`~.nullable_dtype` first, so the values it
-    keeps stay exact.
-    """
-    nullable = nullable_dtype(values.dtype)
-    values = values if nullable is None else values.astype(nullable)
-    return values.mask(missing)
-
-
 def fill_mask(mask: Any) -> np.ndarray | ak.Array:
     """Return ``mask`` as the plain boolean selection it makes, each missing entry ``False``.
 
@@ -211,6 +202,30 @@ def fill_mask(mask: Any) -> np.ndarray | ak.Array:
         if isinstance(mask, ak.Array)
         else np.asarray(np.ma.filled(mask, fill_value=False), dtype=bool)
     )
+
+
+def to_masked(values: pd.api.extensions.ExtensionArray) -> np.ma.MaskedArray:
+    """Return the pandas ``values`` as a masked array in their NumPy dtype, masked where missing.
+
+    ``values`` has a dtype with a ``numpy_dtype``, as a nullable or NumPy-backed array has.
+    """
+    data = values.to_numpy(dtype=values.dtype.numpy_dtype, na_value=0)
+    return mask_missing(data, is_missing(values))
+
+
+def factorize_present(
+    values: np.ndarray | np.ma.MaskedArray | pd.api.extensions.ExtensionArray | pd.Series,
+) -> tuple[np.ndarray, np.ndarray | pd.Index | pd.api.extensions.ExtensionArray]:
+    """Return each entry's code and the distinct stored values of the flat ``values``.
+
+    A missing entry, masked or null, has code ``-1``.
+    """
+    masked = np.ma.isMaskedArray(values)
+    # a masked array factorizes as stored, so no widening merges its distinct integers
+    codes, uniques = pd.factorize(np.ma.getdata(values) if masked else values)
+    if masked:
+        codes[np.ma.getmaskarray(values)] = -1
+    return codes, uniques
 
 
 def list_lengths(values: ak.Array) -> np.ndarray:
@@ -306,6 +321,21 @@ def _nullable_view(data: np.ndarray, missing: np.ndarray) -> pd.api.extensions.E
     return masked(view, missing, copy=False)
 
 
+def flatten_lists(
+    values: ak.Array,
+) -> np.ndarray | np.ma.MaskedArray | pd.api.extensions.ExtensionArray:
+    """Return the elements of the ragged ``values``' lists in row order.
+
+    A string field becomes an Arrow-backed :class:`~pandas.StringDtype` array, each ``None``
+    element :data:`~pandas.NA`. Any other field becomes a NumPy array, masked at each ``None``
+    element, that may share the store's own buffer.
+    """
+    elements = ak.flatten(values, axis=1)
+    if _holds_strings(elements):
+        return _arrow_strings(elements)
+    return ak.to_numpy(elements, allow_missing=True)
+
+
 def explode(
     values: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Series,
     counts: np.ndarray,
@@ -328,10 +358,9 @@ def explode(
     """
     if not isinstance(values, ak.Array):
         return values.repeat(counts)
-    elements = ak.flatten(values, axis=1)
-    if _holds_strings(elements):
-        return _arrow_strings(elements)
-    flat = ak.to_numpy(elements, allow_missing=True)
+    flat = flatten_lists(values)
+    if isinstance(flat, pd.api.extensions.ExtensionArray):
+        return flat
     return _nullable_view(np.ma.getdata(flat), is_missing(flat))
 
 
@@ -400,69 +429,6 @@ def mark_through(
     mask = np.zeros(int(np.sum(lengths)), dtype=bool)
     mask[np.ma.compressed(named)] = True
     return ak.unflatten(mask, lengths)
-
-
-def to_masked_numeric(
-    values: (
-        ak.Array
-        | np.ndarray
-        | pd.api.extensions.ExtensionArray
-        | pd.Series
-        | spmatrix
-        | sparray
-    ),
-) -> np.ma.MaskedArray | ak.Array | spmatrix | sparray:
-    """Return ``values`` as a numeric array, each missing entry masked.
-
-    A ragged array keeps its lists, each missing element ``None``; a sparse matrix is
-    returned as stored. A floating array widens to ``float64``, so a large sum keeps its
-    precision. A non-numeric array, such as strings or categories, becomes ``int8`` zeros
-    masked where it is missing, keeping only where it is present.
-    """
-    if issparse(values):
-        return values
-    if isinstance(values, pd.Series):
-        values = values.array
-    if isinstance(values, ak.Array) and values.ndim > 1:
-        elements = to_masked_numeric(ak.flatten(values, axis=1))
-        return ak.unflatten(ak.from_numpy(elements), list_lengths(values))
-    if isinstance(values, ak.Array):
-        values = ak.to_numpy(values, allow_missing=True)
-    elif isinstance(values, pd.api.extensions.ExtensionArray):
-        dtype = getattr(values.dtype, "numpy_dtype", None)
-        data = (
-            np.zeros(len(values), dtype=np.int8)
-            if dtype is None
-            else values.to_numpy(dtype=dtype, na_value=0)
-        )
-        values = np.ma.masked_array(data, mask=is_missing(values))
-    masked = mask_missing(values, is_missing(values))
-    dtype = np.ma.getdata(masked).dtype
-    if np.issubdtype(dtype, np.floating):
-        return masked.astype(np.float64)  # pylint: disable=no-member
-    if dtype.kind not in "biu":
-        zeros = np.zeros(masked.shape, dtype=np.int8)
-        return np.ma.masked_array(zeros, mask=np.ma.getmaskarray(masked))
-    return masked
-
-
-def to_codes(
-    values: ak.Array | np.ndarray | pd.api.extensions.ExtensionArray | pd.Series,
-) -> np.ma.MaskedArray | ak.Array:
-    """Return ``values`` as non-negative integer codes, one per distinct value.
-
-    Each missing entry is masked. A ragged array keeps its lists, each missing element
-    ``None``, and its strings are coded through Arrow.
-    """
-    if isinstance(values, ak.Array) and values.ndim > 1:
-        lengths = list_lengths(values)
-        return ak.unflatten(ak.from_numpy(to_codes(explode(values, lengths))), lengths)
-    if isinstance(values, ak.Array):
-        values = ak.to_numpy(values, allow_missing=True)
-    masked = np.ma.isMaskedArray(values)
-    codes, _ = pd.factorize(np.ma.getdata(values) if masked else values)
-    hidden = np.ma.getmaskarray(values) if masked else False
-    return np.ma.masked_array(codes, mask=hidden | (codes < 0))
 
 
 def _operands_align(left: ak.Array | np.ndarray, right: ak.Array | np.ndarray) -> bool:

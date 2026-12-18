@@ -4,7 +4,6 @@ import awkward as ak
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.sparse import csr_array
 
 from sidus.utils._array_utils import (
     _awkward_mask_like,
@@ -15,7 +14,6 @@ from sidus.utils._array_utils import (
     fill_missing,
     is_missing,
     list_lengths,
-    to_masked_numeric,
 )
 
 
@@ -71,6 +69,26 @@ class TestAwkwardUtilities:
         assert _check_awkward_compatibility([left, ak.Array([[4], [6, 7], []])]) is False
         list_array = ak.Array([[4, 5], [6], []])[[0, 1, 2]]
         assert _check_awkward_compatibility([left, list_array]) is True
+
+    @pytest.mark.parametrize(
+        ("left", "right", "expected"),
+        [
+            (ak.Array([[0], [1, 2], [3]])[1:], ak.Array([[1, 2], [3]]), True),
+            (ak.Array([[0], [1, 2], [3]])[1:], ak.Array([[1], [2, 3]]), False),
+            (ak.Array([[1], None]), ak.Array([[2], None]), True),
+            (ak.Array([[1], None]), ak.Array([[2], []]), False),
+        ],
+        ids=[
+            *["slice-same-lengths", "slice-other-lengths"],
+            *["none-row-with-none-row", "none-row-with-empty-row"],
+        ],
+    )
+    def test_arrays_pair_when_each_row_holds_as_many_records(self, left, right, expected):
+        """Arrays pair by row lengths, wherever their offsets start.
+
+        A ``None`` row pairs only with a ``None`` row.
+        """
+        assert _check_awkward_compatibility([left, right]) is expected
 
 
 class TestMissingValues:
@@ -172,30 +190,3 @@ class TestExplode:
         packed = explode(ak.to_packed(gathered), counts)
         pd.testing.assert_extension_array_equal(explode(gathered, counts), expected)
         pd.testing.assert_extension_array_equal(packed, expected)
-
-
-class TestToMaskedNumeric:
-    """Any array becomes numeric, each missing entry masked or ``None``."""
-
-    @pytest.mark.parametrize(
-        ("build", "values", "stored", "first", "dtype"),
-        [
-            (np.array, [2.5, np.nan], "float32", 2.5, np.float64),
-            (pd.array, [3, None], "Int32", 3, np.int32),
-            (pd.Series, ["a", None], "category", 0, np.int8),
-            (np.array, ["a", None], object, 0, np.int8),
-        ],
-        ids=["float", "nullable-int", "categorical", "strings"],
-    )
-    def test_dense_masked_numeric_when_converted(self, build, values, stored, first, dtype):
-        """A float widens to ``float64``; a non-numeric array keeps only its presence."""
-        out = to_masked_numeric(build(values, dtype=stored))
-        assert (out.dtype, out[0]) == (dtype, first)
-        np.testing.assert_array_equal(np.ma.getmaskarray(out), [False, True])
-
-    def test_ragged_keeps_lists_and_sparse_passes_when_converted(self):
-        """A ragged array keeps its lists, missing elements ``None``; sparse is as stored."""
-        out = to_masked_numeric(ak.Array([[1.0, None], [], [np.nan]]))
-        assert ak.to_list(out) == [[1.0, None], [], [None]]
-        block = csr_array(np.eye(2))
-        assert to_masked_numeric(block) is block

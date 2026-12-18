@@ -62,8 +62,7 @@ from sidus.tools._query.backends._groupby_utils import (
     refuse_key,
     refuse_unprojected,
 )
-from sidus.utils._array_utils import mask_nullable
-from sidus.utils._utils import _as_list
+from sidus.utils._utils import _as_list, mask_nullable
 
 
 @dataclass(frozen=True)

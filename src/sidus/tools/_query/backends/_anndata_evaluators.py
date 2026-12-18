@@ -51,8 +51,6 @@ from sidus.utils._array_utils import (
     is_missing,
     list_lengths,
     mask_missing,
-    to_codes,
-    to_masked_numeric,
 )
 from sidus.utils._math import reduce_groups
 from sidus.utils._utils import _as_list, number_groups
@@ -362,12 +360,11 @@ class _AggEvaluator:
     @staticmethod
     def _count_distinct(data: Any) -> np.ndarray | np.integer:
         """Count the distinct present values of each row of a ragged read, else of the read."""
-        codes = _AggEvaluator.as_members(AggregateOperator.NUNIQUE, data)
-        per_row = isinstance(codes, ak.Array)
+        per_row = isinstance(data, ak.Array) and data.ndim > 1
         # each ragged row's records are a group of their own; a flat read is one group
-        groups = np.arange(len(codes)) if per_row else np.zeros(len(codes), dtype=np.intp)
-        n_groups = len(codes) if per_row else 1
-        counts = reduce_groups(AggregateOperator.NUNIQUE, codes, groups, n_groups)[:, 0]
+        groups = np.arange(len(data)) if per_row else np.zeros(len(data), dtype=np.intp)
+        n_groups = len(data) if per_row else 1
+        counts = reduce_groups(AggregateOperator.NUNIQUE, data, groups, n_groups)[:, 0]
         return counts if per_row else counts[0]
 
     @staticmethod
@@ -412,13 +409,6 @@ class _AggEvaluator:
             mask_missing(data, is_missing(data)), axis=1, mask_identity=True
         )
         return ak.to_numpy(ak.fill_none(out, value=AggregateOperator.ident(op)))
-
-    @staticmethod
-    def as_members(op: AggregateOperator, values: Any) -> Any:
-        """Return ``values`` as the members ``op`` reduces, integer codes for ``nunique``."""
-        return (
-            to_codes(values) if op is AggregateOperator.NUNIQUE else to_masked_numeric(values)
-        )
 
     @staticmethod
     def evaluate(
@@ -714,11 +704,7 @@ class _GroupByEvaluator:
             keys = {at: explode(column, counts) for at, column in keys.items()}
             values = [explode(read, counts) for read in values]
             rows = [None if row is None else explode(row, counts) for row in rows]
-        members = [
-            _AggEvaluator.as_members(read.operator, value)
-            for read, value in zip(self.operands, values, strict=True)
-        ]
-        return keys, list(zip(members, rows, strict=True))
+        return keys, list(zip(values, rows, strict=True))
 
     def _join_reduced(
         self, relation: pd.DataFrame, reduced: list[np.ndarray]

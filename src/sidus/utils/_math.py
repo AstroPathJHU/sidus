@@ -6,7 +6,7 @@ its rows' group codes, never densifying a sparse block.
 
 from collections.abc import Callable
 from math import prod
-from typing import Literal, Self
+from typing import Literal
 
 import awkward as ak
 import numpy as np
@@ -14,7 +14,13 @@ import pandas as pd
 from scipy.sparse import csr_array, issparse, sparray, spmatrix
 
 from sidus.logging.exceptions import GroupedReductionError
-from sidus.utils._array_utils import is_missing, list_lengths
+from sidus.utils._array_utils import (
+    factorize_present,
+    flatten_lists,
+    is_missing,
+    list_lengths,
+    to_masked,
+)
 
 
 def _scotts_step_size(data: np.ndarray) -> float:
@@ -292,25 +298,6 @@ class _GroupedValues:
             self.live &= np.asarray(kept, dtype=bool).reshape(self.values.shape)
         self.shape = shape
 
-    @classmethod
-    def from_members(
-        cls,
-        members: np.ma.MaskedArray | ak.Array,
-        codes: np.ndarray,
-        n_groups: int,
-        present: Callable[[np.ndarray], np.ndarray] | None = None,
-    ) -> Self:
-        """Return the grid over a flat, ragged, or dense read's members.
-
-        Each row's members land at its group code. A ragged read pools each row's records, and
-        a 1-D read is one column.
-        """
-        if isinstance(members, ak.Array):
-            codes = np.repeat(codes, list_lengths(members))
-            members = ak.to_numpy(ak.flatten(members, axis=1), allow_missing=True)
-        columns = members if members.ndim > 1 else members[:, None]
-        return cls((codes,), columns, (n_groups, columns.shape[1]), present)
-
     def _cell_counts(self, cells: np.ndarray) -> np.ndarray:
         """Return how many of ``cells``, each ``group * n_cols + col``, fall in each cell."""
         counts = np.bincount(cells, minlength=prod(self.shape))
@@ -349,10 +336,6 @@ class _GroupedValues:
         kept = self.live & (cells < n_cells)
         cells, values = cells[kept], self.values[kept]
         n_codes = int(values.max(initial=0)) + 1
-        if n_cells * n_codes > np.iinfo(np.int64).max:
-            # renumber the codes densely so each pairs with its cell without overflow
-            values, uniques = pd.factorize(values)
-            n_codes = len(uniques)
         pairs = pd.unique(cells * n_codes + values)
         return self._cell_counts(pairs // n_codes)
 
@@ -447,9 +430,49 @@ _GROUP_REDUCTIONS: dict[str, Callable[[_GroupedValues], np.ndarray]] = {
 }
 
 
+def _to_codes(
+    values: np.ndarray | np.ma.MaskedArray | pd.api.extensions.ExtensionArray | pd.Series,
+) -> np.ma.MaskedArray:
+    """Return flat or dense ``values`` as non-negative codes, one per distinct value.
+
+    Each missing entry is masked.
+    """
+    shape = np.shape(values)
+    codes, _ = factorize_present(values.ravel() if len(shape) > 1 else values)
+    codes = codes.reshape(shape)
+    return np.ma.masked_array(codes, mask=codes < 0)
+
+
+def _to_masked_numeric(
+    values: np.ndarray | np.ma.MaskedArray | pd.api.extensions.ExtensionArray | pd.Series,
+) -> np.ndarray | np.ma.MaskedArray:
+    """Return flat or dense ``values`` as a numeric array, each missing entry masked or ``NaN``.
+
+    A boolean, integer, or float NumPy array is returned as it is, and a pandas one becomes a
+    masked array in its NumPy dtype. Any other array, such as strings or categories, becomes
+    ``int8`` zeros masked where it is missing, keeping only where it is present.
+    """
+    if isinstance(values, pd.Series):
+        values = values.array
+    pandas = isinstance(values, pd.api.extensions.ExtensionArray)
+    dtype = getattr(values.dtype, "numpy_dtype", None) if pandas else values.dtype
+    if dtype is None or dtype.kind not in "biuf":
+        zeros = np.zeros(np.shape(values), dtype=np.int8)
+        return np.ma.masked_array(zeros, mask=is_missing(values))
+    return to_masked(values) if pandas else values
+
+
 def reduce_groups(
     op: Literal["count", "nunique", "sum", "mean", "any", "all", "min", "max"],
-    members: np.ma.MaskedArray | ak.Array | spmatrix | sparray,
+    members: (
+        np.ndarray
+        | np.ma.MaskedArray
+        | pd.api.extensions.ExtensionArray
+        | pd.Series
+        | ak.Array
+        | spmatrix
+        | sparray
+    ),
     codes: np.ndarray,
     n_groups: int,
     *,
@@ -457,13 +480,16 @@ def reduce_groups(
 ) -> np.ndarray:
     """Reduce each group's present members per column with ``op``.
 
-    A member is present unless it is masked, ``None``, or ``NaN``, or ``present`` rejects it.
-    A sparse block's unstored entries are implicit zeros, present when ``present`` keeps zero.
+    A member is present unless it is masked, ``None``, ``NaN``, or :data:`~pandas.NA`, or
+    ``present`` rejects it. A sparse block's unstored entries are implicit zeros, present when
+    ``present`` keeps zero. Except under ``nunique``, a member that is not boolean, integer, or
+    float is read only for whether it is present.
 
     Args:
         op: The reduction's name.
-        members: The read, one row per record, as a masked array of one or two dimensions, a
-            ragged array of one list per row, or a sparse block.
+        members: The read, one row per record, as a NumPy or masked array of one or two
+            dimensions, a pandas array or series, an awkward array of one value or one list
+            per row, or a sparse block.
         codes: As for :class:`~._GroupedEntries`.
         n_groups: As for :class:`~._GroupedEntries`.
         present: As for :class:`~._GroupedEntries`, over member values.
@@ -471,14 +497,20 @@ def reduce_groups(
     Returns:
         An array with one row per group and one column per column of the read.
     """
-    sparse = issparse(members)
-    if sparse and op == "nunique":
-        raise GroupedReductionError
-    grouped = (
-        _GroupedEntries(members, codes, n_groups, present)
-        if sparse
-        else _GroupedValues.from_members(members, codes, n_groups, present)
-    )
+    if issparse(members):
+        if op == "nunique":
+            raise GroupedReductionError
+        return _GROUP_REDUCTIONS[op](_GroupedEntries(members, codes, n_groups, present))
+    if isinstance(members, ak.Array) and members.ndim > 1:
+        # a ragged read pools each row's records at its group code
+        codes = np.repeat(codes, list_lengths(members))
+        members = flatten_lists(members)
+    elif isinstance(members, ak.Array):
+        members = ak.to_numpy(members, allow_missing=True)
+    members = _to_codes(members) if op == "nunique" else _to_masked_numeric(members)
+    # each row's members land at its group code, a 1-D read as one column
+    columns = members if members.ndim > 1 else members[:, None]
+    grouped = _GroupedValues((codes,), columns, (n_groups, columns.shape[1]), present)
     return _GROUP_REDUCTIONS[op](grouped)
 
 
