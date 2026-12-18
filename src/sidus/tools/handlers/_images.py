@@ -11,6 +11,7 @@ from spatialdata.models import Image2DModel
 from spatialdata.transformations import Identity
 from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import ImageChannelError
 from sidus.shared._constants import (
     MIFCONST,
     SpatialCONST,
@@ -107,6 +108,9 @@ class ImageHandler(RasterHandler):
         if all(isinstance(c, int) for c in channels):
             return element.isel(c=channels)
         if all(isinstance(c, str) for c in channels):
+            c_values = element.coords[SpatialCONST.C].values.tolist()
+            if missing := [c for c in channels if c not in c_values]:
+                raise ImageChannelError(missing, c_values)
             return element.sel(c=channels)
         msg = (
             "Channels must be integer(s) or string(s). Got "
@@ -152,6 +156,7 @@ class ImageHandler(RasterHandler):
 
         Raises:
             ValueError: If ``element_id`` is not one of the handler's elements.
+            ImageChannelError: If a channel name is not among the image's ``c`` values.
             TypeError: If ``channels`` is not an int, a string, or a sequence of only ints or
                 only strings.
         """

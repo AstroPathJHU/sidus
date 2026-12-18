@@ -321,7 +321,8 @@ class ColorMapNormalizer:
                 f"Mapping 'cmap' is {missing=!r}. A color must be provided for all 'values' "
                 "or the 'cmap' will not align properly when rendered. Check 'cmap' for "
                 "missing 'values' or typos or filter out unused 'values'. "
-                f"Provided keys={list(cmap)!r} with categories={self._categories!r}."
+                f"Provided keys={list(cmap)!r} for the present "
+                f"categories={list(self._present_cats)!r}."
             )
             #
             raise ValueError(msg)

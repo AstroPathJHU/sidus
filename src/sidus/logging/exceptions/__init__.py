@@ -20,6 +20,7 @@ from sidus.logging.exceptions._element_lookup import (
     ElementLookupError,
     ElementPropertyError,
     ElementTypeError,
+    ImageChannelError,
     InvalidTableNameConsistencyError,
     JoinResolutionError,
 )
@@ -97,6 +98,7 @@ __all__ = [
     "ElementTypeError",
     "GroupedReductionError",
     "HVGWorkingLayerError",
+    "ImageChannelError",
     "ImageCropTooSmallError",
     "ImageDimensionalityError",
     "InvalidAstroPathSampleIDError",
