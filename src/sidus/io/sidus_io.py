@@ -190,44 +190,10 @@ class BaseProject:
         return self._process_samples_from_file(**kwargs)
 
 
-@_docstring.interpd
 class LoadProject(BaseProject):
     """Load a project of samples with optional filtering and merging.
 
-    This function loads data organized according to the
-    :ref:`data_organization_doc`. It supports loading specific datatypes and
-    samples, optionally merging data tables. The loading is implemented from
-    this class through the :func:`.load_project`. See the documentation there
-    for additional details.
-
-    Args:
-        %{ProjectSpatialPaths:args}s
-        sampleids: A single or a list of :term:`sampleid`\\s to filter.
-            Defaults to `None` which will load all :term:`sample`\\s in
-            the :term:`samples_csv_path`\\.
-        modality: The data modality loader to use for the samples this should
-            be specified unless a list of `samples` is provided. The load
-            functions are all prefixed with `load_<modality>` (e.g., 'visium',
-            'astropath').
-        datatypes: A single datatype or a list of datatypes to load. Some
-            data loaders require this optional input parameter to specify
-            the data type loading.
-        samples: A single or a list of `:class:`spatialdata.SpatialData`
-            objects to load. Defaults to `None`, in which case data is
-            loaded using the provided inputs.
-        merge_tables: Whether to merge tables across datatypes after loading.
-            Defaults to `False`.
-        **kwargs: Keyword arguments for class:`.ProjectSpatialPaths`
-            (namely: ``project_path``, ``samples_path``).
-
-    .. see also::
-
-        :ref:`data_structure_diagram_doc`:
-            - Diagram of the directory structure with path delination and
-              descriptions.
-
-        :ref:`.loading_data`:
-            - For examples of loading the data for a :term:`project`\\.
+    Implements :func:`~.load_project`, which documents the arguments.
     """
 
     OPERATION_MAPPING = LOADERS_MAPPING
@@ -240,6 +206,7 @@ class LoadProject(BaseProject):
         datatypes: str | list[str] | None = None,
         samples: SpatialData | list[SpatialData] | None = None,
         merge_tables: bool = False,
+        index_unique: str | None = None,
         **kwargs,
     ) -> None:
         #
@@ -249,6 +216,7 @@ class LoadProject(BaseProject):
         self.samples = samples
         self.operation_key = modality
         self.merge_tables = merge_tables
+        self.index_unique = index_unique
         #
         self._validate_input()
 
@@ -295,7 +263,7 @@ class LoadProject(BaseProject):
         if self.merge_tables:
             _, table_datatypes, _ = _get_table_groups(sdata)
             for dtype in table_datatypes:
-                concat_tables(sdata, dtype)
+                concat_tables(sdata, dtype, index_unique=self.index_unique)
         return sdata
 
 
@@ -303,65 +271,70 @@ class LoadProject(BaseProject):
 def load_project(*args, **kwargs) -> SpatialData:
     """Load a project of samples with optional filtering and merging.
 
-    This function loads data organized according to the
-    :ref:`data_organization_doc` using the various single modality loading
-    functions. If a :term:`project_path` is supplied, this path should be a
-    directory containing the data for all samples to be analyzed and a
-    :ref:`samples_csv` file that contains at least a :term:`sampleid` column.
+    This function loads data organized according to the :ref:`data_organization_doc` using
+    the various single modality loading functions. If a :term:`project_path` is supplied,
+    this path should be a directory containing the data for all samples to be analyzed and
+    a :ref:`samples_csv` file that contains at least a :term:`sampleid` column.
 
-    A :term:`samples_csv_path` can also be provided that accepts a fully
-    qualified path to the :ref:`samples_csv` file. If a
-    :term:`samples_csv_path` is provided but a ``project_path`` is not
-    provided the ``project_path`` will be defined as the folder containing
-    the :term:`samples_csv_path`.
+    A :term:`samples_csv_path` can also be provided that accepts a fully qualified path to
+    the :ref:`samples_csv` file. If a :term:`samples_csv_path` is provided but a
+    ``project_path`` is not provided the ``project_path`` will be defined as the folder
+    containing the :term:`samples_csv_path`.
 
-    If the data organization differs from the
-    :ref:`data_structure_diagram_doc`, :term:`sample`\\s can be added by
-    adding additional columns to the :ref:`samples_csv` file, using the column
-    names as the desired input variables in the respective :term:`sample`
-    level loading functions to replace and the rows to specify updated inputs.
-    Each cell is read by the rules the :ref:`samples_csv` page states, so an empty cell keeps
-    the loader's default, a column whose name ends in ``_kwargs`` or ``_kwargs_io`` holds a
-    JSON object, and the text ``true`` or ``false`` is a bool.
+    If the data organization differs from the :ref:`data_structure_diagram_doc`,
+    :term:`sample`\\s can be added by adding additional columns to the :ref:`samples_csv`
+    file, using the column names as the desired input variables in the respective
+    :term:`sample` level loading functions to replace and the rows to specify updated
+    inputs. Each cell is read by the rules the :ref:`samples_csv` page states, so an empty
+    cell keeps the loader's default, a column whose name ends in ``_kwargs`` or
+    ``_kwargs_io`` holds a JSON object, and the text ``true`` or ``false`` is a bool.
 
     Args:
         %{ProjectSpatialPaths:args}s
-        sampleids: A single or a list of :term:`sampleid`\\s to filter.
-            Defaults to `None` which will load all :term:`sample`\\s in
-            the :term:`samples_csv_path`\\.
-        modality: The data modality loader to use for the samples this should
-            be specified unless a list of `samples` is provided. The load
-            functions are all prefixed with `load_<modality>` (e.g., 'visium',
-            'astropath').
-        datatypes: A single datatype or a list of datatypes to load. Some
-            data loaders require this optional input parameter to specify
-            the data type loading.
-        samples: A single or a list of `:class:`spatialdata.SpatialData`
-            objects to load. Defaults to `None`, in which case data is
-            loaded using the provided inputs.
-        merge_tables: Whether to merge tables across datatypes after loading.
-            Defaults to `False`.
-        **kwargs: Keyword arguments for class:`.ProjectSpatialPaths`
-            (namely: ``project_path``, ``samples_csv_path``).
+        sampleids: A single or a list of :term:`sampleid`\\s to filter. Defaults to
+            ``None`` which will load all :term:`sample`\\s in the
+            :term:`samples_csv_path`\\.
+        modality: The data modality loader to use for the samples, for example
+            ``'visium'`` or ``'astropath'``. Required unless ``samples`` is provided.
+            Each loader function is named ``load_<modality>``.
+        datatypes: A single datatype or a list of datatypes to load. Some data loaders
+            need it to select what to load.
+        samples: A single or a list of :class:`~spatialdata.SpatialData` objects to
+            load. Defaults to ``None``, in which case data is loaded using the provided
+            inputs.
+        merge_tables: Whether to merge each datatype's tables across samples after
+            loading.
+        index_unique: The separator that joins each observation name to its table's
+            name when tables merge, which makes names shared across samples unique
+            (e.g. ``'-'``). ``None`` keeps the names as loaded.
+        **kwargs: Keyword arguments for :class:`~.ProjectSpatialPaths`, such as
+            ``project_path`` and ``samples_csv_path``.
 
     Returns:
-        A `SpatialData` object containing the loaded and optionally merged
-        data.
+        A :class:`~spatialdata.SpatialData` object containing the loaded and optionally
+        merged data.
 
     Raises:
-        ValueError: If no samples are found for the given ``sampleids`` or
-            ``datatypes``.
-        SamplesCsvError: If a cell in a column whose name ends in ``_kwargs`` or
-            ``_kwargs_io`` is not a JSON object.
+        ValueError: If none of ``samples_csv_path``, ``sampleids``, or ``samples`` is
+            given, if neither ``modality`` nor ``samples`` is given, or if ``modality``
+            is not a known loader.
+        SamplesCsvError: If a ``_kwargs`` or ``_kwargs_io`` cell is not a JSON object.
+        TableMergeError: If ``merge_tables`` merges tables that repeat an observation
+            name without ``index_unique``.
 
+    Examples:
+        .. code-block:: python
 
-    .. see also::
+            from sidus import io
 
-        :ref:`data_structure_diagram_doc`:
-            - Diagram of the directory structure with path delination and
-              descriptions.
+            sdata = io.load_project(
+                project_path="my_project", modality="visium", merge_tables=True
+            )
 
-        :ref:`.loading_data`:
-            - For examples of loading the data for a :term:`project`\\.
+    .. seealso::
+
+        - :ref:`data_structure_diagram_doc` diagrams the directory structure with path
+          delineation and descriptions.
+        - :ref:`loading_data` has examples of loading the data for a :term:`project`\\.
     """
     return LoadProject(*args, **kwargs).load_project()

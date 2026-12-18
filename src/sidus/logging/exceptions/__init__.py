@@ -20,19 +20,23 @@ from sidus.logging.exceptions._element_lookup import (
     ElementLookupError,
     ElementPropertyError,
     ElementTypeError,
+    ImageChannelError,
     InvalidTableNameConsistencyError,
     JoinResolutionError,
 )
 from sidus.logging.exceptions._image_io_errors import TIFFReadError
 from sidus.logging.exceptions._misc import (
+    BBoxInputError,
     ChunkBatchSizeError,
     ColumnInputError,
     CoordinateSystemError,
+    DeprecatedAndReplacementArgumentError,
     GroupedReductionError,
     ImageDimensionalityError,
     LabelDtypeRangeError,
     MalformedDocstringSubstitutionError,
     RasterShapeUndefinedError,
+    TableMergeError,
 )
 from sidus.logging.exceptions._paths import (
     AlignedImageError,
@@ -50,9 +54,11 @@ from sidus.logging.exceptions._plotting import (
     AxesInputError,
     ColorMapError,
     ImageCropTooSmallError,
+    PlotBackendError,
     PlotExportError,
     PlotTableNameError,
     SchemeNonNumericColumnError,
+    StyleHelpError,
 )
 from sidus.logging.exceptions._query import (
     CompileError,
@@ -76,6 +82,7 @@ __all__ = [
     "AlphaRangeError",
     "AnnotationTableLookupError",
     "AxesInputError",
+    "BBoxInputError",
     "ChunkBatchSizeError",
     "ClusterEvalInputError",
     "ColorMapError",
@@ -86,6 +93,7 @@ __all__ = [
     "CompileKindMismatchError",
     "CompileLookUpError",
     "CoordinateSystemError",
+    "DeprecatedAndReplacementArgumentError",
     "DirectTableDtypeMismatchError",
     "ElementError",
     "ElementInputTypeError",
@@ -95,6 +103,7 @@ __all__ = [
     "ElementTypeError",
     "GroupedReductionError",
     "HVGWorkingLayerError",
+    "ImageChannelError",
     "ImageCropTooSmallError",
     "ImageDimensionalityError",
     "InvalidAstroPathSampleIDError",
@@ -109,6 +118,7 @@ __all__ = [
     "MissingHighResImageError",
     "MissingLowResImageError",
     "OperationInputError",
+    "PlotBackendError",
     "PlotExportError",
     "PlotTableNameError",
     "QueryFormRefusalError",
@@ -123,7 +133,9 @@ __all__ = [
     "SidusTypeError",
     "SidusValueError",
     "SpaGCNInputError",
+    "StyleHelpError",
     "TIFFReadError",
     "TableAnalysisSelectionError",
+    "TableMergeError",
     "XOAOutputError",
 ]

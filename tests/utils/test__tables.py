@@ -8,7 +8,7 @@ from geopandas import GeoDataFrame
 from pandas import CategoricalDtype
 from shapely.geometry import Point
 
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import SidusTypeError, TableMergeError
 from sidus.shared._constants import SIDUSCONST
 from sidus.utils._tables import (
     __get_spatial_keys_from_dataframe as _get_spatial_keys_from_dataframe,
@@ -341,19 +341,21 @@ class TestConcatTables:
     """Tests for `concat_tables`."""
 
     @pytest.mark.parametrize("offset", [100, 0], ids=["values-differ", "values-agree"])
-    def test_joins_kept_vars_when_values_differ_or_agree(self, sdata, offset):
-        """Kept var columns join suffixed by table; inplace stores the merge by merged key."""
+    def test_joins_vars_when_index_unique_set_and_refuses_otherwise(self, sdata, offset):
+        """Shared obs names need ``index_unique``; kept vars join suffixed; inplace stores."""
         sdata["pt14_rna"] = sdata["test_rna"].copy()
         sdata["pt14_rna"].obs["sampleid"] = "pt14"
         sdata["pt14_rna"].var["var_col"] += offset
         update_sidus_attrs(sdata, table_name="pt14_rna", sampleid=["pt14"])
-
-        merged = concat_tables(
-            sdata, sampleids=["test", "pt14"], vars_to_keep=["var_col"], inplace=False
-        )
+        kwargs = {"vars_to_keep": ["var_col"], "index_unique": "-", "inplace": False}
+        #
+        with pytest.raises(TableMergeError, match="index_unique"):
+            concat_tables(sdata, sampleids=["test", "pt14"])
+        merged = concat_tables(sdata, sampleids=["test", "pt14"], **kwargs)
 
         assert list(merged.var["var_col"]) == list(sdata["test_rna"].var["var_col"])
         assert list(merged.var["var_col_pt14_rna"]) == list(sdata["pt14_rna"].var["var_col"])
+        assert merged.obs_names.is_unique
         assert "merged_rna" not in sdata.tables
-        concat_tables(sdata, datatype="rna")
+        concat_tables(sdata, datatype="rna", index_unique="-")
         assert "merged_rna" in sdata.tables

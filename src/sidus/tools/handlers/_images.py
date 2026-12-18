@@ -11,6 +11,7 @@ from spatialdata.models import Image2DModel
 from spatialdata.transformations import Identity
 from xarray import DataArray, DataTree
 
+from sidus.logging.exceptions import ImageChannelError
 from sidus.shared._constants import (
     MIFCONST,
     SpatialCONST,
@@ -107,6 +108,9 @@ class ImageHandler(RasterHandler):
         if all(isinstance(c, int) for c in channels):
             return element.isel(c=channels)
         if all(isinstance(c, str) for c in channels):
+            c_values = element.coords[SpatialCONST.C].values.tolist()
+            if missing := [c for c in channels if c not in c_values]:
+                raise ImageChannelError(missing, c_values)
             return element.sel(c=channels)
         msg = (
             "Channels must be integer(s) or string(s). Got "
@@ -139,9 +143,13 @@ class ImageHandler(RasterHandler):
         """Select the image elements, transformed into the target coordinate system.
 
         Args:
-            element_id: The image element to select. When omitted, every element the
-                handler was resolved to is selected.
-            channels: The channels to select from the image.
+            element_id: The image element to select. When omitted, every element the handler
+                was resolved to is selected.
+            channels: The channels to select from the image. Integers select by position
+                and strings by the image's ``c`` coordinate value; a sequence holds only one of
+                the two. When omitted, the image's configured channels are used, else every
+                channel except the autofluorescence ones unless the image request sets
+                ``use_autofluorescence``.
             %{raster_scale}s
             %{raster_coordinate_system}s
             %{raster_bbox}s
@@ -152,8 +160,17 @@ class ImageHandler(RasterHandler):
 
         Raises:
             ValueError: If ``element_id`` is not one of the handler's elements.
+            ImageChannelError: If a channel name is not among the image's ``c`` values.
             TypeError: If ``channels`` is not an int, a string, or a sequence of only ints or
                 only strings.
+
+        Examples:
+            .. code-block:: python
+
+                from sidus.tools.handlers import get_element_handler
+
+                handler = get_element_handler(sdata, "pt15", images="image")
+                image = handler.images.query(channels=[0, 1], coordinate_system="global")
         """
         return self._query_rasters(
             element_id,

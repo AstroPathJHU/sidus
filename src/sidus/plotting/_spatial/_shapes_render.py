@@ -17,7 +17,7 @@ from matplotlib.colors import Colormap, Normalize
 from pandas import CategoricalDtype, Series, isna
 from pandas.api.types import is_numeric_dtype
 
-from sidus.logging.exceptions import SchemeNonNumericColumnError
+from sidus.logging.exceptions import PlotBackendError, SchemeNonNumericColumnError
 from sidus.logging.warnings import WARN, sidus_warning
 from sidus.plotting._spatial._base_render import (
     SpatialPlotRenderer,
@@ -104,9 +104,8 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         """Plot boundaries colored by the same coding the fills use.
 
         Each boundary line takes its own geometry's color value, normalized over the full
-        column. An outline always matches its fill even when the category order is not
-        lexicographic or a category has no boundary-bearing geometry. Missing fill values
-        and missing geometries draw no outline.
+        column, so an outline matches its fill. Missing fill values and missing geometries
+        draw no outline.
         """
         groups, span = self._column_values_and_span(data)
         #
@@ -132,7 +131,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
             cmap=cmap,
             norm=Normalize(*span),
             linewidth=self.style.lw,
-            zorder=0,
+            zorder=self.style.zorder,
             alpha=self.style.edgealpha,
         )
         line_collection.set_array(np.array(colors))
@@ -140,7 +139,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         self.plot_context.ax.add_collection(line_collection)
 
     def render(self) -> None:
-        """Plot the geometries on the axis."""
+        """Plot the geometries; outlines are skipped with ``edgecolor`` set or for points."""
         data = self.resolve_data_values()
         if data.empty:
             return
@@ -378,12 +377,9 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
         extent = self.plot_context.axes_style.bounds_to_extent(self._canvas_extent)
         origin = self.plot_context.axes_style.origin
         #
-        self.plot_context.ax.imshow(rgba, alpha=1, extent=extent, origin=origin)
-        # handles = [plt.Line2D([0], [0], marker='o', color=color,
-        #    linestyle='None', markersize=10)
-        #    for color in color_list]
-        # labels = groups_list  # Use phenotype labels directly # noqa: ERA001
-        # ax.legend(handles, labels, loc='upper right') # noqa: ERA001
+        self.plot_context.ax.imshow(
+            rgba, alpha=1, extent=extent, origin=origin, zorder=self.style.zorder
+        )
 
 
 class AnnotatedRendererFactory(SpatialPlotRendererFactory):
@@ -592,5 +588,7 @@ class PointsRendererFactory(AnnotatedRendererFactory):
     def _resolve_backend(
         self, _anno: dd.DataFrame, _anno_type: SpatialFeatureType | None
     ) -> tuple[type[DatashaderStyle], type[DatashaderRenderer]]:
-        """Resolve backend for points plotting."""
+        """Resolve backend for points plotting, refusing geopandas."""
+        if self.style.backend == PlotBackend.GEOPANDAS:
+            raise PlotBackendError(PlotBackendError.POINTS_GEOPANDAS, self.style.backend)
         return self._resolve_datashader_style(), DatashaderRenderer

@@ -180,23 +180,27 @@ class TestColorMapNormalizerInputs:
         assert out == ["#f7fbff", "#6aaed6", "#08306b"]
 
     @pytest.mark.parametrize(
-        ("build", "data", "column", "match"),
+        ("build", "data", "column", "present", "match"),
         [
-            (pd.DataFrame, {"group": ["a"], "color": ["red"]}, "x", "'color' column"),
-            (pd.DataFrame, {"group": ["a"], "fill": ["red"]}, "group", "'color' column"),
-            (list, ["red"], None, "does not have enough colors"),
-            (dict, {"a": "red"}, None, "A color must be provided"),
+            (pd.DataFrame, {"group": ["a"], "color": ["red"]}, "x", None, "'color' column"),
+            (pd.DataFrame, {"group": ["a"], "fill": ["red"]}, "group", None, "'color' column"),
+            (list, ["red"], None, None, "does not have enough colors"),
+            (dict, {"a": "red"}, None, None, "A color must be provided"),
+            (dict, {"a": "red"}, None, ("b",), r"present categories=\['b'\]"),
         ],
         ids=[
             "dataframe-unknown-column",
             "dataframe-lacks-color-column",
             "sequence-too-short",
             "mapping-lacks-a-category",
+            "mapping-lists-present-categories",
         ],
     )
-    def test_raises_when_cmap_does_not_align(self, build, data, column, match):
-        """A colormap that cannot be aligned with the data or its categories is rejected."""
-        normalizer = ColorMapNormalizer(build(data), categories=("a", "b"), column_name=column)
+    def test_raises_when_cmap_does_not_align(self, build, data, column, present, match):
+        """A misaligned colormap is rejected; a mapping error lists the present categories."""
+        normalizer = ColorMapNormalizer(
+            build(data), categories=("a", "b"), column_name=column, present_cats=present
+        )
 
         with pytest.raises(ValueError, match=match):
             normalizer.to_bokeh()

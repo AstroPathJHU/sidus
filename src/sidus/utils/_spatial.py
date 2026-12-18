@@ -12,7 +12,7 @@ from spatialdata.transformations import BaseTransformation, Identity, get_transf
 from spatialdata.transformations._utils import _get_transformations, _set_transformations
 from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import CoordinateSystemError
+from sidus.logging.exceptions import BBoxInputError, CoordinateSystemError
 from sidus.shared._constants.dataconst import SpatialCONST
 from sidus.shared._constants.pkgconst import SpatialDataCONST
 from sidus.shared._types import BBoxInputType
@@ -338,43 +338,42 @@ class BBox(NamedTuple):
     @classmethod
     def from_input(
         cls,
-        bbox: BBoxInputType | None = None,
+        bbox: BBoxInputType | Self | list[float] | None = None,
     ) -> Self | None:
         """Normalize the bounding box input to a named tuple.
 
         Args:
-            bbox: The bounding box input to normalize. This can be a dictionary
-                with keys "x" and "y" (optionally "z") containing tuples of
-                (min, max) or keys for "ymin", "ymax", "xmin", "xmax", "zmin",
-                and "zmax". Could also be a flat sequence of exactly 4 values
-                (ymin, ymax, xmin, xmax) or exactly 6 values
-                (ymin, ymax, xmin, xmax, zmin, zmax); nested sequence forms
-                are not supported.
+            bbox: The bounding box input to normalize.
 
         Returns:
-            A BBox of (ymin, ymax, xmin, xmax, zmin, zmax) or
-            None if the input is None.
+            A :class:`~.BBox` of (ymin, ymax, xmin, xmax, zmin, zmax) or None if the input is
+            None.
         """
         if bbox is None:
             return None
         #
         if isinstance(bbox, cls):
-            return bbox
+            parsed = bbox
+        elif isinstance(bbox, dict):
+            parsed = cls.from_dict(bbox)
+        elif isinstance(bbox, (tuple, list)):
+            parsed = cls.from_sequence(bbox)
+        else:
+            msg = (
+                f"Invalid bbox input: {bbox}. Must be a dict with keys 'x' and "
+                "'y' and optionally 'z' containing tuples of (min, max) or keys "
+                "for 'ymin', 'ymax', 'xmin', 'xmax', (optionally 'zmin' and "
+                "'zmax'), or a tuple of (ymin, ymax, xmin, xmax, (optionally "
+                "'zmin', 'zmax'))."
+            )
+            raise TypeError(msg)
+        # an axis is compared only when both of its bounds are set
+        for axis in SpatialCONST.SPATIAL_AXES:
+            low, high = getattr(parsed, f"{axis}min"), getattr(parsed, f"{axis}max")
+            if low is not None and high is not None and low > high:
+                raise BBoxInputError(axis, low, high)
         #
-        if isinstance(bbox, dict):
-            return cls.from_dict(bbox)
-        #
-        if isinstance(bbox, (tuple, list)):
-            return cls.from_sequence(bbox)
-        #
-        msg = (
-            f"Invalid bbox input: {bbox}. Must be a dict with keys 'x' and "
-            "'y' and optionally 'z' containing tuples of (min, max) or keys "
-            "for 'ymin', 'ymax', 'xmin', 'xmax', (optionally 'zmin' and "
-            "'zmax'), or a tuple of (ymin, ymax, xmin, xmax, (optionally "
-            "'zmin', 'zmax'))."
-        )
-        raise TypeError(msg)
+        return parsed
 
     @classmethod
     def from_dataframe(cls, mins: tuple[float, ...], maxs: tuple[float, ...]) -> Self:

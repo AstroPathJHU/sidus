@@ -26,15 +26,27 @@ from sidus.utils._spatial import BBox
 class RasterStyle(SpatialStyleBase):
     """Style shared by the raster element types of spatial plots.
 
-    Owns ``scale``, the scale choice for the viewport, and ``kwargs``, which reach
-    :meth:`~matplotlib.axes.Axes.imshow` through :meth:`~.SpatialStyleBase.to_kwargs`. A leaf
-    adds the fields its display image is built from and may override
-    :meth:`~.SpatialStyleBase.to_kwargs` to lay drawing defaults under ``kwargs``.
+    Owns the fields ``scale`` and ``zorder``. :meth:`~.RasterStyle.to_kwargs` passes
+    ``zorder`` and ``kwargs`` to :meth:`~matplotlib.axes.Axes.imshow`. A leaf adds the
+    fields its display image is built from and may override
+    :meth:`~.RasterStyle.to_kwargs` to lay drawing defaults under ``kwargs``.
     """
 
     scale: str | int | None = None
     """
-    Scale level of a multiscale raster to plot.
+    Scale level of a multiscale raster to draw, as a scale name or its number.
+
+    ``"scale1"`` and ``1`` name the same level, and ``0`` is the full resolution. ``None``
+    picks the coarsest scale that still has as many pixels across the plotted region as the
+    figure has, its ``figsize`` times its ``dpi``, else the full resolution. A raster with one
+    scale ignores it, and a scale the raster lacks raises a ValueError.
+    """
+    zorder: float = SpatialPlotDefaults.IMAGES_ZORDER
+    """
+    Paint order of the raster; a higher value paints over a lower one.
+
+    Images paint under label images, shapes, and points. Keep it below ``1`` to stay under
+    the axes' own artists, such as spines and legends.
     """
 
     def scale_from_extent_and_axes(
@@ -83,13 +95,17 @@ class RasterStyle(SpatialStyleBase):
         #
         return scale if previous is None else previous
 
+    def to_kwargs(self) -> dict[str, Any]:
+        """Return ``kwargs`` and ``zorder``, the :meth:`~matplotlib.axes.Axes.imshow` keys."""
+        return {**self.kwargs, "zorder": self.zorder}
+
 
 class RasterRenderer(SpatialPlotRenderer[DataArray, RasterStyle]):
     """Renderer drawing one queried raster at its pixel-edge extent.
 
     Owns the extent and its crop guard, the repr detail, and :meth:`~.RasterRenderer.render`,
     which draws with :meth:`~matplotlib.axes.Axes.imshow` and
-    :meth:`~.SpatialStyleBase.to_kwargs`. A leaf supplies
+    :meth:`~.RasterStyle.to_kwargs`. A leaf supplies
     :meth:`~.RasterRenderer._display_image`, the array drawn.
     """
 

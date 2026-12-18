@@ -221,12 +221,14 @@ def points() -> dd.DataFrame:
 
 
 @pytest.fixture(name="image")
-def fixture_image() -> DataArray:
-    """A single 3 channel spatial image."""
+def fixture_image(request: pytest.FixtureRequest) -> DataArray:
+    """A single 3 channel spatial image.
+
+    Accepts `param` from `request` as the channel names; `DAPI`, `CD3`, `CD8` by default.
+    """
+    channel_names = getattr(request, "param", ["DAPI", "CD3", "CD8"])
     return create_image(
-        ImageConfig(
-            shape=(64, 128), n_channels=3, ndim=3, channel_names=["DAPI", "CD3", "CD8"]
-        )
+        ImageConfig(shape=(64, 128), n_channels=3, ndim=3, channel_names=channel_names)
     )
 
 

@@ -19,7 +19,7 @@ from pandas import CategoricalDtype
 from shapely.geometry import Point
 from spatialdata.models import PointsModel
 
-from sidus.logging.exceptions import SchemeNonNumericColumnError
+from sidus.logging.exceptions import PlotBackendError, SchemeNonNumericColumnError
 from sidus.plotting._spatial._shapes_render import (
     DatashaderRenderer,
     GeometryRenderer,
@@ -92,25 +92,40 @@ class TestGeometryRenderer:
         assert not any(isinstance(c, LineCollection) for c in plot_context.ax.collections)
 
     def test_draws_boundaries_at_edge_alpha_when_column_set(self, cell_shapes, plot_context):
-        """Column-coloured boundaries take ``edgealpha``, not the fills' ``alpha``."""
-        style = GeomStyle(column="phenotype", categorical=True, alpha=0.9, edgealpha=0.4)
+        """Column-coloured boundaries take ``edgealpha``, drawn over the fill at its zorder."""
+        inputs = {"column": "phenotype", "categorical": True, "alpha": 0.9, "edgealpha": 0.4}
+        style = GeomStyle(**inputs, zorder=0.6)
         style.categories = ["CD8", "Treg", "Tumor", "Macrophage"]
         #
         GeometryRenderer(cell_shapes, style, plot_context).render()
         #
-        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
-        assert len(outlines) == 1
-        assert outlines[0].get_alpha() == pytest.approx(0.4)
+        fill, outline = plot_context.ax.collections
+        assert not isinstance(fill, LineCollection)
+        assert isinstance(outline, LineCollection)
+        assert outline.get_alpha() == pytest.approx(0.4)
+        assert (fill.get_zorder(), outline.get_zorder()) == (0.6, 0.6)
 
     def test_draws_boundaries_in_style_colour_when_no_column(self, cell_shapes, plot_context):
-        """Without a column the boundary pass uses the style colour at the edge alpha."""
-        style = GeomStyle(color="red", edgealpha=0.6)
+        """Without a column the boundaries take the style colour, edge alpha, and zorder."""
+        style = GeomStyle(color="red", edgealpha=0.6, zorder=0.6)
         #
         GeometryRenderer(cell_shapes, style, plot_context).render()
         #
-        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
-        assert len(outlines) == 1
-        assert {tuple(row) for row in outlines[0].get_edgecolors()} == {(1.0, 0.0, 0.0, 0.6)}
+        fill, outline = plot_context.ax.collections
+        assert not isinstance(fill, LineCollection)
+        assert isinstance(outline, LineCollection)
+        assert {tuple(row) for row in outline.get_edgecolors()} == {(1.0, 0.0, 0.0, 0.6)}
+        assert (fill.get_zorder(), outline.get_zorder()) == (0.6, 0.6)
+
+    def test_draws_edges_with_the_fill_when_edgecolor_is_set(self, cell_shapes, plot_context):
+        """A set ``edgecolor`` colours the edges at the fill alpha, with no outline pass."""
+        style = GeomStyle(color="red", edgecolor="black", alpha=0.5, edgealpha=0.9)
+        #
+        GeometryRenderer(cell_shapes, style, plot_context).render()
+        #
+        (fills,) = plot_context.ax.collections
+        assert not isinstance(fills, LineCollection)
+        assert {tuple(row) for row in fills.get_edgecolors()} == {(0.0, 0.0, 0.0, 0.5)}
 
     def test_draws_nothing_when_the_selection_is_empty(self, cell_shapes, plot_context):
         """An empty frame renders no collections on the axes."""
@@ -221,14 +236,22 @@ class TestDatashaderRendererShapes:
         with pytest.raises(ValueError, match=r"span of ds\.agg was zero"):
             DatashaderRenderer(shapes, style, self.plot_context).render()
 
-    def test_renders_when_zero_is_a_shaded_value_of_a_mean_aggregate(self):
-        """Only empty pixels leave the span, so zeros beside one other value still draw."""
+    def test_raises_when_an_undeclared_key_reaches_shade(self):
+        """A key the style does not declare passes to ``shade``, which rejects it."""
+        style = DatashaderStyle(kwargs={"hwo": "linear"})
+        #
+        with pytest.raises(TypeError, match=r"unexpected keyword argument 'hwo'"):
+            DatashaderRenderer(self.shapes, style, self.plot_context).render()
+
+    def test_draws_one_image_at_style_zorder_when_values_include_zero(self):
+        """Zero values still draw, as one image at the style's zorder."""
         shapes = self.shapes.assign(value=[0.0, 0.0, 5.0, 5.0])
-        style = DatashaderStyle(column="value", categorical=False)
+        style = DatashaderStyle(column="value", categorical=False, zorder=0.6)
         #
         DatashaderRenderer(shapes, style, self.plot_context).render()
         #
-        assert len(self.plot_context.ax.images) == 1
+        (image,) = self.plot_context.ax.images
+        assert image.get_zorder() == 0.6
 
 
 class TestDatashaderRendererPoints:
@@ -581,6 +604,13 @@ class TestPointsRendererFactory:
         renderer = self.factory(style=style).resolve_renderer("test_points", self.points)
         #
         assert renderer.style.categories == [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+    def test_raises_when_the_backend_is_geopandas(self):
+        """Points draw only with datashader; the error points geopandas at the shapes route."""
+        factory = self.factory(style=PointsStyle(backend="geopandas"))
+        #
+        with pytest.raises(PlotBackendError, match="as a shapes element"):
+            factory.resolve_renderer("test_points", self.points)
 
     @pytest.mark.parametrize("declared", [None, False], ids=["numeric", "declared-continuous"])
     def test_returns_none_when_the_colour_column_is_all_null(self, declared):

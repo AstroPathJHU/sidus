@@ -23,6 +23,7 @@ from sidus.plotting._spatial._shapes_styles import (
     DiscreteDatashaderStyle,
     GeomStyle,
     PointsGeomStyle,
+    PointsStyle,
     ShapeStyle,
     SpatialObjectStyle,
     SpotsGeomStyle,
@@ -34,7 +35,7 @@ from sidus.tools.elements._elements import ShapesElement
 
 
 class TestSpatialObjectStyle:
-    """``plot_title`` names the elements, their colour column, and their filters."""
+    """``plot_title`` names the elements and their filters; ``to_kwargs`` the extra keys."""
 
     def test_titles_each_element_or_falls_back_to_samples_when_none(self):
         """Each element's line names its colour column and filters; with none, samples do."""
@@ -54,6 +55,20 @@ class TestSpatialObjectStyle:
             "Sampleid Test Shapes; filtered on: Region: Tumor"
         )
         assert SpatialObjectStyle().plot_title([], samples=["pt15"]) == "Sample ID: ['pt15']"
+
+    def test_exports_only_undeclared_keys_when_declared_keys_set(self):
+        """The base style forwards its undeclared keys and none of its declared ones."""
+        style = SpatialObjectStyle(column="score", color="red", kwargs={"hatch": "//"})
+        assert style.to_kwargs() == {"hatch": "//"}
+
+    @pytest.mark.parametrize(
+        ("style_cls", "zorder"),
+        [(ShapeStyle, 0.5), (GeomStyle, 0.5), (DatashaderStyle, 0.5), (PointsStyle, 0.75)],
+        ids=["shapes", "geopandas", "datashader", "points"],
+    )
+    def test_paints_points_over_shapes_when_zorder_defaults(self, style_cls, zorder):
+        """Shapes paint at zorder 0.5 on either backend, and points over them at 0.75."""
+        assert style_cls().zorder == zorder
 
 
 class TestSpatialObjectStyleResolveCmap:
@@ -196,14 +211,14 @@ class TestGeomStyle:
         assert style.legend is True
         assert not {"data", "kwargs", "legend"} & style.legend_kwds.keys()
 
-    def test_exports_geopandas_kwargs_without_scheme_when_edge_alpha_defaults(self):
-        """``to_kwargs`` carries the geopandas keys, defaults edge alpha, and drops scheme."""
-        style = GeomStyle(alpha=0.5, lw=1.2, edgealpha=None, scheme="quantiles", k=4)
-        #
-        assert style.edgealpha == pytest.approx(0.5)
-        assert style.to_kwargs() == {
+    def test_exports_geopandas_and_undeclared_keys_when_edge_alpha_defaults(self):
+        """``to_kwargs`` carries the geopandas and undeclared keys, defaults edge alpha."""
+        inputs = {"column": "score", "scheme": "quantiles", "k": 4, "kwargs": {"hatch": "//"}}
+        style = GeomStyle(alpha=0.5, lw=1.2, edgealpha=None, zorder=2, **inputs)
+        expected = {
+            "hatch": "//",
             "categorical": None,
-            "column": None,
+            "column": "score",
             "color": None,
             "alpha": 0.5,
             "lw": 1.2,
@@ -211,7 +226,11 @@ class TestGeomStyle:
             "legend_kwds": {"fraction": 0.1, "shrink": 0.6},
             "vmin": None,
             "vmax": None,
+            "zorder": 2,
         }
+        #
+        assert style.edgealpha == pytest.approx(0.5)
+        assert style.to_kwargs() == expected
 
     @pytest.mark.parametrize(
         ("color", "expected"),
@@ -219,10 +238,25 @@ class TestGeomStyle:
         ids=["cmap-without-colour", "colour-wins"],
     )
     def test_exports_edge_kwargs_when_colour_is_set_and_cmap_otherwise(self, color, expected):
-        """Edges take the style colour when set and the cmap otherwise, at the edge alpha."""
-        kwargs = GeomStyle(color=color).to_edge_kwargs(None)
+        """Edges take the style colour when set, else the cmap, at the fill's zorder."""
+        kwargs = GeomStyle(color=color, zorder=2).to_edge_kwargs(None)
         #
-        assert kwargs == {"alpha": 0.7, "lw": 1.0, **expected}
+        assert kwargs == {"alpha": 0.7, "lw": 1.0, "zorder": 2, **expected}
+
+    @pytest.mark.parametrize(
+        ("style_cls", "inputs", "expected"),
+        [
+            (GeomStyle, {}, {}),
+            (GeomStyle, {"edgecolor": "black"}, {"edgecolor": "black"}),
+            (SpotsGeomStyle, {}, {"edgecolor": "none"}),
+        ],
+        ids=["polygon-unset", "polygon-set", "spots-default"],
+    )
+    def test_exports_edgecolor_when_set_or_defaulted(self, style_cls, inputs, expected):
+        """``edgecolor`` is exported when set or defaulted, and absent otherwise."""
+        kwargs = style_cls(**inputs).to_kwargs()
+        #
+        assert {k: v for k, v in kwargs.items() if k == "edgecolor"} == expected
 
     @pytest.mark.parametrize(
         ("scheme_labels", "expected"),
@@ -410,6 +444,24 @@ class TestDatashaderStyle:
         with pytest.raises(ValueError, match="'spread' must be an"):
             DatashaderStyle(spread="bad")
 
+    def test_exports_shade_and_undeclared_keys_but_no_legend_when_set(self):
+        """Undeclared keys join the ``shade`` keys; legend, colour column, zorder do not."""
+        extra = {"hatch": "//", "legend": True, "legend_kwargs": {"loc": "best"}}
+        style = DatashaderStyle(column="score", categorical=False, zorder=2, kwargs=extra)
+        expected = {
+            "hatch": "//",
+            "how": "eq_hist",
+            "alpha": 255,
+            "min_alpha": 40,
+            "span": None,
+            "name": None,
+            "color_baseline": None,
+            "rescale_discrete_levels": False,
+        }
+        #
+        assert style.to_kwargs() == expected
+        assert style.kwargs == extra
+
 
 class TestDatashaderStyleOpacity:
     """Opacity units follow the value, and the floor never exceeds the ceiling."""
@@ -440,21 +492,32 @@ class TestDatashaderStyleOpacity:
         with pytest.raises(SidusTypeError, match="Invalid input type for"):
             DatashaderStyle(alpha="1")
 
-    def test_rejects_min_alpha_when_above_alpha(self):
-        """A floor above the ceiling inverts the density ramp, so construction rejects it."""
+    @pytest.mark.parametrize(
+        ("alpha", "min_alpha"), [(0.5, 0.6), (0.1, 40)], ids=["fractions", "faint-alpha"]
+    )
+    def test_rejects_min_alpha_when_set_above_alpha(self, alpha, min_alpha):
+        """A set floor above the ceiling inverts the density ramp and is never rescaled."""
         with pytest.raises(AlphaOrderError, match="must not exceed"):
-            DatashaderStyle(alpha=0.5, min_alpha=0.6)
+            DatashaderStyle(alpha=alpha, min_alpha=min_alpha)
 
     def test_accepts_min_alpha_when_equal_to_alpha(self):
         """A flat opacity ramp is a valid pair."""
         style = DatashaderStyle(alpha=0.5, min_alpha=0.5)
         assert (style.alpha, style.min_alpha) == (127, 127)
 
-    def test_keeps_discrete_default_opacity_when_constructed(self):
-        """The discrete defaults are datashader units already and resolve to themselves."""
-        style = DiscreteDatashaderStyle()
-        assert style.alpha == 255
-        assert style.min_alpha == 125
+    @pytest.mark.parametrize(
+        ("style_cls", "alpha", "expected"),
+        [
+            (DatashaderStyle, 255, 40),
+            (DatashaderStyle, 0.1, 4),
+            (DiscreteDatashaderStyle, 255, 125),
+            (DiscreteDatashaderStyle, 0.1, 12),
+        ],
+        ids=["continuous-opaque", "continuous-faint", "discrete-opaque", "discrete-faint"],
+    )
+    def test_resolves_min_alpha_from_alpha_when_unset(self, style_cls, alpha, expected):
+        """An unset floor is 40/255 (continuous) or 125/255 (discrete) of alpha, rounded."""
+        assert style_cls(alpha=alpha).min_alpha == expected
 
 
 class TestDiscreteDatashaderStyle:

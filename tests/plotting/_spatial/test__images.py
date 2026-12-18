@@ -16,7 +16,16 @@ from sidus.utils._spatial import BBox
 
 
 class TestImageStyle:
-    """Coverage for image scale selection behavior."""
+    """Coverage for image scale selection and the ``imshow`` export."""
+
+    @pytest.mark.parametrize(
+        ("inputs", "expected"),
+        [({"alpha": 0.8}, {"alpha": 0.8, "zorder": 0}), ({"zorder": 2}, {"zorder": 2})],
+        ids=["default-zorder", "set-zorder"],
+    )
+    def test_exports_undeclared_keys_and_zorder_when_zorder_varies(self, inputs, expected):
+        """Images paint at zorder 0 unless given one, beside the keys the style leaves open."""
+        assert ImageStyle.from_inputs(**inputs).to_kwargs() == expected
 
     def test_raise_when_bbox_missing_for_scale_resolution(self, image_multiscale):
         """Scale resolution should fail fast when plot bbox is unavailable."""

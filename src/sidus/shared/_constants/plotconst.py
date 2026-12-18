@@ -20,6 +20,31 @@ class SpatialPlotDefaults:
     MIN_EXTENT_PIXELS: ClassVar[int] = 2
     DEGENERATE_EXTENT_EXPANDER: ClassVar[float] = 0.05
     LABELS_INTERPOLATION: ClassVar[str] = "nearest"
+    # paint order of the element types; below 1, where matplotlib's own artists start
+    IMAGES_ZORDER: ClassVar[float] = 0
+    LABELS_ZORDER: ClassVar[float] = 0.25
+    SHAPES_ZORDER: ClassVar[float] = 0.5
+    POINTS_ZORDER: ClassVar[float] = 0.75
+    INTERNAL_FIELD_KEY: ClassVar[str] = "internal"
+    """Field metadata key that excludes a style attribute from :func:`~.style_help`."""
+
+
+@dataclass(frozen=True)
+class StyleHelpLayout:
+    """Layout of the text :func:`~.style_help` prints."""
+
+    HEADING_INDENT: ClassVar[str] = "  "
+    KEY_INDENT: ClassVar[str] = " " * 6
+    KEY_MARKER: ClassVar[str] = "|- "
+    KEY_WIDTH: ClassVar[int] = 29
+    """Width of the ``key=default`` column, its gap before the description included."""
+    DETAIL_OFFSET: ClassVar[int] = 2
+    """Spaces a detail line sits right of the key marker's end."""
+    DEFAULT_WIDTH: ClassVar[int] = 20
+    """Longest default the index shows before cutting it."""
+    LINE_WIDTH: ClassVar[int] = 100
+    DESCRIPTION_INDENT: ClassVar[str] = " " * (len(KEY_INDENT) + len(KEY_MARKER) + KEY_WIDTH)
+    DETAIL_INDENT: ClassVar[str] = KEY_INDENT + " " * (len(KEY_MARKER) + DETAIL_OFFSET)
 
 
 @dataclass(frozen=True)

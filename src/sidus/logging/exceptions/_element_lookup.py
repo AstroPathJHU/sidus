@@ -188,6 +188,19 @@ class ElementLookupError(SidusValueError):
         super().__init__(self.ELEMENT_LOOKUP_MISSING, *base)
 
 
+class ImageChannelError(SidusValueError):
+    """Raised when a channel name is not among an image's ``c`` coordinate values."""
+
+    MISSING_NAME: ClassVar[str] = (
+        "Channel name(s) %r are not in the image's 'c' coordinate, which holds %r. Name a "
+        "channel by one of those values, or pass an integer, which selects a channel by "
+        "position."
+    )
+
+    def __init__(self, missing: list[str], c_values: list[Any]) -> None:
+        super().__init__(self.MISSING_NAME, missing, c_values)
+
+
 class JoinResolutionError(SidusValueError):
     """Raised when the resolver cannot complete the join binding an element to a table.
 

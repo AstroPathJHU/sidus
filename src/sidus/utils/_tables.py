@@ -14,7 +14,7 @@ from spatialdata import SpatialData
 from spatialdata.models import TableModel
 
 from sidus.logging import LOGDEFS
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import SidusTypeError, TableMergeError
 from sidus.shared._constants import (
     DCONST,
     MODALITYCONST,
@@ -701,36 +701,36 @@ def concat_tables(
     inplace: bool = True,
     **kwargs,
 ) -> AnnData | None:
-    """Merge the :class:`~spatialdata.SpatialData` tables data from ``var``.
-
-    This function enables merging :class:`~anndata.AnnData` tables from
-    a :class:`~spatialdata.SpatialData` object while keeping some of
-    the ``var`` columns.
+    """Merge the tables of a :class:`~spatialdata.SpatialData`, keeping some ``var`` columns.
 
     Args:
-        sdata: The :class:`~spatialdata.SpatialData` to perform the merge
-            on.
-        datatype: The ``datatype`` group to merge. See
-            ``update_sidus_attrs`` for details on the key.
-        sampleids: A list of sampleids to merge. If None, will merge all
-            tables with the specified ``datatype``.
-        table_name: The name of the merged table. If None, will be set to
-            the value of the "merged_key" sidus attribute.
-        vars_to_keep: A list of columns in ``var`` that should be kept. Values
-            are joined onto the merged table's ``var`` by var_names; columns
-            that collide across tables are suffixed with the resolved table
-            key (e.g. ``var_col_pt14_rna``), not the source sampleid.
+        sdata: The :class:`~spatialdata.SpatialData` to perform the merge on.
+        datatype: The ``datatype`` group to merge. See :func:`~.update_sidus_attrs` for
+            details on the key.
+        sampleids: A list of sampleids to merge. If None, will merge all tables with the
+            specified ``datatype``.
+        table_name: The name of the merged table. If None, will be set to the value of the
+            "merged_key" sidus attribute.
+        vars_to_keep: A list of columns in ``var`` that should be kept. Values are joined
+            onto the merged table's :attr:`~anndata.AnnData.var` by
+            :attr:`~anndata.AnnData.var_names`; columns that collide across tables are
+            suffixed with the resolved table key (e.g. ``var_col_pt14_rna``).
         inplace: Whether to perform the merge in place or return a new
             :class:`~anndata.AnnData` with the merged table.
-        **kwargs: Keyword arguments for :func:`~anndata.concat`.
+        **kwargs: Keyword arguments for :func:`~anndata.concat`. Pass ``index_unique``
+            when the tables share observation names.
 
     Returns:
-        The merged :class:`~anndata.AnnData` when `inplace` is False, otherwise
-        None (the merged table is added to `sdata` under `table_name`).
+        The merged :class:`~anndata.AnnData` when ``inplace`` is False, otherwise None
+        (the merged table is added to ``sdata`` under ``table_name``).
     """
     #
     tables = _collect_tables(sdata, datatype, sampleids)
     table = _merge_with_var(vars_to_keep, tables, **kwargs)
+    obs_names = table.obs_names
+    if not obs_names.is_unique:
+        repeated = obs_names[obs_names.duplicated()].unique().tolist()
+        raise TableMergeError(list(tables), repeated)
     # update spatial data attributes in uns
     region_key = table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY_KEY]
     table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY] = list(

@@ -7,12 +7,14 @@ handling at the ``PlotContext`` seam. Test classes follow the source order of
 """
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pytest
 
 from sidus.plotting._spatial._base_styles import (
     FontSizeStyle,
     PlotContext,
     SpatialAxes,
+    SpatialFigure,
     SpatialStyleBase,
 )
 from sidus.plotting._spatial._shapes_styles import CellsPolygonGeomStyle, GeomStyle, ShapeStyle
@@ -65,6 +67,26 @@ class TestSpatialStyleBase:
         assert {key: exported[key] for key in expected} == expected
         not_expected = {"annos_kwargs", "cells_kwargs"}
         assert not exported.keys() & set(not_expected)
+
+    @pytest.mark.parametrize(
+        ("old", "new", "expected"),
+        [
+            (None, {"dpi": 100}, None),
+            ("white", {"facecolor": None}, None),
+            (None, {"facecolor": "white"}, "white"),
+        ],
+        ids=["existing-none-kept", "new-none-overrides", "new-value-overrides"],
+    )
+    def test_from_style_takes_new_when_given_and_keeps_old_otherwise(self, old, new, expected):
+        """A keyword, ``None`` included, overrides the style; an unset key keeps its value."""
+        out = SpatialFigure.from_style(SpatialFigure(facecolor=old), **new)
+        assert out.facecolor == expected
+
+    def test_merge_dicts_skips_none_when_key_is_set_and_keeps_it_otherwise(self):
+        """A later ``None`` leaves a set key alone and is kept for a new key."""
+        merge = SpatialStyleBase._merge_dicts  # pylint: disable=protected-access
+        assert merge({"lw": 1.0}, {"lw": None}) == {"lw": 1.0}
+        assert merge({"alpha": 0.5}, {"lw": None}) == {"alpha": 0.5, "lw": None}
 
     def test_merge_dicts_keeps_only_non_empty_values_when_key_is_guarded(self):
         """An empty query or list neither adds a key nor overwrites one; others are kept."""
@@ -139,17 +161,56 @@ class TestPlotContext:
         self.context = SpatialContext(coordinate_system="global", bbox=bbox)
 
     def test_builds_figure_from_style_when_no_axes_is_given(self):
-        """The figure takes the routed size and dpi, and the axes are hidden by default."""
+        """The figure takes the routed size and dpi."""
         fig_kwargs = {"figsize": (4, 2), "dpi": 50}
         plot_context = PlotContext(context=self.context, fig_kwargs=fig_kwargs)
         plot_context.create_axes()
-        plot_context.toggle_axes_visibility()
 
         assert plot_context.fig_style.viewport_size == (100, 200)
         assert tuple(plot_context.figure.get_size_inches()) == (4.0, 2.0)
         assert plot_context.figure.dpi == 50
         assert plot_context.ax.figure is plot_context.figure
-        assert plot_context.ax.axison is False
+
+    @pytest.mark.parametrize("provided", [False, True], ids=["created", "provided"])
+    @pytest.mark.parametrize(
+        ("kwargs", "center", "ticks"),
+        [
+            ({}, (255, 255, 0), False),
+            ({"axes_visible": False}, (255, 255, 0), False),
+            ({"axes_visible": False, "facecolor": "red"}, (255, 0, 0), False),
+            ({"axes_visible": True}, (255, 255, 255), True),
+            ({"axes_visible": True, "facecolor": "red"}, (255, 0, 0), True),
+        ],
+        ids=["default", "hidden", "hidden-red", "visible", "visible-red"],
+    )
+    def test_draws_face_and_ticks_when_axes_kwargs_vary(self, provided, kwargs, center, ticks):
+        """Hidden axes draw the title and a set face; visible axes add ticks and labels."""
+        fig_kwargs = {"figsize": (2, 2), "dpi": 100, "facecolor": "yellow"}
+        ax = plt.subplots(**fig_kwargs)[1] if provided else None
+        plot_context = PlotContext(
+            context=self.context, ax=ax, fig_kwargs=fig_kwargs, axes_kwargs=kwargs
+        )
+        plot_context.set_axes_extent()
+        plot_context.ax.set(title="title", xlabel="x", ylabel="y")
+        plot_context.handle_fontsizes()
+        plot_context.toggle_axes_visibility()
+
+        ax = plot_context.ax
+        ax.figure.canvas.draw()
+        # rows flipped so a row index is a display y
+        rgb = np.asarray(ax.figure.canvas.buffer_rgba())[::-1, :, :3]
+        x_mid, y_mid = ax.get_window_extent().get_points().mean(axis=0).astype(int)
+        title = ax.title.get_window_extent().padded(2)
+        rows, cols = np.indices(rgb.shape[:2])
+        in_title = (
+            (cols >= title.x0) & (cols <= title.x1) & (rows >= title.y0) & (rows <= title.y1)
+        )
+        # black ticks, spines, and labels on the yellow figure lower the red channel
+        dark = rgb[..., 0] < 255
+
+        assert tuple(rgb[y_mid, x_mid]) == center
+        assert dark[in_title].any()
+        assert dark[~in_title].any() == ticks
 
     def test_adopts_a_provided_axes_and_its_figure(self):
         """A provided ax is reused along with its parent figure."""

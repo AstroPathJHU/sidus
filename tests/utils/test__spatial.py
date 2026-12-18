@@ -10,7 +10,7 @@ from shapely.geometry import box
 from spatialdata import SpatialData
 from spatialdata.transformations import Identity, Scale, get_transformation
 
-from sidus.logging.exceptions import CoordinateSystemError
+from sidus.logging.exceptions import BBoxInputError, CoordinateSystemError
 from sidus.utils import _spatial as sp
 from sidus.utils._images import ImageProperties
 from sidus.utils._spatial import (
@@ -213,6 +213,41 @@ class TestBBoxFromInput:
         """An unsupported input type raises TypeError."""
         with pytest.raises(TypeError, match="Invalid bbox input"):
             BBox.from_input(5)
+
+    @pytest.mark.parametrize(
+        ("build", "bounds"),
+        [
+            pytest.param(dict, {"y": (2, 1), "x": (3, 4), "z": (5, 6)}, id="axes-y"),
+            pytest.param(dict, {"y": (1, 2), "x": (4, 3), "z": (5, 6)}, id="axes-x"),
+            pytest.param(dict, {"y": (1, 2), "x": (3, 4), "z": (6, 5)}, id="axes-z"),
+            pytest.param(dict, {"ymin": 2, "ymax": 1, "xmin": 3, "xmax": 4}, id="min-max-y"),
+            pytest.param(dict, {"ymin": 1, "ymax": 2, "xmin": 4, "xmax": 3}, id="min-max-x"),
+            pytest.param(dict, {"zmin": 6, "zmax": 5}, id="min-max-z"),
+            pytest.param(tuple, (2, 1, 3, 4), id="sequence-y"),
+            pytest.param(list, (1, 2, 4, 3), id="sequence-x"),
+            pytest.param(tuple, (1, 2, 3, 4, 6, 5), id="sequence-z"),
+            pytest.param(BBox.from_sequence, (2, 1, 3, 4), id="instance-y"),
+            pytest.param(BBox.from_sequence, (1, 2, 4, 3), id="instance-x"),
+            pytest.param(BBox.from_sequence, (1, 2, 3, 4, 6, 5), id="instance-z"),
+        ],
+    )
+    def test_raises_when_min_above_max_in_any_form(self, build, bounds):
+        """A minimum above its maximum is refused on each axis, whatever the input form."""
+        with pytest.raises(BBoxInputError, match="is above its maximum"):
+            BBox.from_input(build(bounds))
+
+    @pytest.mark.parametrize(
+        ("bbox", "expected"),
+        [
+            ({"y": (1, 1), "x": (2, 2), "z": (3, 3)}, (1, 1, 2, 2, 3, 3)),
+            ((1, 1, 2, 2), (1, 1, 2, 2)),
+            ({"ymin": 2, "xmax": 1}, (2, None, None, 1)),
+        ],
+        ids=["equal-axes", "equal-sequence", "unpaired-bounds"],
+    )
+    def test_accepts_bounds_when_min_not_above_max(self, bbox, expected):
+        """Equal bounds pass, and a bound without its pair on the same axis is not compared."""
+        assert BBox.from_input(bbox) == BBox(*expected)
 
 
 class TestBBoxAsArray:

@@ -239,7 +239,11 @@ PARAM_SUBSTITUTIONS = {
         "are considered. If ``False``, coordinate-system consistency validation is skipped."
     ),
     "bbox": (
-        "bbox: A bounding box to use as a spatial filter on selected elements."
+        "bbox: A bounding box to use as a spatial filter on selected elements. A sequence "
+        "gives ``(ymin, ymax, xmin, xmax)``, or ``(ymin, ymax, xmin, xmax, zmin, zmax)`` "
+        "with z bounds. A mapping gives each axis's ``(min, max)`` under ``'y'``, ``'x'``, "
+        "and optionally ``'z'``, or each bound under its own key, such as ``'ymin'``. Each "
+        "minimum is at most its maximum."
     ),
     "raster_scale": "scale: The scale at which to retrieve a multiscale element.",
     "raster_coordinate_system": (

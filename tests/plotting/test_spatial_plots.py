@@ -18,6 +18,7 @@ from sidus.logging.exceptions import AxesInputError
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
 from sidus.testing import SpatialDataConfig, create_sdata, refuse_compute, scaled_cs
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements.dsl import shape
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 
@@ -25,28 +26,33 @@ from sidus.utils._spatial import BBox
 class TestSpatialPlotDeprecationHandling:
     """Legacy constructor inputs warn and act as their replacements."""
 
-    def test_legacy_aliases_map_to_replacements_when_constructed(self, sdata_image, caplog):
+    @pytest.mark.parametrize(
+        "image_alias", ["images_element_id", "image_element_id"], ids=["plural", "singular"]
+    )
+    def test_aliases_map_to_replacements_when_used(self, sdata_image, caplog, image_alias):
         """Each legacy alias warns once and acts as its replacement, which stays silent."""
         with caplog.at_level("WARNING", logger="sidus"):
             viz = SpatialPlot(
                 data=sdata_image,
-                images_element_id="test_hires_image",
                 shapes_element_id="test_shapes",
-                bb=(1, 2, 3, 4),
+                bb=(0, 0, 5, 2),
+                groups={"region": ["tumor"]},
                 cmap="magma",
+                **{image_alias: "test_hires_image"},
             )
         expected = [
-            "'images_element_id' is deprecated use 'images' instead.",
+            f"'{image_alias}' is deprecated use 'images' instead.",
             "'shapes_element_id' is deprecated use 'shapes' instead.",
             "'bb' is deprecated use 'bbox' instead.",
+            "'groups' is deprecated use 'where' instead.",
             "'cmap' is deprecated use 'imshow_kwargs' instead.",
         ]
-        assert [caplog.text.count(message) for message in expected] == [1, 1, 1, 1]
+        assert [caplog.text.count(message) for message in expected] == [1, 1, 1, 1, 1]
         assert viz._images.style.cmap == "magma"  # pylint: disable=protected-access
-        viz.show()
-        # pylint: disable-next=protected-access
-        assert viz._ehandler.element_ids == ["test_hires_image", "test_shapes"]
-        assert viz.plot_context.context.bounds == BBox.from_input((1, 2, 3, 4))
+        _, ax = viz.show()
+        assert len(ax.images) == 1
+        assert viz.plot_context.context.bounds == BBox(ymin=0, ymax=2, xmin=0, xmax=5)
+        assert len(ax.collections[0].get_paths()) == 3
         #
         caplog.clear()
         with caplog.at_level("WARNING", logger="sidus"):
@@ -205,37 +211,19 @@ class TestSpatialPlotShowAndContext:
         assert context.axes_style.label_color == "red"
         assert context.axes_style.fontsize_style.fontsize == 12
 
-    def test_fontsize_and_facecolor_none_and_resets(self, sdata_image):
-        """Constructor kwargs reach their styles as copies; ``show`` kwargs merge over them."""
-        image, shapes, points, legend = {"alpha": 0.5}, {"lw": 1.2}, {"s": 10}, {"loc": "best"}
+    def test_keeps_none_fontsize_and_facecolor_when_shown_again(self, sdata_image):
+        """An explicit ``fontsize`` and ``facecolor`` of ``None`` survive later shows."""
         viz = SpatialPlot(
             data=sdata_image,
             images="test_hires_image",
             fontsize=None,
             fig_kwargs={"facecolor": None},
-            imshow_kwargs=image,
-            shapes_kwargs=shapes,
-            points_kwargs=points,
-            legend_kwargs=legend,
         )
-        context = viz.plot_context
-        assert context.axes_style.fontsize_style.fontsize is None
-        assert context.fig_style.facecolor is None
-        image["alpha"], shapes["lw"], points["s"], legend["loc"] = 0.1, 2.0, 99, "upper left"
-        _ = viz.show(
-            imshow_kwargs={"interpolation": "nearest"},
-            fig_kwargs={"figsize": (2, 2), "dpi": 100},
-            legend_kwargs={"ncols": 2},
-            axes_visible=True,
-            label_color="red",
-        )
-        context = viz.plot_context
-        assert context.fig_style.facecolor is None
-        assert context.axes_style.fontsize_style.fontsize is None
-        _ = viz.show(fig_kwargs={"figsize": (3, 3)})
-        context = viz.plot_context
-        assert context.axes_style.fontsize_style.fontsize is None
-        assert context.fig_style.facecolor is None
+        for figsize in [(2, 2), (3, 3)]:
+            viz.show(fig_kwargs={"figsize": figsize})
+            context = viz.plot_context
+            assert context.axes_style.fontsize_style.fontsize is None
+            assert context.fig_style.facecolor is None
 
     def test_bbox_replaces_extent_when_shown_until_context_reset(self, sdata):
         """A ``show`` bbox replaces the extent and axes limits until ``reset_context``."""
@@ -263,6 +251,14 @@ class TestSpatialPlotShowAndContext:
         viz.show(coordinate_system=system)
         assert viz.coordinate_system == system
         np.testing.assert_allclose(viz.plot_context.context.bounds[:4], expected, rtol=1e-12)
+
+    @pytest.mark.parametrize("facecolor", ["red", None], ids=["painted", "unpainted"])
+    def test_paints_facecolor_when_given_and_not_otherwise(self, sdata, facecolor):
+        """A ``facecolor`` keyword paints the hidden axes face; none paints nothing."""
+        figure, _ = SpatialPlot(data=sdata, points="test_points").show(facecolor=facecolor)
+        figure.canvas.draw()
+        rgb = np.asarray(figure.canvas.buffer_rgba())[..., :3]
+        assert np.all(rgb == (255, 0, 0), axis=-1).any() == (facecolor is not None)
 
 
 class TestSpatialPlotViewportUpdates:
@@ -365,6 +361,68 @@ class TestSpatialPlotShowWithPointsShapes:
         _, ax = viz.show()
         fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
         assert (len(ax.images), len(fills)) == (n_images, n_fills)
+
+    @pytest.mark.parametrize(
+        ("backend", "image_zorders", "fill_zorders"),
+        [("geopandas", [0, 0.25, 0.75], {0.5}), ("datashader", [0, 0.25, 0.5, 0.75], set())],
+        ids=["geopandas", "datashader"],
+    )
+    def test_paints_each_type_over_the_last_when_zorder_defaults(
+        self, sdata_labels, image, backend, image_zorders, fill_zorders
+    ):
+        """Points paint over shapes, shapes over label images, label images over images.
+
+        Rasters are drawn in type order, so ``ax.images`` lists the image, the label image,
+        the datashader shapes when drawn, then the points.
+        """
+        sdata_labels.images["test_image"] = image
+        viz = SpatialPlot(sdata_labels, sampleid="test", shapes_kwargs={"backend": backend})
+        _, ax = viz.show()
+        assert [artist.get_zorder() for artist in ax.images] == image_zorders
+        assert {artist.get_zorder() for artist in ax.collections} == fill_zorders
+
+    def test_moves_a_layer_or_an_element_when_given_a_zorder(self, sdata):
+        """A layer mapping's ``zorder`` moves the layer; a request's moves its element."""
+        shapes = shape("test_shapes", zorder=0.9)
+        viz = SpatialPlot(
+            sdata, shapes=shapes, points="test_points", points_kwargs={"zorder": 0.1}
+        )
+        _, ax = viz.show()
+        assert [artist.get_zorder() for artist in ax.images] == [0.1]
+        assert {artist.get_zorder() for artist in ax.collections} == {0.9}
+
+    @pytest.mark.parametrize("legend_kwargs", [{}, {"legend": True}], ids=["plain", "legend"])
+    def test_shades_shapes_without_legend_when_datashader(self, sdata, legend_kwargs):
+        """Datashader shades the shapes into one image and drops a requested legend."""
+        shapes_kwargs = {"backend": "datashader"}
+        viz = SpatialPlot(sdata, shapes="test_shapes", shapes_kwargs=shapes_kwargs)
+        _, ax = viz.show(legend_kwargs=legend_kwargs)
+        assert len(ax.images) == 1
+        assert (ax.images[0].get_array()[..., 3] > 0).any()
+        assert ax.get_legend() is None
+
+    def test_draws_legend_from_geopandas_when_layer_mixes_backends(self):
+        """A legend request reaches both backends; geopandas draws it, datashader drops it."""
+        sdata = create_sdata(SpatialDataConfig(with_annotation=True))
+        shapes = ["test_shapes", "test_annotations"]
+        shapes_kwargs = {"cells_kwargs": {"backend": "datashader"}}
+        viz = SpatialPlot(sdata, shapes=shapes, shapes_kwargs=shapes_kwargs)
+        _, ax = viz.show(legend_kwargs={"legend": True})
+        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+        assert (len(ax.images), len(fills)) == (1, 1)
+        assert ax.get_legend() is not None
+
+    @pytest.mark.parametrize(
+        ("backend", "key", "error"),
+        [("datashader", "lw", TypeError), ("geopandas", "how", AttributeError)],
+        ids=["lw-on-datashader", "how-on-geopandas"],
+    )
+    def test_raises_when_layer_gets_other_backends_key(self, sdata, backend, key, error):
+        """A key the drawing backend does not take reaches that backend, which rejects it."""
+        shapes_kwargs = {"backend": backend, key: 0.5}
+        viz = SpatialPlot(sdata, shapes="test_shapes", shapes_kwargs=shapes_kwargs)
+        with pytest.raises(error, match=rf"\b{key}\b"):
+            viz.show()
 
     def test_draws_cells_and_annotations_when_only_cells_have_mapping(self):
         """A mapping for cells alone leaves the annotations beside them drawable."""

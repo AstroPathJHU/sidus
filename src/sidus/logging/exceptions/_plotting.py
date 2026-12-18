@@ -48,6 +48,15 @@ class AlphaOrderError(SidusValueError):
         super().__init__(self.ALPHA_ORDER, min_alpha, alpha)
 
 
+class PlotBackendError(SidusValueError):
+    """Raised when an element type cannot be drawn with the requested backend."""
+
+    POINTS_GEOPANDAS = (
+        "Points draw only with datashader; got backend=%r. To draw them with geopandas, "
+        "pass them as a shapes element, such as circles, through 'shapes'."
+    )
+
+
 class ColorMapError(SidusValueError):
     """Raised when a colormap cannot be resolved or cannot color a label image.
 
@@ -95,6 +104,22 @@ class ImageCropTooSmallError(SidusValueError):
             y_len,
             SpatialPlotDefaults.MIN_EXTENT_PIXELS,
         )
+
+
+class StyleHelpError(SidusValueError):
+    """Raised when :func:`~.style_help` is asked for a name or key it cannot resolve.
+
+    Raised in these conditions.
+        - The name is not among the :class:`~.SpatialPlot` keywords and element names.
+        - The key is not among the keys the keyword accepts.
+        - A key is given without a name.
+    """
+
+    UNKNOWN_NAME = "Unknown style name %r; valid names are %s."
+    UNKNOWN_KEY = "%s takes no key %r; valid keys are %s."
+    KEY_WITHOUT_NAME = (
+        "Key %r needs the name of the keyword that takes it; valid names are %s."
+    )
 
 
 class PlotTableNameError(SidusValueError):
