@@ -534,15 +534,10 @@ class _SelectEvaluator:
         """Return one artifact producing the projection, a frame when there are several."""
         if len(columns) == 1:
             return _SelectEvaluator._project_single_column(columns[0])
-        for at, column in enumerate(columns):
-            if column.shape is not ReadShape.FLAT:
-                beside = columns[1] if at == 0 else columns[0]
-                raise CompileError(
-                    CompileError.NON_FLAT_BESIDE,
-                    column.output_label,
-                    column.shape,
-                    beside.output_label,
-                )
+        if any(c.shape is not ReadShape.FLAT for c in columns):
+            raise CompileError(
+                CompileError.INVALID_2D_QUERY, [(c.output_label, c.shape) for c in columns]
+            )
         names = [column.output_label for column in columns]
 
         def _frame(data: AnnData | _KeptRows) -> pd.DataFrame:

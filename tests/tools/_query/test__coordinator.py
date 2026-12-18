@@ -166,18 +166,17 @@ class TestGroupedJoinedEntry:
         locus, umi = col("airr:locus", table_name="t"), col("airr:umi_count", table_name="t")
         matrix, name = col(table_key="layers", table_name="t"), col("name", table_name="t")
         cases = (
-            ([locus, agg("count", "sum")], "in one relation", "'airr:locus'"),
-            (["phenotype", agg(umi, "sum")], "in one relation", "'airr:umi_count'"),
-            (["phenotype", agg(umi.alias("umi"), "sum")], "in one relation", "'umi'"),
-            (["phenotype", agg(matrix, "sum")], "in one relation", "'X'"),
-            (["phenotype", agg(name, "min")], "not numeric", "'name'"),
+            ([locus, agg("count", "sum")], r"cannot be merged with.*'airr:locus'"),
+            (["phenotype", agg(umi, "sum")], r"cannot be merged with.*'airr:umi_count'"),
+            (["phenotype", agg(umi.alias("umi"), "sum")], r"cannot be merged with.*'umi'"),
+            (["phenotype", agg(matrix, "sum")], r"cannot be merged with.*'X'"),
+            (["phenotype", agg(name, "min")], r"'name'.*not numeric"),
         )
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(chain_table))
-        for columns, match, label in cases:
+        for columns, match in cases:
             plan = select(column=columns, groupby=columns[0], join=cell_join)
-            with pytest.raises(CompileError, match=match) as raised:
+            with pytest.raises(CompileError, match=match):
                 coordinator.execute(plan)
-            assert label in str(raised.value)
 
     @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
     @pytest.mark.parametrize(

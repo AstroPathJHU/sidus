@@ -102,9 +102,10 @@ class QueryCoordinator:
         applies once the relation is read. A plan reading neither from the table returns no
         reads, its relation the where-only one.
         """
-        merged_keys = [key.alias(label) for key, label in keys.items()]
-        operands = [c.bare.column.alias(label) for label, c in reductions.items()]
-        return (*merged_keys, *operands)
+        return (
+            *[key.alias(label) for key, label in keys.items()],
+            *[c.bare.column.alias(label) for label, c in reductions.items()],
+        )
 
     @staticmethod
     def _right_side_subplan(
@@ -232,12 +233,7 @@ class QueryCoordinator:
     def _hide_rejected(
         table: pd.DataFrame, kept: pd.DataFrame, right_on: list[str]
     ) -> pd.DataFrame:
-        """Return ``table`` with each ``kept`` operand's entries hidden at rejected bindings.
-
-        A binding is rejected when its kept count is not above zero. An integer or
-        boolean operand becomes nullable, so a rejected entry is missing without promoting
-        the column to float.
-        """
+        """Mask null rows so they don't get type promotion."""
         labels = [label for label in kept.columns if label not in right_on]
         counts = table[right_on].merge(kept, on=right_on, how="left")
         hidden = {
@@ -245,19 +241,6 @@ class QueryCoordinator:
             for label in labels
         }
         return table.assign(**hidden)
-
-    def _check_grain(
-        self,
-        table: pd.DataFrame,
-        right_on: list[str],
-        table_name: str,
-        sample: str | None,
-        region: str | None,
-    ) -> None:
-        """Refuse a labeled relation carrying more than one row for a binding."""
-        repeated = table.loc[table.duplicated(subset=right_on), right_on].drop_duplicates()
-        if not repeated.empty:
-            raise JoinQueryGrainError(right_on, table_name, sample, region, repeated)
 
     def _execute_right_side(
         self,
@@ -281,16 +264,16 @@ class QueryCoordinator:
         restricted = self.right_engine.on_region(sampled, region)
         kept = self._kept_counts(restricted, right_on, plan.join.table_name, reductions)
         table = self._relation(restricted, right_on)
+        #
         if not reads:
             return table.drop_duplicates(subset=right_on)
         #
-        self._check_grain(
-            table,
-            right_on,
-            plan.join.table_name,
-            sampleid if sampled != subplan else None,
-            region if restricted != sampled else None,
-        )
+        repeated = table.loc[table.duplicated(subset=right_on), right_on].drop_duplicates()
+        if not repeated.empty:
+            sample = sampleid if sampled != subplan else None
+            region = region if restricted != sampled else None
+            raise JoinQueryGrainError(right_on, plan.join.table_name, sample, region, repeated)
+        #
         if kept is not None:
             table = self._hide_rejected(table, kept, right_on)
         if plan.groupby is not None and JoinType(plan.join.how) is JoinType.LEFT:

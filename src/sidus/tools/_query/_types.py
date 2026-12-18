@@ -220,14 +220,24 @@ class ReadShape(IntEnum):
     WIDE = 2
     RAGGED = 3
 
-    @property
-    def is_block(self) -> bool:
-        """Whether a read of this shape is a block, several columns per row."""
-        return self in (ReadShape.SPANNING, ReadShape.WIDE)
+    def __repr__(self) -> str:
+        """Return the canonical name of this shape."""
+        return repr(self.name.lower())
+
+    def __format__(self, format_spec: str) -> str:
+        """Format operators with optional user-facing case conversion."""
+        if format_spec == "upper":
+            return str(self.name.upper())
+        return str(self.name.lower())
 
     def __str__(self) -> str:
         """Return the canonical lower-case name of this shape."""
         return self.name.lower()
+
+    @property
+    def is_block(self) -> bool:
+        """Whether a read of this shape is a block, several columns per row."""
+        return self in (ReadShape.SPANNING, ReadShape.WIDE)
 
 
 class JoinType(BaseStrEnum):

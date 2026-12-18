@@ -578,6 +578,8 @@ class _AnnotationParser:
         table_name: str,
         match: AnnotationMatch,
         join: Join | None,
+        query: Query,
+        table_side: tuple[Column, ...],
     ) -> Join:
         """Complete the user's join (or none) from the winning table's match.
 
@@ -594,6 +596,8 @@ class _AnnotationParser:
             table_name: The winning table.
             match: The winning table's match.
             join: The user's join, or ``None``.
+            query: The query the join is attached to.
+            table_side: The query's columns that are pinned to the table.
 
         Returns:
             A join with all four slots, the right side pinned to ``table_name``.
@@ -603,11 +607,16 @@ class _AnnotationParser:
         left_on, right_on = self._derive_join_keys(element, table_name, match, join)
         self._check_key_names(element, table_name, left_on, right_on)
         #
-        # A compound key is named on a side by its first component.
         left = join.left or Column(field=_as_list(left_on)[0])
         right = join.right or Column(field=_as_list(right_on)[0])
         right = Query(column=right).with_columns(table_name=table_name).map.column[0]
-        return Join(left=left, left_on=left_on, right=right, right_on=right_on, how=join.how)
+        join = Join(left=left, left_on=left_on, right=right, right_on=right_on, how=join.how)
+        #
+        region_key = right.base_column.region_key
+        keys = {"table_name": table_name} | ({"region_key": region_key} if region_key else {})
+        #
+        bound = query.with_columns(table_side, **keys)
+        return bound.with_join(join)
 
     def _split_direct_element_matches(
         self, element: ShapesElement | PointsElement, query: Query
@@ -661,14 +670,9 @@ class _AnnotationParser:
         elif found := self._get_annotation_target_from_tables(
             element, Query(column=list(table_side)).with_join(query.join)
         ):
-            table_name, match = found
-            join = self._synthesize_join(element, table_name, match, query.join)
-            region_key = join.right.base_column.region_key
-            keys = {"table_name": table_name} | (
-                {"region_key": region_key} if region_key else {}
+            element.query = self._synthesize_join(
+                element, *found, query.join, query, table_side
             )
-            bound = query.with_columns(table_side, **keys)
-            element.query = bound.with_join(join)
         else:
             return element
         #
