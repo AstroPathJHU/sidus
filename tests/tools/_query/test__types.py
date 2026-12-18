@@ -7,6 +7,7 @@ and the dtype a reduced column takes.
 
 import numpy as np
 import pytest
+from pandas.api.types import pandas_dtype
 
 from sidus.tools._query._types import AggregateOperator, JoinType, LogicalOperator, Operator
 
@@ -74,13 +75,16 @@ class TestReducedDtype:
             pytest.param("sum", np.int32, np.int64, id="sum-keeps-integers-integer"),
             pytest.param("sum", np.bool_, np.int64, id="sum-counts-booleans"),
             pytest.param("sum", np.float32, np.float64, id="sum-of-floats-is-float64"),
+            pytest.param("sum", np.uint64, np.float64, id="sum-of-uint64-is-float64"),
+            pytest.param("sum", "UInt64", np.float64, id="sum-of-nullable-uint64-is-float64"),
             pytest.param("mean", np.int64, np.float64, id="mean-is-float64"),
         ],
     )
     def test_reduced_dtype_follows_operator_when_reduced(self, op, dtype, expected):
         """``count`` and ``nunique`` give integers, ``any`` and ``all`` booleans.
 
-        ``mean`` is a float; a ``NaN`` identity needs one, so ``sum`` alone keeps integers.
+        ``mean`` is a float; a ``NaN`` identity needs one, so ``sum`` alone keeps integers,
+        all but ``uint64``, whose sum can pass the ``int64`` range.
         """
-        reduced = AggregateOperator.reduced_dtype(AggregateOperator(op), np.dtype(dtype))
+        reduced = AggregateOperator.reduced_dtype(AggregateOperator(op), pandas_dtype(dtype))
         assert reduced == expected

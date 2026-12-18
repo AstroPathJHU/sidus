@@ -117,12 +117,16 @@ class TestExplode:
             ([[], [-2, 2**31 - 1]], np.int32, [-2, 2**31 - 1], "Int32"),
             ([[200], [None, 7]], np.uint8, [200, pd.NA, 7], "UInt8"),
             ([[1.5, np.nan], [None]], np.float64, [1.5, pd.NA, pd.NA], "Float64"),
+            ([[1.5, None], [2.5]], np.float16, [1.5, pd.NA, 2.5], "Float32"),
             ([[True, None], [False]], np.bool_, [True, pd.NA, False], "boolean"),
         ],
-        ids=["int32", "uint8", "float-nan", "bool"],
+        ids=["int32", "uint8", "float-nan", "float16", "bool"],
     )
     def test_ragged_numbers_keep_dtype_when_exploded(self, rows, stored, elements, dtype):
-        """Numbers keep their dtype as nullable; a ``None`` or a float ``NaN`` is ``NA``."""
+        """Numbers keep their dtype as nullable, ``float16`` widened to ``Float32``.
+
+        A ``None`` or a float ``NaN`` is ``NA``.
+        """
         values = ak.values_astype(ak.Array(rows), stored)
         out = explode(values, list_lengths(values))
         pd.testing.assert_extension_array_equal(out, pd.array(elements, dtype=dtype))

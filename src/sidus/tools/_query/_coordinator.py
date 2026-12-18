@@ -8,16 +8,16 @@ execution.
 """
 
 import dask.dataframe as dd
-import numpy as np
 import pandas as pd
 
-from sidus.logging.exceptions import CompileError, JoinQueryGrainError
+from sidus.logging.exceptions import JoinQueryGrainError
 from sidus.shared._constants import QueryCONST
 from sidus.tools._query._dsl import agg
 from sidus.tools._query._expr import (
     Column,
     Expr,
     GroupBy,
+    Join,
     Logical,
     Select,
 )
@@ -93,45 +93,57 @@ class QueryCoordinator:
 
     @staticmethod
     def _ungrouped_right_side(
-        plan: Select, keys: dict[Column, str], reductions: dict[str, Expr]
+        keys: dict[Column, str], reductions: dict[str, Expr]
     ) -> tuple[Expr, ...]:
-        """Return a joined grouped plan's table-side reads, ungrouped, binding key first.
+        """Return a joined grouped plan's table-side reads, ungrouped.
 
-        The binding key columns lead, then each table-side key and each table-side
-        reduction's operand under its reserved label. An operand read here is unfiltered;
-        the reduction's own filter applies once the relation is read. A plan reading neither
-        from the table returns no reads, its relation the where-only one.
+        Each table-side key and each table-side reduction's operand is read under its
+        reserved label. An operand read here is unfiltered; the reduction's own filter
+        applies once the relation is read. A plan reading neither from the table returns no
+        reads, its relation the where-only one.
         """
-        if not (keys or reductions):
-            return ()
-        bound = tuple(
-            Column(field=key, table_name=plan.join.table_name)
-            for key in _as_list(plan.join.right_on)
-        )
         merged_keys = [key.alias(label) for key, label in keys.items()]
         operands = [c.bare.column.alias(label) for label, c in reductions.items()]
-        return (*bound, *merged_keys, *operands)
+        return (*merged_keys, *operands)
 
-    def _compile_right_side_keys(self, groupby: GroupBy, keys: dict[Column, str]) -> None:
-        """Compile the table-side grouping keys on the table engine, which names a refused one.
+    @staticmethod
+    def _right_side_subplan(
+        join: Join, reads: tuple[Expr, ...], where: tuple[Expr, ...] = ()
+    ) -> Select:
+        """Return the annotation sub-plan reading ``reads`` behind the binding key.
 
-        Each key is checked against the table's own field, with the values the plan lists
-        for it, before it merges under its reserved label.
+        A binding column a read already names is not read twice.
         """
-        if not keys:
-            return
-        listed = (
-            None
-            if groupby.groups is None
-            else tuple(
-                values
-                for key, values in zip(groupby.keys, groupby.groups, strict=True)
-                if key in keys
+        labels = [read.output_label for read in reads]
+        bound = tuple(
+            Column(field=key, table_name=join.table_name)
+            for key in _as_list(join.right_on)
+            if key not in labels
+        )
+        return Select(column=(*bound, *reads), where=Logical.safe_join(where))
+
+    def _compile_right_side_reads(
+        self, plan: Select, keys: dict[Column, str], reductions: dict[str, Expr]
+    ) -> None:
+        """Compile a joined grouped plan's table-side reads on the table engine, by their labels.
+
+        A refused read is named by the plan's field or alias for it. The table-side keys
+        compile as one grouping, with the values the plan lists for each.
+        Each key and each table-side reduction's operand then compiles alone beside the
+        binding key, as the ungrouped relation reads it. Both run before a read merges under
+        its reserved label.
+        """
+        if keys:
+            if plan.groupby.groups is None:
+                listed = None
+            else:
+                zipped = zip(plan.groupby.keys, plan.groupby.groups, strict=True)
+                listed = tuple(groups for key, groups in zipped if key in keys)
+            self.right_engine.compile(
+                GroupBy(keys=tuple(keys), groups=listed, pairing=plan.groupby.pairing)
             )
-        )
-        self.right_engine.compile(
-            GroupBy(keys=tuple(keys), groups=listed, pairing=groupby.pairing)
-        )
+        for read in (*keys, *(c.bare.column for c in reductions.values())):
+            self.right_engine.compile(self._right_side_subplan(plan.join, (read,)))
 
     @staticmethod
     def _convert_nullable_kinds(relation: pd.DataFrame, join_keys: list[str]) -> pd.DataFrame:
@@ -153,13 +165,16 @@ class QueryCoordinator:
 
         The projection keeps its order and labels. Each table-side key becomes the merged
         column its reserved label names, and each table-side reduction reduces its merged
-        operand, without the filter the annotation side already applied.
+        operand, without the filter the annotation side already applied. The merged operand
+        keeps the plan's label for it, which a refusal of the reduction names.
         """
         operands = {reduction.output_label: label for label, reduction in reductions.items()}
         columns = []
         for entry, source in zip(plan.column, plan.grouped_sources(), strict=True):
             if entry.output_label in operands:
-                merged = agg(operands[entry.output_label], source.bare.operator)
+                operand = Column(field=operands[entry.output_label])
+                operand = operand.alias(source.bare.column.output_label)
+                merged = agg(operand, source.bare.operator)
                 columns.append(merged.alias(entry.output_label))
             elif QueryCoordinator._is_right_side(source):
                 columns.append(Column(field=keys[source]).alias(entry.output_label))
@@ -215,27 +230,15 @@ class QueryCoordinator:
 
     @staticmethod
     def _hide_rejected(
-        table: pd.DataFrame,
-        kept: pd.DataFrame,
-        right_on: list[str],
-        reductions: dict[str, Expr],
+        table: pd.DataFrame, kept: pd.DataFrame, right_on: list[str]
     ) -> pd.DataFrame:
         """Return ``table`` with each ``kept`` operand's entries hidden at rejected bindings.
 
         A binding is rejected when its kept count is not above zero. An integer or
         boolean operand becomes nullable, so a rejected entry is missing without promoting
-        the column to float. An unsigned 64-bit operand is refused by its reduction's label,
-        since the frame engine's group step reduces it in a signed or floating-point dtype.
+        the column to float.
         """
         labels = [label for label in kept.columns if label not in right_on]
-        unsigned_types = (np.dtype(np.uint64), pd.UInt64Dtype())
-        unsigned = next((lbl for lbl in labels if table[lbl].dtype in unsigned_types), None)
-        if unsigned is not None:
-            raise CompileError(
-                CompileError.UNSIGNED_REDUCTION_FILTER,
-                reductions[unsigned].output_label,
-                table[unsigned].dtype,
-            )
         counts = table[right_on].merge(kept, on=right_on, how="left")
         hidden = {
             label: mask_nullable(table[label], ~(counts[label] > 0).to_numpy())
@@ -272,13 +275,7 @@ class QueryCoordinator:
         reduction's operand comes back already filtered.
         """
         right_on = _as_list(plan.join.right_on)
-        labels = [read.output_label for read in reads]
-        bound = tuple(
-            Column(field=key, table_name=plan.join.table_name)
-            for key in right_on
-            if key not in labels
-        )
-        subplan = Select(column=(*bound, *reads), where=Logical.safe_join(where))
+        subplan = self._right_side_subplan(plan.join, reads, where)
         #
         sampled = self.right_engine.on_sampleid(subplan, sampleid)
         restricted = self.right_engine.on_region(sampled, region)
@@ -295,7 +292,7 @@ class QueryCoordinator:
             region if restricted != sampled else None,
         )
         if kept is not None:
-            table = self._hide_rejected(table, kept, right_on, reductions)
+            table = self._hide_rejected(table, kept, right_on)
         if plan.groupby is not None and JoinType(plan.join.how) is JoinType.LEFT:
             return self._convert_nullable_kinds(table, right_on)
         return table
@@ -322,8 +319,8 @@ class QueryCoordinator:
         keys, reductions = {}, {}
         if plan.groupby is not None:
             keys, reductions = self._right_side_keys(plan), self._right_side_reductions(plan)
-            self._compile_right_side_keys(plan.groupby, keys)
-            right_columns = self._ungrouped_right_side(plan, keys, reductions)
+            self._compile_right_side_reads(plan, keys, reductions)
+            right_columns = self._ungrouped_right_side(keys, reductions)
         #
         right_side = self._execute_right_side(
             plan, right_columns, right_conjuncts, reductions, sampleid, region

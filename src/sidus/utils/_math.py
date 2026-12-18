@@ -460,13 +460,6 @@ def reduce_groups(
     A member is present unless it is masked, ``None``, or ``NaN``, or ``present`` rejects it.
     A sparse block's unstored entries are implicit zeros, present when ``present`` keeps zero.
 
-    ``count`` and ``nunique`` return ``int64``. ``sum`` accumulates floating members in
-    ``float64``, ``uint64`` ones in ``uint64`` returned as ``float64``, and any other in
-    ``int64``. ``mean`` accumulates in ``float64``, ``min`` and ``max`` return ``float64``,
-    and ``any`` and ``all`` return booleans. A cell with no present member takes the
-    reduction's identity, ``0``, ``NaN``, or ``False``. ``nunique`` needs dense or ragged
-    members given as non-negative integer codes, as :func:`~.to_codes` gives them.
-
     Args:
         op: The reduction's name.
         members: The read, one row per record, as a masked array of one or two dimensions, a

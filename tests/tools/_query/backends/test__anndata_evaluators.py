@@ -307,6 +307,14 @@ class TestAggEvaluation:
         assert (compiled.shape, compiled.axis, compiled.return_type) == expected_data
         np.testing.assert_array_equal(compiled(wide), expected, strict=True)
 
+    def test_string_extremes_reduce_rows_when_wide(self, wide):
+        """A wide string read takes each cell's ``min`` and ``max`` over its two columns."""
+        pairs = [["b", "a"], ["d", "c"], ["f", "e"], ["h", "g"]]
+        wide.obsm["S"] = np.array(pairs, dtype=object)
+        engine = AnnDataEngine(wide)
+        out = [engine.execute(agg("S", op)) for op in ("min", "max")]
+        np.testing.assert_array_equal(out, [["a", "c", "e", "g"], ["b", "d", "f", "h"]])
+
     def test_column_collapses_to_scalar_when_reduced(self, adata):
         """A column reduces to an axis-free scalar skipping ``NaN``, or to its identity."""
         adata.X = np.ma.masked_array(adata.X, mask=adata.X <= 10)
@@ -328,6 +336,18 @@ class TestAggEvaluation:
         for op in ("any", "all"):
             out = engine.execute(agg(where("var2", 0, ">"), op))
             assert (out, np.asarray(out).dtype.kind) == (False, "b")
+
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [(["pear", None, "fig", "kiwi"], ["fig", "pear"]), ([None] * 4, [np.nan] * 2)],
+        ids=["one-missing", "none-present"],
+    )
+    def test_string_extremes_skip_missing_when_reduced(self, adata, values, expected):
+        """``min`` and ``max`` reduce the present strings, and give ``NaN`` with none present."""
+        adata.obs["name"] = np.array(values, dtype=object)
+        engine = AnnDataEngine(adata)
+        out = [engine.execute(agg("name", op)) for op in ("min", "max")]
+        np.testing.assert_array_equal(out, expected)
 
     @pytest.mark.parametrize(
         ("op", "expected"),
