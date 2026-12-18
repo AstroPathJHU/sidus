@@ -122,6 +122,25 @@ class TestGeometryRenderer:
         assert not isinstance(fills, LineCollection)
         assert {tuple(row) for row in fills.get_edgecolors()} == {(0.0, 0.0, 0.0, 0.5)}
 
+    @pytest.mark.parametrize(
+        "inputs",
+        [{"column": "phenotype", "categorical": True}, {"color": "red"}],
+        ids=["column-outline", "plain-outline"],
+    )
+    def test_paints_outline_over_fill_at_style_zorder_when_drawn(
+        self, cell_shapes, plot_context, inputs
+    ):
+        """Fill and outline take the style's zorder; the outline is added after the fill."""
+        style = GeomStyle(zorder=0.6, **inputs)
+        style.categories = ["CD8", "Treg", "Tumor", "Macrophage"]
+        #
+        GeometryRenderer(cell_shapes, style, plot_context).render()
+        #
+        fill, outline = plot_context.ax.collections
+        assert isinstance(outline, LineCollection)
+        assert not isinstance(fill, LineCollection)
+        assert (fill.get_zorder(), outline.get_zorder()) == (0.6, 0.6)
+
     def test_draws_nothing_when_the_selection_is_empty(self, cell_shapes, plot_context):
         """An empty frame renders no collections on the axes."""
         style = GeomStyle(column="score", categorical=False)
@@ -185,6 +204,15 @@ class TestDatashaderRendererShapes:
         #
         assert len(self.plot_context.ax.images) == 1
         assert len(renderer.resolve_data_values().index) == 5
+
+    def test_paints_at_style_zorder_when_rendered(self):
+        """The shaded image takes the style's zorder, which never reaches ``shade``."""
+        style = DatashaderStyle(column="value", categorical=False, zorder=0.6)
+        #
+        DatashaderRenderer(self.shapes, style, self.plot_context).render()
+        #
+        (image,) = self.plot_context.ax.images
+        assert image.get_zorder() == 0.6
 
     def test_resolves_centroids_on_a_copy_when_column_is_the_index(self, cell_shapes):
         """Centroids and the index colour column land on a copy, never on the stored frame."""

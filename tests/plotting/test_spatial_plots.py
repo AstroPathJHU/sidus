@@ -18,6 +18,7 @@ from sidus.logging.exceptions import AxesInputError
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
 from sidus.testing import SpatialDataConfig, create_sdata, refuse_compute, scaled_cs
 from sidus.tools.elements._types import DataElementType
+from sidus.tools.elements.dsl import shape
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
 
@@ -380,6 +381,35 @@ class TestSpatialPlotShowWithPointsShapes:
         _, ax = viz.show()
         fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
         assert (len(ax.images), len(fills)) == (n_images, n_fills)
+
+    @pytest.mark.parametrize(
+        ("backend", "image_zorders", "fill_zorders"),
+        [("geopandas", [0, 0.25, 0.75], {0.5}), ("datashader", [0, 0.25, 0.5, 0.75], set())],
+        ids=["geopandas", "datashader"],
+    )
+    def test_paints_each_type_over_the_last_when_zorder_defaults(
+        self, sdata_labels, image, backend, image_zorders, fill_zorders
+    ):
+        """Points paint over shapes, shapes over label images, label images over images.
+
+        Rasters are drawn in type order, so ``ax.images`` lists the image, the label image,
+        the datashader shapes when drawn, then the points.
+        """
+        sdata_labels.images["test_image"] = image
+        viz = SpatialPlot(sdata_labels, sampleid="test", shapes_kwargs={"backend": backend})
+        _, ax = viz.show()
+        assert [artist.get_zorder() for artist in ax.images] == image_zorders
+        assert {artist.get_zorder() for artist in ax.collections} == fill_zorders
+
+    def test_moves_a_layer_or_an_element_when_given_a_zorder(self, sdata):
+        """A layer mapping's ``zorder`` moves the layer; a request's moves its element."""
+        shapes = shape("test_shapes", zorder=0.9)
+        viz = SpatialPlot(
+            sdata, shapes=shapes, points="test_points", points_kwargs={"zorder": 0.1}
+        )
+        _, ax = viz.show()
+        assert [artist.get_zorder() for artist in ax.images] == [0.1]
+        assert {artist.get_zorder() for artist in ax.collections} == {0.9}
 
     @pytest.mark.parametrize("legend_kwargs", [{}, {"legend": True}], ids=["plain", "legend"])
     def test_shades_shapes_without_legend_when_datashader(self, sdata, legend_kwargs):

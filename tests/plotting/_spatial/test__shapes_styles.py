@@ -23,6 +23,7 @@ from sidus.plotting._spatial._shapes_styles import (
     DiscreteDatashaderStyle,
     GeomStyle,
     PointsGeomStyle,
+    PointsStyle,
     ShapeStyle,
     SpatialObjectStyle,
     SpotsGeomStyle,
@@ -59,6 +60,15 @@ class TestSpatialObjectStyle:
         """The base style forwards its undeclared keys and none of its declared ones."""
         style = SpatialObjectStyle(column="score", color="red", kwargs={"hatch": "//"})
         assert style.to_kwargs() == {"hatch": "//"}
+
+    @pytest.mark.parametrize(
+        ("style_cls", "zorder"),
+        [(ShapeStyle, 0.5), (GeomStyle, 0.5), (DatashaderStyle, 0.5), (PointsStyle, 0.75)],
+        ids=["shapes", "geopandas", "datashader", "points"],
+    )
+    def test_paints_points_over_shapes_when_zorder_defaults(self, style_cls, zorder):
+        """Shapes paint at zorder 0.5 on either backend, and points over them at 0.75."""
+        assert style_cls().zorder == zorder
 
 
 class TestSpatialObjectStyleResolveCmap:
@@ -204,7 +214,7 @@ class TestGeomStyle:
     def test_exports_geopandas_and_undeclared_keys_when_edge_alpha_defaults(self):
         """``to_kwargs`` carries the geopandas and undeclared keys, defaults edge alpha."""
         inputs = {"column": "score", "scheme": "quantiles", "k": 4, "kwargs": {"hatch": "//"}}
-        style = GeomStyle(alpha=0.5, lw=1.2, edgealpha=None, **inputs)
+        style = GeomStyle(alpha=0.5, lw=1.2, edgealpha=None, zorder=2, **inputs)
         #
         assert style.edgealpha == pytest.approx(0.5)
         assert style.to_kwargs() == {
@@ -218,6 +228,7 @@ class TestGeomStyle:
             "legend_kwds": {"fraction": 0.1, "shrink": 0.6},
             "vmin": None,
             "vmax": None,
+            "zorder": 2,
         }
 
     @pytest.mark.parametrize(
@@ -226,10 +237,10 @@ class TestGeomStyle:
         ids=["cmap-without-colour", "colour-wins"],
     )
     def test_exports_edge_kwargs_when_colour_is_set_and_cmap_otherwise(self, color, expected):
-        """Edges take the style colour when set and the cmap otherwise, at the edge alpha."""
-        kwargs = GeomStyle(color=color).to_edge_kwargs(None)
+        """Edges take the style colour when set, else the cmap, at the fill's zorder."""
+        kwargs = GeomStyle(color=color, zorder=2).to_edge_kwargs(None)
         #
-        assert kwargs == {"alpha": 0.7, "lw": 1.0, **expected}
+        assert kwargs == {"alpha": 0.7, "lw": 1.0, "zorder": 2, **expected}
 
     @pytest.mark.parametrize(
         ("style", "expected"),
@@ -434,9 +445,9 @@ class TestDatashaderStyle:
             DatashaderStyle(spread="bad")
 
     def test_exports_shade_and_undeclared_keys_but_no_legend_when_set(self):
-        """Undeclared keys join the ``shade`` keys; legend keys and colour column do not."""
+        """Undeclared keys join the ``shade`` keys; legend, colour column, zorder do not."""
         extra = {"hatch": "//", "legend": True, "legend_kwargs": {"loc": "best"}}
-        style = DatashaderStyle(column="score", categorical=False, kwargs=extra)
+        style = DatashaderStyle(column="score", categorical=False, zorder=2, kwargs=extra)
         #
         assert style.to_kwargs() == {
             "hatch": "//",

@@ -141,6 +141,14 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     Threshold for number of geometries to switch to datashader.
     """
+    zorder: float = SpatialPlotDefaults.SHAPES_ZORDER
+    """
+    Paint order of the element; a higher value paints over a lower one.
+
+    Shapes paint at ``0.5`` by default on either backend, over images and label images and
+    under points. A geopandas outline shares its fill's ``zorder`` and paints over the fill.
+    Keep it below ``1`` to stay under the axes' own artists, such as spines and legends.
+    """
     categories: list[str | int | float] | None = field(default=None, init=False)
     """
     Present categories in the column for coloring shape elements.
@@ -345,6 +353,12 @@ class PointsStyle(SpatialObjectStyle):
     Points draw with datashader under either option. ``"geopandas"`` raises; to draw
     points with geopandas, pass them as a shapes element.
     """
+    zorder: float = SpatialPlotDefaults.POINTS_ZORDER
+    """
+    Paint order of the points; see :attr:`~.SpatialObjectStyle.zorder`.
+
+    Points paint at ``0.75`` by default, over images, label images, and shapes.
+    """
 
 
 @dataclass(repr=False)
@@ -541,6 +555,7 @@ class GeomStyle(ShapeStyle):
                 "legend_kwds": legend_kwds,
                 "vmin": self.vmin,
                 "vmax": self.vmax,
+                "zorder": self.zorder,
             }
         )
         if self.edgecolor is not None:
@@ -549,7 +564,7 @@ class GeomStyle(ShapeStyle):
 
     def to_edge_kwargs(self, cmap: Colormap | None) -> dict[str, Any]:
         """Keyword arguments for drawing outlines."""
-        edge_kwargs = {"alpha": self.edgealpha, "lw": self.lw}
+        edge_kwargs = {"alpha": self.edgealpha, "lw": self.lw, "zorder": self.zorder}
         #
         if self.color is not None:
             edge_kwargs["color"] = self.color

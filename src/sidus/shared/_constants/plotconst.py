@@ -20,6 +20,11 @@ class SpatialPlotDefaults:
     MIN_EXTENT_PIXELS: ClassVar[int] = 2
     DEGENERATE_EXTENT_EXPANDER: ClassVar[float] = 0.05
     LABELS_INTERPOLATION: ClassVar[str] = "nearest"
+    # paint order of the element types; below 1, where matplotlib's own artists start
+    IMAGES_ZORDER: ClassVar[float] = 0
+    LABELS_ZORDER: ClassVar[float] = 0.25
+    SHAPES_ZORDER: ClassVar[float] = 0.5
+    POINTS_ZORDER: ClassVar[float] = 0.75
     INTERNAL_FIELD_KEY: ClassVar[str] = "internal"
     """Field metadata key marking a style attribute that a caller never passes."""
 

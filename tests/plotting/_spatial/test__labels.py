@@ -13,7 +13,22 @@ from sidus.tools.handlers._labels import LabelsHandler
 
 
 class TestLabelsStyle:
-    """Coverage for label image style validation."""
+    """Coverage for label image style validation and the ``imshow`` export."""
+
+    @pytest.mark.parametrize(
+        ("inputs", "expected"),
+        [
+            ({}, {"interpolation": "nearest", "zorder": 0.25}),
+            (
+                {"zorder": 2, "interpolation": "bilinear"},
+                {"interpolation": "bilinear", "zorder": 2},
+            ),
+        ],
+        ids=["defaults", "set"],
+    )
+    def test_exports_interpolation_and_zorder_when_inputs_vary(self, inputs, expected):
+        """Label images paint at zorder 0.25 and nearest-neighbour unless given otherwise."""
+        assert LabelsStyle.from_inputs(**inputs).to_kwargs() == expected
 
     @pytest.mark.parametrize(
         ("inputs", "error", "match"),

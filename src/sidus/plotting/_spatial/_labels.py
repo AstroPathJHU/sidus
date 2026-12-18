@@ -46,6 +46,12 @@ class LabelsStyle(RasterStyle):
     One color for every labeled pixel. With ``color`` given, ``cmap`` is ignored and not
     validated.
     """
+    zorder: float = SpatialPlotDefaults.LABELS_ZORDER
+    """
+    Paint order of the label image; see :attr:`~.RasterStyle.zorder`.
+
+    Label images paint at ``0.25`` by default, over images and under shapes and points.
+    """
 
     def __post_init__(self) -> None:
         """Validate ``cmap``, ``color``, and ``alpha`` before any label image is read."""
@@ -61,7 +67,10 @@ class LabelsStyle(RasterStyle):
 
         Interpolation is nearest-neighbour unless ``kwargs`` sets it.
         """
-        return {"interpolation": SpatialPlotDefaults.LABELS_INTERPOLATION, **self.kwargs}
+        return {
+            "interpolation": SpatialPlotDefaults.LABELS_INTERPOLATION,
+            **super().to_kwargs(),
+        }
 
 
 class LabelsRenderer(RasterRenderer):

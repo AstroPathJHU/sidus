@@ -132,7 +132,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
             cmap=cmap,
             norm=Normalize(*span),
             linewidth=self.style.lw,
-            zorder=0,
+            zorder=self.style.zorder,
             alpha=self.style.edgealpha,
         )
         line_collection.set_array(np.array(colors))
@@ -140,7 +140,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         self.plot_context.ax.add_collection(line_collection)
 
     def render(self) -> None:
-        """Plot the geometries on the axis."""
+        """Plot the geometries on the axis, each outline added over its fill at one zorder."""
         data = self.resolve_data_values()
         if data.empty:
             return
@@ -378,7 +378,9 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
         extent = self.plot_context.axes_style.bounds_to_extent(self._canvas_extent)
         origin = self.plot_context.axes_style.origin
         #
-        self.plot_context.ax.imshow(rgba, alpha=1, extent=extent, origin=origin)
+        self.plot_context.ax.imshow(
+            rgba, alpha=1, extent=extent, origin=origin, zorder=self.style.zorder
+        )
         # handles = [plt.Line2D([0], [0], marker='o', color=color,
         #    linestyle='None', markersize=10)
         #    for color in color_list]
