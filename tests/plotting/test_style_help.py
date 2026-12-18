@@ -7,6 +7,7 @@ import pytest
 
 from sidus import plotting as pl
 from sidus.logging.exceptions import StyleHelpError
+from sidus.shared._constants.plotconst import StyleHelpLayout
 
 INDEX_KEY = re.compile(r"^ +\|- (\w+)=", re.MULTILINE)
 """The key of each line in the index ``style_help(name)`` prints."""
@@ -22,22 +23,24 @@ class TestStyleHelp:
         Each key holds its default, the description lines printed with it, and the styles named
         with another default.
         """
+        column = len(StyleHelpLayout.DESCRIPTION_INDENT)
         sections = {}
         for line in out.splitlines():
             if heading := re.fullmatch(r" +with (\w+):(.*)", line):
                 keys = {}
                 sections[heading[1]] = {"applies": heading[2].strip(), "keys": keys}
             elif key := INDEX_KEY.match(line):
-                default, *text = re.split(r"\s{2,}", line[key.end() :], maxsplit=1)
+                padded = len(line) > column and line[column - 1] == " "
+                token = line[:column] if padded else line
                 entry = keys[key[1]] = {
-                    "default": default,
-                    "text": text,
+                    "default": token[key.end() :].rstrip(),
+                    "text": [line[column:]] if padded else [],
                     "differing": {},
-                    "differing_after": None,
+                    "lines_before_differing": None,
                 }
             elif re.match(r" +\(?\w+Style=", line):
                 entry["differing"].update(re.findall(r"(\w+Style)=([^,)]+)", line))
-                entry["differing_after"] = len(entry["text"])
+                entry["lines_before_differing"] = len(entry["text"])
             elif line.strip() and line.startswith(" "):
                 entry["text"].append(line.strip())
         return sections
@@ -114,7 +117,7 @@ class TestStyleHelp:
         assert alpha["text"] == ["Fill opacity for shape elements."]
         differing = {"AnnoGeomsStyle": "0.15", "CellsPolygonGeomStyle": "0.25"}
         assert alpha["differing"] == differing
-        assert alpha["differing_after"] == 1
+        assert alpha["lines_before_differing"] == 1
         assert sections["DatashaderStyle"]["applies"] == "datashader backend"
         assert all(len(line) <= 100 for line in out.splitlines())
 
@@ -131,7 +134,7 @@ class TestStyleHelp:
         assert alpha["default"] == "0.75"
         differing = {"AnnoGeomsStyle": "0.15", "CellsPolygonGeomStyle": "0.25"}
         assert alpha["differing"] == differing
-        assert alpha["differing_after"] == 0
+        assert alpha["lines_before_differing"] == 0
         assert alpha["text"][0] == "Fill opacity for shape elements."
         assert datashader["applies"] == "datashader backend"
         assert datashader["keys"]["alpha"]["default"] == "255"
