@@ -1,5 +1,7 @@
 """Shapes plotting styles and style resolution for spatial plotting."""
 
+# pylint: disable=too-many-lines
+
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import InitVar, dataclass, field

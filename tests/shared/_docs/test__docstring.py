@@ -55,7 +55,8 @@ class TestInterpd:
     def test_wrapper_keeps_own_annotations_when_placeholder_is_class_form(self):
         """A wrapper keeps its own annotations and bare names take the placeholder's."""
 
-        def func(sdata: AnnData, table_name) -> str: ...
+        def func(sdata: AnnData, table_name) -> str:  # pylint: disable=unused-argument
+            ...
 
         func.__doc__ = "Summary.\n\nArgs:\n    %{HVSDataPlotBase:args}s\n"
         interpd(func)
