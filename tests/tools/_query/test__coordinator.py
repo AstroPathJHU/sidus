@@ -160,6 +160,25 @@ class TestGroupedJoinedEntry:
             coordinator.execute(plan)
         assert f"'{field}'" in str(raised.value)
 
+    def test_table_read_is_named_when_refused(self, gdf, cell_join, chain_table):
+        """A ragged key or operand, a whole matrix, or a string ``min`` names the plan's label."""
+        chain_table.obs["name"] = ["p", "q", "r", "s"]
+        locus, umi = col("airr:locus", table_name="t"), col("airr:umi_count", table_name="t")
+        matrix, name = col(table_key="layers", table_name="t"), col("name", table_name="t")
+        cases = (
+            ([locus, agg("count", "sum")], "in one relation", "'airr:locus'"),
+            (["phenotype", agg(umi, "sum")], "in one relation", "'airr:umi_count'"),
+            (["phenotype", agg(umi.alias("umi"), "sum")], "in one relation", "'umi'"),
+            (["phenotype", agg(matrix, "sum")], "in one relation", "'X'"),
+            (["phenotype", agg(name, "min")], "not numeric", "'name'"),
+        )
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(chain_table))
+        for columns, match, label in cases:
+            plan = select(column=columns, groupby=columns[0], join=cell_join)
+            with pytest.raises(CompileError, match=match) as raised:
+                coordinator.execute(plan)
+            assert label in str(raised.value)
+
     @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
     @pytest.mark.parametrize(
         ("big", "stored", "nullable"),
@@ -179,6 +198,24 @@ class TestGroupedJoinedEntry:
         out = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(graded)).execute(plan)
         assert out["grade"].dtype == nullable
         assert list(out.itertuples(index=False, name=None)) == [(1, 1), (big, 5)]
+
+    @pytest.mark.parametrize(
+        ("cell_join", "kept"),
+        [pytest.param("inner", 3, id="inner"), pytest.param("left", 6, id="left")],
+        indirect=["cell_join"],
+    )
+    def test_binding_key_groups_matched_cells(self, gdf, table, cell_join, kept):
+        """The table's key groups the cells it holds, in its dtype; the frame's, every kept cell."""
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(table))
+        counts = [(f"test_cell_{n}", n) for n in range(1, 7)]
+        table_key, total = col("cell_id", table_name="t"), agg("count", "sum")
+        plan = select(column=[table_key, total], groupby=table_key, join=cell_join)
+        out = coordinator.execute(plan)
+        assert out["cell_id"].dtype == table.obs["cell_id"].dtype
+        assert list(out.itertuples(index=False, name=None)) == counts[:3]
+        plan = select(column=["cell_id", total], groupby="cell_id", join=cell_join)
+        out = coordinator.execute(plan)
+        assert list(out.itertuples(index=False, name=None)) == counts[:kept]
 
     @pytest.mark.parametrize(
         ("cell_join", "expected"),
@@ -222,10 +259,11 @@ class TestGroupedJoinedEntry:
         assert list(out.itertuples(index=False, name=None)) == expected
 
     @pytest.mark.parametrize("cell_join", ["left"], ids=["left"], indirect=True)
-    def test_flat_operand_crosses_or_is_refused_when_grouped_and_filtered(
-        self, gdf, cell_join
-    ):
-        """An int sum stays exact above ``2**53``; an unsigned 64-bit operand is refused."""
+    def test_flat_operand_crosses_when_grouped_and_filtered(self, gdf, cell_join):
+        """An int sum stays exact above ``2**53``; a ``uint64`` one is the nearest ``float64``.
+
+        Grade ``a`` keeps ``u`` 2 and ``2**63`` of cells 1 and 3, both ``CD8``.
+        """
         cells = ["test_cell_1", "test_cell_2", "test_cell_3"]
         obs_cols = {
             "grp": ["a", "b", "a"],
@@ -239,11 +277,12 @@ class TestGroupedJoinedEntry:
         plan = select(column=["phenotype", *reductions], groupby="phenotype", join=cell_join)
         expected = [("CD8", 2**53 + 3, 2), ("Treg", 0, 0), ("Tumor", 0, 0)]
         assert list(coordinator.execute(plan).itertuples(index=False, name=None)) == expected
-        u = col("u", table_name="t")
-        plan = select(column=agg(u, "sum", where=in_a), groupby="phenotype", join=cell_join)
-        with pytest.raises(CompileError, match="takes no unsigned 64-bit operand") as info:
-            coordinator.execute(plan)
-        assert "'u'" in str(info.value)
+        total = agg(col("u", table_name="t"), "sum", where=in_a)
+        plan = select(column=["phenotype", total], groupby="phenotype", join=cell_join)
+        out = coordinator.execute(plan)
+        expected = [("CD8", 9223372036854775808.0), ("Treg", 0.0), ("Tumor", 0.0)]
+        assert list(out.itertuples(index=False, name=None)) == expected
+        assert out["u"].dtype == np.float64
 
     @pytest.mark.parametrize(
         ("on", "key", "expected"),

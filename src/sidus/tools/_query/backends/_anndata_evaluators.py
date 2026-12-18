@@ -433,15 +433,24 @@ class _AggEvaluator:
             return _AggEvaluator._count_distinct(data)
         if isinstance(data, ak.Array):
             return _AggEvaluator.reduce_lists(data, op)
-        identity = AggregateOperator.ident(op)
-        missing = is_missing(data)
-        data = mask_missing(data, missing) if missing.any() else data
-        #
         over = None
         if operand_shape is ReadShape.WIDE:
             over = 1
         elif operand_shape is ReadShape.SPANNING and operand_return_type == QueryCONST.VALUES:
             over = 1 if query_axis == AnnDataCONST.OBS else 0
+        #
+        identity = AggregateOperator.ident(op)
+        missing = is_missing(data)
+        if (
+            op in (AggregateOperator.MIN, AggregateOperator.MAX)
+            and over is None
+            and not pd.api.types.is_numeric_dtype(data.dtype)
+        ):
+            present = data[~missing]
+            return (
+                _AggEvaluator.NUMPY_AGG[op](present) if present.size else np.float64(identity)
+            )
+        data = mask_missing(data, missing) if missing.any() else data
         out = _AggEvaluator.NUMPY_AGG[op](data, axis=over)
         if not np.ma.isMaskedArray(out):
             return out

@@ -50,11 +50,6 @@ class CompileError(SidusValueError):
         "Cannot filter on the geometry column %r; spatial predicates are not compiled. "
         "Filter by bounding box through the handler's 'bbox' argument instead."
     )
-    UNSIGNED_REDUCTION_FILTER: ClassVar[str] = (
-        "Cannot filter the reduction of %r, whose dtype is %s: a filtered reduction takes "
-        "no unsigned 64-bit operand. Cast the column to a signed integer or floating-point "
-        "dtype first."
-    )
 
     KEY_SHAPE: ClassVar[str] = (
         "Cannot group by %s: a grouping key is a column of the plan's axis that holds one "

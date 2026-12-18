@@ -285,9 +285,12 @@ def _nullable_view(data: np.ndarray, missing: np.ndarray) -> pd.api.extensions.E
     """Return ``data`` as a nullable array, NA where ``missing``, viewing it where it can.
 
     A boolean, integer, ``float32``, or ``float64`` array is wrapped read-only, without a copy,
-    so no write through the result reaches the store ``data`` may view; any other dtype is
-    copied.
+    so no write through the result reaches the store ``data`` may view. A ``float16`` array is
+    wrapped as a ``float32`` copy, which holds each of its values exactly, since pandas has no
+    nullable ``float16``; any other dtype is copied.
     """
+    if data.dtype == np.float16:
+        return pd.arrays.FloatingArray(data.astype(np.float32), missing)
     if data.dtype.kind in "iu":
         masked = pd.arrays.IntegerArray
     elif data.dtype.kind == "b":
@@ -309,15 +312,19 @@ def explode(
 ) -> np.ndarray | pd.api.extensions.ExtensionArray | pd.Series:
     """Return ``values`` with one entry per list element.
 
-    A ragged string field explodes to an Arrow-backed :class:`~pandas.StringDtype` array. A
-    ragged boolean, integer, or ``float32`` or ``float64`` field explodes to a read-only
-    nullable array over its flattened values, which may be the store's own buffer. Each
-    ``None`` element is :data:`~pandas.NA`.
+    A ragged field's lists flatten, each ``None`` element :data:`~pandas.NA`. A ragged boolean,
+    integer, ``float32``, or ``float64`` field may share the store's own buffer; a ``float16``
+    field widens to ``float32``, which holds each of its values exactly.
 
     Args:
         values: A ragged array, or a flat array whose entries each repeat across their list's
             elements.
         counts: Each list's length, as :func:`~.list_lengths` returns it.
+
+    Returns:
+        For a flat ``values``, its entries repeated, in its own type. For a ragged string field,
+        an Arrow-backed :class:`~pandas.StringDtype` array. For a ragged numeric field, a
+        read-only nullable array of its dtype, or a ``Float32`` copy for ``float16``.
     """
     if not isinstance(values, ak.Array):
         return values.repeat(counts)

@@ -162,6 +162,29 @@ class TestAggEvaluation:
         out = SpatialFrameEngine(frame).execute(agg("count", operator))
         assert computed_values(out) == expected
 
+    @pytest.mark.parametrize(
+        ("op", "present", "missing"),
+        [
+            pytest.param("count", 1, 0, id="count"),
+            pytest.param("nunique", 1, 0, id="nunique"),
+            pytest.param("sum", 3.5, 0, id="sum"),
+            pytest.param("mean", 3.5, np.nan, id="mean"),
+            pytest.param("min", 3.5, np.nan, id="min"),
+            pytest.param("max", 3.5, np.nan, id="max"),
+            pytest.param("any", True, False, id="any"),
+            pytest.param("all", True, False, id="all"),
+        ],
+    )
+    def test_outer_reduces_one_entry_when_operand_reduced(self, frame, op, present, missing):
+        """``mean(count)`` is 3.5, and missing over a column with no present value."""
+        engine = SpatialFrameEngine(frame.assign(none=frame["score"] * np.nan))
+        with dask.config.set(scheduler=refuse_compute):
+            out = engine.execute(agg(agg("count", "mean"), op))
+            empty = engine.execute(agg(agg("none", "mean"), op))
+        values = [computed_values(out), computed_values(empty)]
+        #
+        np.testing.assert_array_equal(values, [present, missing])
+
     def test_missing_entries_are_skipped_or_false_when_reduced(self, missing_frame):
         """Missing entries are skipped by every reducer; ``any`` and ``all`` read them False."""
         engine = SpatialFrameEngine(missing_frame)
@@ -316,14 +339,20 @@ class TestReductionFilter:
         with pytest.raises(CompileError, match="incompatible shape"):
             SpatialFrameEngine(gdf).compile(select(column=reduction, groupby=keys))
 
-    @pytest.mark.parametrize("keys", [None, "cluster"], ids=["ungrouped", "grouped"])
-    @pytest.mark.parametrize("dtype", ["uint64", "UInt64"], ids=["numpy", "nullable"])
-    def test_filter_is_refused_when_operand_is_uint64(self, gdf, keys, dtype):
-        """A filtered reduction takes no unsigned 64-bit operand, aliased or not."""
-        engine = SpatialFrameEngine(gdf.assign(u=gdf["count"].astype(dtype)))
-        reduction = agg(col("u").alias("total"), "sum", where=where("phenotype", "CD8"))
-        with pytest.raises(CompileError, match="no unsigned 64-bit operand"):
-            engine.compile(select(column=reduction, groupby=keys))
+    @pytest.mark.parametrize(
+        ("keys", "expected", "dtype"),
+        [(None, [10], np.uint64), ("cluster", [9.0, 1.0, 0.0], np.float64)],
+        ids=["ungrouped", "grouped"],
+    )
+    @pytest.mark.parametrize("stored", ["uint64", "UInt64"], ids=["numpy", "nullable"])
+    def test_uint64_operand_sums_when_filtered(self, gdf, keys, expected, dtype, stored):
+        """``CD8`` keeps ``count`` 3 and 6 of ``c``, 1 of ``b``, and nothing of ``a``."""
+        engine = SpatialFrameEngine(gdf.assign(u=gdf["count"].astype(stored)))
+        plan = select(column=agg("u", "sum", where=where("phenotype", "CD8")), groupby=keys)
+        out = np.ravel(computed_values(engine.select_data(plan)))
+        #
+        np.testing.assert_array_equal(out, expected)
+        assert out.dtype == dtype
 
     def test_predicate_over_uint64_reduces_when_filtered(self, frame):
         """``u > 2`` reads booleans; ``CD8`` keeps ``u`` 1 of ``b`` and 3 and 6 of ``c``."""
@@ -695,14 +724,44 @@ class TestGroupStep:
         assert out["total"].dtype == np.int64
         assert out["mean"].dtype == np.float64
 
-    def test_unsigned_sum_stays_int64_when_narrower_than_64_bits(self, frame):
-        """Each cluster's two uint32 maxima sum past uint32 to ``2**33 - 2`` in ``int64``."""
-        maxima = frame["count"].astype("uint32") * 0 + (2**32 - 1)
+    @pytest.mark.parametrize("stored", ["uint32", "UInt32"])
+    def test_unsigned_sum_stays_int64_when_narrower_than_64_bits(self, frame, stored):
+        """Each cluster's two uint32 maxima, plain or nullable, sum to ``2**33 - 2`` in int64."""
+        maxima = frame["count"].astype(stored) * 0 + (2**32 - 1)
         engine = SpatialFrameEngine(frame.assign(u=maxima))
         out = engine.select_data(select(column=agg("u", "sum"), groupby="cluster"))
         #
         assert out["u"].tolist() == [2**33 - 2] * 3
         assert out["u"].dtype == np.int64
+
+    @pytest.mark.parametrize(
+        ("backing", "kwargs"),
+        [(pd.DataFrame, {}), (dd.from_pandas, {"npartitions": 2})],
+        ids=["pandas", "dask"],
+    )
+    @pytest.mark.parametrize(
+        ("dtype", "last"), [("uint64", 0), ("UInt64", None)], ids=["numpy", "nullable"]
+    )
+    def test_uint64_sum_is_exact_when_grouped_or_filtered(self, backing, kwargs, dtype, last):
+        """A grouped sum is the ``float64`` nearest the exact sum; an ungrouped one ``uint64``.
+
+        Three ``2**53 + 1`` sum to ``27021597764222980.0``, a sum of floats to
+        ``27021597764222976.0``; ``y`` passes ``2**63``. The last row, 0 or missing, adds nothing.
+        """
+        v = pd.array([2**53 + 1] * 3 + [2**62, 2**62 + 2**61, last], dtype=dtype)
+        data = pd.DataFrame({"g": list("xxxyyy"), "v": v, "flag": [True] * 4 + [False, True]})
+        engine = SpatialFrameEngine(backing(data, **kwargs))
+        kept = agg("v", "sum", where=where("flag", value=True))
+        grouped = engine.select_data(select(column=["g", agg("v", "sum")], groupby="g"))
+        by_flag = engine.select_data(select(column=["g", kept], groupby="g"))
+        total = computed_values(engine.execute(agg("v", "sum")))
+        kept_total = computed_values(engine.execute(kept))
+        #
+        assert grouped["v"].tolist() == [27021597764222980.0, 11529215046068469760.0]
+        assert by_flag["v"].tolist() == [27021597764222980.0, 4611686018427387904.0]
+        assert (grouped["v"].dtype, by_flag["v"].dtype) == (np.float64, np.float64)
+        assert (total, kept_total) == (11556236643832692739, 4638707616191610883)
+        assert np.asarray([total, kept_total]).dtype == np.uint64
 
     @pytest.mark.parametrize(
         ("key", "low", "high"),
