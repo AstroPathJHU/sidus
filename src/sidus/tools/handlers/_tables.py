@@ -24,11 +24,10 @@ from sidus.utils.sdata_utils import lookup_element
 class TablesHandler(DataHandlerBase):
     """General utilities for table access, filtering, and preprocessing.
 
-    This class is used as an accessor for many of the methods that are applied
-    to all samples of a particular datatype using the :term:`datatype_key`
-    to group samples of a datatype. Also references a project table for the
-    group using the :term:`merged_key`. By applying a `table_name` this
-    can reference a single table instead of the entire group.
+    This class is used as an accessor for many of the methods that are applied to all samples
+    of a particular datatype using the :term:`datatype_key` to group samples of a datatype.
+    Also references a project table for the group using the :term:`merged_key`. By applying a
+    ``table_name`` this can reference a single table instead of the entire group.
     """
 
     element_type = DataElementType.TABLES
@@ -41,11 +40,9 @@ class TablesHandler(DataHandlerBase):
         """
         The table name for the accessor.
 
-        Adding an input `table_name`, specifies for that table vs an entire
-        `datatype` or 'project'. Downstream methods will only run on
-        this `table_name` if provided.
+        Adding an input ``table_name``, specifies for that table vs an entire ``datatype`` or
+        ``project``. Downstream methods will only run on this ``table_name`` if provided.
         """
-        #
         self.sidus_key_groups = _get_table_groups(
             self.sdata.tables, elements=self.element_ids()
         )
@@ -60,21 +57,20 @@ class TablesHandler(DataHandlerBase):
         """
         The :term:`datatype_key` for the accessor.
 
-        By default will be inferred from the input `table_name` or the
-        `project_table_name` :term:`datatype_key`.
+        By default will be inferred from the input ``table_name`` or the
+        ``project_table_name`` :term:`datatype_key`.
         """
         self.project_table_name: str = keys[1]
         """
-        The primary `project_table_name` for datatype to access.
+        The primary ``project_table_name`` for datatype to access.
 
-        Inferred from the input `table_name` or the `project_table_name`
-        :term:`datatype_key` for the group. Used for grouping operations
-        across tables.
+        Inferred from the input ``table_name`` or the ``project_table_name``
+        :term:`datatype_key` for the group. Used for grouping operations across tables.
         """
 
     @property
     def project_table(self) -> AnnData:
-        """The primary `project_table` for datatype access."""
+        """The primary ``project_table`` for datatype access."""
         if self.project_table_name is None:
             return None
         return self.sdata[self.project_table_name]
