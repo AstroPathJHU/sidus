@@ -401,6 +401,11 @@ class SpatialAxes(SpatialStyleBase):
     """
     Origin for image display, passed to imshow. 'upper' or 'lower'.
     """
+    facecolor: ColorType | None = None
+    """
+    Color painted behind the layers in the plotting area, whether or not the axes are visible.
+    ``None`` keeps the axes' own face color on visible axes and paints no face on hidden axes.
+    """
 
     def __post_init__(self, fontsize: int | None) -> None:
         self.fontsize_style = FontSizeStyle(fontsize=fontsize)
@@ -533,11 +538,19 @@ class PlotContext:
         self.axes_style.fontsize_style.handle_fontsizes(self.ax, color=label_color)
 
     def toggle_axes_visibility(self) -> None:
-        """Toggle axes visibility based on the style setting."""
-        if self.axes_style.axes_visible:
-            self.ax.axis("on")
-        else:
-            self.ax.axis("off")
+        """Show or hide the ticks, tick labels, spines, and axis labels, and paint a set face.
+
+        Hidden axes still draw the title, and draw their face only when a facecolor is set.
+        """
+        visible = self.axes_style.axes_visible
+        facecolor = self.axes_style.facecolor
+        self.ax.axis("on")
+        for artist in (self.ax.xaxis, self.ax.yaxis, *self.ax.spines.values()):
+            artist.set_visible(visible)
+        #
+        self.ax.patch.set_visible(visible or facecolor is not None)
+        if facecolor is not None:
+            self.ax.set_facecolor(facecolor)
 
     def create_axes(self) -> None:
         """Create Matplotlib `Axes` for plotting, applying style settings."""

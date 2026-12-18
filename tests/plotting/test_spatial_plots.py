@@ -271,6 +271,14 @@ class TestSpatialPlotShowAndContext:
         assert viz.coordinate_system == system
         np.testing.assert_allclose(viz.plot_context.context.bounds[:4], expected, rtol=1e-12)
 
+    @pytest.mark.parametrize(("facecolor", "painted"), [("red", True), (None, False)])
+    def test_paints_facecolor_under_hidden_axes_when_given(self, sdata, facecolor, painted):
+        """A ``facecolor`` keyword paints red behind the points on the default hidden axes."""
+        figure, _ = SpatialPlot(data=sdata, points="test_points").show(facecolor=facecolor)
+        figure.canvas.draw()
+        rgb = np.asarray(figure.canvas.buffer_rgba())[..., :3]
+        assert np.all(rgb == (255, 0, 0), axis=-1).any() == painted
+
 
 class TestSpatialPlotViewportUpdates:
     """A re-show rebuilds the viewport-dependent image renderers only when they go stale."""
