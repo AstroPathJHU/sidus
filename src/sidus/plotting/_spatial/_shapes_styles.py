@@ -62,30 +62,39 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     backend: Literal["geopandas", "datashader", "auto"] = "auto"
     """
-    Backend to use for plotting shapes.
+    Backend that draws the element, one of ``"geopandas"``, ``"datashader"``, or ``"auto"``.
 
-    Options include ``"geopandas"``, ``"datashader"``, and ``"auto"``. ``"auto"`` draws an
-    element with datashader from :attr:`~.SpatialObjectStyle.datashader_threshold` rows
-    and with geopandas below it. A key the drawing backend does not take raises, so set
-    ``backend`` when passing a key one backend takes, such as ``lw`` or ``how``.
+    ``"auto"`` draws a shapes element with datashader from
+    :attr:`~.SpatialObjectStyle.datashader_threshold` rows and with geopandas below it.
+    Datashader draws each shape at its centroid. Points draw with datashader under
+    ``"datashader"`` or ``"auto"``, and ``"geopandas"`` raises for them; to draw points with
+    geopandas, pass them as a shapes element. A key the drawing backend does not take
+    raises, so set ``backend`` when passing a key one backend takes, such as ``lw`` or
+    ``how``.
     """
     categorical: bool | None = None
     """
-    Whether to treat shape elements as categorical for coloring.
+    Whether the color column is colored by category.
+
+    ``None`` infers it from the column, which is categorical when its dtype is categorical
+    or string, or when it holds fewer than 50 distinct values. ``True`` gives each category
+    its own color, and ``False`` maps the values onto a continuous colormap. A ``scheme``
+    makes the column categorical, and ``False`` beside it warns.
     """
     scheme: str | None = None
     """
     A ``mapclassify`` classifier name that colors a numeric column as a choropleth.
 
-    On a large element prefer a sampled variant, such as ``"fisherjenkssampled"``;
-    ``"fisherjenks"`` and ``"naturalbreaks"`` slow sharply as the element grows.
-    Repeated fits of the same data can land on different classes under
-    ``"naturalbreaks"`` and ``"maxp"``. Each element on one axes gets its own classes,
-    and the legend shows those of the last element drawn.
+    The classes color the column on either backend. On a large element prefer a sampled
+    variant, such as ``"fisherjenkssampled"``; ``"fisherjenks"`` and ``"naturalbreaks"``
+    slow sharply as the element grows. Repeated fits of the same data can land on
+    different classes under ``"naturalbreaks"`` and ``"maxp"``. Each element on one axes
+    gets its own classes, and the legend shows those of the last element drawn. A column
+    that is not numeric raises.
     """
     k: int | None = None
     """
-    Number of classes for ``scheme``.
+    Number of classes for ``scheme``; ``None`` uses the classifier's own default.
     """
     classification_kwds: dict[str, Any] = field(default_factory=dict)
     """
@@ -95,39 +104,45 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     scheme_labels: Literal["ranges", "classes"] = "ranges"
     """
-    Legend text for each class of a ``scheme``'d column.
+    Legend text for each class of a ``scheme``'d column; geopandas backend only.
 
     ``"ranges"`` shows each class's numeric range, as geopandas does by default;
     ``"classes"`` shows the class id.
     """
     cmap: ColorInputType | None = None
     """
-    Colormap for coloring shape elements.
+    Colormap for the color column.
 
-    Valid Colormaps:
-
-        - a list of colors
-        - a valid color map
-        - the name of a valid ``matplotlib`` colormap
-        - a mapping with keys for ``column`` categories and values specifying the colors
-        - a :class:`~pandas.DataFrame` with a color column and a column
-            the same name as ``column`` input for the categories.
-
+    Takes a matplotlib or colorcet colormap name, a :class:`~matplotlib.colors.Colormap`,
+    a list of colors, a mapping of each category of ``column`` to its color, or a
+    :class:`~pandas.DataFrame` with a ``color`` column and a column named like ``column``
+    that holds the categories. A mapping or a frame needs a ``column`` and a color for
+    each category present. ``None`` uses ``"tab10"`` for a categorical column and
+    ``"viridis"`` for a continuous one. On datashader, a set
+    :attr:`~.DatashaderStyle.color_key` colors a categorical column in its place.
     """
     column: InitVar[str | Projection | Predicate | Mapping[str, Any] | list | tuple | None] = (
         field(default=None)
     )
     """
-    Optional column name to use for coloring shape elements.
+    Column whose values color the element.
+
+    Takes a field name, a mapping that locates the field (for example by ``table_key`` or
+    ``layer_name``), a list of those forms, or a column expression such as :func:`~.col`.
+    Fields resolve against the element and the table annotating it, and the first column
+    colors the element. A set :attr:`~.SpatialObjectStyle.color` takes precedence over
+    it. With neither, annotation shapes are colored by their layer name.
     """
     where: InitVar[str | Predicate | Mapping[str, Any] | list | tuple | None] = field(
         default=None
     )
     """
-    Optional set of where filters to apply to the shape data.
+    Filter selecting the rows of the element that are drawn.
 
-    Keys are column names and values are Query instances defining
-    the filter values.
+    Takes a field name, a mapping of fields to the values they must match, a mapping keyed
+    by ``and``, ``or``, or ``not`` that combines its contents, a list of those forms (a row
+    is kept when any item matches), or a predicate such as :func:`~.where` or
+    :func:`~.and_`. ``None`` draws every row.
     """
     query: Query = field(
         default_factory=Query, metadata={SpatialPlotDefaults.INTERNAL_FIELD_KEY: True}
@@ -135,19 +150,27 @@ class SpatialObjectStyle(SpatialStyleBase):
     """A Query object representing the resolved column and where filters."""
     color: ColorType | None = None
     """
-    Color for shape elements. Used when 'column' is not provided.
+    One color for every geometry of the element, in any matplotlib color form.
+
+    A set ``color`` takes precedence over :attr:`~.SpatialObjectStyle.column`. Geopandas
+    draws the color; datashader, which draws no single color, shades the element by count
+    through ``cmap``.
     """
     datashader_threshold: int = 5_000
     """
-    Threshold for number of geometries to switch to datashader.
+    Row count from which ``backend="auto"`` draws a shapes element with datashader.
+
+    An element with fewer rows draws with geopandas. Points draw with datashader at any
+    row count.
     """
     zorder: float = SpatialPlotDefaults.SHAPES_ZORDER
     """
     Paint order of the element; a higher value paints over a lower one.
 
-    Shapes paint at ``0.5`` by default on either backend, over images and label images and
-    under points. A geopandas outline shares its fill's ``zorder`` and paints over the fill.
-    Keep it below ``1`` to stay under the axes' own artists, such as spines and legends.
+    Shapes paint at ``0.5`` by default on either backend, over images and label images,
+    and points at ``0.75``, over shapes. A geopandas outline shares its fill's ``zorder``
+    and paints over the fill. Keep it below ``1`` to stay under the axes' own artists,
+    such as spines and legends.
     """
     categories: list[str | int | float] | None = field(default=None, init=False)
     """
@@ -465,28 +488,47 @@ class GeomStyle(ShapeStyle):
     alpha: float = 0.75
     """
     Fill opacity for shape elements.
+
+    Takes a value from ``0``, transparent, to ``1``, opaque; matplotlib raises on a value
+    outside that range. A set value replaces the defaults of the cell and annotation
+    styles. An ``alpha`` set on the shapes layer reaches every element the layer draws,
+    those added later with :meth:`~.SpatialPlot.add_shapes` included. The datashader
+    backend reads the same value on its own scale; see its :attr:`~.DatashaderStyle.alpha`.
     """
     lw: float = 1.0
     """
-    Outline width for shape elements.
+    Line width, in points, of polygon outlines and of point-marker edges.
     """
     edgecolor: ColorType | None = None
     """
     Edge color for shape elements, drawn at the fill opacity ``alpha``.
 
-    ``None`` draws polygon outlines colored like their fill at ``edgealpha``.
+    Takes any matplotlib color; ``"none"`` draws no edge. ``None`` draws polygon outlines
+    colored like their fill at :attr:`~.GeomStyle.edgealpha`.
     """
     edgealpha: float | None = 0.7
     """
-    Outline opacity for shape elements. ``None`` follows ``alpha``.
+    Opacity, from ``0`` to ``1``, of the polygon outlines drawn while ``edgecolor`` is unset.
+
+    ``None`` follows :attr:`~.GeomStyle.alpha`.
     """
     legend: bool = False
     """
-    Whether to draw a legend; geopandas backend only.
+    Whether to draw a legend for the color column; geopandas backend only.
+
+    A categorical column gets a legend and a continuous one a colorbar. Datashader draws
+    no legend, and a legend request on an element it draws passes without an error.
+    ``legend`` in the plot's ``legend_kwargs`` sets it too.
     """
     legend_kwargs: InitVar[Mapping[str, Any]] = MappingProxyType({})
     """
-    Additional keyword arguments for the legend or colorbar.
+    Options for the legend or colorbar; geopandas backend only.
+
+    Takes ``legend``, the keys of :class:`~.DiscreteGeomLegend` for a categorical column
+    or of :class:`~.ContinuousGeomLegend` for a continuous one, and any keyword of
+    matplotlib's :meth:`~matplotlib.axes.Axes.legend` or
+    :meth:`~matplotlib.figure.Figure.colorbar` to match. The plot's ``legend_kwargs`` reach
+    it too.
     """
     legend_kwds: dict[str, Any] = field(
         default_factory=dict, metadata={SpatialPlotDefaults.INTERNAL_FIELD_KEY: True}
@@ -502,11 +544,11 @@ class GeomStyle(ShapeStyle):
     """
     vmin: float | None = None
     """
-    Lower bound of the color scale for a continuous column.
+    Lower bound of the color scale for a continuous column; ``None`` uses its minimum.
     """
     vmax: float | None = None
     """
-    Upper bound of the color scale for a continuous column.
+    Upper bound of the color scale for a continuous column; ``None`` uses its maximum.
     """
 
     def __post_init__(
@@ -637,20 +679,27 @@ class PointsGeomStyle(GeomStyle):
     """
     markersize: float | None = None
     """
-    Marker size for point-like geometries.
+    Marker area, in points squared, for point geometries.
 
-    ``None`` sizes markers from the radius column when the element has one.
+    ``None`` sizes markers from the radius column, scaled by
+    :attr:`~.PointsGeomStyle.markerscaling`, when the element has one. Cells draw at their
+    centroids when the element holds point geometries or more than
+    :attr:`~.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD` cells; with no radius column,
+    ``None`` sizes those markers from the cell count as ``100 / n_cells`` times
+    ``markerscaling``, kept within ``[0.5, 10]``.
     """
     markerscaling: float = 1.0
     """
-    Scaling factor applied to the radius column.
+    Multiplier on the radius column, and on the cell-count marker size of cells as points.
     """
     use_radius: bool = True
     """
-    Whether to buffer each point by its scaled radius.
+    Whether a point with a radius draws as a circle of its scaled radius.
 
-    If ``True``, draws polygons that scale with the coordinate system. ``False``
-    draws markers sized from the scaled radius, which is faster and keeps a fixed size.
+    ``True`` buffers each point into a polygon that scales with the coordinate system;
+    ``False`` draws a marker sized from the scaled radius, which is faster and keeps its
+    size on screen. Applies while :attr:`~.PointsGeomStyle.markersize` is ``None`` and the
+    element has a radius column.
     """
 
     def _set_markersize_from_radius(self, data: GeoDataFrame) -> GeoDataFrame:
@@ -679,7 +728,8 @@ class PointsGeomStyle(GeomStyle):
 class CellsPointsGeomStyle(PointsGeomStyle):
     """Geopandas style for cells drawn as points, with cell defaults.
 
-    Large cell sets draw as centroid points.
+    Cells draw as their centroids when the element holds point geometries or more than
+    :attr:`~.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD` cells.
     """
 
     TAG: ClassVar[type] = Cell
@@ -687,10 +737,12 @@ class CellsPointsGeomStyle(PointsGeomStyle):
 
     edgecolor: ColorType | None = "none"
     """
-    Marker outline color for cell points; see :attr:`~.GeomStyle.edgecolor`.
+    Marker outline color for cell points, none by default; see :attr:`~.GeomStyle.edgecolor`.
     """
     use_radius: bool = False
-    """Whether to buffer cell points by their radius."""
+    """
+    Whether to buffer cell points by their radius; see :attr:`~.PointsGeomStyle.use_radius`.
+    """
 
     def _set_markersize(self, data: GeoDataFrame) -> None:
         """Size markers as ``100 / n_cells * markerscaling``, clamped to ``[0.5, 10]``."""
@@ -772,7 +824,8 @@ class DatashaderDynSpreadStyle:
 class DatashaderStyle(ShapeStyle):
     """Style for shape and point elements plotted with datashader.
 
-    Shading options follow :func:`~datashader.transfer_functions.shade`, which also takes
+    Each shape is aggregated at its centroid onto a canvas sized from the element. Shading
+    options follow :func:`~datashader.transfer_functions.shade`, which also takes
     the keys passed through ``kwargs``; ``legend`` and ``legend_kwargs`` are dropped, as
     datashader draws no legend.
     """
@@ -781,9 +834,11 @@ class DatashaderStyle(ShapeStyle):
 
     how: str = "eq_hist"
     """
-    Interpolation for the colormap or alpha channel.
+    Scaling from pixel values to colors, or to opacity for a categorical column.
 
-    Options include: ``"eq_hist"``, ``"cbrt"``, ``"log"``, or ``"linear"``.
+    ``"eq_hist"`` equalizes the histogram of the values, and ``"cbrt"``, ``"log"``, and
+    ``"linear"`` apply that function. A callable takes the array of pixel values and a
+    mask of the empty pixels and returns the scaled values.
     """
     alpha: float = 255
     """
@@ -792,73 +847,117 @@ class DatashaderStyle(ShapeStyle):
     A value up to ``1.0`` is an opacity fraction and scales onto datashader's
     ``0``-``255`` range, so ``1`` is fully opaque and ``0.5`` is half. A value above
     ``1`` is a datashader opacity and is cast to an integer. Values outside
-    ``[0, 255]`` or a non-numeric value raise.
+    ``[0, 255]`` or a non-numeric value raise. Pixels with data take this opacity; where
+    opacity shows the data value, as it does for a categorical column, it tops the range
+    that starts at :attr:`~.DatashaderStyle.min_alpha`.
+
+    An ``alpha`` set on the shapes or points layer reaches every element the layer draws,
+    those added later included. Geopandas reads the same value as a fraction and raises
+    on a value above ``1``, so keep a fraction on a layer that both backends draw.
     """
     min_alpha: float | None = None
     """
     Minimum opacity for shaded data.
 
-    Takes the same dual-unit values as :attr:`~.DatashaderStyle.alpha`. ``None`` resolves
-    to 40/255 of the resolved :attr:`~.DatashaderStyle.alpha`, rounded. A set value larger
-    than :attr:`~.DatashaderStyle.alpha` raises :class:`~.AlphaOrderError`.
+    Sets the opacity of the faintest pixel with data where opacity shows the data value,
+    as it does for a categorical column. Takes the same dual-unit values as
+    :attr:`~.DatashaderStyle.alpha`. ``None`` resolves to 40/255 of the resolved
+    :attr:`~.DatashaderStyle.alpha`, or 125/255 for a categorical column, rounded. A set
+    value larger than :attr:`~.DatashaderStyle.alpha` raises :class:`~.AlphaOrderError`.
     """
     span: tuple[float, float] | None = None
     """
     ``(min, max)`` data range for colormapping; ``None`` uses the data range.
+
+    For a categorical column it is the range the opacity spans.
     """
     name: str | None = None
-    """Name given to the shaded image."""
+    """
+    Name datashader gives the shaded image; it does not appear on the plot.
+    """
     color_baseline: float | None = None
     """
-    Baseline value for mixing category colors within a pixel.
+    Baseline for mixing category colors within a pixel, for a categorical column.
+
+    Each category's color weighs by how far its value lies above the baseline. ``None``
+    uses the minimum of the whole aggregate; a categorical column defaults to ``0``, which
+    suits counts.
     """
     rescale_discrete_levels: bool = False
     """
     With ``how="eq_hist"`` and few distinct values, draws values toward the top of the cmap.
+
+    It keeps the lowest values visible and has no effect under another ``how``. A
+    categorical column defaults to ``True``.
     """
     agg: str | Callable | None = None
     """
     Datashader reduction to use as ``"mean"``, ``"sum"``, ``"count"``, or a callable.
 
     ``None`` resolves to the ``"mean"`` of the color column, or ``"count"`` without one.
+    ``"mean"`` and ``"sum"`` need a color column. A callable takes the color column name,
+    or no argument without a column, and returns a datashader reduction. A categorical
+    column takes ``"count"``, which counts each category, or a callable. Another value
+    raises.
     """
     canvas_scaling_method: str = "power"
     """
-    Method for scaling the canvas size with the number of geometries.
+    How the target number of geometries per canvas pixel grows with the geometry count.
 
-    ``"constant"``, ``"power"``, ``"log"``, or ``"sqrt"``.
+    The datashader canvas is sized from the element, apart from the figure size. Its
+    pixels cover the element's extent so that each holds about the target count. With
+    ``n`` geometries, the target is :attr:`~.DatashaderStyle.resolution` under
+    ``"constant"``, and ``resolution`` times ``n ** canvas_exponent`` under ``"power"``,
+    ``log10(n)`` under ``"log"``, or ``sqrt(n)`` under ``"sqrt"``, kept between ``1`` and
+    :attr:`~.DatashaderStyle.max_points`. Another name raises when the element draws.
     """
     resolution: float = 1.0
     """
-    Base resolution for the canvas size.
+    Base target number of geometries per canvas pixel; a larger value draws a coarser canvas.
+
+    :attr:`~.DatashaderStyle.canvas_scaling_method` grows it with the geometry count.
     """
     canvas_exponent: float = 0.1
     """
-    Exponent for the ``"power"`` canvas scaling method.
+    Exponent of the geometry count under the ``"power"`` canvas scaling method.
+
+    See :attr:`~.DatashaderStyle.canvas_scaling_method`.
     """
     max_points: int = 500
     """
-    Maximum number of geometries per canvas bin.
+    Upper bound on the target number of geometries per canvas pixel.
+
+    It caps how coarse the canvas gets; see :attr:`~.DatashaderStyle.canvas_scaling_method`.
     """
     maintain_aspect: bool = True
     """
-    Whether the canvas keeps the data's aspect ratio.
+    Whether each canvas pixel covers a square of the element's extent.
+
+    ``False`` stretches the pixels with the extent's aspect ratio, so the canvas has about
+    as many columns as rows.
     """
     color_key: Mapping[str | int | float, ColorType] | Sequence[ColorType] | None = None
     """
     Category colors for a categorical column; ``None`` uses ``cmap``.
+
+    Takes a mapping of each category to its color or a sequence of colors in category
+    order.
     """
     spread: int | DatashaderSpread | dict[str, str | int] | None = None
     """
-    Spreading applied to shaded pixels to improve visibility.
+    Spreading that grows each shaded pixel to improve visibility.
 
-    An ``int`` is the pixel count, a mapping or :class:`~.DatashaderSpread` the full options.
+    An ``int`` is the number of pixels to spread on every side; a mapping or
+    :class:`~.DatashaderSpread` gives the full options. ``None`` spreads nothing.
+    Spreading applies before :attr:`~.DatashaderStyle.dynspread`.
     """
     dynspread: float | DatashaderDynSpreadStyle | dict[str, str | int] | None = None
     """
-    Dynamic spreading applied to shaded pixels to improve visibility.
+    Spreading that grows shaded pixels as far as the pixel density allows.
 
-    A ``float`` as the threshold, a mapping or :class:`~.DatashaderDynSpreadStyle`.
+    A ``float`` is the threshold, from ``0`` to ``1``, where higher values spread more; a
+    mapping or :class:`~.DatashaderDynSpreadStyle` gives the full options. ``None``
+    spreads nothing.
     """
     valid_agg_functions: ClassVar[set[str]] = {"mean", "sum", "count"}
     """
