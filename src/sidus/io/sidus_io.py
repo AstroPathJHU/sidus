@@ -216,7 +216,11 @@ class LoadProject(BaseProject):
             objects to load. Defaults to `None`, in which case data is
             loaded using the provided inputs.
         merge_tables: Whether to merge tables across datatypes after loading.
-            Defaults to `False`.
+            Defaults to `False`. Each merged table's observation names must be unique;
+            pass ``index_unique`` when samples share them.
+        index_unique: The separator that joins each observation name to its table's
+            name when tables merge, which makes names shared across samples unique
+            (e.g. ``'-'``). Defaults to `None`, which keeps the names as loaded.
         **kwargs: Keyword arguments for class:`.ProjectSpatialPaths`
             (namely: ``project_path``, ``samples_path``).
 
@@ -240,6 +244,7 @@ class LoadProject(BaseProject):
         datatypes: str | list[str] | None = None,
         samples: SpatialData | list[SpatialData] | None = None,
         merge_tables: bool = False,
+        index_unique: str | None = None,
         **kwargs,
     ) -> None:
         #
@@ -249,6 +254,7 @@ class LoadProject(BaseProject):
         self.samples = samples
         self.operation_key = modality
         self.merge_tables = merge_tables
+        self.index_unique = index_unique
         #
         self._validate_input()
 
@@ -295,7 +301,7 @@ class LoadProject(BaseProject):
         if self.merge_tables:
             _, table_datatypes, _ = _get_table_groups(sdata)
             for dtype in table_datatypes:
-                concat_tables(sdata, dtype)
+                concat_tables(sdata, dtype, index_unique=self.index_unique)
         return sdata
 
 
@@ -340,7 +346,11 @@ def load_project(*args, **kwargs) -> SpatialData:
             objects to load. Defaults to `None`, in which case data is
             loaded using the provided inputs.
         merge_tables: Whether to merge tables across datatypes after loading.
-            Defaults to `False`.
+            Defaults to `False`. Each merged table's observation names must be unique;
+            pass ``index_unique`` when samples share them.
+        index_unique: The separator that joins each observation name to its table's
+            name when tables merge, which makes names shared across samples unique
+            (e.g. ``'-'``). Defaults to `None`, which keeps the names as loaded.
         **kwargs: Keyword arguments for class:`.ProjectSpatialPaths`
             (namely: ``project_path``, ``samples_csv_path``).
 
@@ -353,6 +363,8 @@ def load_project(*args, **kwargs) -> SpatialData:
             ``datatypes``.
         SamplesCsvError: If a cell in a column whose name ends in ``_kwargs`` or
             ``_kwargs_io`` is not a JSON object.
+        TableMergeError: If ``merge_tables`` merges tables that repeat an observation
+            name without ``index_unique``.
 
 
     .. see also::

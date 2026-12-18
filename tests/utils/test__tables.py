@@ -8,7 +8,7 @@ from geopandas import GeoDataFrame
 from pandas import CategoricalDtype
 from shapely.geometry import Point
 
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import SidusTypeError, TableMergeError
 from sidus.shared._constants import SIDUSCONST
 from sidus.utils._tables import (
     __get_spatial_keys_from_dataframe as _get_spatial_keys_from_dataframe,
@@ -347,13 +347,23 @@ class TestConcatTables:
         sdata["pt14_rna"].obs["sampleid"] = "pt14"
         sdata["pt14_rna"].var["var_col"] += offset
         update_sidus_attrs(sdata, table_name="pt14_rna", sampleid=["pt14"])
+        kwargs = {"vars_to_keep": ["var_col"], "index_unique": "-", "inplace": False}
 
-        merged = concat_tables(
-            sdata, sampleids=["test", "pt14"], vars_to_keep=["var_col"], inplace=False
-        )
+        merged = concat_tables(sdata, sampleids=["test", "pt14"], **kwargs)
 
         assert list(merged.var["var_col"]) == list(sdata["test_rna"].var["var_col"])
         assert list(merged.var["var_col_pt14_rna"]) == list(sdata["pt14_rna"].var["var_col"])
+        assert merged.obs_names.is_unique
         assert "merged_rna" not in sdata.tables
-        concat_tables(sdata, datatype="rna")
+        concat_tables(sdata, datatype="rna", index_unique="-")
         assert "merged_rna" in sdata.tables
+
+    def test_refuses_merge_when_obs_names_repeat(self, sdata):
+        """Tables sharing observation names do not merge without ``index_unique``."""
+        sdata["pt14_rna"] = sdata["test_rna"].copy()
+        sdata["pt14_rna"].obs["sampleid"] = "pt14"
+        update_sidus_attrs(sdata, table_name="pt14_rna", sampleid=["pt14"])
+
+        with pytest.raises(TableMergeError, match="index_unique"):
+            concat_tables(sdata, sampleids=["test", "pt14"])
+        assert "merged_rna" not in sdata.tables

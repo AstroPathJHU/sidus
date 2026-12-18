@@ -14,7 +14,7 @@ from spatialdata import SpatialData
 from spatialdata.models import TableModel
 
 from sidus.logging import LOGDEFS
-from sidus.logging.exceptions import SidusTypeError
+from sidus.logging.exceptions import SidusTypeError, TableMergeError
 from sidus.shared._constants import (
     DCONST,
     MODALITYCONST,
@@ -722,15 +722,23 @@ def concat_tables(
             key (e.g. ``var_col_pt14_rna``), not the source sampleid.
         inplace: Whether to perform the merge in place or return a new
             :class:`~anndata.AnnData` with the merged table.
-        **kwargs: Keyword arguments for :func:`~anndata.concat`.
+        **kwargs: Keyword arguments for :func:`~anndata.concat`. Pass ``index_unique``
+            when the tables share observation names.
 
     Returns:
         The merged :class:`~anndata.AnnData` when `inplace` is False, otherwise
         None (the merged table is added to `sdata` under `table_name`).
+
+    Raises:
+        TableMergeError: If the merged table repeats an observation name.
     """
     #
     tables = _collect_tables(sdata, datatype, sampleids)
     table = _merge_with_var(vars_to_keep, tables, **kwargs)
+    obs_names = table.obs_names
+    if not obs_names.is_unique:
+        repeated = obs_names[obs_names.duplicated()].unique().tolist()
+        raise TableMergeError(list(tables), repeated)
     # update spatial data attributes in uns
     region_key = table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY_KEY]
     table.uns[TableModel.ATTRS_KEY][TableModel.REGION_KEY] = list(

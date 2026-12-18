@@ -36,6 +36,7 @@ from sidus.logging.exceptions._misc import (
     LabelDtypeRangeError,
     MalformedDocstringSubstitutionError,
     RasterShapeUndefinedError,
+    TableMergeError,
 )
 from sidus.logging.exceptions._paths import (
     AlignedImageError,
@@ -135,5 +136,6 @@ __all__ = [
     "StyleHelpError",
     "TIFFReadError",
     "TableAnalysisSelectionError",
+    "TableMergeError",
     "XOAOutputError",
 ]

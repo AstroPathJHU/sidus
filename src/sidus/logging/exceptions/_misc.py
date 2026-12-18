@@ -121,6 +121,22 @@ class GroupedReductionError(SidusValueError):
         super().__init__(self.DISTINCT_SPARSE)
 
 
+class TableMergeError(SidusValueError):
+    """Raised when merged tables repeat an observation name."""
+
+    REPEATED_OBS_NAMES = (
+        "Merging the tables %s repeats %d observation names, such as %s. Pass "
+        "`index_unique`, for example `index_unique='-'`, to suffix each observation name "
+        "with its table's name."
+    )
+    PREVIEW = 5
+
+    def __init__(self, table_names: Sequence[str], repeated: Sequence[str]) -> None:
+        tables = self.format_list([repr(name) for name in table_names])
+        preview = ", ".join(repr(name) for name in repeated[: self.PREVIEW])
+        super().__init__(self.REPEATED_OBS_NAMES, tables, len(repeated), preview)
+
+
 class RasterShapeUndefinedError(SidusValueError):
     """Raised when a raster shape must be inferred from geometries that have no extent."""
 
