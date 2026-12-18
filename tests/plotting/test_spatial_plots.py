@@ -16,7 +16,7 @@ from matplotlib.legend import Legend
 
 from sidus.logging.exceptions import AxesInputError
 from sidus.plotting.spatial_plots import SpatialPlot, SubPlots
-from sidus.testing import refuse_compute, scaled_cs
+from sidus.testing import SpatialDataConfig, create_sdata, refuse_compute, scaled_cs
 from sidus.tools.elements._types import DataElementType
 from sidus.utils import _spatial as sp
 from sidus.utils._spatial import BBox
@@ -365,6 +365,15 @@ class TestSpatialPlotShowWithPointsShapes:
         _, ax = viz.show()
         fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
         assert (len(ax.images), len(fills)) == (n_images, n_fills)
+
+    def test_draws_cells_and_annotations_when_only_cells_have_mapping(self):
+        """A mapping for cells alone leaves the annotations beside them drawable."""
+        sdata = create_sdata(SpatialDataConfig(with_annotation=True))
+        shapes = ["test_shapes", "test_annotations"]
+        shapes_kwargs = {"cells_kwargs": {"cmap": "magma"}}
+        _, ax = SpatialPlot(sdata, shapes=shapes, shapes_kwargs=shapes_kwargs).show()
+        fills = [c for c in ax.collections if not isinstance(c, LineCollection)]
+        assert len(fills) == 2
 
     def test_draws_the_shapes_when_they_are_colored_by_a_table_label(self, sdata):
         """A joined frame keeps the transform the renderer needs, so a table label colors."""

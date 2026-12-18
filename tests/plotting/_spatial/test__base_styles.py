@@ -15,7 +15,7 @@ from sidus.plotting._spatial._base_styles import (
     SpatialAxes,
     SpatialStyleBase,
 )
-from sidus.plotting._spatial._shapes_styles import GeomStyle
+from sidus.plotting._spatial._shapes_styles import CellsPolygonGeomStyle, GeomStyle, ShapeStyle
 from sidus.tools._query._query import Query
 from sidus.tools.elements._elements import BaseElement, SpatialContext
 from sidus.utils._spatial import BBox
@@ -39,6 +39,32 @@ class TestSpatialStyleBase:
         assert out.lw == pytest.approx(2.0)
         assert out.color == "red"
         assert out.alpha == pytest.approx(0.2)
+
+    @pytest.mark.parametrize("origin", ["layer", "element"])
+    @pytest.mark.parametrize(
+        ("keys", "expected"),
+        [
+            ({"lw": 2.0, "cells_kwargs": {"cmap": "magma"}}, {"lw": 2.0, "cmap": "magma"}),
+            ({"alpha": 0.9, "cells_kwargs": {"alpha": 0.5}}, {"alpha": 0.5}),
+            ({"hatch": "//", "cells_kwargs": {}}, {"hatch": "//"}),
+            ({"legend": True, "cells_kwargs": {}}, {"legend": True}),
+            ({"alpha": 0.9, "annotations_kwargs": {"alpha": 0.5}}, {"alpha": 0.9}),
+        ],
+        ids=["general", "own-wins", "hatch", "legend", "other-type"],
+    )
+    def test_only_own_mapping_overrides_general_keys_when_merged(self, origin, keys, expected):
+        """The own mapping lays over general keys from either source; no mapping is exported."""
+        sources = {"layer": {}, "element": {}} | {origin: keys}
+        element = BaseElement.from_inputs(
+            element_type="shapes", element_id="sampleid_test_cells", kwargs=sources["element"]
+        )
+        style = ShapeStyle.from_inputs(**sources["layer"])
+        #
+        out = CellsPolygonGeomStyle.from_element(element, style, "cells_kwargs")
+        exported = {**out.to_kwargs(), "cmap": out.cmap}
+        assert {key: exported[key] for key in expected} == expected
+        not_expected = {"annos_kwargs", "cells_kwargs"}
+        assert not exported.keys() & set(not_expected)
 
     def test_merge_dicts_keeps_only_non_empty_values_when_key_is_guarded(self):
         """An empty query or list neither adds a key nor overwrites one; others are kept."""

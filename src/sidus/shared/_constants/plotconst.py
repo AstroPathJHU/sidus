@@ -6,11 +6,14 @@ from typing import ClassVar
 import numpy as np
 import panel as pn
 
+from sidus.shared._features import SpatialFeatureType
+
 
 @dataclass(frozen=True)
 class SpatialPlotDefaults:
     """Defaults for spatial plots."""
 
+    TYPE_KWARGS: ClassVar[list[str]] = [f"{feature}_kwargs" for feature in SpatialFeatureType]
     FONTSIZE: ClassVar[int] = 6
     CELLS_AS_POINTS_THRESHOLD: ClassVar[int] = 5_000
     DATASHADER_THRESHOLD: ClassVar[int] = 5_000

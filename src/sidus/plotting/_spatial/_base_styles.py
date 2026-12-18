@@ -62,36 +62,44 @@ class SpatialStyleBase:
         return cls(**init_kwargs)
 
     @classmethod
+    def _get_type_kwargs(
+        cls, base: BaseElement | Self | None, sub_key: str | None = None
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Get the type-specific kwargs from the style's kwargs.
+
+        Args:
+            base: The base element or style to get type-specific kwargs from.
+            sub_key: The sub-key to use for the type-specific kwargs.
+
+        Returns:
+            A dictionary of type-specific kwargs.
+        """
+        base_dict = asdict(base) if base is not None else {}
+        kwargs = dict(base_dict.pop("kwargs", {}))
+        general = {k: v for k, v in kwargs.items() if k not in SpatialPlotDefaults.TYPE_KWARGS}
+        if sub_key is not None and sub_key in kwargs:
+            return base_dict, {**general, **kwargs.get(sub_key, {})}
+        return base_dict, general
+
+    @classmethod
     def from_element(
         cls,
         element: BaseElement | None = None,
         style: Self | None = None,
         sub_key: str | None = None,
     ) -> Self:
-        """Factory method to create a Style from an element and user inputs.
+        """Create a style from an element's config merged over an existing style.
 
-        This method can be used to create a style instance that incorporates
-        properties from a data element (e.g. an image or shape element) along
-        with additional user-provided styling options.
+        The element's keys win over the style's.
 
         Args:
-            data: Optional data to be associated with the style.
-            element: An optional BaseElement instance to derive style
-                properties from.
+            element: An optional BaseElement instance to derive style properties from.
             style: An optional existing Style instance to merge with.
-            sub_key: An optional key to extract specific sub-properties
-                from the element or style.
+            sub_key: Name of the element's own per-type mapping. Its keys override the general
+                keys of the element and of the style.
         """
-        element_dict = asdict(element) if element is not None else {}
-        element_kwargs = element_dict.pop("kwargs", {})
-        #
-        if sub_key is not None and sub_key in element_kwargs:
-            element_kwargs = element_kwargs.get(sub_key)
-        #
-        style_dict = asdict(style) if style is not None else {}
-        style_kwargs = style_dict.pop("kwargs", {})
-        if sub_key is not None and sub_key in style_kwargs:
-            style_kwargs = style_kwargs.get(sub_key)
+        element_dict, element_kwargs = cls._get_type_kwargs(element, sub_key=sub_key)
+        style_dict, style_kwargs = cls._get_type_kwargs(style, sub_key=sub_key)
         #
         element_kwargs_in_style = {k: v for k, v in element_dict.items() if k in style_dict}
         #
