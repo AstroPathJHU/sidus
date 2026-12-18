@@ -725,12 +725,12 @@ class _GroupByEvaluator:
         return keys, list(zip(members, rows, strict=True))
 
     def _join_reduced(
-        self, relation: pd.DataFrame, reduced: list[np.ndarray]
-    ) -> tuple[pd.DataFrame, dict[int, AggregateOperator]]:
+        self, relation: pd.DataFrame, reduced: list[np.ndarray], dtypes: list[Any]
+    ) -> tuple[pd.DataFrame, dict[int, tuple[AggregateOperator, Any]]]:
         """Return the relation with the ``reduced`` columns joined after the keys.
 
-        Also return each reduced column's operator, keyed by position. Each operand reduces to
-        as many columns as it has names.
+        Also return each reduced column's operator and its operand's dtype, from ``dtypes``
+        by operand, keyed by position. Each operand reduces to as many columns as it has names.
         """
         first = len(relation.columns)
         keys = self.expr.groupby.keys
@@ -739,15 +739,18 @@ class _GroupByEvaluator:
             for source, names in zip(self.expr.grouped_sources(), self.names, strict=True)
             if source not in keys
         )
-        # a flat reduction is one column; a block's are the rows of its transpose
+        # a flat reduction is one column; a block's are the rows of its transpose, which
+        # share its dtype
         operated = [
-            (column, read.operator)
-            for read, out, names in zip(self.operands, reduced, named, strict=True)
+            (column, (read.operator, dtype))
+            for read, out, names, dtype in zip(
+                self.operands, reduced, named, dtypes, strict=True
+            )
             for column, _ in zip(np.atleast_2d(out.T), names, strict=True)
         ]
         columns = {at: column for at, (column, _) in enumerate(operated, first)}
         joined = relation.join(pd.DataFrame(columns, index=relation.index))
-        return joined, {at: op for at, (_, op) in enumerate(operated, first)}
+        return joined, {at: reducer for at, (_, reducer) in enumerate(operated, first)}
 
     def evaluate(self, data: AnnData) -> pd.DataFrame:
         """Return the plan's projection of its groups over the table ``data``."""
@@ -763,7 +766,11 @@ class _GroupByEvaluator:
             )
             for read, (m, kept) in zip(self.operands, members, strict=True)
         ]
-        relation, reducers = self._join_reduced(relation, reduced)
+        dtypes = [
+            _AnnDataSelector.ragged_dtype(m) if isinstance(m, ak.Array) else m.dtype
+            for m, _ in members
+        ]
+        relation, reducers = self._join_reduced(relation, reduced, dtypes)
         finished = finish_groups(relation, self.expr.groupby, reducers)
         sources = self.expr.grouped_sources()
         return project_groups(finished, self.expr.groupby, sources, self.names)

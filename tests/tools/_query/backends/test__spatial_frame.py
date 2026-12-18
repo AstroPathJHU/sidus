@@ -724,14 +724,27 @@ class TestGroupStep:
         assert out["total"].dtype == np.int64
         assert out["mean"].dtype == np.float64
 
-    @pytest.mark.parametrize("stored", ["uint32", "UInt32"])
-    def test_unsigned_sum_stays_int64_when_narrower_than_64_bits(self, frame, stored):
-        """Each cluster's two uint32 maxima, plain or nullable, sum to ``2**33 - 2`` in int64."""
-        maxima = frame["count"].astype(stored) * 0 + (2**32 - 1)
-        engine = SpatialFrameEngine(frame.assign(u=maxima))
-        out = engine.select_data(select(column=agg("u", "sum"), groupby="cluster"))
+    @pytest.mark.parametrize(
+        ("backing", "kwargs"),
+        [(pd.DataFrame, {}), (dd.from_pandas, {"npartitions": 2})],
+        ids=["pandas", "dask"],
+    )
+    @pytest.mark.parametrize(
+        ("dtype", "last"), [("uint32", 0), ("UInt32", None)], ids=["numpy", "nullable"]
+    )
+    def test_unsigned_sum_stays_int64_when_narrower_than_64_bits(
+        self, backing, kwargs, dtype, last
+    ):
+        """``x`` sums to 3 within ``uint32``; ``y``'s two maxima pass it, to ``2**33 - 2``.
+
+        Both groups land in one ``int64`` column. The last row, 0 or missing, adds nothing.
+        """
+        u = pd.array([1] * 3 + [2**32 - 1] * 2 + [last], dtype=dtype)
+        data = pd.DataFrame({"g": list("xxxyyy"), "u": u})
+        engine = SpatialFrameEngine(backing(data, **kwargs))
+        out = engine.select_data(select(column=["g", agg("u", "sum")], groupby="g"))
         #
-        assert out["u"].tolist() == [2**33 - 2] * 3
+        assert out["u"].tolist() == [3, 2**33 - 2]
         assert out["u"].dtype == np.int64
 
     @pytest.mark.parametrize(

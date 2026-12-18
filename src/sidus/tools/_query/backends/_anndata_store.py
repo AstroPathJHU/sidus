@@ -323,7 +323,7 @@ class _AnnDataSelector:
         return _x
 
     @staticmethod
-    def _ragged_dtype(values: ak.Array) -> np.dtype | None:
+    def ragged_dtype(values: ak.Array) -> np.dtype | None:
         """Return the dtype of a ragged field's primitive, ``str`` for a string field.
 
         ``None`` when the field is a record or union, which has no single primitive.
@@ -445,7 +445,7 @@ class _AnnDataSelector:
             dtype, such as a ragged record or a frame stored in ``obsm``.
         """
         if isinstance(column_key, str):
-            return _AnnDataSelector._ragged_dtype(
+            return _AnnDataSelector.ragged_dtype(
                 _get_awkward_field_from_iter(column_key, table=table)
             )
         if column_key in (ad.A.obs.index, ad.A.var.index):

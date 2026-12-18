@@ -22,7 +22,8 @@ class TestFinishGroups:
         key = pd.Categorical(["a", "b"], categories=["z", "b", "a"])
         relation = pd.DataFrame({"g": key, "x": [1.0, 2.0], "n": [1, 3], "f": [False, True]})
         operators = map(AggregateOperator, ["mean", "count", "any"])
-        reducers = dict(zip([1, 2, 3], operators, strict=True))
+        operands = [np.float64, np.int64, np.bool_]
+        reducers = dict(enumerate(zip(operators, operands, strict=True), 1))
         by_category = finish_groups(relation, groupby("g", order="sorted"), reducers)
         first_seen = finish_groups(relation, groupby("g", order="first_seen"), reducers)
         listed = finish_groups(relation, groupby("g", groups=["z", "a"]), reducers)
@@ -49,7 +50,7 @@ class TestFinishGroups:
         """``grid`` lists every combination, ``zip`` pairs by position; ``i, f`` is absent."""
         relation = pd.DataFrame({"r": ["t", "t", "i"], "p": ["c", "f", "c"], "n": [2, 1, 1]})
         listed = groupby("r", "p", groups=[["t", "i"], ["c", "f"]], pairing=pairing)
-        out = finish_groups(relation, listed, {2: AggregateOperator.COUNT})
+        out = finish_groups(relation, listed, {2: (AggregateOperator.COUNT, np.int64)})
         #
         assert list(out.itertuples(index=False, name=None)) == expected
 
@@ -58,13 +59,22 @@ class TestFinishGroups:
         labels = [f"c{j}" for j in range(150)]
         key = pd.DataFrame({"g": pd.Categorical(["a"], categories=["z", "a"])})
         relation = pd.concat([key, pd.DataFrame([np.arange(150)], columns=labels)], axis=1)
-        reducers = dict.fromkeys(range(1, 151), AggregateOperator.SUM)
+        reducers = dict.fromkeys(range(1, 151), (AggregateOperator.SUM, np.int64))
         out = finish_groups(relation, groupby("g", groups=["z", "a"]), reducers)
         #
         assert list(out.columns) == ["g", *labels]
         assert out["g"].tolist() == ["z", "a"]
         np.testing.assert_array_equal(out[labels].to_numpy(), [[0] * 150, list(range(150))])
         assert (out[labels].dtypes == np.int64).all()
+
+    def test_operand_dtype_decides_over_reduced_dtype_when_summed(self):
+        """A ``uint32`` operand's sum, reduced to ``uint64``, finishes in ``int64``."""
+        relation = pd.DataFrame({"g": ["x", "y"], "u": np.array([3, 2**33 - 2], np.uint64)})
+        sums = {1: (AggregateOperator.SUM, np.dtype(np.uint32))}
+        out = finish_groups(relation, groupby("g"), sums)
+        #
+        assert out["u"].tolist() == [3, 2**33 - 2]
+        assert out["u"].dtype == np.int64
 
 
 class TestProjectGroups:
@@ -93,7 +103,7 @@ class TestProjectGroups:
         """Listed groups over ``r`` and ``p`` survive projecting ``p`` and a count alone."""
         relation = pd.DataFrame({0: ["t", "t", "i"], 1: ["c", "f", "c"], 2: [2, 1, 1]})
         by = groupby("r", "p", groups=[["t", "i"], ["c", "f"]])
-        finished = finish_groups(relation, by, {2: AggregateOperator.COUNT})
+        finished = finish_groups(relation, by, {2: (AggregateOperator.COUNT, np.int64)})
         out = project_groups(finished, by, [by.keys[1], agg("n", "count")], [["p"], ["n"]])
         #
         assert list(out.columns) == ["p", "n"]

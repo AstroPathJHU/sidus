@@ -97,27 +97,31 @@ def compile_projection(
 
 
 def finish_groups(
-    relation: pd.DataFrame, groupby: GroupBy, reducers: Mapping[int, AggregateOperator]
+    relation: pd.DataFrame,
+    groupby: GroupBy,
+    reducers: Mapping[int, tuple[AggregateOperator, Any]],
 ) -> pd.DataFrame:
     """Impose the plan's group order and the reduced dtypes on a first-seen relation.
 
-    Each reduced column takes :meth:`~.AggregateOperator.reduced_dtype`. ``sorted`` orders
-    by category order for a categorical key and by value otherwise. The values the plan lists
-    fix membership and order. Their groups are every combination under ``grid``, the first
-    key varying slowest, or the values paired by position under ``zip``; an observed group
-    outside them is dropped, and one the relation lacks takes each reduced column's identity.
+    Each reduced column takes :meth:`~.AggregateOperator.reduced_dtype` of its operator and
+    its operand's dtype. ``sorted`` orders by category order for a categorical key and by
+    value otherwise. The values the plan lists fix membership and order. Their groups are
+    every combination under ``grid``, the first key varying slowest, or the values paired by
+    position under ``zip``; an observed group outside them is dropped, and one the relation
+    lacks takes each reduced column's identity.
 
     Args:
         relation: The grouped relation, one row per observed group in first-seen order, its
             keys and then its reduced columns found by position.
         groupby: The plan's grouping.
-        reducers: Each reduced column's operator, by column position.
+        reducers: Each reduced column's operator and its operand's dtype, as the operand
+            entered the reduction, by column position.
     """
     keys = list(relation.columns[: len(groupby.keys)])
     relation = relation.astype(
         {
-            relation.columns[at]: AggregateOperator.reduced_dtype(op, relation.dtypes.iloc[at])
-            for at, op in reducers.items()
+            relation.columns[at]: AggregateOperator.reduced_dtype(op, dtype)
+            for at, (op, dtype) in reducers.items()
         }
     )
     if groupby.groups is None:
@@ -139,7 +143,7 @@ def finish_groups(
     found = pd.MultiIndex.from_frame(relation[keys]).get_indexer(pd.MultiIndex.from_frame(out))
     # an absent group's index, -1, reads the identity appended after the observed rows
     reduced = {
-        label: np.append(column.to_numpy(), AggregateOperator.ident(reducers[at]))[found]
+        label: np.append(column.to_numpy(), AggregateOperator.ident(reducers[at][0]))[found]
         for at, (label, column) in enumerate(
             relation.iloc[:, len(keys) :].items(), start=len(keys)
         )

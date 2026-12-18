@@ -220,29 +220,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         return replace(read, fn=_masked)
 
-    @staticmethod
-    def _widened_to_int64(read: _SpatialFrameExpr) -> _SpatialFrameExpr:
-        """Return ``read`` with an integer read other than ``uint64`` cast to ``int64``.
-
-        A grouped ``sum`` reads its operand this way: pandas sums a narrower integer in its own
-        dtype while every group's sum fits it and in the 64-bit dtype of its kind once one
-        does not, so the summed dtype would follow the values. A nullable read takes ``Int64``.
-        """
-
-        def _widened(data: pd.DataFrame | dd.DataFrame) -> pd.Series:
-            """Read ``read`` on ``data``, an integer read other than ``uint64`` as ``int64``."""
-            values = read(data)
-            dtype = values.dtype
-            if dtype in (
-                np.dtype(np.uint64),
-                pd.UInt64Dtype(),
-            ) or not pd.api.types.is_integer_dtype(dtype):
-                return values
-            nullable = pd.api.types.is_extension_array_dtype(dtype)
-            return values.astype(pd.Int64Dtype() if nullable else np.dtype(np.int64))
-
-        return replace(read, fn=_widened)
-
     @classmethod
     def _project(cls, columns: tuple[_SpatialFrameExpr, ...]) -> Callable[[Any], Any]:
         """Return the closure producing the projection.
@@ -527,8 +504,7 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
 
         The operand is returned with its output column name. An entry the reduction's own
         filter does not keep is missing, so its group stays and reduces only the rows kept.
-        ``sum`` reads an integer operand other than ``uint64`` in ``int64``, and ``any`` and
-        ``all`` read the operand's truth.
+        ``any`` and ``all`` read the operand's truth.
         """
         bare = reduction.bare
         read, keep = self._compile_reduced(bare, grouped=True)
@@ -537,8 +513,6 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             label=reduction.label if isinstance(reduction, Alias) else read.label,
             operator=bare.operator,
         )
-        if bare.operator is AggregateOperator.SUM:
-            read = self._widened_to_int64(read)
         if keep is not None:
             read = self._kept_entries(read, keep)
         if bare.operator not in (AggregateOperator.ANY, AggregateOperator.ALL):
@@ -580,7 +554,8 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
                 .dropna(subset=labels)
             )
             grouped = participants.groupby(labels, observed=True, sort=False)
-            relation = finish_groups(self._reduce_groups(grouped, reducers), groupby, reducers)
+            typed = {at: (op, participants.dtypes[at]) for at, op in reducers.items()}
+            relation = finish_groups(self._reduce_groups(grouped, reducers), groupby, typed)
             return project_groups(relation, groupby, sources, names)
 
         return _SpatialFrameExpr(fn=_group_step, axis=self.axis, query_axis=self.axis)

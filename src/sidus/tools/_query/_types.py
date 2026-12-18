@@ -174,10 +174,12 @@ class AggregateOperator(BaseStrEnum):
     def reduced_dtype(cls, value: Self, dtype: Any) -> np.dtype:
         """Return the dtype a column reduced per group by ``value`` takes on every engine.
 
-        ``count`` and ``nunique`` are ``int64`` and ``any`` and ``all`` are boolean; ``sum``
-        keeps an integer or boolean input as ``int64`` and is ``float64`` otherwise, an unsigned
-        64-bit input included, since its sum can pass the ``int64`` range; ``mean``, ``min``,
-        and ``max`` are ``float64``, a group with no present value ``NaN``.
+        ``dtype`` is the operand's, read before the reduction, since a sum's own dtype can
+        follow its values. ``count`` and ``nunique`` are ``int64`` and ``any`` and ``all`` are
+        boolean; ``sum`` keeps an integer or boolean input as ``int64`` and is ``float64``
+        otherwise, an unsigned 64-bit input included, since its sum can pass the ``int64``
+        range; ``mean``, ``min``, and ``max`` are ``float64``, a group with no present value
+        ``NaN``.
         """
         if value in (cls.COUNT, cls.NUNIQUE):
             return np.dtype(np.int64)
