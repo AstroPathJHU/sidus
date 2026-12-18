@@ -60,6 +60,32 @@ class TestWhereEvaluation:
         np.testing.assert_array_equal(np.asarray(out), expected)
 
     @pytest.mark.parametrize(
+        ("dtypes", "left", "right", "equal", "less"),
+        [
+            (("Int64",), [2**53, 5, None], [2**53 + 1, 5, 7], [0, 1, 0], [1, 0, 0]),
+            (("UInt64",), [2**53, 5, None], [2**53 + 1, 5, 7], [0, 1, 0], [1, 0, 0]),
+            (
+                ("Int64", "UInt64"),
+                [2**63 - 1, -1, None],
+                [2**63, 2**64 - 1, 7],
+                [0] * 3,
+                [1, 1, 0],
+            ),
+            (("boolean",), [False, True, None], [True, True, False], [0, 1, 0], [1, 0, 0]),
+        ],
+        ids=["Int64", "UInt64", "Int64-vs-UInt64", "boolean"],
+    )
+    def test_two_columns_compare_exactly_when_nullable(self, dtypes, left, right, equal, less):
+        """Nullable values compare in their own dtype; a missing entry selects nothing."""
+        table = create_anndata(AnnDataConfig(count=3))
+        table.obs["a"] = pd.array(left, dtype=dtypes[0])
+        table.obs["b"] = pd.array(right, dtype=dtypes[-1])
+        engine = AnnDataEngine(table)
+        for op, expected in (("eq", equal), ("lt", less)):
+            out = np.asarray(engine.execute(where("a", col("b"), op)))
+            np.testing.assert_array_equal(out, np.array(expected, dtype=bool), strict=True)
+
+    @pytest.mark.parametrize(
         ("right", "op", "expected"),
         [
             ((col, "score"), "ge", [[None], [None, None], [True, True, None], []]),

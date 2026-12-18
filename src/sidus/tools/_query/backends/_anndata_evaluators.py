@@ -15,7 +15,6 @@ import operator
 from collections import Counter
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import replace
-from functools import reduce
 from numbers import Number
 from typing import Any, ClassVar, Literal
 
@@ -45,9 +44,13 @@ from sidus.tools._query.backends._groupby_utils import finish_groups, project_gr
 from sidus.utils._array_utils import (
     _check_awkward_compatibility,
     _operands_align,
+    all_true_like,
+    as_boolean_mask,
+    combine_masks,
     explode,
     fill_mask,
     fill_missing,
+    hide_unkept,
     is_missing,
     list_lengths,
     mask_missing,
@@ -111,20 +114,11 @@ class _OperatorEvaluator:
     }
 
     @staticmethod
-    def _all_true(data: Any) -> Any:
-        """Return an all-True mask shaped like ``data``."""
-        return (
-            ak.ones_like(data, dtype=bool)
-            if isinstance(data, ak.Array)
-            else np.ones(np.shape(data), dtype=bool)
-        )
-
-    @staticmethod
-    def _awk_is_in(values: ak.Array, value: list[str | Number]) -> ak.Array:
-        """Apply an ``in`` filter to a ragged array, keeping a ``None`` element ``None``."""
+    def _awk_is_in(values: ak.Array, value: list[str | Number], missing: ak.Array) -> ak.Array:
+        """Apply an ``in`` filter to a ragged array, keeping a ``missing`` element ``None``."""
         if value and isinstance(value[0], str):
-            # pylint: disable=no-member, invalid-unary-operand-type
-            return ak.mask(ak.str.is_in(values, value), ~ak.is_none(values, axis=1))
+            # pylint: disable-next=no-member
+            return mask_missing(ak.str.is_in(values, value), missing)
         mask = ak.zeros_like(values, dtype=bool)
         for val in value:
             mask = mask | (values == val)
@@ -133,11 +127,12 @@ class _OperatorEvaluator:
     @staticmethod
     def _eval_awkward(array: ak.Array, op: Operator, value: Any) -> ak.Array:
         """Apply the operator to a ragged array, a stored ``NaN`` missing."""
-        array = mask_missing(array, is_missing(array))
+        missing = is_missing(array)
+        array = mask_missing(array, missing)
         if op == Operator.IN:
-            return _OperatorEvaluator._awk_is_in(array, value)
+            return _OperatorEvaluator._awk_is_in(array, value, missing)
         if op == Operator.NOT_IN:
-            return ~_OperatorEvaluator._awk_is_in(array, value)
+            return ~_OperatorEvaluator._awk_is_in(array, value, missing)
         return _OperatorEvaluator._eval_numpy(array, op, value)
 
     @staticmethod
@@ -161,21 +156,12 @@ class _OperatorEvaluator:
         return _OperatorEvaluator.NUMPY_OPERATORS[op](array, value)
 
     @staticmethod
-    def _mask_missing(result: Any, missing: np.ndarray) -> np.ma.MaskedArray:
-        """Return ``result`` as a boolean mask, masked and ``False`` where ``missing``."""
-        if isinstance(result, pd.api.extensions.ExtensionArray):  # may hold ``NA``
-            result = result.to_numpy(dtype=bool, na_value=False)
-        values = np.array(np.ma.getdata(result))
-        values[missing] = False
-        return np.ma.masked_array(values.astype(bool, copy=False), mask=missing)
-
-    @staticmethod
     def _evaluate_singleton(
         data: Any, op: Operator, value: Any, *, is_noop: bool
     ) -> np.ndarray | ak.Array:
         """Return the mask comparing ``data`` with ``value`` under ``op``."""
         if is_noop:
-            return _OperatorEvaluator._all_true(data)
+            return all_true_like(data)
         if isinstance(data, ak.Array):
             return _OperatorEvaluator._eval_awkward(data, op, value)
         if isinstance(data, pd.Series):
@@ -185,7 +171,7 @@ class _OperatorEvaluator:
             if isinstance(data, pd.api.extensions.ExtensionArray)
             else _OperatorEvaluator._eval_numpy(data, op, value)
         )
-        return _OperatorEvaluator._mask_missing(result, is_missing(data))
+        return as_boolean_mask(result, is_missing(data))
 
     @staticmethod
     def _evaluate_pairwise(
@@ -199,10 +185,7 @@ class _OperatorEvaluator:
             d if isinstance(d, ak.Array) else np.ma.getdata(d) for d in (left, right)
         )
         result = _OperatorEvaluator._eval_numpy(left_data, op, right_data)
-        missing = is_missing(left) | is_missing(right)
-        if any(isinstance(d, ak.Array) for d in (left, right)):
-            return mask_missing(result, missing)
-        return _OperatorEvaluator._mask_missing(result, missing)
+        return as_boolean_mask(result, is_missing(left) | is_missing(right))
 
     @classmethod
     def evaluate(
@@ -238,45 +221,6 @@ class _OperatorEvaluator:
 
 class _LogicalEvaluator:
     """Combines compiled predicates under ``and``, ``or``, and ``not``."""
-
-    BINARY: ClassVar[
-        dict[
-            LogicalOperator,
-            Callable[[np.ndarray | ak.Array, np.ndarray | ak.Array], np.ndarray | ak.Array],
-        ]
-    ] = {LogicalOperator.AND: operator.and_, LogicalOperator.OR: operator.or_}
-
-    @staticmethod
-    def _is_option_typed(data: np.ndarray | ak.Array) -> bool:
-        """Return whether ``data`` is an awkward mask that can hold a missing value."""
-        if not isinstance(data, ak.Array):
-            return False
-        layout = data.layout
-        while not layout.is_option and layout.is_list:
-            layout = layout.content
-        return layout.is_option
-
-    @staticmethod
-    def _as_awkward(data: Any) -> Any:
-        """Return a dense mask ready to combine with a ragged one, a masked entry ``None``."""
-        if not np.ma.isMaskedArray(data):
-            return data
-        if not np.ma.is_masked(data):
-            return np.ma.getdata(data)
-        return ak.mask(np.ma.getdata(data), ~np.ma.getmaskarray(data))
-
-    @staticmethod
-    def _kleene(
-        op: LogicalOperator, left: np.ndarray | ak.Array, right: np.ndarray | ak.Array
-    ) -> np.ma.MaskedArray | ak.Array:
-        """Combine two masks under three-valued (Kleene) logic."""
-        out = _LogicalEvaluator.BINARY[op](
-            fill_missing(left, value=op is not LogicalOperator.OR),
-            fill_missing(right, value=op is not LogicalOperator.OR),
-        )
-        return mask_missing(
-            out, (is_missing(left) | is_missing(right)) & (out != (op is LogicalOperator.OR))
-        )
 
     @staticmethod
     def get_keys(
@@ -322,15 +266,7 @@ class _LogicalEvaluator:
         #
         datas = broadcast_operands(operands, [operand(data) for operand in operands])
         _LogicalEvaluator.check_alignment(operands, datas)
-        ragged = [d for d in datas if isinstance(d, ak.Array)]
-        #
-        if not ragged:
-            return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
-        #
-        datas = [_LogicalEvaluator._as_awkward(d) for d in datas]
-        if any(map(_LogicalEvaluator._is_option_typed, datas)):
-            return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
-        return reduce(_LogicalEvaluator.BINARY[op], datas)
+        return combine_masks(datas, op.value)
 
 
 class _AggEvaluator:
@@ -408,7 +344,7 @@ class _AggEvaluator:
         out = _AggEvaluator.AWK_AGG[op](
             mask_missing(data, is_missing(data)), axis=1, mask_identity=True
         )
-        return ak.to_numpy(ak.fill_none(out, value=AggregateOperator.ident(op)))
+        return ak.to_numpy(fill_missing(out, value=AggregateOperator.ident(op)))
 
     @staticmethod
     def evaluate(
@@ -448,7 +384,7 @@ class _AggEvaluator:
         # the dtype comes from reducing a probe of the operand's values instead
         probe = np.zeros(1, dtype=np.ma.getdata(data).dtype)
         dtype = np.result_type(_AggEvaluator.NUMPY_AGG[op](probe), identity)
-        return np.ma.filled(out.astype(dtype), identity)[()]
+        return fill_missing(out.astype(dtype), identity)[()]
 
 
 class _SelectEvaluator:
@@ -553,7 +489,7 @@ class _SelectEvaluator:
         def _kept(data: Any) -> Any:
             """Read the values the mask keeps, or hide them all when it keeps none."""
             values, kept = read(data), fill_mask(mask(data))
-            return values[kept] if kept.any() else mask_missing(values, ~kept)
+            return values[kept] if kept.any() else hide_unkept(values, kept)
 
         return replace(read, fn=_kept)
 
@@ -583,14 +519,12 @@ class _SelectEvaluator:
                 (read, mask), [read(data), fill_mask(mask(data))]
             )
             if not isinstance(values, ak.Array):
-                return np.ma.masked_array(
-                    values, mask=~np.broadcast_to(kept, np.shape(values))
-                )
+                return hide_unkept(values, np.broadcast_to(kept, np.shape(values)))
             if isinstance(kept, ak.Array) and not _check_awkward_compatibility([values, kept]):
                 raise CompileError(
                     CompileError.RAGGED_STRUCTURE, read.output_label, [mask.output_label]
                 )
-            return ak.mask(values, kept)
+            return hide_unkept(values, kept)
 
         return replace(read, fn=_hidden)
 

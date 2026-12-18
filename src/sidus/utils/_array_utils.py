@@ -7,8 +7,12 @@ The missing-value rule lives here. A dense read marks a missing entry with a mas
 ragged read with a ``None`` element; a stored null or ``NaN`` is missing in either.
 :func:`~.is_missing` finds missing entries in either form, :func:`~.fill_missing` fills each
 ``None`` or masked one and keeps a stored ``NaN``, :func:`~.mask_missing` makes chosen entries
-missing, and :func:`~.fill_mask` turns a mask into the plain selection every consumer reads,
-each missing entry ``False``. :func:`~.to_masked` reads a pandas array as a masked array, and
+missing, :func:`~.hide_unkept` makes missing each entry a mask does not keep, and
+:func:`~.fill_mask` turns a mask into the plain selection every consumer reads, each missing
+entry ``False``. :func:`~.as_boolean_mask` makes a comparison's result a mask,
+:func:`~.all_true_like` builds the mask that keeps everything, and :func:`~.combine_masks`
+combines masks under three-valued ``and`` or ``or``. :func:`~.to_masked` reads a pandas array
+as a masked array, :func:`~.as_masked` lifts any pandas read to one, and
 :func:`~.factorize_present` codes distinct values, each missing entry ``-1``.
 
 The ragged kernels take one list per row. :func:`~.list_lengths` and :func:`~.flatten_lists`
@@ -17,8 +21,10 @@ read the lists, :func:`~.explode` gives each list element its own entry, and
 fields. :func:`~._operands_align` says whether two evaluated reads combine element-wise.
 """
 
+import operator
 from collections.abc import Sequence
-from typing import Any
+from functools import reduce
+from typing import Any, Literal
 
 import awkward as ak
 import numpy as np
@@ -182,6 +188,17 @@ def mask_missing(data: Any, missing: Any) -> np.ma.MaskedArray | ak.Array:
     return np.ma.masked_array(data, mask=missing)
 
 
+def hide_unkept(data: Any, kept: Any) -> np.ma.MaskedArray | ak.Array:
+    """Return ``data`` made missing where the mask ``kept`` is ``False``.
+
+    A dense read is masked there and takes a ``kept`` of its own shape. A ragged read takes
+    ``None`` there: at each element for a ragged ``kept``, at each whole row for a flat one.
+    """
+    if isinstance(data, ak.Array):
+        return ak.mask(data, kept)
+    return np.ma.masked_array(data, mask=~kept)
+
+
 def fill_mask(mask: Any) -> np.ndarray | ak.Array:
     """Return ``mask`` as the plain boolean selection it makes, each missing entry ``False``.
 
@@ -204,6 +221,75 @@ def fill_mask(mask: Any) -> np.ndarray | ak.Array:
     )
 
 
+def as_boolean_mask(result: Any, missing: Any) -> np.ma.MaskedArray | ak.Array:
+    """Return a comparison's ``result`` as a boolean mask, missing where ``missing`` is ``True``.
+
+    A ragged result takes ``None`` there; a dense one is ``False`` and masked there.
+    """
+    if isinstance(result, ak.Array):
+        return mask_missing(result, missing)
+    if isinstance(result, pd.api.extensions.ExtensionArray):  # may hold ``NA``
+        result = result.to_numpy(dtype=bool, na_value=False)
+    values = np.array(np.ma.getdata(result))
+    values[missing] = False
+    return np.ma.masked_array(values.astype(bool, copy=False), mask=missing)
+
+
+def all_true_like(data: Any) -> np.ndarray | ak.Array:
+    """Return an all-``True`` mask shaped like the read ``data``, ragged for a ragged read."""
+    return (
+        ak.ones_like(data, dtype=bool)
+        if isinstance(data, ak.Array)
+        else np.ones(np.shape(data), dtype=bool)
+    )
+
+
+def _can_hold_missing(mask: np.ndarray | ak.Array) -> bool:
+    """Return whether ``mask`` is a ragged mask whose type can hold a missing value."""
+    if not isinstance(mask, ak.Array):
+        return False
+    layout = mask.layout
+    while not layout.is_option and layout.is_list:
+        layout = layout.content
+    return layout.is_option
+
+
+def _beside_ragged(mask: Any) -> Any:
+    """Return a dense ``mask`` ready to combine with a ragged one, a masked entry ``None``."""
+    if not np.ma.isMaskedArray(mask):
+        return mask
+    if not np.ma.is_masked(mask):
+        return np.ma.getdata(mask)
+    return ak.mask(np.ma.getdata(mask), ~np.ma.getmaskarray(mask))
+
+
+def _kleene(
+    left: np.ndarray | ak.Array, right: np.ndarray | ak.Array, how: Literal["and", "or"]
+) -> np.ma.MaskedArray | ak.Array:
+    """Combine two masks under three-valued ``how``."""
+    either = how == "or"
+    combine = operator.or_ if either else operator.and_
+    out = combine(fill_missing(left, value=not either), fill_missing(right, value=not either))
+    return mask_missing(out, (is_missing(left) | is_missing(right)) & (out != either))
+
+
+def combine_masks(
+    masks: Sequence[np.ndarray | ak.Array], how: Literal["and", "or"]
+) -> np.ma.MaskedArray | ak.Array:
+    """Return two or more ``masks`` combined under three-valued ``how``.
+
+    A missing entry stays missing unless another mask decides the entry alone, ``False`` under
+    ``and`` and ``True`` under ``or``. Dense masks combine to a masked array. Beside a ragged
+    mask the result is ragged, and when no mask can hold a missing value the masks combine as
+    plain booleans.
+    """
+    if any(isinstance(mask, ak.Array) for mask in masks):
+        masks = [_beside_ragged(mask) for mask in masks]
+        if not any(map(_can_hold_missing, masks)):
+            return reduce(operator.or_ if how == "or" else operator.and_, masks)
+    return reduce(lambda left, right: _kleene(left, right, how), masks)
+
+
 def to_masked(values: pd.api.extensions.ExtensionArray) -> np.ma.MaskedArray:
     """Return the pandas ``values`` as a masked array in their NumPy dtype, masked where missing.
 
@@ -211,6 +297,26 @@ def to_masked(values: pd.api.extensions.ExtensionArray) -> np.ma.MaskedArray:
     """
     data = values.to_numpy(dtype=values.dtype.numpy_dtype, na_value=0)
     return mask_missing(data, is_missing(values))
+
+
+def as_masked(data: Any) -> np.ndarray | ak.Array:
+    """Return a read as a NumPy or awkward array, a pandas read masked where missing.
+
+    A NumPy or awkward read is returned as it is. A pandas boolean or integer array holding a
+    missing entry converts in its own NumPy dtype, which :func:`numpy.ma.asanyarray` would
+    widen to ``float64`` or ``object``. Any other pandas read lifts through
+    :func:`numpy.ma.asanyarray`, which keeps the dtype of a nullable float or of an array with
+    no missing entry and shares its mask.
+    """
+    if isinstance(data, (ak.Array, np.ndarray)):
+        return data
+    if (
+        isinstance(data, pd.api.extensions.ExtensionArray)
+        and getattr(data.dtype, "numpy_dtype", np.dtype(object)).kind in "biu"
+        and data.isna().any()
+    ):
+        return to_masked(data)
+    return np.ma.asanyarray(data)
 
 
 def factorize_present(
