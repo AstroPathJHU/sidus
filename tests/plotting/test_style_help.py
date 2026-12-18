@@ -1,6 +1,7 @@
 """Tests for ``style_help``, which prints the keys each ``SpatialPlot`` keyword takes."""
 
 import re
+from typing import Any
 
 import pytest
 
@@ -11,33 +12,35 @@ INDEX_KEY = re.compile(r"^ +\|- (\w+)=", re.MULTILINE)
 """The key of each line in the index ``style_help(name)`` prints."""
 
 
-def _help_sections(out):
-    """Parse printed help into its ``with <Style>:`` sections, each with its note and keys.
-
-    Each key holds its default, the description lines printed with it, and the styles named
-    with another default.
-    """
-    sections = {}
-    for line in out.splitlines():
-        if heading := re.fullmatch(r" +with (\w+):(.*)", line):
-            keys = {}
-            sections[heading[1]] = {"applies": heading[2].strip(), "keys": keys}
-        elif key := INDEX_KEY.match(line):
-            default, _, text = line[key.end() :].partition(" ")
-            entry = keys[key[1]] = {
-                "default": default,
-                "text": text.strip().splitlines(),
-                "differing": {},
-            }
-        elif re.match(r" +\(?\w+Style=", line):
-            entry["differing"].update(re.findall(r"(\w+Style)=([^,)]+)", line))
-        elif line.strip() and line.startswith(" "):
-            entry["text"].append(line.strip())
-    return sections
-
-
 class TestStyleHelp:
     """The route listing, the index of one keyword, and the full description of one key."""
+
+    @staticmethod
+    def _help_sections(out: str) -> dict[str, dict[str, Any]]:
+        """Parse printed help into its ``with <Style>:`` sections, each with its note and keys.
+
+        Each key holds its default, the description lines printed with it, and the styles named
+        with another default.
+        """
+        sections = {}
+        for line in out.splitlines():
+            if heading := re.fullmatch(r" +with (\w+):(.*)", line):
+                keys = {}
+                sections[heading[1]] = {"applies": heading[2].strip(), "keys": keys}
+            elif key := INDEX_KEY.match(line):
+                default, *text = re.split(r"\s{2,}", line[key.end() :], maxsplit=1)
+                entry = keys[key[1]] = {
+                    "default": default,
+                    "text": text,
+                    "differing": {},
+                    "differing_after": None,
+                }
+            elif re.match(r" +\(?\w+Style=", line):
+                entry["differing"].update(re.findall(r"(\w+Style)=([^,)]+)", line))
+                entry["differing_after"] = len(entry["text"])
+            elif line.strip() and line.startswith(" "):
+                entry["text"].append(line.strip())
+        return sections
 
     def test_lists_each_keyword_with_layer_and_styles_when_called_bare(self, capsys):
         """With no argument each keyword is printed with its layer and its styles."""
@@ -82,11 +85,15 @@ class TestStyleHelp:
         """Each key shows its default and first sentence, under the style declaring it."""
         pl.style_help("images")
         out = capsys.readouterr().out
-        sections = _help_sections(out)
+        sections = self._help_sections(out)
         assert list(sections) == ["RasterStyle", "ImageStyle"]
-        assert sections["RasterStyle"]["keys"]["scale"]["default"] == "None"
+        scale = sections["RasterStyle"]["keys"]["scale"]
+        assert scale["default"] == "None"
+        assert scale["text"][0].startswith("Scale level of a multiscale raster")
+        ctransform = sections["ImageStyle"]["keys"]["ctransform"]
+        assert ctransform["default"] == "'asinh'"
+        assert ctransform["text"][0].startswith("Scaling of each channel's intensities")
         assert sections["ImageStyle"]["keys"]["cmap"]["default"] == "None"
-        assert sections["ImageStyle"]["keys"]["ctransform"]["default"] == "'asinh'"
         for section in sections.values():
             for key, entry in section["keys"].items():
                 summary = " ".join(entry["text"])
@@ -99,12 +106,15 @@ class TestStyleHelp:
         """A backend style says when it applies; subclasses with another default are named."""
         pl.style_help("shapes")
         out = capsys.readouterr().out
-        sections = _help_sections(out)
+        sections = self._help_sections(out)
         geom = sections["GeomStyle"]
         assert geom["applies"] == "geopandas backend"
-        assert geom["keys"]["alpha"]["default"] == "0.75"
+        alpha = geom["keys"]["alpha"]
+        assert alpha["default"] == "0.75"
+        assert alpha["text"] == ["Fill opacity for shape elements."]
         differing = {"AnnoGeomsStyle": "0.15", "CellsPolygonGeomStyle": "0.25"}
-        assert geom["keys"]["alpha"]["differing"] == differing
+        assert alpha["differing"] == differing
+        assert alpha["differing_after"] == 1
         assert sections["DatashaderStyle"]["applies"] == "datashader backend"
         assert all(len(line) <= 100 for line in out.splitlines())
 
@@ -113,13 +123,16 @@ class TestStyleHelp:
         pl.style_help("shapes", "alpha")
         out = capsys.readouterr().out
         assert out.startswith('shapes_kwargs["alpha"] -> ShapesLayer\n')
-        sections = _help_sections(out)
+        sections = self._help_sections(out)
         assert list(sections) == ["GeomStyle", "DatashaderStyle"]
         geom, datashader = sections["GeomStyle"], sections["DatashaderStyle"]
         assert geom["applies"] == "geopandas backend"
-        assert geom["keys"]["alpha"]["default"] == "0.75"
+        alpha = geom["keys"]["alpha"]
+        assert alpha["default"] == "0.75"
         differing = {"AnnoGeomsStyle": "0.15", "CellsPolygonGeomStyle": "0.25"}
-        assert geom["keys"]["alpha"]["differing"] == differing
+        assert alpha["differing"] == differing
+        assert alpha["differing_after"] == 0
+        assert alpha["text"][0] == "Fill opacity for shape elements."
         assert datashader["applies"] == "datashader backend"
         assert datashader["keys"]["alpha"]["default"] == "255"
         assert len(datashader["keys"]["alpha"]["text"]) > 1
@@ -135,8 +148,8 @@ class TestStyleHelp:
         assert keys
         for key in keys:
             pl.style_help(name, key)
-            details = [ln for ln in capsys.readouterr().out.splitlines() if ln[:11].isspace()]
-            text = [ln.strip() for ln in details if not re.match(r" +\(?\w+Style=", ln)]
+            sections = self._help_sections(capsys.readouterr().out)
+            text = [ln for section in sections.values() for ln in section["keys"][key]["text"]]
             assert text, key
             assert not re.search(r"``|:\w+:`", "\n".join(text)), key
             assert " ".join(text[0].split()[:3]) in " ".join(index.split()), key
