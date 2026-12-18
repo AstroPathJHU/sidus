@@ -288,9 +288,11 @@ class _KwdocSubstitution:
         if not arg_substitutions:
             return obj
         #
-        annotations = get_type_annotations(target)
+        annotations = {}
         for key in arg_substitutions:
             annotations.update(self.params.types[key])
+        annotations.pop(RETURN_ANNOTATION, None)
+        annotations.update(get_type_annotations(target))
         #
         target.__annotations__ = annotations
         #

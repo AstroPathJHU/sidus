@@ -52,8 +52,22 @@ def metrics_plot(
     """Creates a visualization of a table in SpatialData.
 
     Args:
-        %{MetricsPlot:args}s
+        %{HVSDataPlotBase:args}s
+        column: %{COLUMN}s
+        basis: %{BASIS}s
+        layer: %{LAYER}s
+        var_column: %{VAR_COLUMN}s
+        colorby: %{COLORBY}s
+        colorby_groups: Groups from the ``colorby`` column to plot. ``None`` plots every
+            group.
+        groupby: %{GROUPBY}s
+        groupby_groups: Groups from the ``groupby`` column to plot. ``None`` plots every
+            group.
+        kind: %{KIND}s
+        step_size: Width of the histogram bins. ``0`` chooses the width from the data.
+        kde: %{KDE}s
         dynamic: %{DYNAMIC}s
+        debug: Whether to show the plot's log messages in a pane beside the dynamic plot.
         width: Width of each plot in pixels. ``None`` gives 800 for a single plot and the
             HoloViews default for each plot of a layout.
         height: Height of each plot in pixels. ``None`` gives 400 for a single plot and the

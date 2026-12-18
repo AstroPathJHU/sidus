@@ -1,6 +1,7 @@
 """tests for the sidus.shared._docs._docstring module."""
 
 import pytest
+from anndata import AnnData
 
 import sidus
 from sidus.logging.exceptions import MalformedDocstringSubstitutionError
@@ -50,6 +51,18 @@ class TestInterpd:
             interpd(func)
 
         assert func.__doc__ == "Summary.\n\nArgs:\n    %{bbox\n"
+
+    def test_wrapper_keeps_own_annotations_when_placeholder_is_class_form(self):
+        """A wrapper keeps its own annotations and bare names take the placeholder's."""
+
+        def func(sdata: AnnData, table_name) -> str: ...
+
+        func.__doc__ = "Summary.\n\nArgs:\n    %{HVSDataPlotBase:args}s\n"
+        interpd(func)
+
+        assert func.__annotations__["return"] is str
+        assert func.__annotations__["sdata"] is AnnData
+        assert func.__annotations__["table_name"] == str | list[str] | None
 
 
 class TestPackageDocstrings:
