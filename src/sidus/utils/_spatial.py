@@ -12,7 +12,7 @@ from spatialdata.transformations import BaseTransformation, Identity, get_transf
 from spatialdata.transformations._utils import _get_transformations, _set_transformations
 from xarray import DataArray, DataTree
 
-from sidus.logging.exceptions import CoordinateSystemError
+from sidus.logging.exceptions import BBoxInputError, CoordinateSystemError
 from sidus.shared._constants.dataconst import SpatialCONST
 from sidus.shared._constants.pkgconst import SpatialDataCONST
 from sidus.shared._types import BBoxInputType
@@ -351,6 +351,10 @@ class BBox(NamedTuple):
                 (ymin, ymax, xmin, xmax, zmin, zmax); nested sequence forms
                 are not supported.
 
+        Raises:
+            BBoxInputError: If an axis's minimum is above its maximum.
+            TypeError: If ``bbox`` is none of the accepted forms.
+
         Returns:
             A BBox of (ymin, ymax, xmin, xmax, zmin, zmax) or
             None if the input is None.
@@ -359,22 +363,27 @@ class BBox(NamedTuple):
             return None
         #
         if isinstance(bbox, cls):
-            return bbox
+            parsed = bbox
+        elif isinstance(bbox, dict):
+            parsed = cls.from_dict(bbox)
+        elif isinstance(bbox, (tuple, list)):
+            parsed = cls.from_sequence(bbox)
+        else:
+            msg = (
+                f"Invalid bbox input: {bbox}. Must be a dict with keys 'x' and "
+                "'y' and optionally 'z' containing tuples of (min, max) or keys "
+                "for 'ymin', 'ymax', 'xmin', 'xmax', (optionally 'zmin' and "
+                "'zmax'), or a tuple of (ymin, ymax, xmin, xmax, (optionally "
+                "'zmin', 'zmax'))."
+            )
+            raise TypeError(msg)
+        # an axis is compared only when both of its bounds are set
+        for axis in SpatialCONST.SPATIAL_AXES:
+            low, high = getattr(parsed, f"{axis}min"), getattr(parsed, f"{axis}max")
+            if low is not None and high is not None and low > high:
+                raise BBoxInputError(axis, low, high)
         #
-        if isinstance(bbox, dict):
-            return cls.from_dict(bbox)
-        #
-        if isinstance(bbox, (tuple, list)):
-            return cls.from_sequence(bbox)
-        #
-        msg = (
-            f"Invalid bbox input: {bbox}. Must be a dict with keys 'x' and "
-            "'y' and optionally 'z' containing tuples of (min, max) or keys "
-            "for 'ymin', 'ymax', 'xmin', 'xmax', (optionally 'zmin' and "
-            "'zmax'), or a tuple of (ymin, ymax, xmin, xmax, (optionally "
-            "'zmin', 'zmax'))."
-        )
-        raise TypeError(msg)
+        return parsed
 
     @classmethod
     def from_dataframe(cls, mins: tuple[float, ...], maxs: tuple[float, ...]) -> Self:

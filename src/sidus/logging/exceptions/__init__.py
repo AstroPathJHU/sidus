@@ -25,6 +25,7 @@ from sidus.logging.exceptions._element_lookup import (
 )
 from sidus.logging.exceptions._image_io_errors import TIFFReadError
 from sidus.logging.exceptions._misc import (
+    BBoxInputError,
     ChunkBatchSizeError,
     ColumnInputError,
     CoordinateSystemError,
@@ -76,6 +77,7 @@ __all__ = [
     "AlphaRangeError",
     "AnnotationTableLookupError",
     "AxesInputError",
+    "BBoxInputError",
     "ChunkBatchSizeError",
     "ClusterEvalInputError",
     "ColorMapError",

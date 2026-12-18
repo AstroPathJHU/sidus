@@ -45,6 +45,15 @@ class CoordinateSystemError(SidusValueError):
         super().__init__(msg, cs, element)
 
 
+class BBoxInputError(SidusValueError):
+    """Raised when a bounding box input describes no valid region."""
+
+    MIN_ABOVE_MAX = "The bbox %smin %r is above its maximum, %smax %r."
+
+    def __init__(self, axis: str, low: Any, high: Any) -> None:
+        super().__init__(self.MIN_ABOVE_MAX, axis, low, axis, high)
+
+
 class DeprecatedAndReplacementArgumentError(SidusValueError):
     """Raised when both a deprecated argument and its replacement are passed."""
 
