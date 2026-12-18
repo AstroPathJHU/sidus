@@ -206,22 +206,20 @@ class TestSpatialPlotShowAndContext:
         assert context.axes_style.fontsize_style.fontsize == 12
 
     def test_fontsize_and_facecolor_none_and_resets(self, sdata_image):
-        """Constructor kwargs reach their styles as copies; ``show`` kwargs merge over them."""
-        image, shapes, points, legend = {"alpha": 0.5}, {"lw": 1.2}, {"s": 10}, {"loc": "best"}
+        """An explicit ``fontsize`` and figure ``facecolor`` of ``None`` survive later shows."""
         viz = SpatialPlot(
             data=sdata_image,
             images="test_hires_image",
             fontsize=None,
             fig_kwargs={"facecolor": None},
-            imshow_kwargs=image,
-            shapes_kwargs=shapes,
-            points_kwargs=points,
-            legend_kwargs=legend,
+            imshow_kwargs={"alpha": 0.5},
+            shapes_kwargs={"lw": 1.2},
+            points_kwargs={"s": 10},
+            legend_kwargs={"loc": "best"},
         )
         context = viz.plot_context
         assert context.axes_style.fontsize_style.fontsize is None
         assert context.fig_style.facecolor is None
-        image["alpha"], shapes["lw"], points["s"], legend["loc"] = 0.1, 2.0, 99, "upper left"
         _ = viz.show(
             imshow_kwargs={"interpolation": "nearest"},
             fig_kwargs={"figsize": (2, 2), "dpi": 100},

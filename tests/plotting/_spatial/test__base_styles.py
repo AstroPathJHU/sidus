@@ -13,6 +13,7 @@ from sidus.plotting._spatial._base_styles import (
     FontSizeStyle,
     PlotContext,
     SpatialAxes,
+    SpatialFigure,
     SpatialStyleBase,
 )
 from sidus.plotting._spatial._shapes_styles import CellsPolygonGeomStyle, GeomStyle, ShapeStyle
@@ -65,6 +66,26 @@ class TestSpatialStyleBase:
         assert {key: exported[key] for key in expected} == expected
         not_expected = {"annos_kwargs", "cells_kwargs"}
         assert not exported.keys() & set(not_expected)
+
+    @pytest.mark.parametrize(
+        ("old", "new", "expected"),
+        [
+            (None, {"dpi": 100}, None),
+            ("white", {"facecolor": None}, None),
+            (None, {"facecolor": "white"}, "white"),
+        ],
+        ids=["existing-none-kept", "new-none-overrides", "new-value-overrides"],
+    )
+    def test_from_style_takes_new_when_given_and_keeps_old_otherwise(self, old, new, expected):
+        """A keyword, ``None`` included, overrides the style; an unset key keeps its value."""
+        out = SpatialFigure.from_style(SpatialFigure(facecolor=old), **new)
+        assert out.facecolor == expected
+
+    def test_merge_dicts_skips_none_when_key_is_set_and_keeps_it_otherwise(self):
+        """A later ``None`` leaves a set key alone and is kept for a new key."""
+        merge = SpatialStyleBase._merge_dicts  # pylint: disable=protected-access
+        assert merge({"lw": 1.0}, {"lw": None}) == {"lw": 1.0}
+        assert merge({"alpha": 0.5}, {"lw": None}) == {"alpha": 0.5, "lw": None}
 
     def test_merge_dicts_keeps_only_non_empty_values_when_key_is_guarded(self):
         """An empty query or list neither adds a key nor overwrites one; others are kept."""

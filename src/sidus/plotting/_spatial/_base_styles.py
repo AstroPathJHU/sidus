@@ -133,7 +133,10 @@ class SpatialStyleBase:
 
     @staticmethod
     def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
-        """Merge multiple dictionaries, giving precedence to later ones."""
+        """Merge multiple dictionaries, giving precedence to later ones.
+
+        A ``None`` is skipped only when its key is already set, so it never overrides a value.
+        """
         out = {}
         #
         for config in dicts:
@@ -176,7 +179,7 @@ class SpatialStyleBase:
     def to_kwargs(self) -> dict[str, Any]:
         """Convert to a dictionary of keyword arguments for plotting.
 
-        This method can be extended in specific Style subclasses to include logic for'
+        This method can be extended in specific Style subclasses to include logic for
         converting style attributes into the appropriate format for the plotting backend.
         """
         return self.kwargs
