@@ -133,19 +133,14 @@ class QueryCoordinator:
         binding key, as the ungrouped relation reads it. Both run before a read merges under
         its reserved label.
         """
-        groupby = plan.groupby
         if keys:
-            listed = (
-                None
-                if groupby.groups is None
-                else tuple(
-                    values
-                    for key, values in zip(groupby.keys, groupby.groups, strict=True)
-                    if key in keys
-                )
-            )
+            if plan.groupby.groups is None:
+                listed = None
+            else:
+                zipped = zip(plan.groupby.keys, plan.groupby.groups, strict=True)
+                listed = tuple(groups for key, groups in zipped if key in keys)
             self.right_engine.compile(
-                GroupBy(keys=tuple(keys), groups=listed, pairing=groupby.pairing)
+                GroupBy(keys=tuple(keys), groups=listed, pairing=plan.groupby.pairing)
             )
         for read in (*keys, *(c.bare.column for c in reductions.values())):
             self.right_engine.compile(self._right_side_subplan(plan.join, (read,)))

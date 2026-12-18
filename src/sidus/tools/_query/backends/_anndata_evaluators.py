@@ -445,13 +445,15 @@ class _AggEvaluator:
         #
         identity = AggregateOperator.ident(op)
         missing = is_missing(data)
-        extreme = op in (AggregateOperator.MIN, AggregateOperator.MAX)
-        if extreme and over is None and not pd.api.types.is_numeric_dtype(data.dtype):
-            # a masked array's `min` and `max` fail on a string
+        if (
+            op in (AggregateOperator.MIN, AggregateOperator.MAX)
+            and over is None
+            and not pd.api.types.is_numeric_dtype(data.dtype)
+        ):
             present = data[~missing]
-            if not present.size:
-                return np.float64(identity)
-            return _AggEvaluator.NUMPY_AGG[op](present)
+            return (
+                _AggEvaluator.NUMPY_AGG[op](present) if present.size else np.float64(identity)
+            )
         data = mask_missing(data, missing) if missing.any() else data
         out = _AggEvaluator.NUMPY_AGG[op](data, axis=over)
         if not np.ma.isMaskedArray(out):

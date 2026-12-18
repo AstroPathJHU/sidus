@@ -233,7 +233,10 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             """Read ``read`` on ``data``, an integer read other than ``uint64`` as ``int64``."""
             values = read(data)
             dtype = values.dtype
-            if is_uint64(dtype) or not pd.api.types.is_integer_dtype(dtype):
+            if dtype in (
+                np.dtype(np.uint64),
+                pd.UInt64Dtype(),
+            ) or not pd.api.types.is_integer_dtype(dtype):
                 return values
             nullable = pd.api.types.is_extension_array_dtype(dtype)
             return values.astype(pd.Int64Dtype() if nullable else np.dtype(np.int64))
@@ -443,7 +446,11 @@ class SpatialFrameCompiler(BaseQueryCompiler[_SpatialFrameExpr]):
             """Reduce the rows ``keep`` keeps, or every row; none kept gives the identity."""
             values = operand(data)
             if one_entry:
-                values = self._as_series(values)
+                values = (
+                    values.to_series()
+                    if isinstance(values, dd.Scalar)
+                    else pd.Series([values])
+                )
             if keep is None:
                 out = reduce_(values)
             else:

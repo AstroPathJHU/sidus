@@ -33,7 +33,6 @@ import numpy as np
 import pandas as pd
 
 from sidus.shared._enums import BaseStrEnum, BaseStrEnumWithAlias
-from sidus.utils._array_utils import is_uint64
 
 
 class Operator(BaseStrEnumWithAlias):
@@ -184,7 +183,7 @@ class AggregateOperator(BaseStrEnum):
             return np.dtype(np.int64)
         if value in (cls.ANY, cls.ALL):
             return np.dtype(np.bool_)
-        if value is cls.SUM and is_uint64(dtype):
+        if value is cls.SUM and dtype in (np.dtype(np.uint64), pd.UInt64Dtype()):
             return np.dtype(np.float64)
         if value is cls.SUM and (
             pd.api.types.is_integer_dtype(dtype) or pd.api.types.is_bool_dtype(dtype)
