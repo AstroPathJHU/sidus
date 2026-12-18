@@ -534,8 +534,8 @@ class TestSelectEvaluation:
         """A scalar sits beside a flat column; a block or ragged read, alone or in a subset."""
         engine = AnnDataEngine(wide)
         refused = (
-            (["X_pca", "score"], "a wide read, beside"),
-            (["group", "awk:a"], "a ragged read, beside"),
+            (["X_pca", "score"], "[('X_pca', 'wide'), ('score', 'flat')]"),
+            (["group", "awk:a"], "[('group', 'wide'), ('awk:a', 'ragged')]"),
         )
         for column, match in refused:
             with pytest.raises(CompileError, match=match):

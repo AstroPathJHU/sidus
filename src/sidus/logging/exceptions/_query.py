@@ -27,9 +27,10 @@ class CompileError(SidusValueError):
         "A filter on the %r query axis does not reach the projection(s) %s, bound to the %r "
         "axis; query along the %r axis, or project only reads the filter reaches."
     )
-    NON_FLAT_BESIDE: ClassVar[str] = (
-        "Cannot read %r, a %s read, beside %r in one relation: every column of a frame "
-        "holds one value per row. Project it alone, or reduce it to one value per row first."
+    INVALID_2D_QUERY: ClassVar[str] = (
+        "A 2D projections cannot be merged with another projection. Select only the matrix, "
+        "a slice, or aggregate along an axis. The query returns the following (label, "
+        "shape): %r."
     )
     OPPOSITE_AXIS_FILTER: ClassVar[str] = (
         "Cannot filter the reduction of %r by a predicate on the %r axis, opposite the "
