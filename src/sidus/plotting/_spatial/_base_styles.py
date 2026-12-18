@@ -11,6 +11,7 @@ from cycler import Cycler, cycler
 from matplotlib import font_manager
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.layout_engine import LayoutEngine
 from matplotlib.typing import ColorType
 
 from sidus.logging.warnings import sidus_warning
@@ -138,7 +139,8 @@ class SpatialStyleBase:
     def _merge_dicts(*dicts: Mapping[str, Any]) -> dict[str, Any]:
         """Merge multiple dictionaries, giving precedence to later ones.
 
-        A ``None`` is skipped only when its key is already set, so it never overrides a value.
+        A ``None`` is skipped only when its key is already set. An empty :class:`~.Query`,
+        list, or tuple under ``where``, ``column``, or ``query`` is always skipped.
         """
         out = {}
         #
@@ -180,11 +182,7 @@ class SpatialStyleBase:
         p.text(")")
 
     def to_kwargs(self) -> dict[str, Any]:
-        """Convert to a dictionary of keyword arguments for plotting.
-
-        This method can be extended in specific Style subclasses to include logic for
-        converting style attributes into the appropriate format for the plotting backend.
-        """
+        """Return the keyword arguments passed to the plotting backend."""
         return self.kwargs
 
 
@@ -311,39 +309,40 @@ class FontSizeStyle:
 class SpatialFigure(SpatialStyleBase):
     """Style of the figure a :class:`~.SpatialPlot` creates, set through ``fig_kwargs``.
 
-    A key the style does not declare goes to :func:`~matplotlib.pyplot.figure`. With ``ax``
-    given, the plot draws into that axes' figure, and a figure key raises.
+    Undeclared keys go to :func:`~matplotlib.pyplot.figure`. Figure keys apply to a figure
+    the plot creates; an ``ax`` brings its own figure, so giving both ``ax`` and
+    ``fig_kwargs`` raises.
     """
 
     figsize: tuple[float, float] = (3, 3)
     """
     Size of the figure in inches, as ``(width, height)``.
 
-    The default is 3 by 3 inches. With ``dpi`` it sets the pixel count a multiscale raster's
-    scale is chosen for when the raster's ``scale`` is ``None``.
+    With ``dpi`` it sets the pixel count a multiscale raster's scale is chosen for when the
+    raster's :attr:`~.RasterStyle.scale` is ``None``.
     """
     dpi: int = 200
     """
     Resolution of the figure in dots per inch.
 
-    The default is 200. With ``figsize`` it sets the pixel count a multiscale raster's scale
-    is chosen for when the raster's ``scale`` is ``None``.
+    With ``figsize`` it sets the pixel count a multiscale raster's scale is chosen for when
+    the raster's :attr:`~.RasterStyle.scale` is ``None``.
     """
     facecolor: ColorType | None = "black"
     """
     Background color of the figure, any matplotlib color.
 
     Black, given as ``"black"``, ``"#000000"``, or ``(0, 0, 0)``, turns the default
-    ``label_color`` white, and any other color turns it black. ``None`` uses matplotlib's
-    ``figure.facecolor`` setting.
+    :attr:`~.SpatialAxes.label_color` white, and any other color turns it black. ``None``
+    uses matplotlib's ``figure.facecolor`` setting.
     """
-    layout: str = "constrained"
+    layout: str | LayoutEngine | None = "constrained"
     """
-    Layout engine that places the axes in the figure, a matplotlib name.
+    Layout engine that places the axes in the figure, a matplotlib name or engine.
 
     The names are ``"constrained"``, ``"compressed"``, ``"tight"``, and ``"none"``, which
-    places the axes without an engine. The default ``"constrained"`` fits the axes, title,
-    and colorbars inside the figure.
+    places the axes without an engine. ``"constrained"`` fits the axes, title, and
+    colorbars inside the figure. ``None`` uses matplotlib's default layout setting.
     """
 
     @property
@@ -377,7 +376,7 @@ class SpatialFigure(SpatialStyleBase):
 class SpatialAxes(SpatialStyleBase):
     """Style of the axes a :class:`~.SpatialPlot` draws on, set through bare keywords.
 
-    A key the style does not declare, such as ``aspect`` or ``title``, goes to
+    Undeclared keys, such as ``aspect`` or ``title``, go to
     :meth:`~matplotlib.axes.Axes.set`.
     """
 
@@ -385,8 +384,7 @@ class SpatialAxes(SpatialStyleBase):
     """
     Whether the ticks, tick labels, axis labels, and spines are drawn.
 
-    The axes are hidden by default. Hidden axes still draw the title, and paint a face only
-    when ``facecolor`` is set.
+    Hidden axes still draw the title, and paint a face only when ``facecolor`` is set.
     """
     prop_cycle: Cycler = field(
         default_factory=lambda: cycler(
@@ -401,12 +399,6 @@ class SpatialAxes(SpatialStyleBase):
                 "#949494",
                 "#ece133",
                 "#56b4e9",
-                # "#0072B2",
-                # "#009E73",
-                # "#D55E00",
-                # "#CC79A7",
-                # "#F0E442",
-                # "#56B4E9",
             ],
         ),
     )
@@ -417,14 +409,13 @@ class SpatialAxes(SpatialStyleBase):
     """
     Color of the title, axis labels, tick marks, and tick labels, any matplotlib color.
 
-    ``None`` picks white on a black figure ``facecolor`` and black on any other.
+    ``None`` picks white on a black :attr:`~.SpatialFigure.facecolor` and black on any other.
     """
     fontsize: InitVar[int | None] = SpatialPlotDefaults.FONTSIZE
     """
     Base font size in points, from which the title, axis label, and tick label sizes derive.
 
-    The title is drawn at 0.9 times it, and the axis labels and tick labels at 0.7 times.
-    The default is 6 points. ``None`` keeps matplotlib's sizes.
+    ``None`` keeps matplotlib's sizes.
     """
     fontsize_style: FontSizeStyle = field(default_factory=FontSizeStyle, init=False)
     """
@@ -440,6 +431,7 @@ class SpatialAxes(SpatialStyleBase):
     facecolor: ColorType | None = None
     """
     Color painted behind the layers in the plotting area, whether or not the axes are visible.
+
     ``None`` keeps the axes' own face color on visible axes and paints no face on hidden axes.
     """
 
@@ -481,17 +473,16 @@ class SpatialAxes(SpatialStyleBase):
 class LegendStyle(SpatialStyleBase):
     """Style of the shapes legend, set through ``legend_kwargs``.
 
-    Every shapes layer receives these keys. The keys the legend styles do not declare reach
-    the legend or colorbar geopandas draws.
+    Every shapes layer receives these keys. Undeclared keys reach the legend or colorbar
+    geopandas draws.
     """
 
     legend: bool = False
     """
-    Whether each shapes layer the geopandas backend draws shows a legend of its color column.
+    Whether each shapes layer shows a legend of its color column.
 
-    By default no legend is drawn. A continuous column shows a colorbar. Images, label
-    images, points, and shapes drawn by datashader show no legend. A ``legend`` key in
-    ``shapes_kwargs`` overrides it.
+    A continuous column shows a colorbar. Shapes drawn by datashader have no legend. A
+    ``legend`` key in ``shapes_kwargs`` overrides this one.
     """
 
     def to_kwargs(self) -> dict[str, Any]:
@@ -582,10 +573,7 @@ class PlotContext:
         self.axes_style.fontsize_style.handle_fontsizes(self.ax, color=label_color)
 
     def toggle_axes_visibility(self) -> None:
-        """Show or hide the ticks, tick labels, spines, and axis labels, and paint a set face.
-
-        Hidden axes still draw the title, and draw their face only when a facecolor is set.
-        """
+        """Apply :attr:`~.SpatialAxes.axes_visible` and :attr:`~.SpatialAxes.facecolor`."""
         visible = self.axes_style.axes_visible
         facecolor = self.axes_style.facecolor
         self.ax.axis("on")

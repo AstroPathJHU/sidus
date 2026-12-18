@@ -1,4 +1,9 @@
-"""data visualization and stuff."""
+"""Spatial-omics analysis and visualization of :class:`~spatialdata.SpatialData` objects.
+
+The subpackages cover loading projects (:mod:`~.io`), selecting and querying elements
+(:mod:`~.tools`), analysis (:mod:`~.analysis`, :mod:`~.externals`), and plotting
+(:mod:`~.plotting`).
+"""
 
 from importlib.metadata import version
 

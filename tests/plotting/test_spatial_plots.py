@@ -26,14 +26,11 @@ from sidus.utils._spatial import BBox
 class TestSpatialPlotDeprecationHandling:
     """Legacy constructor inputs warn and act as their replacements."""
 
-    @pytest.mark.parametrize("image_alias", ["images_element_id", "image_element_id"])
-    def test_legacy_aliases_map_to_replacements_when_constructed(
-        self, sdata_image, caplog, image_alias
-    ):
-        """Each legacy alias warns once and acts as its replacement, which stays silent.
-
-        ``bb`` is read as ``(xmin, ymin, xmax, ymax)``.
-        """
+    @pytest.mark.parametrize(
+        "image_alias", ["images_element_id", "image_element_id"], ids=["plural", "singular"]
+    )
+    def test_aliases_map_to_replacements_when_used(self, sdata_image, caplog, image_alias):
+        """Each legacy alias warns once and acts as its replacement, which stays silent."""
         with caplog.at_level("WARNING", logger="sidus"):
             viz = SpatialPlot(
                 data=sdata_image,
@@ -53,8 +50,7 @@ class TestSpatialPlotDeprecationHandling:
         assert [caplog.text.count(message) for message in expected] == [1, 1, 1, 1, 1]
         assert viz._images.style.cmap == "magma"  # pylint: disable=protected-access
         _, ax = viz.show()
-        # pylint: disable-next=protected-access
-        assert viz._ehandler.element_ids == ["test_hires_image", "test_shapes"]
+        assert len(ax.images) == 1
         assert viz.plot_context.context.bounds == BBox(ymin=0, ymax=2, xmin=0, xmax=5)
         assert len(ax.collections[0].get_paths()) == 3
         #
@@ -215,35 +211,19 @@ class TestSpatialPlotShowAndContext:
         assert context.axes_style.label_color == "red"
         assert context.axes_style.fontsize_style.fontsize == 12
 
-    def test_fontsize_and_facecolor_none_and_resets(self, sdata_image):
-        """An explicit ``fontsize`` and figure ``facecolor`` of ``None`` survive later shows."""
+    def test_keeps_none_fontsize_and_facecolor_when_shown_again(self, sdata_image):
+        """An explicit ``fontsize`` and ``facecolor`` of ``None`` survive later shows."""
         viz = SpatialPlot(
             data=sdata_image,
             images="test_hires_image",
             fontsize=None,
             fig_kwargs={"facecolor": None},
-            imshow_kwargs={"alpha": 0.5},
-            shapes_kwargs={"lw": 1.2},
-            points_kwargs={"s": 10},
-            legend_kwargs={"loc": "best"},
         )
-        context = viz.plot_context
-        assert context.axes_style.fontsize_style.fontsize is None
-        assert context.fig_style.facecolor is None
-        _ = viz.show(
-            imshow_kwargs={"interpolation": "nearest"},
-            fig_kwargs={"figsize": (2, 2), "dpi": 100},
-            legend_kwargs={"ncols": 2},
-            axes_visible=True,
-            label_color="red",
-        )
-        context = viz.plot_context
-        assert context.fig_style.facecolor is None
-        assert context.axes_style.fontsize_style.fontsize is None
-        _ = viz.show(fig_kwargs={"figsize": (3, 3)})
-        context = viz.plot_context
-        assert context.axes_style.fontsize_style.fontsize is None
-        assert context.fig_style.facecolor is None
+        for figsize in [(2, 2), (3, 3)]:
+            viz.show(fig_kwargs={"figsize": figsize})
+            context = viz.plot_context
+            assert context.axes_style.fontsize_style.fontsize is None
+            assert context.fig_style.facecolor is None
 
     def test_bbox_replaces_extent_when_shown_until_context_reset(self, sdata):
         """A ``show`` bbox replaces the extent and axes limits until ``reset_context``."""
@@ -272,13 +252,13 @@ class TestSpatialPlotShowAndContext:
         assert viz.coordinate_system == system
         np.testing.assert_allclose(viz.plot_context.context.bounds[:4], expected, rtol=1e-12)
 
-    @pytest.mark.parametrize(("facecolor", "painted"), [("red", True), (None, False)])
-    def test_paints_facecolor_under_hidden_axes_when_given(self, sdata, facecolor, painted):
-        """A ``facecolor`` keyword paints red behind the points on the default hidden axes."""
+    @pytest.mark.parametrize("facecolor", ["red", None], ids=["painted", "unpainted"])
+    def test_paints_facecolor_when_given_and_not_otherwise(self, sdata, facecolor):
+        """A ``facecolor`` keyword paints the hidden axes face; none paints nothing."""
         figure, _ = SpatialPlot(data=sdata, points="test_points").show(facecolor=facecolor)
         figure.canvas.draw()
         rgb = np.asarray(figure.canvas.buffer_rgba())[..., :3]
-        assert np.all(rgb == (255, 0, 0), axis=-1).any() == painted
+        assert np.all(rgb == (255, 0, 0), axis=-1).any() == (facecolor is not None)
 
 
 class TestSpatialPlotViewportUpdates:

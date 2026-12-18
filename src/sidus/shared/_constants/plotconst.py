@@ -26,7 +26,7 @@ class SpatialPlotDefaults:
     SHAPES_ZORDER: ClassVar[float] = 0.5
     POINTS_ZORDER: ClassVar[float] = 0.75
     INTERNAL_FIELD_KEY: ClassVar[str] = "internal"
-    """Field metadata key marking a style attribute that a caller never passes."""
+    """Field metadata key that excludes a style attribute from :func:`~.style_help`."""
 
 
 @dataclass(frozen=True)

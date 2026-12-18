@@ -338,26 +338,16 @@ class BBox(NamedTuple):
     @classmethod
     def from_input(
         cls,
-        bbox: BBoxInputType | None = None,
+        bbox: BBoxInputType | Self | list[float] | None = None,
     ) -> Self | None:
         """Normalize the bounding box input to a named tuple.
 
         Args:
-            bbox: The bounding box input to normalize. This can be a dictionary
-                with keys "x" and "y" (optionally "z") containing tuples of
-                (min, max) or keys for "ymin", "ymax", "xmin", "xmax", "zmin",
-                and "zmax". Could also be a flat sequence of exactly 4 values
-                (ymin, ymax, xmin, xmax) or exactly 6 values
-                (ymin, ymax, xmin, xmax, zmin, zmax); nested sequence forms
-                are not supported.
-
-        Raises:
-            BBoxInputError: If an axis's minimum is above its maximum.
-            TypeError: If ``bbox`` is none of the accepted forms.
+            bbox: The bounding box input to normalize.
 
         Returns:
-            A BBox of (ymin, ymax, xmin, xmax, zmin, zmax) or
-            None if the input is None.
+            A :class:`~.BBox` of (ymin, ymax, xmin, xmax, zmin, zmax) or None if the input is
+            None.
         """
         if bbox is None:
             return None

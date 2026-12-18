@@ -308,11 +308,11 @@ class ColorMapNormalizer:
     def _mapping_to_colormap(
         self, cmap: Mapping[str | int | float, ColorType | np.ndarray]
     ) -> NormalizedColorMap:
-        """Convert a mapping of `values` to colors into a NormalizedColorMap.
+        """Convert a mapping of ``values`` to colors into a :class:`~.NormalizedColorMap`.
 
-        Requires that every present category is a key in the mapping. A category that is not
-        in the mapping set set to `None`. The mapping is ordered by the input categories or by
-        its own sorted keys.
+        Requires that every present category is a key in the mapping. Declared categories
+        missing from the mapping get ``None``. The mapping is ordered by the input categories
+        or by its own sorted keys.
         """
         missing = set(self._present_cats or ()) - set(cmap.keys())
         #

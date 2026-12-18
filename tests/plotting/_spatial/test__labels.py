@@ -16,18 +16,14 @@ class TestLabelsStyle:
     """Coverage for label image style validation and the ``imshow`` export."""
 
     @pytest.mark.parametrize(
-        ("inputs", "expected"),
-        [
-            ({}, {"interpolation": "nearest", "zorder": 0.25}),
-            (
-                {"zorder": 2, "interpolation": "bilinear"},
-                {"interpolation": "bilinear", "zorder": 2},
-            ),
-        ],
+        ("inputs", "interp", "zorder"),
+        [({}, "nearest", 0.25), ({"zorder": 2, "interpolation": "bilinear"}, "bilinear", 2)],
         ids=["defaults", "set"],
     )
-    def test_exports_interpolation_and_zorder_when_inputs_vary(self, inputs, expected):
+    def test_exports_interpolation_and_zorder_when_inputs_vary(self, inputs, interp, zorder):
         """Label images paint at zorder 0.25 and nearest-neighbour unless given otherwise."""
+        expected = {"interpolation": interp, "zorder": zorder}
+
         assert LabelsStyle.from_inputs(**inputs).to_kwargs() == expected
 
     @pytest.mark.parametrize(

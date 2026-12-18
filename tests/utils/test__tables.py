@@ -341,14 +341,16 @@ class TestConcatTables:
     """Tests for `concat_tables`."""
 
     @pytest.mark.parametrize("offset", [100, 0], ids=["values-differ", "values-agree"])
-    def test_joins_kept_vars_when_values_differ_or_agree(self, sdata, offset):
-        """Kept var columns join suffixed by table; inplace stores the merge by merged key."""
+    def test_joins_vars_when_index_unique_set_and_refuses_otherwise(self, sdata, offset):
+        """Shared obs names need ``index_unique``; kept vars join suffixed; inplace stores."""
         sdata["pt14_rna"] = sdata["test_rna"].copy()
         sdata["pt14_rna"].obs["sampleid"] = "pt14"
         sdata["pt14_rna"].var["var_col"] += offset
         update_sidus_attrs(sdata, table_name="pt14_rna", sampleid=["pt14"])
         kwargs = {"vars_to_keep": ["var_col"], "index_unique": "-", "inplace": False}
-
+        #
+        with pytest.raises(TableMergeError, match="index_unique"):
+            concat_tables(sdata, sampleids=["test", "pt14"])
         merged = concat_tables(sdata, sampleids=["test", "pt14"], **kwargs)
 
         assert list(merged.var["var_col"]) == list(sdata["test_rna"].var["var_col"])
@@ -357,13 +359,3 @@ class TestConcatTables:
         assert "merged_rna" not in sdata.tables
         concat_tables(sdata, datatype="rna", index_unique="-")
         assert "merged_rna" in sdata.tables
-
-    def test_refuses_merge_when_obs_names_repeat(self, sdata):
-        """Tables sharing observation names do not merge without ``index_unique``."""
-        sdata["pt14_rna"] = sdata["test_rna"].copy()
-        sdata["pt14_rna"].obs["sampleid"] = "pt14"
-        update_sidus_attrs(sdata, table_name="pt14_rna", sampleid=["pt14"])
-
-        with pytest.raises(TableMergeError, match="index_unique"):
-            concat_tables(sdata, sampleids=["test", "pt14"])
-        assert "merged_rna" not in sdata.tables

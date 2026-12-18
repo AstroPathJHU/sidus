@@ -9,7 +9,6 @@ handling at the ``PlotContext`` seam. Test classes follow the source order of
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
-from matplotlib.axes import Axes
 
 from sidus.plotting._spatial._base_styles import (
     FontSizeStyle,
@@ -161,29 +160,6 @@ class TestPlotContext:
         bbox = BBox(xmin=0.0, xmax=10.0, ymin=2.0, ymax=8.0)
         self.context = SpatialContext(coordinate_system="global", bbox=bbox)
 
-    @staticmethod
-    def _read_axes_pixels(ax: Axes) -> tuple[tuple[int, ...], bool, bool]:
-        """Draw the figure of ``ax`` and read its centre RGB and its dark pixels.
-
-        Returns the centre RGB and whether a dark pixel, one with a red channel below 255,
-        falls inside and outside the title box.
-        """
-        ax.figure.canvas.draw()
-        # rows flipped so a row index is a display y
-        rgb = np.asarray(ax.figure.canvas.buffer_rgba())[::-1, :, :3]
-        x_mid, y_mid = ax.get_window_extent().get_points().mean(axis=0).astype(int)
-        title = ax.title.get_window_extent().padded(2)
-        rows, cols = np.indices(rgb.shape[:2])
-        in_title = (
-            (cols >= title.x0) & (cols <= title.x1) & (rows >= title.y0) & (rows <= title.y1)
-        )
-        dark = rgb[..., 0] < 255
-        return (
-            tuple(rgb[y_mid, x_mid]),
-            bool(dark[in_title].any()),
-            bool(dark[~in_title].any()),
-        )
-
     def test_builds_figure_from_style_when_no_axes_is_given(self):
         """The figure takes the routed size and dpi."""
         fig_kwargs = {"figsize": (4, 2), "dpi": 50}
@@ -197,7 +173,7 @@ class TestPlotContext:
 
     @pytest.mark.parametrize("provided", [False, True], ids=["created", "provided"])
     @pytest.mark.parametrize(
-        ("axes_kwargs", "center", "decorated"),
+        ("kwargs", "center", "ticks"),
         [
             ({}, (255, 255, 0), False),
             ({"axes_visible": False}, (255, 255, 0), False),
@@ -207,25 +183,34 @@ class TestPlotContext:
         ],
         ids=["default", "hidden", "hidden-red", "visible", "visible-red"],
     )
-    def test_draws_face_and_decorations_by_visibility(
-        self, provided, axes_kwargs, center, decorated
-    ):
-        """Hidden axes draw only the title and a set face; visible axes draw ticks and labels.
-
-        Axes are hidden by default. On a yellow figure, black ticks, spines, and labels
-        lower the red channel, which a white, red, or yellow pixel keeps at 255.
-        """
+    def test_draws_face_and_ticks_when_axes_kwargs_vary(self, provided, kwargs, center, ticks):
+        """Hidden axes draw the title and a set face; visible axes add ticks and labels."""
         fig_kwargs = {"figsize": (2, 2), "dpi": 100, "facecolor": "yellow"}
         ax = plt.subplots(**fig_kwargs)[1] if provided else None
         plot_context = PlotContext(
-            context=self.context, ax=ax, fig_kwargs=fig_kwargs, axes_kwargs=axes_kwargs
+            context=self.context, ax=ax, fig_kwargs=fig_kwargs, axes_kwargs=kwargs
         )
         plot_context.set_axes_extent()
         plot_context.ax.set(title="title", xlabel="x", ylabel="y")
         plot_context.handle_fontsizes()
         plot_context.toggle_axes_visibility()
 
-        assert self._read_axes_pixels(plot_context.ax) == (center, True, decorated)
+        ax = plot_context.ax
+        ax.figure.canvas.draw()
+        # rows flipped so a row index is a display y
+        rgb = np.asarray(ax.figure.canvas.buffer_rgba())[::-1, :, :3]
+        x_mid, y_mid = ax.get_window_extent().get_points().mean(axis=0).astype(int)
+        title = ax.title.get_window_extent().padded(2)
+        rows, cols = np.indices(rgb.shape[:2])
+        in_title = (
+            (cols >= title.x0) & (cols <= title.x1) & (rows >= title.y0) & (rows <= title.y1)
+        )
+        # black ticks, spines, and labels on the yellow figure lower the red channel
+        dark = rgb[..., 0] < 255
+
+        assert tuple(rgb[y_mid, x_mid]) == center
+        assert dark[in_title].any()
+        assert dark[~in_title].any() == ticks
 
     def test_adopts_a_provided_axes_and_its_figure(self):
         """A provided ax is reused along with its parent figure."""

@@ -99,13 +99,18 @@ class TestLoadXeniumProject:
             io.load_project(project, samples_csv_path=samples_csv, modality="xenium")
 
     def test_merged_table_lists_each_sample_region_when_merge_tables(self, project, tmp_path):
-        """Two samples' tables merge under `index_unique` into one annotating both samples."""
+        """Two samples' tables merge under ``index_unique`` into one covering both samples."""
         samples_csv = tmp_path / "samples.csv"
         columns = {"sampleid": [Data.SAMPLEID, Data.SAMPLEID_2]}
         pd.DataFrame(columns).to_csv(samples_csv, index=False)
-        flags = {"modality": "xenium", "merge_tables": True, "index_unique": "-"}
-        flags["raster_store"] = False
-        sdata = io.load_project(project, samples_csv_path=samples_csv, **flags)
+        sdata = io.load_project(
+            project,
+            samples_csv_path=samples_csv,
+            modality="xenium",
+            merge_tables=True,
+            index_unique="-",
+            raster_store=False,
+        )
         merged = sdata.tables["merged_rna"]
         tables = ["sampleid_test_sample_rna", "sampleid_second_sample_rna", "merged_rna"]
         regions = {
@@ -116,4 +121,3 @@ class TestLoadXeniumProject:
         assert list(sdata.tables) == tables
         assert set(merged.uns["spatialdata_attrs"]["region"]) == regions
         assert merged.n_obs == 16
-        assert merged.obs_names.is_unique

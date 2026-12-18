@@ -104,7 +104,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     """
     scheme_labels: Literal["ranges", "classes"] = "ranges"
     """
-    Legend text for each class of a ``scheme``'d column; geopandas backend only.
+    Legend text for each class of a column colored by ``scheme``; geopandas backend only.
 
     ``"ranges"`` shows each class's numeric range, as geopandas does by default;
     ``"classes"`` shows the class id.
@@ -147,7 +147,7 @@ class SpatialObjectStyle(SpatialStyleBase):
     query: Query = field(
         default_factory=Query, metadata={SpatialPlotDefaults.INTERNAL_FIELD_KEY: True}
     )
-    """A Query object representing the resolved column and where filters."""
+    """The :class:`~.Query` holding the resolved ``column`` and ``where`` filters."""
     color: ColorType | None = None
     """
     One color for every geometry of the element, in any matplotlib color form.
@@ -677,16 +677,15 @@ class PointsGeomStyle(GeomStyle):
     """
     Outline width for point-like geometries; see :attr:`~.GeomStyle.lw`.
     """
-    markersize: float | None = None
+    markersize: float | pd.Series | None = None
     """
     Marker area, in points squared, for point geometries.
 
-    ``None`` sizes markers from the radius column, scaled by
-    :attr:`~.PointsGeomStyle.markerscaling`, when the element has one. Cells draw at their
-    centroids when the element holds point geometries or more than
-    :attr:`~.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD` cells; with no radius column,
-    ``None`` sizes those markers from the cell count as ``100 / n_cells`` times
-    ``markerscaling``, kept within ``[0.5, 10]``.
+    A number sets one area for every marker and a series one area per point. ``None``
+    sizes markers from the radius column, scaled by
+    :attr:`~.PointsGeomStyle.markerscaling`, when the element has one. Cells drawn as
+    points without a radius column size from the cell count; see
+    :class:`~.CellsPointsGeomStyle`.
     """
     markerscaling: float = 1.0
     """
@@ -729,7 +728,9 @@ class CellsPointsGeomStyle(PointsGeomStyle):
     """Geopandas style for cells drawn as points, with cell defaults.
 
     Cells draw as their centroids when the element holds point geometries or more than
-    :attr:`~.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD` cells.
+    :attr:`~.SpatialPlotDefaults.CELLS_AS_POINTS_THRESHOLD` cells. Without a radius column,
+    an unset ``markersize`` is ``100 / n_cells`` times ``markerscaling``, kept within
+    ``[0.5, 10]``.
     """
 
     TAG: ClassVar[type] = Cell
@@ -737,7 +738,7 @@ class CellsPointsGeomStyle(PointsGeomStyle):
 
     edgecolor: ColorType | None = "none"
     """
-    Marker outline color for cell points, none by default; see :attr:`~.GeomStyle.edgecolor`.
+    Marker outline color for cell points; see :attr:`~.GeomStyle.edgecolor`.
     """
     use_radius: bool = False
     """
@@ -824,15 +825,13 @@ class DatashaderDynSpreadStyle:
 class DatashaderStyle(ShapeStyle):
     """Style for shape and point elements plotted with datashader.
 
-    Each shape is aggregated at its centroid onto a canvas sized from the element. Shading
-    options follow :func:`~datashader.transfer_functions.shade`, which also takes
-    the keys passed through ``kwargs``; ``legend`` and ``legend_kwargs`` are dropped, as
-    datashader draws no legend.
+    Shading options follow :func:`~datashader.transfer_functions.shade`, which also takes
+    the keys passed through ``kwargs``. ``legend`` and ``legend_kwargs`` have no effect.
     """
 
     APPLIES_WHEN: ClassVar[str] = "datashader backend"
 
-    how: str = "eq_hist"
+    how: str | Callable = "eq_hist"
     """
     Scaling from pixel values to colors, or to opacity for a categorical column.
 
@@ -885,10 +884,10 @@ class DatashaderStyle(ShapeStyle):
     """
     rescale_discrete_levels: bool = False
     """
-    With ``how="eq_hist"`` and few distinct values, draws values toward the top of the cmap.
+    Whether to draw values toward the top of the cmap under ``how="eq_hist"``.
 
-    It keeps the lowest values visible and has no effect under another ``how``. A
-    categorical column defaults to ``True``.
+    It keeps the lowest values visible when the column has few distinct values, and has no
+    effect under another ``how``. A categorical column defaults to ``True``.
     """
     agg: str | Callable | None = None
     """
@@ -900,15 +899,15 @@ class DatashaderStyle(ShapeStyle):
     column takes ``"count"``, which counts each category, or a callable. Another value
     raises.
     """
-    canvas_scaling_method: str = "power"
+    canvas_scaling_method: Literal["constant", "power", "log", "sqrt"] = "power"
     """
     How the target number of geometries per canvas pixel grows with the geometry count.
 
     The datashader canvas is sized from the element, apart from the figure size. Its
     pixels cover the element's extent so that each holds about the target count. With
     ``n`` geometries, the target is :attr:`~.DatashaderStyle.resolution` under
-    ``"constant"``, and ``resolution`` times ``n ** canvas_exponent`` under ``"power"``,
-    ``log10(n)`` under ``"log"``, or ``sqrt(n)`` under ``"sqrt"``, kept between ``1`` and
+    ``"constant"``, and ``resolution`` times ``n ** canvas_exponent``, ``log10(n)``, or
+    ``sqrt(n)`` under ``"power"``, ``"log"``, or ``"sqrt"``, kept between ``1`` and
     :attr:`~.DatashaderStyle.max_points`. Another name raises when the element draws.
     """
     resolution: float = 1.0
@@ -968,9 +967,6 @@ class DatashaderStyle(ShapeStyle):
     Fully opaque on datashader's opacity scale, and the top of its domain.
     """
     MIN_ALPHA_SHARE: ClassVar[float] = 40 / 255
-    """
-    Share of the resolved ``alpha`` an unset ``min_alpha`` resolves to.
-    """
 
     def __post_init__(self, *args, **kwargs) -> None:
         """Validate ``agg``, ``spread``, ``dynspread``, and the opacity settings."""
@@ -1114,9 +1110,6 @@ class DiscreteDatashaderStyle(DatashaderStyle):
     Reduction names ``agg`` accepts; see :attr:`~.DatashaderStyle.valid_agg_functions`.
     """
     MIN_ALPHA_SHARE: ClassVar[float] = 125 / 255
-    """
-    Share of the resolved ``alpha`` an unset ``min_alpha`` resolves to.
-    """
 
     def get_agg_func(self, ganno: dd.DataFrame | GeoDataFrame) -> Callable:
         """Return the per-category datashader reduction for the resolved color column."""

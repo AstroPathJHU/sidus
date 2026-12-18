@@ -46,7 +46,7 @@ class CoordinateSystemError(SidusValueError):
 
 
 class BBoxInputError(SidusValueError):
-    """Raised when a bounding box input describes no valid region."""
+    """Raised when a bounding box axis has a minimum above its maximum."""
 
     MIN_ABOVE_MAX = "The bbox %smin %r is above its maximum, %smax %r."
 

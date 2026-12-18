@@ -92,28 +92,33 @@ class TestGeometryRenderer:
         assert not any(isinstance(c, LineCollection) for c in plot_context.ax.collections)
 
     def test_draws_boundaries_at_edge_alpha_when_column_set(self, cell_shapes, plot_context):
-        """Column-coloured boundaries take ``edgealpha``, not the fills' ``alpha``."""
-        style = GeomStyle(column="phenotype", categorical=True, alpha=0.9, edgealpha=0.4)
+        """Column-coloured boundaries take ``edgealpha``, drawn over the fill at its zorder."""
+        inputs = {"column": "phenotype", "categorical": True, "alpha": 0.9, "edgealpha": 0.4}
+        style = GeomStyle(**inputs, zorder=0.6)
         style.categories = ["CD8", "Treg", "Tumor", "Macrophage"]
         #
         GeometryRenderer(cell_shapes, style, plot_context).render()
         #
-        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
-        assert len(outlines) == 1
-        assert outlines[0].get_alpha() == pytest.approx(0.4)
+        fill, outline = plot_context.ax.collections
+        assert not isinstance(fill, LineCollection)
+        assert isinstance(outline, LineCollection)
+        assert outline.get_alpha() == pytest.approx(0.4)
+        assert (fill.get_zorder(), outline.get_zorder()) == (0.6, 0.6)
 
     def test_draws_boundaries_in_style_colour_when_no_column(self, cell_shapes, plot_context):
-        """Without a column the boundary pass uses the style colour at the edge alpha."""
-        style = GeomStyle(color="red", edgealpha=0.6)
+        """Without a column the boundaries take the style colour, edge alpha, and zorder."""
+        style = GeomStyle(color="red", edgealpha=0.6, zorder=0.6)
         #
         GeometryRenderer(cell_shapes, style, plot_context).render()
         #
-        outlines = [c for c in plot_context.ax.collections if isinstance(c, LineCollection)]
-        assert len(outlines) == 1
-        assert {tuple(row) for row in outlines[0].get_edgecolors()} == {(1.0, 0.0, 0.0, 0.6)}
+        fill, outline = plot_context.ax.collections
+        assert not isinstance(fill, LineCollection)
+        assert isinstance(outline, LineCollection)
+        assert {tuple(row) for row in outline.get_edgecolors()} == {(1.0, 0.0, 0.0, 0.6)}
+        assert (fill.get_zorder(), outline.get_zorder()) == (0.6, 0.6)
 
     def test_draws_edges_with_the_fill_when_edgecolor_is_set(self, cell_shapes, plot_context):
-        """A set ``edgecolor`` colours the polygon edges at the fill alpha, with no outline pass."""
+        """A set ``edgecolor`` colours the edges at the fill alpha, with no outline pass."""
         style = GeomStyle(color="red", edgecolor="black", alpha=0.5, edgealpha=0.9)
         #
         GeometryRenderer(cell_shapes, style, plot_context).render()
@@ -121,25 +126,6 @@ class TestGeometryRenderer:
         (fills,) = plot_context.ax.collections
         assert not isinstance(fills, LineCollection)
         assert {tuple(row) for row in fills.get_edgecolors()} == {(0.0, 0.0, 0.0, 0.5)}
-
-    @pytest.mark.parametrize(
-        "inputs",
-        [{"column": "phenotype", "categorical": True}, {"color": "red"}],
-        ids=["column-outline", "plain-outline"],
-    )
-    def test_paints_outline_over_fill_at_style_zorder_when_drawn(
-        self, cell_shapes, plot_context, inputs
-    ):
-        """Fill and outline take the style's zorder; the outline is added after the fill."""
-        style = GeomStyle(zorder=0.6, **inputs)
-        style.categories = ["CD8", "Treg", "Tumor", "Macrophage"]
-        #
-        GeometryRenderer(cell_shapes, style, plot_context).render()
-        #
-        fill, outline = plot_context.ax.collections
-        assert isinstance(outline, LineCollection)
-        assert not isinstance(fill, LineCollection)
-        assert (fill.get_zorder(), outline.get_zorder()) == (0.6, 0.6)
 
     def test_draws_nothing_when_the_selection_is_empty(self, cell_shapes, plot_context):
         """An empty frame renders no collections on the axes."""
@@ -205,15 +191,6 @@ class TestDatashaderRendererShapes:
         assert len(self.plot_context.ax.images) == 1
         assert len(renderer.resolve_data_values().index) == 5
 
-    def test_paints_at_style_zorder_when_rendered(self):
-        """The shaded image takes the style's zorder, which never reaches ``shade``."""
-        style = DatashaderStyle(column="value", categorical=False, zorder=0.6)
-        #
-        DatashaderRenderer(self.shapes, style, self.plot_context).render()
-        #
-        (image,) = self.plot_context.ax.images
-        assert image.get_zorder() == 0.6
-
     def test_resolves_centroids_on_a_copy_when_column_is_the_index(self, cell_shapes):
         """Centroids and the index colour column land on a copy, never on the stored frame."""
         style = DiscreteDatashaderStyle(column="cell_id", categorical=True)
@@ -263,17 +240,18 @@ class TestDatashaderRendererShapes:
         """A key the style does not declare passes to ``shade``, which rejects it."""
         style = DatashaderStyle(kwargs={"hwo": "linear"})
         #
-        with pytest.raises(TypeError, match="unexpected keyword argument 'hwo'"):
+        with pytest.raises(TypeError, match=r"unexpected keyword argument 'hwo'"):
             DatashaderRenderer(self.shapes, style, self.plot_context).render()
 
-    def test_renders_when_zero_is_a_shaded_value_of_a_mean_aggregate(self):
-        """Only empty pixels leave the span, so zeros beside one other value still draw."""
+    def test_draws_one_image_at_style_zorder_when_values_include_zero(self):
+        """Zero values still draw, as one image at the style's zorder."""
         shapes = self.shapes.assign(value=[0.0, 0.0, 5.0, 5.0])
-        style = DatashaderStyle(column="value", categorical=False)
+        style = DatashaderStyle(column="value", categorical=False, zorder=0.6)
         #
         DatashaderRenderer(shapes, style, self.plot_context).render()
         #
-        assert len(self.plot_context.ax.images) == 1
+        (image,) = self.plot_context.ax.images
+        assert image.get_zorder() == 0.6
 
 
 class TestDatashaderRendererPoints:

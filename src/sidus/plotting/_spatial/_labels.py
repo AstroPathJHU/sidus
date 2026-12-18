@@ -48,9 +48,8 @@ class LabelsStyle(RasterStyle):
     """
     zorder: float = SpatialPlotDefaults.LABELS_ZORDER
     """
-    Paint order of the label image; see :attr:`~.RasterStyle.zorder`.
-
-    Label images paint at ``0.25`` by default, over images and under shapes and points.
+    Paint order of the label image, over images and under shapes and points; see
+    :attr:`~.RasterStyle.zorder`.
     """
 
     def __post_init__(self) -> None:

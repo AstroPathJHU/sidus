@@ -48,8 +48,8 @@ def metrics_plot(
     width: int | None = None,
     height: int | None = None,
     **plot_options,
-) -> hv.HoloMap:
-    """Creates a visualization of a table in SpatialData.
+) -> pn.GridSpec | Any:
+    """Create a visualization of a table in :class:`~spatialdata.SpatialData`.
 
     Args:
         %{HVSDataPlotBase:args}s
@@ -58,25 +58,40 @@ def metrics_plot(
         layer: %{LAYER}s
         var_column: %{VAR_COLUMN}s
         colorby: %{COLORBY}s
-        colorby_groups: Groups from the ``colorby`` column to plot. ``None`` plots every
-            group.
+        colorby_groups: Groups from the ``colorby`` column to plot. ``None`` plots
+            every group.
         groupby: %{GROUPBY}s
-        groupby_groups: Groups from the ``groupby`` column to plot. ``None`` plots every
-            group.
+        groupby_groups: Groups from the ``groupby`` column to plot. ``None`` plots
+            every group.
         kind: %{KIND}s
         step_size: Width of the histogram bins. ``0`` chooses the width from the data.
         kde: %{KDE}s
         dynamic: %{DYNAMIC}s
         debug: Whether to show the plot's log messages in a pane beside the dynamic plot.
-        width: Width of each plot in pixels. ``None`` gives 800 for a single plot and the
-            HoloViews default for each plot of a layout.
-        height: Height of each plot in pixels. ``None`` gives 400 for a single plot and the
-            HoloViews default for each plot of a layout.
-        **plot_options: Custom Holoviews options for the plot kind.
+        width: Width of each plot in pixels. ``None`` gives 800 for a single plot and
+            the HoloViews default for each plot of a layout.
+        height: Height of each plot in pixels. ``None`` gives 400 for a single plot and
+            the HoloViews default for each plot of a layout.
+        **plot_options: Custom HoloViews options for the plot kind.
 
     Returns:
-        Either a panel Row, a Panel layout with widgets and an interactive
-        plot or a layout with multiple plots (will not render widgets).
+        The plot with its widgets as a :class:`~panel.layout.GridSpec` when ``dynamic`` is
+        ``True``, otherwise the HoloViews plot. Several plots drawn as a layout return as
+        a HoloViews layout without widgets.
+
+    Raises:
+        TypeError: If ``sdata`` is not a :class:`~spatialdata.SpatialData` or
+            :class:`~anndata.AnnData`, or if ``column`` is not a string, a list, or a
+            dictionary.
+        ValueError: If ``sdata`` has no tables.
+        PlotTableNameError: If ``table_name`` names a table ``sdata`` lacks.
+
+    Examples:
+        .. code-block:: python
+
+            from sidus import plotting as pl
+
+            pl.metrics_plot(sdata, table_name="table", column="total_counts")
     """
     ensure_backend("bokeh")
     sizes = {"width": width, "height": height}

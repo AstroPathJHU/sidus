@@ -24,7 +24,7 @@ from sidus.plotting._spatial._spatial_layers import (
 )
 from sidus.plotting._spatial._utils import _check_imvisible_deprecation, _SpatialPlotPrettify
 from sidus.shared._docs import _docstring
-from sidus.shared._types import ElementType
+from sidus.shared._types import BBoxInputType, ElementType
 from sidus.tools.elements._input_parsers import ElementInputTypes
 from sidus.tools.elements._resolver import ElementResolver
 from sidus.tools.elements._types import DataElementType
@@ -34,9 +34,9 @@ from sidus.utils._utils import _is_seq
 
 
 def _bb_to_bbox(bb: Any) -> Any:
-    """Reorder a retired ``(xmin, ymin, xmax, ymax)`` ``bb`` to the ``bbox`` sequence order.
+    """Reorder a ``bb`` sequence ``(xmin, ymin, xmax, ymax)`` to ``bbox`` order.
 
-    Any value other than a four-value sequence passes through unchanged.
+    Other values are returned as given.
     """
     match bb:
         case [xmin, ymin, xmax, ymax]:
@@ -85,31 +85,32 @@ class SpatialPlot:
             ``scale``, and ``zorder``; any other key goes to
             :meth:`~matplotlib.axes.Axes.imshow`. The plot draws each label image as its own
             layer, in the order the label images are selected; a sample-only selection draws
-            them in the order the SpatialData object holds them.
-        shapes_kwargs: The shapes layer style. ``style_help("shapes")`` lists its keys, which
-            depend on the backend that draws each element.
-        points_kwargs: The points layer style. ``style_help("points")`` lists its keys.
+            them in the order the :class:`~spatialdata.SpatialData` holds them.
+        shapes_kwargs: The shapes layer style. :func:`~.style_help` with ``"shapes"`` lists
+            its keys.
+        points_kwargs: The points layer style. :func:`~.style_help` with ``"points"`` lists
+            its keys.
         fig_kwargs: The figure style, which takes ``figsize``, ``dpi``, ``facecolor``, and
             ``layout``; any other key goes to :func:`~matplotlib.pyplot.figure`.
         legend_kwargs: The legend style, which takes ``legend``, then ``ncols``, ``loc``,
             ``bbox_to_anchor``, ``framealpha``, ``fancybox``, ``markerscale``, and ``fontsize``
             for the legend of a categorical column, or ``fraction`` and ``shrink`` for the
             colorbar of a continuous column; any other key goes to that legend or colorbar.
-            ``legend=True`` draws one for shapes the geopandas backend colors by a ``column``.
+            ``legend=True`` draws one for shapes colored by a ``column``.
         **axes_kwargs: The axes style, which takes ``axes_visible``, ``fontsize``, ``origin``,
             ``facecolor``, and ``label_color``; any other keyword, such as ``aspect`` or
             ``title``, goes to :meth:`~matplotlib.axes.Axes.set`.
 
     Raises:
         AxesInputError: If ``ax`` and ``fig_kwargs`` are both given.
-        SidusTypeError: If the label image ``cmap`` is a DataFrame or another
-            unsupported form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not
-            a number.
-        ColorMapError: If the label image ``cmap`` is an unknown colormap name,
-            holds no colors, holds a missing color (``None`` or NaN), or maps id ``0``.
+        BBoxInputError: If a ``bbox`` axis has its minimum above its maximum.
+        SidusTypeError: If the label image ``cmap`` is a DataFrame or another unsupported
+            form, a ``cmap`` mapping key is not an integer id, or ``alpha`` is not a number.
+        ColorMapError: If the label image ``cmap`` is an unknown colormap name, holds no
+            colors, holds a missing color (``None`` or NaN), or maps id ``0``.
         AlphaRangeError: If ``alpha`` lies outside ``[0, 1]``.
-        ValueError: If the label image ``color`` or a color in its ``cmap`` is not a
-            valid color. With ``color`` given, ``cmap`` is ignored and not validated.
+        ValueError: If the label image ``color`` or a color in its ``cmap`` is not a valid
+            color. With ``color`` given, the plot ignores ``cmap``.
 
     %{sample_elements_support}s
 
@@ -149,7 +150,7 @@ class SpatialPlot:
         column: str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None = None,
         where: str | list[str] | Mapping[str, Any] | list[Mapping[str, Any]] | None = None,
         coordinate_system: str | None = None,
-        bbox: tuple | None = None,
+        bbox: BBoxInputType | None = None,
         scale: str | int | None = None,
         ax: Axes | None = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -469,7 +470,7 @@ class SpatialPlot:
         ax: Axes | None = None,
         *,
         coordinate_system: str | None = None,
-        bbox: tuple | None = None,
+        bbox: BBoxInputType | None = None,
         imshow_kwargs: Mapping[str, Any] = MappingProxyType({}),
         labels_kwargs: Mapping[str, Any] = MappingProxyType({}),
         shapes_kwargs: Mapping[str, Any] = MappingProxyType({}),
@@ -481,16 +482,15 @@ class SpatialPlot:
     ) -> tuple[Figure, Axes]:
         """Show the figure.
 
-        Can be called multiple times to update the figure with new styles
-        or elements. Layers are rendered in order by their element type, from images through
+        Can be called multiple times to update the figure with new styles or
+        elements. Layers are rendered in order by their element type, from images through
         label images and shapes to points. Each keyword goes where the :class:`~.SpatialPlot`
         docstring says, and updates the setting that an earlier call made.
 
         Args:
-            ax: The axis to display on. If ``None``, the current axis will
-                be used.
+            ax: The axis to display on. If ``None``, a new figure is created.
             coordinate_system: A coordinate system to update to.
-            bbox: A bbox to update to.
+            bbox: A bounding box to update to; see :class:`~.BBox`.
             imshow_kwargs: Keys to update in the image layer style; see :class:`~.ImageStyle`.
             labels_kwargs: Keys to update in the label image style; see :class:`~.LabelsStyle`.
             shapes_kwargs: Keys to update in the shapes layer style; see :class:`~.ShapeStyle`.
@@ -498,11 +498,15 @@ class SpatialPlot:
                 :class:`~.PointsStyle`.
             fig_kwargs: Keys to update in the figure style.
             legend_kwargs: Keys to update in the legend style.
-            reset_context: Whether to reset the plot context.
+            reset_context: Whether to clear the ``bbox`` and bounds that an earlier call set.
             **axes_kwargs: Keys to update in the axes style.
 
         Returns:
             The figure and the axes the plot drew on.
+
+        Raises:
+            AxesInputError: If ``ax`` and ``fig_kwargs`` are both given.
+            BBoxInputError: If a ``bbox`` axis has its minimum above its maximum.
 
         Examples:
             .. code-block:: python

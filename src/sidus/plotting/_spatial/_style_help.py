@@ -137,7 +137,7 @@ class _StyleRoute:
         return [(style, keys) for style, keys in headings if keys]
 
     def differing_defaults(self, owner: type[SpatialStyleBase], key: str) -> list[str]:
-        """Return ``<style>=<default>`` for each route style below ``owner`` with another."""
+        """Return ``<style>=<default>`` for each style below ``owner`` with another default."""
         owner_default = repr(self._default(owner, key))
         subclasses = [
             style
@@ -155,8 +155,8 @@ class _StyleRoute:
 class StyleHelp:
     """Collects the keys each :class:`~.SpatialPlot` keyword takes and prints them.
 
-    A layer keyword's route comes from its layer class, the figure, legend, and axes routes
-    from the styles :class:`~.PlotContext` builds from them.
+    A layer keyword's route comes from its layer class. The figure, legend, and axes routes
+    come from the styles :class:`~.PlotContext` builds.
     """
 
     def __init__(self) -> None:
@@ -186,18 +186,18 @@ class StyleHelp:
         return self.routes[self.names[name]]
 
     def _valid_names(self) -> str:
-        """List every accepted name."""
+        """Return every accepted name as one ``or``-joined string."""
         return StyleHelpError.format_list(list(self.names), "or")
 
     @staticmethod
     def _heading(style: type[SpatialStyleBase]) -> str:
-        """Return the ``with <style>:`` line, with when a backend style applies."""
+        """Return the ``with <style>:`` line, then :attr:`~.SpatialStyleBase.APPLIES_WHEN`."""
         applies = f" {style.APPLIES_WHEN}" if style.APPLIES_WHEN else ""
         return f"{StyleHelpLayout.HEADING_INDENT}with {style.__name__}:{applies}"
 
     @staticmethod
     def _differing_lines(differing: list[str]) -> list[str]:
-        """Wrap the styles whose default differs into one parenthesized detail line."""
+        """Wrap the styles whose default differs into parenthesized detail lines."""
         if not differing:
             return []
         return textwrap.wrap(
@@ -302,23 +302,24 @@ class StyleHelp:
 
 
 def style_help(name: str | None = None, key: str | None = None) -> None:
-    """Print the keys a :class:`~.SpatialPlot` keyword takes, read from its styles.
+    """Print the style keys each :class:`~.SpatialPlot` keyword accepts.
 
-    With no argument, each keyword is printed with the layer it styles and the styles its
-    keys reach. With ``name``, each key the keyword takes is printed on one line with its
-    default and the first sentence of its description, grouped by the style that declares
-    it; a style that applies only to one backend or geometry kind says so. With ``key`` as
-    well, the key's full description is printed under each style that declares it.
+    With no argument, each keyword is printed with the layer or plot part it styles and the
+    style classes that declare its keys. With ``name``, each key of the keyword is printed
+    on one line with its default and the first sentence of its description, grouped by
+    style class; a class that applies to one backend or geometry kind says so. With ``key``
+    as well, the key's full description is printed.
 
     Args:
-        name: The keyword, or its short word: ``"images"`` or ``"imshow_kwargs"``,
-            ``"labels"``, ``"shapes"``, ``"points"``, ``"figure"`` or ``"fig_kwargs"``,
-            ``"legend"``, or ``"axes"``.
-        key: One key the keyword takes.
+        name: The keyword or its element name, one of ``"images"`` or ``"imshow_kwargs"``,
+            ``"labels"`` or ``"labels_kwargs"``, ``"shapes"`` or ``"shapes_kwargs"``,
+            ``"points"`` or ``"points_kwargs"``, ``"figure"`` or ``"fig_kwargs"``,
+            ``"legend"`` or ``"legend_kwargs"``, or ``"axes"``.
+        key: One key of the keyword.
 
     Raises:
-        StyleHelpError: If ``name`` or ``key`` is not one the keywords take, or if ``key``
-            is given without ``name``.
+        StyleHelpError: If ``name`` is not a keyword or element name, if ``key`` is not a
+            key of the keyword, or if ``key`` is given without ``name``.
 
     Examples:
         .. code-block:: python

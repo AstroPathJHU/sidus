@@ -143,9 +143,13 @@ class ImageHandler(RasterHandler):
         """Select the image elements, transformed into the target coordinate system.
 
         Args:
-            element_id: The image element to select. When omitted, every element the
-                handler was resolved to is selected.
-            channels: The channels to select from the image.
+            element_id: The image element to select. When omitted, every element the handler
+                was resolved to is selected.
+            channels: The channels to select from the image. Integers select by position
+                and strings by the image's ``c`` coordinate value; a sequence holds only one of
+                the two. When omitted, the image's configured channels are used, else every
+                channel except the autofluorescence ones unless the image request sets
+                ``use_autofluorescence``.
             %{raster_scale}s
             %{raster_coordinate_system}s
             %{raster_bbox}s
@@ -159,6 +163,14 @@ class ImageHandler(RasterHandler):
             ImageChannelError: If a channel name is not among the image's ``c`` values.
             TypeError: If ``channels`` is not an int, a string, or a sequence of only ints or
                 only strings.
+
+        Examples:
+            .. code-block:: python
+
+                from sidus.tools.handlers import get_element_handler
+
+                handler = get_element_handler(sdata, "pt15", images="image")
+                image = handler.images.query(channels=[0, 1], coordinate_system="global")
         """
         return self._query_rasters(
             element_id,

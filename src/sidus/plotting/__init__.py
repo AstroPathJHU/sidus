@@ -1,4 +1,4 @@
-"""Static and interactive plots of SpatialData elements and tables.
+"""Static and interactive plots of :class:`~spatialdata.SpatialData` elements and tables.
 
 Import the package as ``pl``, with ``from sidus import plotting as pl``.
 """

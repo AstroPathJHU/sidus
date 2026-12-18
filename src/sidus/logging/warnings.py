@@ -72,7 +72,7 @@ def deprecated_arg_name(
 
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
-        def wrapper(*args, **kwargs) -> None:
+        def wrapper(*args, **kwargs) -> Any:
             for name, (alia, convert) in targets.items():
                 if name not in kwargs:
                     continue

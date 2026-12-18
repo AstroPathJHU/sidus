@@ -19,9 +19,9 @@ from sidus.tools.handlers._images import ImageHandler
 class ImageStyle(RasterStyle):
     """Style for image display in spatial plots.
 
-    Each selected channel is scaled by ``ctransform``, raised to ``gamma``, and mixed into one
-    RGB image with its ``cmap`` color. An image whose channels are ``"r"``, ``"g"``, and
-    ``"b"`` is drawn as stored, and only ``channels``, ``scale``, and ``zorder`` apply to it.
+    The selected channels are mixed into one RGB image. An image whose channels are ``"r"``,
+    ``"g"``, and ``"b"`` is drawn as stored, and only ``channels``, ``scale``, and ``zorder``
+    apply to it.
     """
 
     cmap: ColorInputType | None = None
@@ -41,8 +41,8 @@ class ImageStyle(RasterStyle):
     applies an inverse hyperbolic sine shaped by ``linear_width``. The limits default to each
     channel's minimum and maximum over the drawn crop, so a channel's brightness follows the
     crop; ``ctransform_kwargs`` fixes them. ``"linear"`` mixes the stored intensities as
-    they are, so it suits data already in ``[0, 1]``. Any other value raises a ValueError.
-    The default is ``"asinh"``.
+    they are, so it suits data already in ``[0, 1]``. Any other value raises a
+    :class:`ValueError`.
     """
     ctransform_kwargs: dict[str, Any] = field(default_factory=dict)
     """
@@ -66,24 +66,22 @@ class ImageStyle(RasterStyle):
     """
     Exponent each channel's scaled intensity is raised to, one value or one per channel.
 
-    Above ``1`` it darkens dim signal and below ``1`` it brightens it. The default ``1``
-    leaves the scaled intensities unchanged.
+    Above ``1`` it darkens dim signal and below ``1`` it brightens it. ``1`` leaves the
+    scaled intensities unchanged.
     """
     linear_width: float = 1.0
     """
     Strength of the ``"asinh"`` scaling, a positive number that lifts dim signal as it grows.
 
-    Near ``0`` the scaling is linear between the channel's limits, and the default ``1``
-    lifts dim signal slightly. ``0`` or below raises a ValueError, and ``"linear"`` ignores
-    it.
+    Near ``0`` the scaling is linear between the channel's limits. ``0`` or below raises a
+    :class:`ValueError`, and ``"linear"`` ignores it.
     """
     clip: bool = True
     """
     Whether the ``"asinh"`` scaling clips each channel to its ``vmin`` and ``vmax`` first.
 
     It changes the image only when ``ctransform_kwargs`` sets a limit inside the channel's
-    range. It clips by default, and ``"linear"`` ignores it. The mixed RGB image is always
-    clipped to ``[0, 1]``.
+    range, and ``"linear"`` ignores it.
     """
 
 

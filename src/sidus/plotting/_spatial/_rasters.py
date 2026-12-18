@@ -26,10 +26,10 @@ from sidus.utils._spatial import BBox
 class RasterStyle(SpatialStyleBase):
     """Style shared by the raster element types of spatial plots.
 
-    Owns ``scale``, the scale choice for the viewport, ``zorder``, and ``kwargs``, which reach
-    :meth:`~matplotlib.axes.Axes.imshow` with ``zorder`` through
-    :meth:`~.RasterStyle.to_kwargs`. A leaf adds the fields its display image is built from and
-    may override :meth:`~.RasterStyle.to_kwargs` to lay drawing defaults under ``kwargs``.
+    Owns the fields ``scale`` and ``zorder``. :meth:`~.RasterStyle.to_kwargs` passes
+    ``zorder`` and ``kwargs`` to :meth:`~matplotlib.axes.Axes.imshow`. A leaf adds the
+    fields its display image is built from and may override
+    :meth:`~.RasterStyle.to_kwargs` to lay drawing defaults under ``kwargs``.
     """
 
     scale: str | int | None = None
@@ -45,8 +45,8 @@ class RasterStyle(SpatialStyleBase):
     """
     Paint order of the raster; a higher value paints over a lower one.
 
-    Images paint at ``0`` by default, under label images, shapes, and points. Keep it below
-    ``1`` to stay under the axes' own artists, such as spines and legends.
+    Images paint under label images, shapes, and points. Keep it below ``1`` to stay under
+    the axes' own artists, such as spines and legends.
     """
 
     def scale_from_extent_and_axes(

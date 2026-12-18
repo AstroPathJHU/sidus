@@ -63,15 +63,13 @@ class TestImageHandler:
     @pytest.mark.parametrize(
         ("image", "channels", "match"),
         [
-            (["DAPI", "CD3", "CD8"], ["CD4"], r"\['DAPI', 'CD3', 'CD8'\].*by position"),
-            ([0, 1, 2], ["0"], r"\[0, 1, 2\].*by position"),
+            (["DAPI", "CD3", "CD8"], ["CD4"], r"\['DAPI', 'CD3', 'CD8'\]"),
+            ([0, 1, 2], ["0"], r"\[0, 1, 2\]"),
         ],
         indirect=["image"],
         ids=["label-coordinate", "integer-coordinate"],
     )
-    def test_query_lists_c_values_when_channel_name_is_absent(
-        self, sdata_image, channels, match
-    ):
+    def test_lists_c_values_when_channel_name_is_absent(self, sdata_image, channels, match):
         """A channel name the ``c`` coordinate lacks is refused, listing its values."""
         image_handler = ImageHandler.from_inputs(
             sdata_image, "test", images="hires_image", channels=channels

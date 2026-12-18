@@ -104,9 +104,8 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         """Plot boundaries colored by the same coding the fills use.
 
         Each boundary line takes its own geometry's color value, normalized over the full
-        column. An outline always matches its fill even when the category order is not
-        lexicographic or a category has no boundary-bearing geometry. Missing fill values
-        and missing geometries draw no outline.
+        column, so an outline matches its fill. Missing fill values and missing geometries
+        draw no outline.
         """
         groups, span = self._column_values_and_span(data)
         #
@@ -140,7 +139,7 @@ class GeometryRenderer(SpatialPlotRenderer[GeoDataFrame, GeomStyle]):
         self.plot_context.ax.add_collection(line_collection)
 
     def render(self) -> None:
-        """Plot the geometries on the axis, each outline added over its fill at one zorder."""
+        """Plot the geometries; outlines are skipped with ``edgecolor`` set or for points."""
         data = self.resolve_data_values()
         if data.empty:
             return
@@ -381,11 +380,6 @@ class DatashaderRenderer(SpatialPlotRenderer[dd.DataFrame | GeoDataFrame, Datash
         self.plot_context.ax.imshow(
             rgba, alpha=1, extent=extent, origin=origin, zorder=self.style.zorder
         )
-        # handles = [plt.Line2D([0], [0], marker='o', color=color,
-        #    linestyle='None', markersize=10)
-        #    for color in color_list]
-        # labels = groups_list  # Use phenotype labels directly # noqa: ERA001
-        # ax.legend(handles, labels, loc='upper right') # noqa: ERA001
 
 
 class AnnotatedRendererFactory(SpatialPlotRendererFactory):

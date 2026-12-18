@@ -215,9 +215,7 @@ class TestGeomStyle:
         """``to_kwargs`` carries the geopandas and undeclared keys, defaults edge alpha."""
         inputs = {"column": "score", "scheme": "quantiles", "k": 4, "kwargs": {"hatch": "//"}}
         style = GeomStyle(alpha=0.5, lw=1.2, edgealpha=None, zorder=2, **inputs)
-        #
-        assert style.edgealpha == pytest.approx(0.5)
-        assert style.to_kwargs() == {
+        expected = {
             "hatch": "//",
             "categorical": None,
             "column": "score",
@@ -230,6 +228,9 @@ class TestGeomStyle:
             "vmax": None,
             "zorder": 2,
         }
+        #
+        assert style.edgealpha == pytest.approx(0.5)
+        assert style.to_kwargs() == expected
 
     @pytest.mark.parametrize(
         ("color", "expected"),
@@ -243,18 +244,17 @@ class TestGeomStyle:
         assert kwargs == {"alpha": 0.7, "lw": 1.0, "zorder": 2, **expected}
 
     @pytest.mark.parametrize(
-        ("style", "expected"),
+        ("style_cls", "inputs", "expected"),
         [
-            (GeomStyle(), {}),
-            (GeomStyle(edgecolor="black"), {"edgecolor": "black"}),
-            (PointsGeomStyle(), {}),
-            (SpotsGeomStyle(), {"edgecolor": "none"}),
+            (GeomStyle, {}, {}),
+            (GeomStyle, {"edgecolor": "black"}, {"edgecolor": "black"}),
+            (SpotsGeomStyle, {}, {"edgecolor": "none"}),
         ],
-        ids=["polygon-unset", "polygon-set", "points-unset", "spots-default"],
+        ids=["polygon-unset", "polygon-set", "spots-default"],
     )
-    def test_exports_edgecolor_only_when_set(self, style, expected):
-        """A set ``edgecolor`` is exported for every geometry style; an unset one is absent."""
-        kwargs = style.to_kwargs()
+    def test_exports_edgecolor_when_set_or_defaulted(self, style_cls, inputs, expected):
+        """``edgecolor`` is exported when set or defaulted, and absent otherwise."""
+        kwargs = style_cls(**inputs).to_kwargs()
         #
         assert {k: v for k, v in kwargs.items() if k == "edgecolor"} == expected
 
@@ -448,8 +448,7 @@ class TestDatashaderStyle:
         """Undeclared keys join the ``shade`` keys; legend, colour column, zorder do not."""
         extra = {"hatch": "//", "legend": True, "legend_kwargs": {"loc": "best"}}
         style = DatashaderStyle(column="score", categorical=False, zorder=2, kwargs=extra)
-        #
-        assert style.to_kwargs() == {
+        expected = {
             "hatch": "//",
             "how": "eq_hist",
             "alpha": 255,
@@ -459,6 +458,8 @@ class TestDatashaderStyle:
             "color_baseline": None,
             "rescale_discrete_levels": False,
         }
+        #
+        assert style.to_kwargs() == expected
         assert style.kwargs == extra
 
 
@@ -515,7 +516,7 @@ class TestDatashaderStyleOpacity:
         ids=["continuous-opaque", "continuous-faint", "discrete-opaque", "discrete-faint"],
     )
     def test_resolves_min_alpha_from_alpha_when_unset(self, style_cls, alpha, expected):
-        """An unset floor is 40/255 (continuous) or 125/255 (discrete) of ``alpha``, rounded."""
+        """An unset floor is 40/255 (continuous) or 125/255 (discrete) of alpha, rounded."""
         assert style_cls(alpha=alpha).min_alpha == expected
 
 

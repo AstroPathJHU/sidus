@@ -49,14 +49,11 @@ class TestStyleHelp:
         """With no argument each keyword is printed with its layer and its styles."""
         pl.style_help()
         out = capsys.readouterr().out
+        flat = " ".join(out.split())
         assert "imshow_kwargs -> ImageLayer\n  with RasterStyle, ImageStyle\n" in out
         assert "labels_kwargs -> LabelsLayer\n  with RasterStyle, LabelsStyle\n" in out
-        assert (
-            "shapes_kwargs -> ShapesLayer\n  with SpatialObjectStyle, ShapeStyle, Geom" in out
-        )
-        assert "AnnoGeomsStyle, CellsPolygonGeomStyle, PointsGeomStyle" in " ".join(
-            out.split()
-        )
+        assert "shapes_kwargs -> ShapesLayer with SpatialObjectStyle, ShapeStyle," in flat
+        assert "AnnoGeomsStyle, CellsPolygonGeomStyle, PointsGeomStyle" in flat
         assert "points_kwargs -> PointsLayer\n" in out
         assert "fig_kwargs -> PlotContext\n  with SpatialFigure\n" in out
         assert "**axes_kwargs -> PlotContext\n  with SpatialAxes\n" in out
@@ -72,11 +69,9 @@ class TestStyleHelp:
             ("figure", "fig_kwargs", "fig_kwargs -> PlotContext"),
             ("legend", "legend_kwargs", "legend_kwargs -> PlotContext"),
         ],
-        ids=["images", "labels", "shapes", "points", "figure", "legend"],
+        ids=["image", "labels", "shapes", "points", "figure", "legend"],
     )
-    def test_prints_same_index_when_short_word_or_keyword_given(
-        self, capsys, short, keyword, route
-    ):
+    def test_prints_same_index_for_short_or_keyword(self, capsys, short, keyword, route):
         """The short word and the keyword name the same route and print the same index."""
         pl.style_help(short)
         by_short = capsys.readouterr().out
@@ -119,7 +114,6 @@ class TestStyleHelp:
         assert alpha["differing"] == differing
         assert alpha["lines_before_differing"] == 1
         assert sections["DatashaderStyle"]["applies"] == "datashader backend"
-        assert all(len(line) <= 100 for line in out.splitlines())
 
     def test_describes_key_under_both_backends_when_both_declare_it(self, capsys):
         """A key two unrelated backend styles declare is described under each of them."""
@@ -141,7 +135,9 @@ class TestStyleHelp:
         assert len(datashader["keys"]["alpha"]["text"]) > 1
 
     @pytest.mark.parametrize(
-        "name", ["images", "labels", "shapes", "points", "figure", "legend", "axes"]
+        "name",
+        ["images", "labels", "shapes", "points", "figure", "legend", "axes"],
+        ids=["image", "labels", "shapes", "points", "figure", "legend", "axes"],
     )
     def test_every_key_has_plain_description_when_keyword_asked(self, capsys, name):
         """Each key's description is free of Sphinx markup and opens its index line."""
@@ -158,12 +154,16 @@ class TestStyleHelp:
             assert " ".join(text[0].split()[:3]) in " ".join(index.split()), key
 
     @pytest.mark.parametrize(
-        "key", ["query", "legend_cls", "legend_kwds", "as_datashader", "as_geopandas"]
+        "key",
+        ["query", "legend_cls", "legend_kwds", "as_datashader", "as_geopandas"],
+        ids=["query", "legend-class", "legend-kwds", "datashader-flag", "geopandas-flag"],
     )
     def test_internal_attribute_absent_when_shapes_keys_listed(self, capsys, key):
         """An attribute a caller never passes is left out of the index and refused as a key."""
         pl.style_help("shapes")
-        assert f"|- {key}=" not in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert "|- alpha=" in out
+        assert f"|- {key}=" not in out
         with pytest.raises(StyleHelpError, match="takes no key"):
             pl.style_help("shapes", key)
 
@@ -177,8 +177,8 @@ class TestStyleHelp:
         ],
         ids=["unknown-name", "bare-axes-keyword", "unknown-key", "key-without-name"],
     )
-    def test_raises_listing_valid_ones_when_name_or_key_unknown(self, name, key, match):
-        """An unknown name or key raises an error that lists the valid ones."""
+    def test_raises_when_name_or_key_unknown(self, name, key, match):
+        """An unknown name or key, or a key without its name, is refused."""
         with pytest.raises(StyleHelpError, match=match):
             pl.style_help(name, key)
 

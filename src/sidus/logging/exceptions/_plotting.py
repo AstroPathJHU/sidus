@@ -107,11 +107,11 @@ class ImageCropTooSmallError(SidusValueError):
 
 
 class StyleHelpError(SidusValueError):
-    """Raised when :func:`~.style_help` is asked for a name or key no keyword takes.
+    """Raised when :func:`~.style_help` is asked for a name or key it cannot resolve.
 
-    Raised under the following conditions:
-        - The name is neither a :class:`~.SpatialPlot` keyword nor its short word.
-        - The key is not one the keyword's styles declare.
+    Raised in these conditions.
+        - The name is not among the :class:`~.SpatialPlot` keywords and element names.
+        - The key is not among the keys the keyword accepts.
         - A key is given without a name.
     """
 
