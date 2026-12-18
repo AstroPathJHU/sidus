@@ -11,6 +11,31 @@ INDEX_KEY = re.compile(r"^ +\|- (\w+)=", re.MULTILINE)
 """The key of each line in the index ``style_help(name)`` prints."""
 
 
+def _help_sections(out):
+    """Parse printed help into its ``with <Style>:`` sections, each with its note and keys.
+
+    Each key holds its default, the description lines printed with it, and the styles named
+    with another default.
+    """
+    sections = {}
+    for line in out.splitlines():
+        if heading := re.fullmatch(r" +with (\w+):(.*)", line):
+            keys = {}
+            sections[heading[1]] = {"applies": heading[2].strip(), "keys": keys}
+        elif key := INDEX_KEY.match(line):
+            default, _, text = line[key.end() :].partition(" ")
+            entry = keys[key[1]] = {
+                "default": default,
+                "text": text.strip().splitlines(),
+                "differing": {},
+            }
+        elif re.match(r" +\(?\w+Style=", line):
+            entry["differing"].update(re.findall(r"(\w+Style)=([^,)]+)", line))
+        elif line.strip() and line.startswith(" "):
+            entry["text"].append(line.strip())
+    return sections
+
+
 class TestStyleHelp:
     """The route listing, the index of one keyword, and the full description of one key."""
 
@@ -54,13 +79,19 @@ class TestStyleHelp:
         assert by_short.startswith(f"{route}\n")
 
     def test_index_lists_each_key_under_declaring_style_when_name_given(self, capsys):
-        """Each key is one line of default and first sentence, under the style declaring it."""
+        """Each key shows its default and first sentence, under the style declaring it."""
         pl.style_help("images")
         out = capsys.readouterr().out
-        scale = "  with RasterStyle:\n      |- scale=None                   Scale level of a"
-        assert scale in out
-        assert "  with ImageStyle:\n      |- cmap=None " in out
-        assert "\n      |- ctransform='asinh' " in out
+        sections = _help_sections(out)
+        assert list(sections) == ["RasterStyle", "ImageStyle"]
+        assert sections["RasterStyle"]["keys"]["scale"]["default"] == "None"
+        assert sections["ImageStyle"]["keys"]["cmap"]["default"] == "None"
+        assert sections["ImageStyle"]["keys"]["ctransform"]["default"] == "'asinh'"
+        for section in sections.values():
+            for key, entry in section["keys"].items():
+                summary = " ".join(entry["text"])
+                assert summary, key
+                assert not re.search(r"\.\s", summary), key
         footer = 'style_help("images", "<key>") prints the full description of one key.\n'
         assert out.endswith(footer)
 
@@ -68,23 +99,30 @@ class TestStyleHelp:
         """A backend style says when it applies; subclasses with another default are named."""
         pl.style_help("shapes")
         out = capsys.readouterr().out
-        alpha = "      |- alpha=0.75                   Fill opacity for shape elements.\n"
-        assert f"  with GeomStyle: geopandas backend\n{alpha}" in out
-        assert f"{alpha}           (AnnoGeomsStyle=0.15, CellsPolygonGeomStyle=0.25)\n" in out
-        assert "  with DatashaderStyle: datashader backend\n" in out
+        sections = _help_sections(out)
+        geom = sections["GeomStyle"]
+        assert geom["applies"] == "geopandas backend"
+        assert geom["keys"]["alpha"]["default"] == "0.75"
+        differing = {"AnnoGeomsStyle": "0.15", "CellsPolygonGeomStyle": "0.25"}
+        assert geom["keys"]["alpha"]["differing"] == differing
+        assert sections["DatashaderStyle"]["applies"] == "datashader backend"
         assert all(len(line) <= 100 for line in out.splitlines())
 
     def test_describes_key_under_both_backends_when_both_declare_it(self, capsys):
         """A key two unrelated backend styles declare is described under each of them."""
         pl.style_help("shapes", "alpha")
         out = capsys.readouterr().out
-        geom = "  with GeomStyle: geopandas backend\n      |- alpha=0.75\n"
-        differing = "           (AnnoGeomsStyle=0.15, CellsPolygonGeomStyle=0.25)\n"
-        assert out.startswith(f'shapes_kwargs["alpha"] -> ShapesLayer\n{geom}{differing}')
-        datashader = out.split(
-            "  with DatashaderStyle: datashader backend\n      |- alpha=255\n"
-        )
-        assert len([line for line in datashader[1].splitlines() if line.strip()]) > 1
+        assert out.startswith('shapes_kwargs["alpha"] -> ShapesLayer\n')
+        sections = _help_sections(out)
+        assert list(sections) == ["GeomStyle", "DatashaderStyle"]
+        geom, datashader = sections["GeomStyle"], sections["DatashaderStyle"]
+        assert geom["applies"] == "geopandas backend"
+        assert geom["keys"]["alpha"]["default"] == "0.75"
+        differing = {"AnnoGeomsStyle": "0.15", "CellsPolygonGeomStyle": "0.25"}
+        assert geom["keys"]["alpha"]["differing"] == differing
+        assert datashader["applies"] == "datashader backend"
+        assert datashader["keys"]["alpha"]["default"] == "255"
+        assert len(datashader["keys"]["alpha"]["text"]) > 1
 
     @pytest.mark.parametrize(
         "name", ["images", "labels", "shapes", "points", "figure", "legend", "axes"]
