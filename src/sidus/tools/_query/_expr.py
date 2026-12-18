@@ -319,8 +319,15 @@ class Column(ValueExpression):
 
     @property
     def output_label(self) -> str | None:
-        """The field, or :attr:`~.Column.column_key` for a column named by its other fields."""
-        return self.field if self.field is not None else self.column_key
+        """The field, or :attr:`~.Column.column_key` for a column named by its other fields.
+
+        A read through index fields appends them in brackets, comma-joined, as in
+        ``airr:locus[chain_indices:VJ]``; ``slots`` stays out of the label.
+        """
+        label = self.field if self.field is not None else self.column_key
+        if label is None or self.indexed_by is None:
+            return label
+        return QueryCONST.INDEXED_LABEL.format(label, ",".join(self.indexed_by))
 
     @property
     def base_column(self) -> Column:

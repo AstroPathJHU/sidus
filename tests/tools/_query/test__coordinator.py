@@ -83,8 +83,9 @@ class TestJoinedEntry:
         read = col("airr:locus", table_name="t", indexed_by="chain_indices:VJ", slots=0)
         coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(chain_table))
         out = coordinator.execute(select(column=read, join=cell_join))
-        assert list(out.columns) == [*gdf.columns, "airr:locus"]
-        assert label_values(out["airr:locus"]) == ["TRA", None, "IGK", None, None, None]
+        label = "airr:locus[chain_indices:VJ]"
+        assert list(out.columns) == [*gdf.columns, label]
+        assert label_values(out[label]) == ["TRA", None, "IGK", None, None, None]
 
     def test_filtered_reduction_crosses_whole_when_joined(self, gdf, chain_table, cell_join):
         """A ragged sum under a ragged filter is one value per cell; a flat one, one scalar."""
@@ -139,6 +140,17 @@ class TestGroupedJoinedEntry:
         assert list(out.columns) == labels
         assert list(out.itertuples(index=False, name=None)) == expected
 
+    def test_indexed_table_key_is_named_by_its_index_when_grouped(
+        self, gdf, chain_table, cell_join
+    ):
+        """Cells 1 and 3 group by their first ``VJ`` locus, under the read's label."""
+        key = col("airr:locus", table_name="t", indexed_by="chain_indices:VJ", slots=0)
+        plan = select(column=[key, agg("count", "sum")], groupby=key, join=cell_join)
+        coordinator = QueryCoordinator(SpatialFrameEngine(gdf), AnnDataEngine(chain_table))
+        out = coordinator.execute(plan)
+        assert list(out.columns) == ["airr:locus[chain_indices:VJ]", "count"]
+        assert list(out.itertuples(index=False, name=None)) == [("IGK", 3), ("TRA", 1)]
+
     @pytest.mark.parametrize(
         ("field", "groups", "match"),
         [
@@ -165,8 +177,10 @@ class TestGroupedJoinedEntry:
         chain_table.obs["name"] = ["p", "q", "r", "s"]
         locus, umi = col("airr:locus", table_name="t"), col("airr:umi_count", table_name="t")
         matrix, name = col(table_key="layers", table_name="t"), col("name", table_name="t")
+        vj = col("airr:locus", table_name="t", indexed_by="chain_indices:VJ")
         cases = (
             ([locus, agg("count", "sum")], r"cannot be merged with.*'airr:locus'"),
+            ([vj, agg("count", "sum")], r"merged with.*'airr:locus\[chain_indices:VJ\]'"),
             (["phenotype", agg(umi, "sum")], r"cannot be merged with.*'airr:umi_count'"),
             (["phenotype", agg(umi.alias("umi"), "sum")], r"cannot be merged with.*'umi'"),
             (["phenotype", agg(matrix, "sum")], r"cannot be merged with.*'X'"),

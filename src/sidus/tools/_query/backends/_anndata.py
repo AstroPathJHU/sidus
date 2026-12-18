@@ -112,6 +112,7 @@ class AnnDataCompiler(BaseQueryCompiler[_AnnDataExpr]):
             fn=lambda data: read_through(read(data), [i(data) for i in indices], slots),
             shape=ReadShape.FLAT if flat else ReadShape.RAGGED,
             index_keys=None if flat else expr.indexed_by,
+            column_label=expr.output_label,
         )
 
     def _query_axis_mask(self, predicate: Predicate) -> _AnnDataExpr | None:

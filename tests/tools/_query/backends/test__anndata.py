@@ -265,10 +265,14 @@ class TestIndexedRead:
         out = engine.select_data(select(column=[key, agg(umi, "sum")], groupby=key))
         expected = [("IGH", 5), ("IGK", 6), ("TRA", 1), ("TRB", 5)]
         assert list(out.itertuples(index=False, name=None)) == expected
+        arms = "chain_indices:VJ,chain_indices:VDJ"
+        assert list(out.columns) == [f"airr:locus[{arms}]", f"airr:umi_count[{arms}]"]
         first = col("airr:umi_count", indexed_by="chain_indices:VJ", slots=0)
         key = col("airr:locus", indexed_by="chain_indices:VJ", slots=0)
         out = engine.select_data(select(column=[key, agg(first, "sum")], groupby=key))
         assert list(out.itertuples(index=False, name=None)) == [("IGK", 6), ("TRA", 1)]
+        labels = ["airr:locus[chain_indices:VJ]", "airr:umi_count[chain_indices:VJ]"]
+        assert list(out.columns) == labels
 
     def test_string_extremes_skip_missing_when_indexed_by_int_slot(self, chain_table):
         """Slot 0 of ``VJ`` reads ``TRA``, missing, ``IGK``, missing; extremes skip the missing."""
@@ -289,18 +293,26 @@ class TestIndexedRead:
         assert list(out.itertuples(index=False, name=None)) == [("e", 5), ("e\x00", 2)]
 
     def test_rows_cut_and_columns_project_when_indexed_read_is_flat(self, chain_table):
-        """A flat filter cuts an indexed read's rows; an int-slot read projects with others."""
+        """A flat filter cuts an indexed read's rows; an int-slot read projects with others.
+
+        The ``VJ`` and ``VDJ`` reads of one field project side by side, each under its label.
+        """
         engine = AnnDataEngine(chain_table)
         umi, vj = col("airr:umi_count", indexed_by="chain_indices:VJ"), "chain_indices:VJ"
+        vdj = "chain_indices:VDJ"
         out = engine.select_data(select(column=umi, where=where("grp", "b")))
         assert out.tolist() == [[6, None], [None, None]]
         first = where(col("airr:locus", indexed_by=vj, slots=0), "TRA")
         plan = select(column=col("airr:umi_count", indexed_by=vj, slots=0), where=first)
         assert engine.select_data(plan).tolist() == [1]
-        second = col("airr:locus", indexed_by=(vj, "chain_indices:VDJ"), slots=2)
+        second = col("airr:locus", indexed_by=(vj, vdj), slots=2)
         out = engine.select_data(select(column=[second, col("grp")]))
-        assert label_values(out["airr:locus"]) == ["TRB", "TRB", "IGH", None]
+        assert label_values(out[f"airr:locus[{vj},{vdj}]"]) == ["TRB", "TRB", "IGH", None]
         assert out["grp"].tolist() == ["a", "a", "b", "b"]
+        arms = [col("airr:umi_count", indexed_by=arm, slots=0) for arm in (vj, vdj)]
+        out = engine.select_data(select(column=arms))
+        assert label_values(out[f"airr:umi_count[{vj}]"]) == [1, None, 6, None]
+        assert label_values(out[f"airr:umi_count[{vdj}]"]) == [2, 3, 5, None]
 
     def test_filter_shapes_each_form_when_indexed_read_is_ragged(self, chain_table):
         """Data selects within the read, the mask has the index's structure, a cut refuses."""

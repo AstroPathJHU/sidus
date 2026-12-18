@@ -75,7 +75,9 @@ def col(
             ``id_column``. Also accepts ``indexed_by``, the field or fields whose values
             are positions within each row's values of ``field``, and ``slots``, the
             positions of those index fields to read; see :func:`~.indexed_by` for their
-            forms.
+            forms. A column read through index fields is labeled in query output by its
+            field followed by those fields in brackets, comma-separated; give it an
+            :func:`~.alias` to name it otherwise.
 
     Returns:
         The :class:`~.Column`.
@@ -90,6 +92,8 @@ def col(
         'phenotype'
         >>> col("gene", table_key="var").table_key
         'var'
+        >>> col("airr:locus", indexed_by="chain_indices:VJ", slots=0).output_label
+        'airr:locus[chain_indices:VJ]'
     """
     return Column(
         field=field,

@@ -110,6 +110,11 @@ class TestQueryIntrospection:
         assert q.labels == ("g", "other", "score")
         assert q.get_labels("groupby") == ("other",)
         assert not q.get_labels("where")
+        chain = col("airr:locus", indexed_by="ci:VJ", slots=0)
+        q = Query(column=chain, where=dsl_where(chain, "TRA"), groupby=chain)
+        assert q.fields == ("airr:locus",)
+        assert q.labels == q.get_labels("where") == q.get_labels("groupby")
+        assert q.labels == ("airr:locus[ci:VJ]",)
 
     def test_where_labels_flatten_in_order_and_skip_the_right_side_when_read(self):
         """Where labels flatten in order; an alias or index mark labels by its own column.

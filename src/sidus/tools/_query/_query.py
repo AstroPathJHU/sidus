@@ -205,13 +205,15 @@ class Query(RootModel[Select]):
         """Output label of the projected columns, in order.
 
         The column-clause case of :meth:`~.Query.get_labels`. Projections
-        naming nothing -- a whole layer -- are omitted.
+        naming no field -- a whole layer -- are omitted.
 
         Examples:
             >>> Query(column=["a", "b"]).labels
             ('a', 'b')
             >>> Query(column=Alias(expression=Column(field="a"), label="x")).labels
             ('x',)
+            >>> Query(column=Column(field="a", indexed_by="ix:VJ", slots=0)).labels
+            ('a[ix:VJ]',)
         """
         return self.get_labels(_SelectClauseT.COLUMN)
 
@@ -234,18 +236,19 @@ class Query(RootModel[Select]):
             yield expr.label
         elif isinstance(expr, (Where, Agg, IndexedBy)):
             yield from cls._clause_labels(expr.column)
-        elif (label := getattr(expr, QueryCONST.FIELD, None)) is not None:
-            yield label
+        elif isinstance(expr, Column) and expr.field is not None:
+            yield expr.output_label
 
     def get_labels(
         self, clause_type: _SelectClauseT | str = _SelectClauseT.COLUMN
     ) -> tuple[str, ...]:
         """Output label of each expression in one clause, in order.
 
-        An :class:`~.Alias` projects under its ``label``; a reduction or a
-        comparison contributes the field of the column beneath it, so a bare
-        aggregation or a where-predicate still surfaces something to display.
-        An expression naming nothing -- a whole-layer read -- is omitted. A
+        An :class:`~.Alias` projects under its ``label``; a column labels as its
+        field, followed by its index fields in brackets when read through them. A
+        reduction or a comparison contributes the label of the column beneath it, so
+        a bare aggregation or a where-predicate still surfaces something to display.
+        An expression naming no field -- a whole-layer read -- is omitted. A
         where clause is flattened across its logical nodes, in declaration order,
         and the right side of a comparison never contributes, since that is
         what is compared against, not what is named.

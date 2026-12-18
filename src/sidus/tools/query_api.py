@@ -27,8 +27,10 @@ A plan with a ``groupby`` returns a :class:`~pandas.DataFrame` whose columns are
 projection, each entry of ``column`` in order under its label. Each entry is a grouping key
 or a reduction of a field that is not a key. A reduction is labeled by its field unless it
 is aliased. A grouping key is a column of the result only where it is projected, under its
-field or its alias, as ``col("leiden").alias("cluster")``. A key projected under two labels
-is returned twice.
+field or its alias, as ``col("leiden").alias("cluster")``. A field read through index
+fields is labeled with them in brackets, as ``airr:locus[chain_indices:VJ]``, so its reads
+through different index fields project side by side. A key projected under two labels is
+returned twice.
 
 The result holds one row per group of every key, so a key left out of the projection
 still separates its groups. The ``groups``, ``order``, and ``pairing`` of :func:`~.groupby`
@@ -62,7 +64,7 @@ its kind at once.
 - A label on a grouping key, as ``groupby(col("leiden").alias("cluster"))``, raises
   :class:`~.QueryPlanShapeError` when :func:`~.groupby`, :func:`~.select`, or
   :func:`~.query` is given the key. Group by the bare column and label it in the projection.
-- A projected label equal to the field of a grouping key the projection omits, as
+- A projected label equal to the label of a grouping key the projection omits, as
   ``agg("score", "mean").alias("leiden")`` grouped by an unprojected ``leiden``, raises
   :class:`~.QueryPlanShapeError`, as a :class:`~pydantic.ValidationError`, when
   :func:`~.select` or :func:`~.query` builds the plan. Alias the projection to a label that

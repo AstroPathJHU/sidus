@@ -47,6 +47,48 @@ class TestExprOutput:
         assert score.alias("a").alias("b").bare is score
         assert mean.alias("h").bare == mean
 
+    @pytest.mark.parametrize(
+        ("node", "expected"),
+        [
+            pytest.param(
+                Column(field="airr:locus", indexed_by="ci:VJ"), "airr:locus[ci:VJ]", id="one"
+            ),
+            pytest.param(
+                Column(field="airr:locus", indexed_by=("ci:VJ", "ci:VDJ")),
+                "airr:locus[ci:VJ,ci:VDJ]",
+                id="several",
+            ),
+            pytest.param(
+                Column(field="airr:locus", indexed_by="ci:VJ", slots=slice(0, 2)),
+                "airr:locus[ci:VJ]",
+                id="slots-ignored",
+            ),
+            pytest.param(
+                Column(field="airr:locus", indexed_by="ci:VJ").alias("chain"),
+                "chain",
+                id="alias",
+            ),
+            pytest.param(
+                Agg(column=Column(field="airr:umi", indexed_by="ci:VJ"), operator="sum"),
+                "airr:umi[ci:VJ]",
+                id="reduction",
+            ),
+            pytest.param(
+                Column(layer_name="raw", table_key="layers", indexed_by="ci:VJ"),
+                "raw[ci:VJ]",
+                id="column-key",
+            ),
+            pytest.param(
+                Column(layer_name="X", table_key="layers", indexed_by="ci:VJ"),
+                None,
+                id="no-label",
+            ),
+        ],
+    )
+    def test_label_carries_the_index_fields_when_read_through_them(self, node, expected):
+        """An indexed read labels as its column's label and index fields; an alias overrides."""
+        assert node.output_label == expected
+
 
 class TestAsProjection:
     """``as_projection`` builds the projection a raw or prebuilt shape describes."""
@@ -529,6 +571,19 @@ class TestSelectGrouping:
             error = raised.value.errors()[0]["ctx"]["error"]
             assert isinstance(error, QueryPlanShapeError)
             assert not [name for name in named if name not in str(error)]
+
+    def test_reads_label_apart_when_index_fields_differ(self):
+        """VJ and VDJ reads of one field project and group together; two VJ slots repeat."""
+        vj, vdj = (Column(field="airr:locus", indexed_by=f"ci:{arm}") for arm in ("VJ", "VDJ"))
+        total = Agg(field="airr:umi", operator="sum")
+        Select(column=(vj, vdj, total), groupby=GroupBy(keys=(vj, vdj)))
+        Select(column=(vj, total), groupby=GroupBy(keys=(vj, vdj)))
+        first, second = (
+            Column(field="airr:locus", indexed_by="ci:VJ", slots=s) for s in (0, 1)
+        )
+        with pytest.raises(ValidationError, match="projected more than once") as raised:
+            Select(column=(first, second))
+        assert "'airr:locus[ci:VJ]'" in str(raised.value)
 
     def test_sources_map_to_keys_when_grouped(self):
         """A key entry, under any label or none, reads its key; a reduction reads itself."""

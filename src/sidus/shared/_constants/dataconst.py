@@ -248,6 +248,8 @@ class QueryCONST:
 
     The reserved prefix keeps the read from replacing a frame column of the same name.
     """
+    INDEXED_LABEL: ClassVar[str] = "{}[{}]"
+    """An indexed read's label, formatted by its column's label and its joined index fields."""
 
 
 @dataclass(frozen=True)

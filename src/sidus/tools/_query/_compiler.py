@@ -66,9 +66,9 @@ class CompiledExpr:
         operator: The reduction a grouped plan applies to this read per group, ``None``
             for any read that is not a grouped reduction's operand.
         column_label: The output label of the :class:`~.Column` this artifact read, its
-            ``field`` or the key a field-less column names itself by; a backend names the
-            primary matrix. It mirrors :attr:`~.Column.output_label` and never changes
-            under an alias.
+            ``field`` or the key a field-less column names itself by, followed by its index
+            fields for an indexed read; a backend names the primary matrix. It mirrors
+            :attr:`~.Column.output_label` and never changes under an alias.
         label: The label of the :class:`~.Alias` this artifact read under, ``None`` without
             one. It mirrors :attr:`~.Alias.label`; see :attr:`~.CompiledExpr.output_label`
             for the naming precedence.
