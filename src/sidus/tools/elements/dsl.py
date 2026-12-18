@@ -315,7 +315,6 @@ def table(
             :class:`~spatialdata.SpatialData` supports.
         %{request_sampleid}s
         %{request_name}s
-        %{request_coordinate_system}s
         **kwargs: Additional configuration for how the table should be handled during
             processing, including the supported element properties (``layer_name``,
             ``dtype``, etc.) and query keys (``column``, ``where``, etc.) for the
