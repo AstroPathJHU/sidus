@@ -7,6 +7,9 @@ import pytest
 from sidus import plotting as pl
 from sidus.logging.exceptions import StyleHelpError
 
+INDEX_KEY = re.compile(r"^ +\|- (\w+)=", re.MULTILINE)
+"""The key of each line in the index ``style_help(name)`` prints."""
+
 
 class TestStyleHelp:
     """The route listing, the index of one keyword, and the full description of one key."""
@@ -90,7 +93,7 @@ class TestStyleHelp:
         """Each key's description is free of Sphinx markup and opens its index line."""
         pl.style_help(name)
         index = capsys.readouterr().out
-        keys = re.findall(r"^ +\|- (\w+)=", index, flags=re.MULTILINE)
+        keys = INDEX_KEY.findall(index)
         assert keys
         for key in keys:
             pl.style_help(name, key)
@@ -124,3 +127,34 @@ class TestStyleHelp:
         """An unknown name or key raises an error that lists the valid ones."""
         with pytest.raises(StyleHelpError, match=match):
             pl.style_help(name, key)
+
+
+class TestSpatialPlotDocstringKeys:
+    """The keys the ``SpatialPlot`` docstring names are keys ``style_help`` lists."""
+
+    @pytest.mark.parametrize(
+        ("keyword", "name"),
+        [
+            ("imshow_kwargs", "images"),
+            ("labels_kwargs", "labels"),
+            ("fig_kwargs", "figure"),
+            ("legend_kwargs", "legend"),
+            ("**axes_kwargs", "axes"),
+        ],
+        ids=["images", "labels", "figure", "legend", "axes"],
+    )
+    def test_named_key_is_listed_when_spatialplot_entry_names_it(self, capsys, keyword, name):
+        """Each key an entry names before its ``any other`` pass-through is a listed key."""
+        entry = re.search(
+            rf"^( +){re.escape(keyword)}: (.+?)(?=^\1\S|^$)",
+            pl.SpatialPlot.__doc__,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        assert entry, keyword
+        declared, passthrough, _ = entry.group(2).partition("any other")
+        assert passthrough, keyword
+        named = set(re.findall(r"``(\w+)``", declared))
+        pl.style_help(name)
+        listed = set(INDEX_KEY.findall(capsys.readouterr().out))
+        assert named
+        assert named <= listed, named - listed

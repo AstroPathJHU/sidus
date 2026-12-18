@@ -52,6 +52,14 @@ class SpatialPlot:
     Call :meth:`~.SpatialPlot.show` to render, and the ``update_*_style`` and ``add_*``
     methods to adjust the plot between calls.
 
+    Each keyword goes to one place. ``coordinate_system``, ``bbox``, ``column``, ``where``,
+    and ``scale`` apply to every selected element that owns them. Each layer mapping sets the
+    style of its layer, ``fig_kwargs`` sets the figure, ``legend_kwargs`` sets the legend, and
+    any other keyword goes to the axes. A key set on one element request, such as
+    ``shapes={"cells": {"alpha": 0.5}}``, overrides the layer's key for that element.
+    :func:`~.style_help` prints the keys each mapping takes, with their defaults and
+    descriptions.
+
     Args:
         %{data}s
         %{sampleid}s
@@ -69,19 +77,28 @@ class SpatialPlot:
         elements_to_plot: Element types to plot, from ``"images"``, ``"labels"``,
             ``"shapes"``, and ``"points"``. If ``None``, the types are inferred from the
             element arguments.
-        imshow_kwargs: Keyword arguments for the image layer style; see :class:`~.ImageStyle`.
-        labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``,
-            ``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see
-            :class:`~.LabelsStyle`. The plot draws each label image as its own layer, in the
-            order the label images are selected; a sample-only selection draws them in the
-            order the SpatialData object holds them.
-        shapes_kwargs: Keyword arguments for the shapes layer style; see :class:`~.ShapeStyle`.
-        points_kwargs: Keyword arguments for the points layer style; see :class:`~.PointsStyle`.
-        fig_kwargs: A mapping of keyword arguments passed to
-            :func:`~matplotlib.pyplot.figure`.
-        legend_kwargs: A mapping of keyword arguments passed to the legend. They apply only
-            if the figure already has a legend definition.
-        **axes_kwargs: Keyword arguments passed to :class:`~matplotlib.axes.Axes`.
+        imshow_kwargs: The image layer style, which takes ``channels``, ``cmap``,
+            ``ctransform``, ``ctransform_kwargs``, ``gamma``, ``linear_width``, ``clip``,
+            ``scale``, and ``zorder``; any other key goes to
+            :meth:`~matplotlib.axes.Axes.imshow`.
+        labels_kwargs: The label image style, which takes ``cmap``, ``alpha``, ``color``,
+            ``scale``, and ``zorder``; any other key goes to
+            :meth:`~matplotlib.axes.Axes.imshow`. The plot draws each label image as its own
+            layer, in the order the label images are selected; a sample-only selection draws
+            them in the order the SpatialData object holds them.
+        shapes_kwargs: The shapes layer style. ``style_help("shapes")`` lists its keys, which
+            depend on the backend that draws each element.
+        points_kwargs: The points layer style. ``style_help("points")`` lists its keys.
+        fig_kwargs: The figure style, which takes ``figsize``, ``dpi``, ``facecolor``, and
+            ``layout``; any other key goes to :func:`~matplotlib.pyplot.figure`.
+        legend_kwargs: The legend style, which takes ``legend``, then ``ncols``, ``loc``,
+            ``bbox_to_anchor``, ``framealpha``, ``fancybox``, ``markerscale``, and ``fontsize``
+            for the legend of a categorical column, or ``fraction`` and ``shrink`` for the
+            colorbar of a continuous column; any other key goes to that legend or colorbar.
+            ``legend=True`` draws one for shapes the geopandas backend colors by a ``column``.
+        **axes_kwargs: The axes style, which takes ``axes_visible``, ``fontsize``, ``origin``,
+            ``facecolor``, and ``label_color``; any other keyword, such as ``aspect`` or
+            ``title``, goes to :meth:`~matplotlib.axes.Axes.set`.
 
     Raises:
         AxesInputError: If ``ax`` and ``fig_kwargs`` are both given.
@@ -93,6 +110,8 @@ class SpatialPlot:
         AlphaRangeError: If ``alpha`` lies outside ``[0, 1]``.
         ValueError: If the label image ``color`` or a color in its ``cmap`` is not a
             valid color. With ``color`` given, ``cmap`` is ignored and not validated.
+
+    %{sample_elements_support}s
 
     Examples:
         .. code-block:: python
@@ -464,25 +483,23 @@ class SpatialPlot:
 
         Can be called multiple times to update the figure with new styles
         or elements. Layers are rendered in order by their element type, from images through
-        label images and shapes to points.
+        label images and shapes to points. Each keyword goes where the :class:`~.SpatialPlot`
+        docstring says, and updates the setting that an earlier call made.
 
         Args:
             ax: The axis to display on. If ``None``, the current axis will
                 be used.
             coordinate_system: A coordinate system to update to.
             bbox: A bbox to update to.
-            imshow_kwargs: Keyword arguments for the image layer style; see :class:`~.ImageStyle`.
-            labels_kwargs: Keyword arguments for the label image style, which takes ``cmap``,
-                ``alpha``, ``color``, and any :meth:`~matplotlib.axes.Axes.imshow` keyword; see
-                :class:`~.LabelsStyle`. The plot draws each label image as its own layer, in the
-                order the label images are selected; a sample-only selection draws them in the
-                order the SpatialData object holds them.
-            shapes_kwargs: Keyword arguments for the shapes layer style; see :class:`~.ShapeStyle`.
-            points_kwargs: Keyword arguments for the points layer style; see :class:`~.PointsStyle`.
-            fig_kwargs: Keyword arguments for the figure style.
-            legend_kwargs: Keyword arguments for the legend style.
+            imshow_kwargs: Keys to update in the image layer style; see :class:`~.ImageStyle`.
+            labels_kwargs: Keys to update in the label image style; see :class:`~.LabelsStyle`.
+            shapes_kwargs: Keys to update in the shapes layer style; see :class:`~.ShapeStyle`.
+            points_kwargs: Keys to update in the points layer style; see
+                :class:`~.PointsStyle`.
+            fig_kwargs: Keys to update in the figure style.
+            legend_kwargs: Keys to update in the legend style.
             reset_context: Whether to reset the plot context.
-            **axes_kwargs: Keyword arguments for the axes style.
+            **axes_kwargs: Keys to update in the axes style.
 
         Returns:
             The figure and the axes the plot drew on.

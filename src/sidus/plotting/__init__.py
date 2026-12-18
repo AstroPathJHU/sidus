@@ -1,4 +1,7 @@
-"""plotting."""
+"""Static and interactive plots of SpatialData elements and tables.
+
+Import the package as ``pl``, with ``from sidus import plotting as pl``.
+"""
 
 from sidus.plotting._hvplots.hv_save import save_plot
 from sidus.plotting._spatial._show_plots import ShowImage, ShowShapes
