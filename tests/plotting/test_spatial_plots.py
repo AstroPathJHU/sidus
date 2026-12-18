@@ -25,28 +25,37 @@ from sidus.utils._spatial import BBox
 class TestSpatialPlotDeprecationHandling:
     """Legacy constructor inputs warn and act as their replacements."""
 
-    def test_legacy_aliases_map_to_replacements_when_constructed(self, sdata_image, caplog):
-        """Each legacy alias warns once and acts as its replacement, which stays silent."""
+    @pytest.mark.parametrize("image_alias", ["images_element_id", "image_element_id"])
+    def test_legacy_aliases_map_to_replacements_when_constructed(
+        self, sdata_image, caplog, image_alias
+    ):
+        """Each legacy alias warns once and acts as its replacement, which stays silent.
+
+        ``bb`` is read as ``(xmin, ymin, xmax, ymax)``.
+        """
         with caplog.at_level("WARNING", logger="sidus"):
             viz = SpatialPlot(
                 data=sdata_image,
-                images_element_id="test_hires_image",
                 shapes_element_id="test_shapes",
-                bb=(1, 2, 3, 4),
+                bb=(0, 0, 5, 2),
+                groups={"region": ["tumor"]},
                 cmap="magma",
+                **{image_alias: "test_hires_image"},
             )
         expected = [
-            "'images_element_id' is deprecated use 'images' instead.",
+            f"'{image_alias}' is deprecated use 'images' instead.",
             "'shapes_element_id' is deprecated use 'shapes' instead.",
             "'bb' is deprecated use 'bbox' instead.",
+            "'groups' is deprecated use 'where' instead.",
             "'cmap' is deprecated use 'imshow_kwargs' instead.",
         ]
-        assert [caplog.text.count(message) for message in expected] == [1, 1, 1, 1]
+        assert [caplog.text.count(message) for message in expected] == [1, 1, 1, 1, 1]
         assert viz._images.style.cmap == "magma"  # pylint: disable=protected-access
-        viz.show()
+        _, ax = viz.show()
         # pylint: disable-next=protected-access
         assert viz._ehandler.element_ids == ["test_hires_image", "test_shapes"]
-        assert viz.plot_context.context.bounds == BBox.from_input((1, 2, 3, 4))
+        assert viz.plot_context.context.bounds == BBox(ymin=0, ymax=2, xmin=0, xmax=5)
+        assert len(ax.collections[0].get_paths()) == 3
         #
         caplog.clear()
         with caplog.at_level("WARNING", logger="sidus"):

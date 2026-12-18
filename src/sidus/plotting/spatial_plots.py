@@ -33,6 +33,18 @@ from sidus.tools.handlers._handler import ElementHandler
 from sidus.utils._utils import _is_seq
 
 
+def _bb_to_bbox(bb: Any) -> Any:
+    """Reorder a retired ``(xmin, ymin, xmax, ymax)`` ``bb`` to the ``bbox`` sequence order.
+
+    Any value other than a four-value sequence passes through unchanged.
+    """
+    match bb:
+        case [xmin, ymin, xmax, ymax]:
+            return (ymin, ymax, xmin, xmax)
+        case _:
+            return bb
+
+
 @_docstring.interpd
 class SpatialPlot:
     """Plot images, label images, shapes, and points of a :class:`~spatialdata.SpatialData`.
@@ -97,7 +109,9 @@ class SpatialPlot:
             "labels_element_id": "labels",
             "shapes_element_id": "shapes",
             "points_element_id": "points",
-            "bb": "bbox",
+            "image_element_id": "images",
+            "bb": ("bbox", _bb_to_bbox),
+            "groups": "where",
             "cmap": "imshow_kwargs",
             "ctransform": "imshow_kwargs",
             "ctransform_kwargs": "imshow_kwargs",

@@ -6,6 +6,7 @@ import logging
 import warnings
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from typing import Any
 
 from sidus.logging._log_constants import LOGDEFS, WARN
 from sidus.logging.exceptions._misc import DeprecatedAndReplacementArgumentError
@@ -56,32 +57,38 @@ def deprecated_function(
 
 
 def deprecated_arg_name(
-    aliases: dict[str, str], _logger: logging.Logger = sidus_logger
+    aliases: dict[str, str | tuple[str, Callable[[Any], Any]]],
+    _logger: logging.Logger = sidus_logger,
 ) -> Callable:
-    """Decorator to mark a argument as deprecated."""
+    """Decorator to mark an argument as deprecated.
+
+    Each alias maps to its replacement name, or to the name and a converter applied to the
+    value. A replacement ending in ``kwargs`` receives the value nested under the alias name.
+    """
+    targets = {
+        name: target if isinstance(target, tuple) else (target, None)
+        for name, target in aliases.items()
+    }
 
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
         def wrapper(*args, **kwargs) -> None:
-            for name, alia in aliases.items():
-                if name in kwargs:
-                    if alia in kwargs and not alia.endswith("kwargs"):
-                        raise DeprecatedAndReplacementArgumentError(name, alia)
-                    with sidus_warning(_logger=_logger):
-                        warnings.warn(
-                            WARN.DEPRECATION % (name, alia),
-                            DeprecationWarning,
-                            stacklevel=2,
-                        )
-                    if alia in kwargs and alia.endswith("kwargs"):
-                        kwargs[alia] = {
-                            name: kwargs.pop(name),
-                            **kwargs[alia],
-                        }
-                    elif alia.endswith("kwargs"):
-                        kwargs[alia] = {name: kwargs.pop(name)}
-                    else:
-                        kwargs[alia] = kwargs.pop(name)
+            for name, (alia, convert) in targets.items():
+                if name not in kwargs:
+                    continue
+                nests = alia.endswith("kwargs")
+                if alia in kwargs and not nests:
+                    raise DeprecatedAndReplacementArgumentError(name, alia)
+                with sidus_warning(_logger=_logger):
+                    warnings.warn(
+                        WARN.DEPRECATION % (name, alia),
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+                value = kwargs.pop(name)
+                if convert is not None:
+                    value = convert(value)
+                kwargs[alia] = {name: value, **kwargs.get(alia, {})} if nests else value
             return func(*args, **kwargs)
 
         return wrapper
