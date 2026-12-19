@@ -1,4 +1,10 @@
 # Agent extras #
 ################
-.agents/
-scratch/
+!scratch/
+!.agents/
+!scratch/**
+!.agents/**
+
+# Git #
+#######
+.git/
