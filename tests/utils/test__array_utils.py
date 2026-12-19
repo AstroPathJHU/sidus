@@ -13,7 +13,6 @@ from sidus.utils._array_utils import (
     fill_mask,
     fill_missing,
     is_missing,
-    list_lengths,
 )
 
 
@@ -121,7 +120,7 @@ class TestExplode:
     def test_flat_entries_repeat_and_ragged_flatten_when_exploded(self):
         """A ``None`` list has length ``0``; a ragged ``None`` element explodes to ``NA``."""
         ragged = ak.Array([[1, None], None, [], [3]])
-        counts = list_lengths(ragged)
+        counts = ak.to_numpy(ak.fill_none(ak.num(ragged, axis=1), 0))
         np.testing.assert_array_equal(counts, [2, 0, 0, 1])
         #
         expected = pd.array([1, pd.NA, 3])
@@ -146,13 +145,13 @@ class TestExplode:
         A ``None`` or a float ``NaN`` is ``NA``.
         """
         values = ak.values_astype(ak.Array(rows), stored)
-        out = explode(values, list_lengths(values))
+        out = explode(values, ak.to_numpy(ak.fill_none(ak.num(values, axis=1), 0)))
         pd.testing.assert_extension_array_equal(out, pd.array(elements, dtype=dtype))
 
     def test_ragged_numbers_view_store_read_only_when_exploded(self):
         """Exploded numbers share the store's buffer, and a write through them raises."""
         store = ak.to_packed(ak.Array([[1, 2], [3]]))
-        out = explode(store, list_lengths(store))
+        out = explode(store, ak.to_numpy(ak.fill_none(ak.num(store, axis=1), 0)))
         #
         assert np.shares_memory(out.to_numpy(), ak.to_numpy(ak.flatten(store, axis=1)))
         with pytest.raises(ValueError, match="read-only"):
@@ -174,7 +173,7 @@ class TestExplode:
         """
         values = ak.Array([["lead"], *rows])[1:] if sliced else ak.Array(rows)
         expected = pd.array(elements, dtype="string[pyarrow]")
-        out = explode(values, list_lengths(values))
+        out = explode(values, ak.to_numpy(ak.fill_none(ak.num(values, axis=1), 0)))
         pd.testing.assert_extension_array_equal(out, expected)
 
     def test_gathered_strings_match_packed_when_exploded_across_chunks(self):
@@ -186,7 +185,8 @@ class TestExplode:
         kept = [None if p is None else vocabulary[p] for p in positions]
         expected = pd.array(kept, dtype="string[pyarrow]")
         #
-        counts = list_lengths(gathered)
+        counts = ak.to_numpy(ak.fill_none(ak.num(gathered, axis=1), 0))
+
         packed = explode(ak.to_packed(gathered), counts)
         pd.testing.assert_extension_array_equal(explode(gathered, counts), expected)
         pd.testing.assert_extension_array_equal(packed, expected)

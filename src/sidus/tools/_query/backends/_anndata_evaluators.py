@@ -43,17 +43,14 @@ from sidus.tools._query.backends._anndata_store import (
 from sidus.tools._query.backends._groupby_utils import finish_groups, project_groups
 from sidus.utils._array_utils import (
     _check_awkward_compatibility,
+    _mask_missing,
     _operands_align,
-    all_true_like,
     as_boolean_mask,
     combine_masks,
     explode,
     fill_mask,
     fill_missing,
-    hide_unkept,
     is_missing,
-    list_lengths,
-    mask_missing,
 )
 from sidus.utils._math import reduce_groups
 from sidus.utils._utils import _as_list, number_groups
@@ -114,27 +111,28 @@ class _OperatorEvaluator:
     }
 
     @staticmethod
-    def _awk_is_in(values: ak.Array, value: list[str | Number], missing: ak.Array) -> ak.Array:
+    def _awk_is_in(values: ak.Array, value: list[str | Number]) -> ak.Array:
         """Apply an ``in`` filter to a ragged array, keeping a ``missing`` element ``None``."""
+        # computed here since in and not in reuse the missing mask which is held
+        missing = ~is_missing(values)
+        masked = ak.mask(values, missing)
+        #
         if value and isinstance(value[0], str):
             # pylint: disable-next=no-member
-            return mask_missing(ak.str.is_in(values, value), missing)
-        mask = ak.zeros_like(values, dtype=bool)
+            return ak.mask(ak.str.is_in(masked, value), missing)
+        mask = ak.zeros_like(masked, dtype=bool)
         for val in value:
-            mask = mask | (values == val)
+            mask = mask | (masked == val)
         return mask
 
     @staticmethod
     def _eval_awkward(array: ak.Array, op: Operator, value: Any) -> ak.Array:
         """Apply the operator to a ragged array, a stored ``NaN`` missing."""
-        # only ``in`` and ``not in`` reuse the missing mask; any other comparison drops it
-        # first, since its offsets would otherwise stay held through the comparison's peak
         if op not in (Operator.IN, Operator.NOT_IN):
-            array = mask_missing(array, is_missing(array))
-            return _OperatorEvaluator._eval_numpy(array, op, value)
-        #
-        missing = is_missing(array)
-        is_in = _OperatorEvaluator._awk_is_in(mask_missing(array, missing), value, missing)
+            return _OperatorEvaluator._eval_numpy(
+                ak.mask(array, ~is_missing(array)), op, value
+            )
+        is_in = _OperatorEvaluator._awk_is_in(array, value)
         return is_in if op == Operator.IN else ~is_in
 
     @staticmethod
@@ -163,7 +161,11 @@ class _OperatorEvaluator:
     ) -> np.ndarray | ak.Array:
         """Return the mask comparing ``data`` with ``value`` under ``op``."""
         if is_noop:
-            return all_true_like(data)
+            return (
+                ak.ones_like(data, dtype=bool)
+                if isinstance(data, ak.Array)
+                else np.ones(np.shape(data), dtype=bool)
+            )
         if isinstance(data, ak.Array):
             return _OperatorEvaluator._eval_awkward(data, op, value)
         if isinstance(data, pd.Series):
@@ -344,7 +346,7 @@ class _AggEvaluator:
     def reduce_lists(data: ak.Array, op: AggregateOperator) -> np.ndarray:
         """Reduce each list of ``data`` with ``op``, an all-missing list the identity."""
         out = _AggEvaluator.AWK_AGG[op](
-            mask_missing(data, is_missing(data)), axis=1, mask_identity=True
+            ak.mask(data, ~is_missing(data)), axis=1, mask_identity=True
         )
         return ak.to_numpy(fill_missing(out, value=AggregateOperator.ident(op)))
 
@@ -378,7 +380,7 @@ class _AggEvaluator:
             return (
                 _AggEvaluator.NUMPY_AGG[op](present) if present.size else np.float64(identity)
             )
-        data = mask_missing(data, missing) if missing.any() else data
+        data = _mask_missing(data, missing, include=True) if missing.any() else data
         out = _AggEvaluator.NUMPY_AGG[op](data, axis=over)
         if not np.ma.isMaskedArray(out):
             return out
@@ -491,7 +493,7 @@ class _SelectEvaluator:
         def _kept(data: Any) -> Any:
             """Read the values the mask keeps, or hide them all when it keeps none."""
             values, kept = read(data), fill_mask(mask(data))
-            return values[kept] if kept.any() else hide_unkept(values, kept)
+            return values[kept] if kept.any() else _mask_missing(values, kept)
 
         return replace(read, fn=_kept)
 
@@ -521,12 +523,12 @@ class _SelectEvaluator:
                 (read, mask), [read(data), fill_mask(mask(data))]
             )
             if not isinstance(values, ak.Array):
-                return hide_unkept(values, np.broadcast_to(kept, np.shape(values)))
+                return _mask_missing(values, np.broadcast_to(kept, np.shape(values)))
             if isinstance(kept, ak.Array) and not _check_awkward_compatibility([values, kept]):
                 raise CompileError(
                     CompileError.RAGGED_STRUCTURE, read.output_label, [mask.output_label]
                 )
-            return hide_unkept(values, kept)
+            return _mask_missing(values, kept)
 
         return replace(read, fn=_hidden)
 
@@ -641,7 +643,7 @@ class _GroupByEvaluator:
         if grain is None:
             return *number_groups(keys), list(zip(values, rows, strict=True))
         #
-        counts = list_lengths(keys[grain])
+        counts = ak.to_numpy(ak.fill_none(ak.num(keys[grain], axis=1), 0))
         # the keys are exploded inline, so they are released before any operand is exploded
         codes, relation = number_groups(
             {at: explode(column, counts) for at, column in keys.items()}

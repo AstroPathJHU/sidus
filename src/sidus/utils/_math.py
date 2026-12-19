@@ -15,11 +15,11 @@ from scipy.sparse import csr_array, issparse, sparray, spmatrix
 
 from sidus.logging.exceptions import GroupedReductionError
 from sidus.utils._array_utils import (
+    _arrow_strings,
+    _has_strings,
+    _mask_missing,
     factorize_present,
-    flatten_lists,
     is_missing,
-    list_lengths,
-    to_masked,
 )
 
 
@@ -459,7 +459,10 @@ def _to_masked_numeric(
     if dtype is None or dtype.kind not in "biuf":
         zeros = np.zeros(np.shape(values), dtype=np.int8)
         return np.ma.masked_array(zeros, mask=is_missing(values))
-    return to_masked(values) if pandas else values
+    if not pandas:
+        return values
+    data = values.to_numpy(dtype=values.dtype.numpy_dtype, na_value=0)
+    return _mask_missing(data, is_missing(values), include=True)
 
 
 def reduce_groups(
@@ -503,8 +506,9 @@ def reduce_groups(
         return _GROUP_REDUCTIONS[op](_GroupedEntries(members, codes, n_groups, present))
     if isinstance(members, ak.Array) and members.ndim > 1:
         # a ragged read pools each row's records at its group code
-        codes = np.repeat(codes, list_lengths(members))
-        members = flatten_lists(members)
+        codes = np.repeat(codes, ak.to_numpy(ak.fill_none(ak.num(members, axis=1), 0)))
+        e = ak.flatten(members, axis=1)
+        members = _arrow_strings(e) if _has_strings(e) else ak.to_numpy(e, allow_missing=True)
     elif isinstance(members, ak.Array):
         members = ak.to_numpy(members, allow_missing=True)
     members = _to_codes(members) if op == "nunique" else _to_masked_numeric(members)

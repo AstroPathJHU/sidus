@@ -435,14 +435,6 @@ def _pack_key_codes(keys: Sequence[Any]) -> tuple[np.ndarray, np.ndarray]:
     return packed, present
 
 
-def _first_rows(numbered: np.ndarray) -> np.ndarray:
-    """Return the position of each group's first row in the first-seen codes ``numbered``.
-
-    First-seen codes rise by one exactly at each group's first row.
-    """
-    return np.flatnonzero(np.diff(np.maximum.accumulate(numbered), prepend=-1) > 0)
-
-
 def number_groups(keys: Mapping[Hashable, Any]) -> tuple[np.ndarray, pd.DataFrame]:
     """Number the groups the key values form, in first-seen order over observed categories.
 
@@ -460,7 +452,9 @@ def number_groups(keys: Mapping[Hashable, Any]) -> tuple[np.ndarray, pd.DataFram
     # every row is numbered when every key is present, so the packed codes need no cut
     numbered, _ = pd.factorize(packed if present.all() else packed[present])
     del packed
-    first = np.flatnonzero(present)[_first_rows(numbered)]
+    first = np.flatnonzero(present)[
+        np.flatnonzero(np.diff(np.maximum.accumulate(numbered), prepend=-1) > 0)
+    ]
     codes = np.full(len(present), -1, dtype=np.intp)
     codes[present] = numbered
     relation = {label: _relation_values(values, first) for label, values in keys.items()}
