@@ -62,8 +62,7 @@ from sidus.tools._query.backends._groupby_utils import (
     refuse_key,
     refuse_unprojected,
 )
-from sidus.utils._array_utils import is_uint64, mask_nullable
-from sidus.utils._utils import _as_list
+from sidus.utils._utils import _as_list, mask_nullable
 
 
 @dataclass(frozen=True)
@@ -616,7 +615,7 @@ class SpatialFrameEngine(
         Unsigned 64-bit integers are their own family, having no common signed dtype.
         """
         plain = dtype.categories.dtype if isinstance(dtype, pd.CategoricalDtype) else dtype
-        if is_uint64(plain):
+        if plain in (np.dtype(np.uint64), pd.UInt64Dtype()):
             return "unsigned"
         if pd.api.types.is_integer_dtype(plain):
             return "integer"

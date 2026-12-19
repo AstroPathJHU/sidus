@@ -31,7 +31,7 @@ from sidus.shared._constants.dataconst import QueryCONST
 from sidus.tools._query._compiler import CompiledExpr
 from sidus.tools._query._expr import Column
 from sidus.tools._query._types import ReadShape
-from sidus.utils._array_utils import _get_awkward_field_from_iter, fill_mask
+from sidus.utils._array_utils import _get_awkward_field_from_iter, as_masked, fill_mask
 from sidus.utils._tables import _verify_table_key, get_sidus_keys, is_table_dtype
 from sidus.utils._utils import _as_list
 
@@ -269,11 +269,12 @@ def broadcast_operands(
 ) -> list[np.ndarray | ak.Array]:
     """Return ``datas``, the reads of ``operands``, aligned to combine element-wise.
 
-    A pandas read lifts to a :class:`~numpy.ma.MaskedArray`. When the operands combine to
-    a spanning or wide shape, a flat read gains the axis it broadcasts along. A ragged
-    operand makes the combination ragged, so then every read keeps its shape.
+    A pandas read lifts to a :class:`~numpy.ma.MaskedArray`, a boolean, integer, or float one
+    in its own NumPy dtype, masked where missing. When the operands combine to a spanning or
+    wide shape, a flat read gains the axis it broadcasts along. A ragged operand makes the
+    combination ragged, so then every read keeps its shape.
     """
-    ds = [d if isinstance(d, (ak.Array, np.ndarray)) else np.ma.asanyarray(d) for d in datas]
+    ds = [as_masked(d) for d in datas]
     shape = max(operand.shape for operand in operands)
     if shape not in (ReadShape.SPANNING, ReadShape.WIDE):
         return ds

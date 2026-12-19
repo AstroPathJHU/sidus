@@ -15,7 +15,6 @@ import operator
 from collections import Counter
 from collections.abc import Callable, Hashable, Sequence
 from dataclasses import replace
-from functools import reduce
 from numbers import Number
 from typing import Any, ClassVar, Literal
 
@@ -44,15 +43,14 @@ from sidus.tools._query.backends._anndata_store import (
 from sidus.tools._query.backends._groupby_utils import finish_groups, project_groups
 from sidus.utils._array_utils import (
     _check_awkward_compatibility,
+    _mask_missing,
     _operands_align,
+    as_boolean_mask,
+    combine_masks,
     explode,
     fill_mask,
     fill_missing,
     is_missing,
-    list_lengths,
-    mask_missing,
-    to_codes,
-    to_masked_numeric,
 )
 from sidus.utils._math import reduce_groups
 from sidus.utils._utils import _as_list, number_groups
@@ -113,34 +111,29 @@ class _OperatorEvaluator:
     }
 
     @staticmethod
-    def _all_true(data: Any) -> Any:
-        """Return an all-True mask shaped like ``data``."""
-        return (
-            ak.ones_like(data, dtype=bool)
-            if isinstance(data, ak.Array)
-            else np.ones(np.shape(data), dtype=bool)
-        )
-
-    @staticmethod
     def _awk_is_in(values: ak.Array, value: list[str | Number]) -> ak.Array:
-        """Apply an ``in`` filter to a ragged array, keeping a ``None`` element ``None``."""
+        """Apply an ``in`` filter to a ragged array, keeping a ``missing`` element ``None``."""
+        # computed here since in and not in reuse the missing mask which is held
+        missing = ~is_missing(values)
+        masked = ak.mask(values, missing)
+        #
         if value and isinstance(value[0], str):
-            # pylint: disable=no-member, invalid-unary-operand-type
-            return ak.mask(ak.str.is_in(values, value), ~ak.is_none(values, axis=1))
-        mask = ak.zeros_like(values, dtype=bool)
+            # pylint: disable-next=no-member
+            return ak.mask(ak.str.is_in(masked, value), missing)
+        mask = ak.zeros_like(masked, dtype=bool)
         for val in value:
-            mask = mask | (values == val)
+            mask = mask | (masked == val)
         return mask
 
     @staticmethod
     def _eval_awkward(array: ak.Array, op: Operator, value: Any) -> ak.Array:
         """Apply the operator to a ragged array, a stored ``NaN`` missing."""
-        array = mask_missing(array, is_missing(array))
-        if op == Operator.IN:
-            return _OperatorEvaluator._awk_is_in(array, value)
-        if op == Operator.NOT_IN:
-            return ~_OperatorEvaluator._awk_is_in(array, value)
-        return _OperatorEvaluator._eval_numpy(array, op, value)
+        if op not in (Operator.IN, Operator.NOT_IN):
+            return _OperatorEvaluator._eval_numpy(
+                ak.mask(array, ~is_missing(array)), op, value
+            )
+        is_in = _OperatorEvaluator._awk_is_in(array, value)
+        return is_in if op == Operator.IN else ~is_in
 
     @staticmethod
     def _eval_pandas(
@@ -163,21 +156,16 @@ class _OperatorEvaluator:
         return _OperatorEvaluator.NUMPY_OPERATORS[op](array, value)
 
     @staticmethod
-    def _mask_missing(result: Any, missing: np.ndarray) -> np.ma.MaskedArray:
-        """Return ``result`` as a boolean mask, masked and ``False`` where ``missing``."""
-        if isinstance(result, pd.api.extensions.ExtensionArray):  # may hold ``NA``
-            result = result.to_numpy(dtype=bool, na_value=False)
-        values = np.array(np.ma.getdata(result))
-        values[missing] = False
-        return np.ma.masked_array(values.astype(bool, copy=False), mask=missing)
-
-    @staticmethod
     def _evaluate_singleton(
         data: Any, op: Operator, value: Any, *, is_noop: bool
     ) -> np.ndarray | ak.Array:
         """Return the mask comparing ``data`` with ``value`` under ``op``."""
         if is_noop:
-            return _OperatorEvaluator._all_true(data)
+            return (
+                ak.ones_like(data, dtype=bool)
+                if isinstance(data, ak.Array)
+                else np.ones(np.shape(data), dtype=bool)
+            )
         if isinstance(data, ak.Array):
             return _OperatorEvaluator._eval_awkward(data, op, value)
         if isinstance(data, pd.Series):
@@ -187,7 +175,7 @@ class _OperatorEvaluator:
             if isinstance(data, pd.api.extensions.ExtensionArray)
             else _OperatorEvaluator._eval_numpy(data, op, value)
         )
-        return _OperatorEvaluator._mask_missing(result, is_missing(data))
+        return as_boolean_mask(result, is_missing(data))
 
     @staticmethod
     def _evaluate_pairwise(
@@ -201,10 +189,7 @@ class _OperatorEvaluator:
             d if isinstance(d, ak.Array) else np.ma.getdata(d) for d in (left, right)
         )
         result = _OperatorEvaluator._eval_numpy(left_data, op, right_data)
-        missing = is_missing(left) | is_missing(right)
-        if any(isinstance(d, ak.Array) for d in (left, right)):
-            return mask_missing(result, missing)
-        return _OperatorEvaluator._mask_missing(result, missing)
+        return as_boolean_mask(result, is_missing(left) | is_missing(right))
 
     @classmethod
     def evaluate(
@@ -240,45 +225,6 @@ class _OperatorEvaluator:
 
 class _LogicalEvaluator:
     """Combines compiled predicates under ``and``, ``or``, and ``not``."""
-
-    BINARY: ClassVar[
-        dict[
-            LogicalOperator,
-            Callable[[np.ndarray | ak.Array, np.ndarray | ak.Array], np.ndarray | ak.Array],
-        ]
-    ] = {LogicalOperator.AND: operator.and_, LogicalOperator.OR: operator.or_}
-
-    @staticmethod
-    def _is_option_typed(data: np.ndarray | ak.Array) -> bool:
-        """Return whether ``data`` is an awkward mask that can hold a missing value."""
-        if not isinstance(data, ak.Array):
-            return False
-        layout = data.layout
-        while not layout.is_option and layout.is_list:
-            layout = layout.content
-        return layout.is_option
-
-    @staticmethod
-    def _as_awkward(data: Any) -> Any:
-        """Return a dense mask ready to combine with a ragged one, a masked entry ``None``."""
-        if not np.ma.isMaskedArray(data):
-            return data
-        if not np.ma.is_masked(data):
-            return np.ma.getdata(data)
-        return ak.mask(np.ma.getdata(data), ~np.ma.getmaskarray(data))
-
-    @staticmethod
-    def _kleene(
-        op: LogicalOperator, left: np.ndarray | ak.Array, right: np.ndarray | ak.Array
-    ) -> np.ma.MaskedArray | ak.Array:
-        """Combine two masks under three-valued (Kleene) logic."""
-        out = _LogicalEvaluator.BINARY[op](
-            fill_missing(left, value=op is not LogicalOperator.OR),
-            fill_missing(right, value=op is not LogicalOperator.OR),
-        )
-        return mask_missing(
-            out, (is_missing(left) | is_missing(right)) & (out != (op is LogicalOperator.OR))
-        )
 
     @staticmethod
     def get_keys(
@@ -324,15 +270,7 @@ class _LogicalEvaluator:
         #
         datas = broadcast_operands(operands, [operand(data) for operand in operands])
         _LogicalEvaluator.check_alignment(operands, datas)
-        ragged = [d for d in datas if isinstance(d, ak.Array)]
-        #
-        if not ragged:
-            return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
-        #
-        datas = [_LogicalEvaluator._as_awkward(d) for d in datas]
-        if any(map(_LogicalEvaluator._is_option_typed, datas)):
-            return reduce(lambda a, b: _LogicalEvaluator._kleene(op, a, b), datas)
-        return reduce(_LogicalEvaluator.BINARY[op], datas)
+        return combine_masks(datas, op.value)
 
 
 class _AggEvaluator:
@@ -362,12 +300,11 @@ class _AggEvaluator:
     @staticmethod
     def _count_distinct(data: Any) -> np.ndarray | np.integer:
         """Count the distinct present values of each row of a ragged read, else of the read."""
-        codes = _AggEvaluator.as_members(AggregateOperator.NUNIQUE, data)
-        per_row = isinstance(codes, ak.Array)
+        per_row = isinstance(data, ak.Array) and data.ndim > 1
         # each ragged row's records are a group of their own; a flat read is one group
-        groups = np.arange(len(codes)) if per_row else np.zeros(len(codes), dtype=np.intp)
-        n_groups = len(codes) if per_row else 1
-        counts = reduce_groups(AggregateOperator.NUNIQUE, codes, groups, n_groups)[:, 0]
+        groups = np.arange(len(data)) if per_row else np.zeros(len(data), dtype=np.intp)
+        n_groups = len(data) if per_row else 1
+        counts = reduce_groups(AggregateOperator.NUNIQUE, data, groups, n_groups)[:, 0]
         return counts if per_row else counts[0]
 
     @staticmethod
@@ -409,16 +346,9 @@ class _AggEvaluator:
     def reduce_lists(data: ak.Array, op: AggregateOperator) -> np.ndarray:
         """Reduce each list of ``data`` with ``op``, an all-missing list the identity."""
         out = _AggEvaluator.AWK_AGG[op](
-            mask_missing(data, is_missing(data)), axis=1, mask_identity=True
+            ak.mask(data, ~is_missing(data)), axis=1, mask_identity=True
         )
-        return ak.to_numpy(ak.fill_none(out, value=AggregateOperator.ident(op)))
-
-    @staticmethod
-    def as_members(op: AggregateOperator, values: Any) -> Any:
-        """Return ``values`` as the members ``op`` reduces, integer codes for ``nunique``."""
-        return (
-            to_codes(values) if op is AggregateOperator.NUNIQUE else to_masked_numeric(values)
-        )
+        return ak.to_numpy(fill_missing(out, value=AggregateOperator.ident(op)))
 
     @staticmethod
     def evaluate(
@@ -454,7 +384,7 @@ class _AggEvaluator:
             return (
                 _AggEvaluator.NUMPY_AGG[op](present) if present.size else np.float64(identity)
             )
-        data = mask_missing(data, missing) if missing.any() else data
+        data = _mask_missing(data, missing, include=True) if missing.any() else data
         out = _AggEvaluator.NUMPY_AGG[op](data, axis=over)
         if not np.ma.isMaskedArray(out):
             return out
@@ -462,7 +392,7 @@ class _AggEvaluator:
         # the dtype comes from reducing a probe of the operand's values instead
         probe = np.zeros(1, dtype=np.ma.getdata(data).dtype)
         dtype = np.result_type(_AggEvaluator.NUMPY_AGG[op](probe), identity)
-        return np.ma.filled(out.astype(dtype), identity)[()]
+        return fill_missing(out.astype(dtype), identity)[()]
 
 
 class _SelectEvaluator:
@@ -567,7 +497,7 @@ class _SelectEvaluator:
         def _kept(data: Any) -> Any:
             """Read the values the mask keeps, or hide them all when it keeps none."""
             values, kept = read(data), fill_mask(mask(data))
-            return values[kept] if kept.any() else mask_missing(values, ~kept)
+            return values[kept] if kept.any() else _mask_missing(values, kept)
 
         return replace(read, fn=_kept)
 
@@ -597,14 +527,12 @@ class _SelectEvaluator:
                 (read, mask), [read(data), fill_mask(mask(data))]
             )
             if not isinstance(values, ak.Array):
-                return np.ma.masked_array(
-                    values, mask=~np.broadcast_to(kept, np.shape(values))
-                )
+                return _mask_missing(values, np.broadcast_to(kept, np.shape(values)))
             if isinstance(kept, ak.Array) and not _check_awkward_compatibility([values, kept]):
                 raise CompileError(
                     CompileError.RAGGED_STRUCTURE, read.output_label, [mask.output_label]
                 )
-            return ak.mask(values, kept)
+            return _mask_missing(values, kept)
 
         return replace(read, fn=_hidden)
 
@@ -687,10 +615,13 @@ class _GroupByEvaluator:
                 CompileError.RAGGED_STRUCTURE, ragged[0][0].output_label, differ
             )
 
-    def _read(
+    def _groups_and_members(
         self, data: AnnData
-    ) -> tuple[dict[int, Any], list[tuple[Any, np.ndarray | None]]]:
-        """Return the key values by key position and each operand's members over ``data``."""
+    ) -> tuple[np.ndarray, pd.DataFrame, list[tuple[Any, np.ndarray | None]]]:
+        """Return the group codes, the key relation, and each operand's members over ``data``.
+
+        Numbering the groups here keeps exploded keys and exploded operands from peaking at once.
+        """
         drops_rows = self.mask is not None and self.mask.shape is ReadShape.FLAT
         kept = _KeptRows.from_mask(data, self.mask) if drops_rows else data
         keys = dict(enumerate(self.keys(kept).values()))
@@ -713,16 +644,17 @@ class _GroupByEvaluator:
             ),
             None,
         )
-        if grain is not None:
-            counts = list_lengths(keys[grain])
-            keys = {at: explode(column, counts) for at, column in keys.items()}
-            values = [explode(read, counts) for read in values]
-            rows = [None if row is None else explode(row, counts) for row in rows]
-        members = [
-            _AggEvaluator.as_members(read.operator, value)
-            for read, value in zip(self.operands, values, strict=True)
-        ]
-        return keys, list(zip(members, rows, strict=True))
+        if grain is None:
+            return *number_groups(keys), list(zip(values, rows, strict=True))
+        #
+        counts = ak.to_numpy(ak.fill_none(ak.num(keys[grain], axis=1), 0))
+        # the keys are exploded inline, so they are released before any operand is exploded
+        codes, relation = number_groups(
+            {at: explode(column, counts) for at, column in keys.items()}
+        )
+        values = [explode(read, counts) for read in values]
+        rows = [None if row is None else explode(row, counts) for row in rows]
+        return codes, relation, list(zip(values, rows, strict=True))
 
     def _join_reduced(
         self, relation: pd.DataFrame, reduced: list[np.ndarray], dtypes: list[Any]
@@ -754,8 +686,7 @@ class _GroupByEvaluator:
 
     def evaluate(self, data: AnnData) -> pd.DataFrame:
         """Return the plan's projection of its groups over the table ``data``."""
-        keys, members = self._read(data)
-        codes, relation = number_groups(keys)
+        codes, relation, members = self._groups_and_members(data)
         reduced = [
             reduce_groups(
                 read.operator,

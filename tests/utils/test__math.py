@@ -2,6 +2,7 @@
 
 import awkward as ak
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.sparse import csr_array
 from scipy.spatial.distance import cdist
@@ -248,11 +249,12 @@ class TestReduceGroups:
             out = reduce_groups(op, block, codes, 3, present=present)
         np.testing.assert_array_equal(out, np.array(expected))
 
-    # each cell's present codes under codes 0, 0, 2, -1, 0, a repeated code counting once
+    # each cell's present values under codes 0, 0, 2, -1, 0, a repeated value counting once
     #   flat:   g0 {1, 1};                   g1 none; g2 {4}
     #   pooled: g0 {1, 2, 1, 1};             g1 none; g2 {4}
     #   block:  g0 c0 {1, 1, 2}, c1 {3, 3};  g1 none; g2 c0 {4}, c1 {0}
-    #   large:  g0 {1, 2**62, 2**62};        g1 none; g2 {4}, paired with g2 past 2**63
+    #   large:  g0 {1, 2**62, 2**62};        g1 none; g2 {4}, a value near the int64 limit
+    #           counting once like any other
     @pytest.mark.parametrize(
         ("kind", "expected"),
         [
@@ -274,6 +276,29 @@ class TestReduceGroups:
         }[kind]
         out = reduce_groups("nunique", members, np.array([0, 0, 2, -1, 0]), 3)
         np.testing.assert_array_equal(out, np.array(expected), strict=True)
+
+    @pytest.mark.parametrize(
+        ("build", "values", "stored", "op", "expected"),
+        [
+            (np.array, [2.5, np.nan], "float32", "count", 1),
+            (np.array, [2.5, np.nan], "float32", "sum", 2.5),
+            (pd.array, [3, None], "Int32", "count", 1),
+            (pd.array, [3, None], "Int32", "sum", 3),
+            (pd.Series, ["a", None], "category", "count", 1),
+            (np.array, ["a", None], object, "count", 1),
+        ],
+        ids=[
+            *["float-count", "float-sum", "nullable-int-count", "nullable-int-sum"],
+            *["categorical-count", "strings-count"],
+        ],
+    )
+    def test_read_reduces_as_stored_when_the_caller_converts_nothing(
+        self, build, values, stored, op, expected
+    ):
+        """A float, nullable, categorical, or object read reduces as the engine holds it."""
+        members = build(values, dtype=stored)
+        out = reduce_groups(op, members, np.zeros(len(values), dtype=np.intp), 1)
+        assert out[0, 0] == expected
 
     def test_distinct_count_is_refused_when_members_are_a_sparse_block(self):
         """A sparse block's implicit zeros carry no code to count."""
