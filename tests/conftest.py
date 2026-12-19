@@ -9,9 +9,7 @@ import matplotlib as mpl
 
 mpl.use("Agg")
 
-import shutil
 from dataclasses import replace
-from pathlib import Path
 
 import awkward as ak
 import dask
@@ -19,7 +17,6 @@ import dask.dataframe as dd
 import geopandas as gpd
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 import pytest
 from anndata import AnnData
 from spatialdata import SpatialData
@@ -42,9 +39,6 @@ from sidus.testing import (
     create_polygons,
     create_sdata,
 )
-from sidus.testing.test_io import materialize_mergeconfig_file
-
-DATA_DIR = Path(__file__).parent / "data"
 
 
 @pytest.fixture(autouse=True)
@@ -63,45 +57,6 @@ def close_matplotlib_figures():
     plt.close("all")
     yield
     plt.close("all")
-
-
-@pytest.fixture
-def sampleid_pt15():
-    """A visium sampleid to test, has rna data."""
-    return "pt15"
-
-
-@pytest.fixture
-def sampleid_pt19():
-    """A second visium sampleid to test, has rna data."""
-    return "pt19"
-
-
-@pytest.fixture(params=["pt15", "pt19"])
-def visium_sampleid(request: pytest.FixtureRequest):
-    """Parametrized fixture for visium sample IDs."""
-    return request.param
-
-
-@pytest.fixture(scope="session")
-def datafiles(tmp_path_factory):
-    """Copy the data files to a temporary directory for testing."""
-    dst = tmp_path_factory.mktemp("data")
-    shutil.copytree(DATA_DIR, dst, dirs_exist_ok=True)
-    #
-    samples = pd.DataFrame(
-        [["pt15", "GSM5420749"], ["pt19", "GSM5420750"]],
-        columns=["sampleid", "spatial_rna_id"],
-    )
-
-    samples_path = dst / "samples.csv"
-    samples.to_csv(samples_path, index=False)
-    materialize_mergeconfig_file(dst)
-
-    try:
-        yield dst
-    finally:
-        shutil.rmtree(dst, ignore_errors=True)
 
 
 @pytest.fixture
