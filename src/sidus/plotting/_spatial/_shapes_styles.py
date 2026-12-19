@@ -34,18 +34,6 @@ from sidus.tools.spatial import _is_point, _polygons_to_points
 from sidus.utils._utils import _column_to_category, _get_std_title, _safe_compute
 
 
-def _digitize_and_clamp(values: np.ndarray, bin_edges: list[float]) -> np.ndarray:
-    """Look ``values`` up against ``bin_edges``, right-inclusive, clamped to the last class.
-
-    Matches ``mapclassify``'s own ``find_bin`` lookup for values within the classifier's
-    fitted range: a value above the highest edge clamps to the top class. The clamp
-    never alters a fitted value, because every classifier's own edges already reach at
-    least the data maximum.
-    """
-    codes = np.digitize(values, bin_edges, right=True)
-    return np.minimum(codes, len(bin_edges) - 1)
-
-
 @dataclass(repr=False)
 class SpatialObjectStyle(SpatialStyleBase):
     """Base style for shape and point elements.
@@ -323,7 +311,9 @@ class SpatialObjectStyle(SpatialStyleBase):
 
         Static, so a partition task carries only the plain bin edges into the dask graph.
         """
-        codes = _digitize_and_clamp(values.to_numpy(), bin_edges)
+        codes = np.minimum(
+            np.digitize(values.to_numpy(), bin_edges, right=True), len(bin_edges) - 1
+        )
         return pd.Series(
             pd.Categorical.from_codes(codes, categories=bin_edges, ordered=True),
             index=values.index,
